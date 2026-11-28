@@ -280,7 +280,12 @@ class Robot:
         return {"workers_s": self.pool.startup_s, "restarts": self.pool.restarts}
 
 
-def card_path(card):
+def card_path(card, args=None):
+    """A stock card name (cards/bbsa/), `ben:NAME` (the EPBot card BEN's
+    config consults, in BEN's tree: BBA/CC/NAME.bbsa), or a path."""
+    if card.startswith("ben:"):
+        ben = args.ben if args else os.path.join(MAIN, ".rbb-cache", "ben", "ben-0.9.0.5")
+        return os.path.join(os.path.abspath(ben), "BBA", "CC", card[4:] + ".bbsa")
     p = os.path.join(MAIN, "cards", "bbsa", card + ".bbsa")
     return p if os.path.exists(p) else os.path.abspath(card)
 
@@ -290,25 +295,55 @@ class Rusty(Robot):
 
     @property
     def name(self):
-        return f"Rusty {self.opts.get('card', '21GF-GIB')}"
+        return (f"Rusty {self.opts.get('card', '21GF-GIB')}"
+                + (f" vs {self.opts['their']}" if self.opts.get("their") else "")
+                + (" +meanings" if self.opts.get("meanings") else ""))
 
     def start(self, workers, log_dir, threads=None):
-        argv = [self.args.rbb, "call", "--batch", "-c", card_path(self.opts.get("card", "21GF-GIB"))]
-        if self.opts.get("rules"):
-            argv += ["--rules", self.opts["rules"]]
+        mine = card_path(self.opts.get("card", "21GF-GIB"), self.args)
+        their = card_path(self.opts["their"], self.args) if self.opts.get("their") else None
+        for c in (mine, their):
+            if c and not os.path.exists(c):
+                raise RuntimeError(f"no card {c}")
+
+        def argv(ns, ew):
+            a = [self.args.rbb, "call", "--batch", "-c", ns]
+            if ew:
+                a += ["--ew-card", ew]
+            if self.opts.get("rules"):
+                a += ["--rules", self.opts["rules"]]
+            return a
 
         def hello(p):  # the rules load at start; one position proves it is up
             p.stdin.write(json.dumps({"hand": "AKQ2.KJ3.Q42.A32", "id": "hello"}) + "\n")
             p.stdin.flush()
             if not json.loads(p.stdout.readline() or "{}").get("call"):
                 raise RuntimeError("rbb call --batch did not answer")
-        self.pool = Pool("rusty", argv, workers, log_dir, hello)
+        # `-c` is North-South's card and `--ew-card` East-West's: reading
+        # the opponents by their own card takes a pool for each side.
+        self.pool = Pool("rusty", argv(mine, their), workers, log_dir, hello)
         self.pool.start()
+        self.pool_ew = None
+        if their:
+            self.pool_ew = Pool("rusty-ew", argv(their, mine), workers, log_dir, hello)
+            self.pool_ew.start()
+
+    def stop(self):
+        self.pool.stop()
+        if self.pool_ew:
+            self.pool_ew.stop()
 
     def call(self, pos):
+        n = len(pos["calls"])
+        seat = (SEATS.index(pos["dealer"]) + n) % 4
         req = {"hand": pos["hand"], "auction": " ".join(pos["calls"]), "dealer": pos["dealer"],
                "vul": pos["vul"], "scoring": pos["scoring"]}
-        d, secs = self.pool.ask(req)
+        if self.opts.get("meanings") and pos.get("texts"):
+            # The opponents' explanations as their announced meanings; a
+            # partner's are never passed (the engine would not read them).
+            req["meanings"] = [(t or "") if (n - i) % 2 == 1 else "" for i, t in enumerate(pos["texts"])]
+        pool = self.pool_ew if (self.pool_ew and seat % 2 == 1) else self.pool
+        d, secs = pool.ask(req)
         if d.get("error"):
             return {"error": d["error"], "secs": secs}
         c = d["call"]
@@ -318,8 +353,16 @@ class Rusty(Robot):
         else:
             call = {"Pass": "Pass", "Double": "X", "Redouble": "XX"}[c]
         r = d.get("rule")
-        return {"call": call, "alert": d.get("alert") is not None, "explanation": d.get("explanation"),
-                "rule": f"{r['module']} {r['file']}:{r['line']}" if r else None, "secs": secs}
+        out = {"call": call, "alert": d.get("alert") is not None, "explanation": d.get("explanation"),
+               "rule": f"{r['module']} {r['file']}:{r['line']}" if r else None, "secs": secs}
+        if req.get("meanings") and n:
+            # How the engine heard right-hand opponent's call (the call just
+            # made): every opponent's call is heard first by the next seat.
+            steps = (d.get("auction") or {}).get("steps") or []
+            if len(steps) >= n and req["meanings"][n - 1]:
+                h = steps[n - 1].get("heard") or {"text": req["meanings"][n - 1]}
+                out["heard"] = {k: v for k, v in h.items() if k != "text"}
+        return out
 
 
 class Ben(Robot):
@@ -502,7 +545,7 @@ def play_table(hands, deal, robots, scoring):
         seat = (dealer + len(calls)) % 4
         slot, robot = robots["NS" if seat % 2 == 0 else "EW"]
         r = robot.call({"hand": hands[seat], "calls": list(calls), "dealer": deal["dealer"],
-                        "vul": deal["vul"], "scoring": scoring})
+                        "vul": deal["vul"], "scoring": scoring, "texts": [m["expl"] for m in meta]})
         if r.get("error"):
             raise BoardError(f"{robot.name} at {SEATS[seat]} after {' '.join(calls) or '-'}: {r['error']}")
         if not legal(r["call"], calls):
@@ -512,6 +555,8 @@ def play_table(hands, deal, robots, scoring):
              "expl": r.get("explanation")}
         if r.get("rule"):
             m["rule"] = r["rule"]
+        if "heard" in r:  # how this robot heard the call before it
+            m["heard_prev"] = r["heard"]
         meta.append(m)
     return calls, meta
 
@@ -587,6 +632,19 @@ def latency(ms):
             "calls_per_s_per_worker": round(1000 / mean, 1) if mean else None}
 
 
+def heard_kind(h):
+    """What the engine made of an announced meaning (its `heard`): a
+    convention name, its reading against the rule's (`narrowed`, `agrees`,
+    `contradicts`, `unread`), only the flags, or nothing."""
+    if h.get("name"):
+        return "name"
+    if h.get("read"):
+        return h["read"]
+    if h.get("artificial") or h.get("forcing"):
+        return "flags"
+    return "nothing"
+
+
 def summarize(boards, settings):
     boards = sorted(boards, key=lambda b: b["board"])
     names = settings["names"]
@@ -633,6 +691,20 @@ def summarize(boards, settings):
         ms = [m["ms"] for b in boards for tb in b["tables"] for m in tb["meta"] if m["by"] == slot]
         lat[slot] = latency(ms)
     s["latency"] = lat
+    heard = {}
+    for slot in "AB":
+        hs = [m["heard_prev"] for b in boards for tb in b["tables"] for m in tb["meta"]
+              if m["by"] == slot and "heard_prev" in m]
+        if not hs:
+            continue
+        cats = {}
+        for h in hs:
+            k = heard_kind(h)
+            cats[k] = cats.get(k, 0) + 1
+        heard[slot] = {"calls": len(hs), "by_reading": cats,
+                       "recognised_pct": round(100 * (len(hs) - cats.get("nothing", 0)) / len(hs), 1)}
+    if heard:
+        s["heard"] = heard
     return s
 
 
@@ -678,6 +750,10 @@ def render_summary(s, settings, run_info=None):
         if x:
             L.append(f"  {slot} {s['names'][slot]:<20}{x['calls']:>7}{x['median_ms']:>7.1f}ms{x['p90_ms']:>7.1f}ms"
                      f"{x['max_ms']:>7.1f}ms{x['mean_ms']:>7.1f}ms{x['calls_per_s_per_worker']:>16}")
+    for slot, h in (s.get("heard") or {}).items():
+        L += ["", f"{slot} {s['names'][slot]} heard the opponents' explanations of {h['calls']} calls: "
+                  f"{h['recognised_pct']}% read something ("
+              + ", ".join(f"{k} {v}" for k, v in sorted(h["by_reading"].items(), key=lambda x: -x[1])) + ")"]
     if run_info:
         L += ["", f"This run: {run_info['boards']} boards in {run_info['wall_s']} s at {run_info['workers']} "
                   f"workers ({run_info['boards_per_hour']} boards an hour); worker start-up: "
@@ -749,6 +825,98 @@ def finish(run, boards, settings, run_info=None):
     print(text)
 
 
+def heard_report(a, run, settings, top=25):
+    """How much of the opponents' explanation text a robot given meanings
+    read: per call (the engine's `heard` on the call before each of its
+    calls), and per clause (the text split at ` -- ` and `;`, each clause
+    put to `rbb call --batch` alone as the meaning of a pass, where any
+    reading at all shows up as agrees, narrowed or contradicts)."""
+    import re
+    from collections import Counter
+    boards = load_boards(run)
+    out = {}
+    for slot in "AB":
+        pairs = [(tb["meta"][i - 1].get("expl") or "", m["heard_prev"])
+                 for b in boards.values() for tb in b["tables"] for i, m in enumerate(tb["meta"])
+                 if m["by"] == slot and "heard_prev" in m]
+        if not pairs:
+            continue
+        cats = Counter(heard_kind(h) for _, h in pairs)
+        names = Counter(h["name"] for _, h in pairs if h.get("name"))
+        unread = Counter(t.strip() for t, h in pairs if heard_kind(h) == "nothing")
+        clauses = Counter()
+        for t, _ in pairs:
+            for c in re.split(r"\s--\s|;", t):
+                if c.strip():
+                    clauses[c.strip()] += 1
+        p = subprocess.Popen([a.rbb, "call", "--batch", "-c", card_path("21GF-GIB", a)], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, text=True)
+        keys = list(clauses)
+        inp = "".join(json.dumps({"hand": "AKQ2.KJ3.Q42.A32", "auction": "Pass", "dealer": "E",
+                                  "meanings": [k], "id": i}) + "\n" for i, k in enumerate(keys))
+        res, _ = p.communicate(inp)
+        read = {}
+        for line in res.splitlines():
+            d = json.loads(line)
+            st = (d.get("auction") or {}).get("steps") or [{}]
+            h = st[0].get("heard") or {}
+            # The flag words alone (parse.rs reads them) surface in `heard`
+            # only for a call no rule reads, so they count as read here.
+            k = keys[d["id"]]
+            read[k] = heard_kind(h) != "nothing" or k.lower() in (
+                "artificial", "forcing", "gf", "f1", "game forcing", "natural", "artificial; forcing")
+        n_cl = sum(clauses.values())
+        un_cl = Counter({k: v for k, v in clauses.items() if not read.get(k)})
+        pattern = Counter()
+        for k, v in un_cl.items():
+            pattern[re.sub(r"\d+", "N", k)] += v
+        out[slot] = {"robot": settings["names"][slot], "calls": len(pairs), "by_reading": dict(cats),
+                     "recognised_pct": round(100 * (len(pairs) - cats["nothing"]) / len(pairs), 1),
+                     "names": names.most_common(top),
+                     "unread_texts": unread.most_common(top),
+                     "clauses": n_cl, "clauses_read_pct": round(100 * (n_cl - sum(un_cl.values())) / n_cl, 1),
+                     "unread_clauses": un_cl.most_common(top), "unread_clause_patterns": pattern.most_common(top)}
+    with open(os.path.join(run, "heard.json"), "w") as f:
+        json.dump(out, f, indent=1)
+    for slot, r in out.items():
+        print(f"{slot} {r['robot']}: {r['calls']} opponents' calls heard, {r['recognised_pct']}% read something; "
+              f"by reading {r['by_reading']}")
+        print(f"  clauses: {r['clauses']}, {r['clauses_read_pct']}% read alone")
+        print("  names matched: " + ", ".join(f"{k} {v}" for k, v in r["names"][:10]))
+        print("  top texts read as nothing:")
+        for k, v in r["unread_texts"][:top]:
+            print(f"    {v:6}  {k}")
+        print("  top clauses read as nothing (digits as N):")
+        for k, v in r["unread_clause_patterns"][:top]:
+            print(f"    {v:6}  {k}")
+
+
+def paired(run1, run2):
+    """Two runs of the same deals against the same B: RUN2's A minus RUN1's
+    A in IMPs a board (one number a deal, so the deals' luck cancels), and
+    the boards where either table's auction changed."""
+    s1 = json.load(open(os.path.join(run1, "match.json")))
+    s2 = json.load(open(os.path.join(run2, "match.json")))
+    b1 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(run1).values()}
+    b2 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(run2).values()}
+    keys = sorted(set(b1) & set(b2), key=lambda k: b1[k]["board"])
+    d = [b2[k]["imps_a"] - b1[k]["imps_a"] for k in keys]
+    changed = [k for k in keys if any(t1["calls"] != t2["calls"] for t1, t2 in zip(b1[k]["tables"], b2[k]["tables"]))]
+    dc = [b2[k]["imps_a"] - b1[k]["imps_a"] for k in changed]
+    by = {}
+    for k in changed:
+        kk = b2[k]["kind"]
+        by.setdefault(kk, []).append(b2[k]["imps_a"] - b1[k]["imps_a"])
+    out = {"run1": s1["names"]["A"], "run2": s2["names"]["A"], "b": [s1["names"]["B"], s2["names"]["B"]],
+           "boards": len(keys), "diff_imps_a": stats(d), "changed_boards": len(changed),
+           "diff_on_changed": stats(dc),
+           "mp_a": [round(100 * sum(b1[k]["mp_a"] for k in keys) / max(1, len(keys)), 1),
+                    round(100 * sum(b2[k]["mp_a"] for k in keys) / max(1, len(keys)), 1)],
+           "changed_by_kind_in_run2": {k: {"boards": len(v), "imps": sum(v)} for k, v in by.items()}}
+    print(json.dumps(out, indent=1))
+    return out
+
+
 def bench(a, run, settings):
     boards = load_boards(run)
     slot = a.bench
@@ -761,7 +929,8 @@ def bench(a, run, settings):
             for i, m in enumerate(tb["meta"]):
                 if m["by"] == slot:
                     pos.append(({"hand": hands[(dealer + i) % 4], "calls": tb["calls"][:i], "dealer": b["dealer"],
-                                 "vul": b["vul"], "scoring": settings["scoring"]}, tb["calls"][i]))
+                                 "vul": b["vul"], "scoring": settings["scoring"],
+                                 "texts": [x.get("expl") for x in tb["meta"][:i]]}, tb["calls"][i]))
     if a.bench_positions and len(pos) > a.bench_positions:
         random.Random(1).shuffle(pos)
         pos = pos[:a.bench_positions]
@@ -824,6 +993,10 @@ def main():
     ap.add_argument("--scoring", choices=["IMP", "MP"], default="IMP", help="the scoring the robots are told")
     ap.add_argument("--summary", action="store_true", help="only the summary of the boards played")
     ap.add_argument("--bench", choices=["A", "B"], help="replay a robot's recorded positions, timed")
+    ap.add_argument("--heard", action="store_true",
+                    help="how much of the opponents' explanations a robot with meanings read")
+    ap.add_argument("--paired", metavar="RUN2",
+                    help="RUN2's A against this run's A on the deals both played (same B)")
     ap.add_argument("--bench-workers", type=int, default=1)
     ap.add_argument("--bench-positions", type=int, default=300)
     ap.add_argument("--rbb", default=next(p for p in (os.path.join(ROOT, "target", "release", "rbb"),
@@ -840,11 +1013,15 @@ def main():
     os.makedirs(os.path.join(run, "logs"), exist_ok=True)
     mpath = os.path.join(run, "match.json")
     old = json.load(open(mpath)) if os.path.exists(mpath) else None
-    if a.summary or a.bench:
+    if a.paired:
+        return paired(run, os.path.abspath(a.paired))
+    if a.summary or a.bench or a.heard:
         if not old:
             sys.exit(f"{run}: no match.json")
         if a.bench:
             return bench(a, run, old)
+        if a.heard:
+            return heard_report(a, run, old)
         return finish(run, load_boards(run), old)
 
     if a.pbn:
