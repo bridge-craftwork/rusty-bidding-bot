@@ -14,7 +14,9 @@ that (Brill as defender 5.5% of contracts that go down, BBA 12%), so the
 overbidder is overcharged. Here the same contract is taken as doubled
 with probability `p` (by band, declarer's vulnerability and
 undertricks; never 1), from a profile in probes/doubling-p.toml chosen by
-the game (`--profile default|brill|natural|bba`; Rick, 2026-11-28):
+the game (`--profile default|brill|natural|bba`; Rick, 2026-11-28), or from
+the fitted model of that game (`--p-model PROFILE`, probes/doubling-p-model.json,
+made by doubling_model.py; the band table stays the fallback):
 
     contract error = p * E(doubled) + (1 - p) * E(undoubled)
 
@@ -71,6 +73,43 @@ def band(level, strain):
 # How the doubling error is charged (--doubling): full (now), p, field.
 DOUBLING = "full"
 
+# The fitted model (--p-model PROFILE): probes/doubling-p-model.json.
+MODEL = None
+MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "doubling-p-model.json")
+
+
+def load_model(profile, path=MODELS):
+    """A callable features -> p: one environment's model, or the default,
+    the mean of the brill and bba models' probabilities."""
+    import doubling_model as dm
+    data = json.load(open(path))
+    ms = data["models"]
+    names = {"default": ["brill", "bba"]}.get(profile, [profile])
+    for n in names:
+        if n not in ms:
+            sys.exit(f"errors_p: no model {n!r} in {path} (have {', '.join(ms)})")
+
+    def one(m, f, at):
+        return dm.p_of(m, f)
+
+    def p(f, at):
+        return sum(one(ms[n], f, at) for n in names) / len(names)
+    return p
+
+
+def p_for(contract, tricks, vul, par_ns, ctx, table):
+    """p from the fitted model when one is loaded and the auction is known,
+    else the band table."""
+    if MODEL is not None and ctx is not None:
+        import doubling_model as dm
+        try:
+            f, at, _ = dm.features(ctx["deal"], ctx["dealer"], ctx["calls"], contract, tricks, vul, par_ns)
+            return MODEL(f, at)
+        except (ValueError, KeyError, IndexError):
+            pass
+    return p_of(contract, tricks, vul, table)
+
+
 PROFILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "doubling-p.toml")
 
 
@@ -101,7 +140,7 @@ def charge(e, slot, result, bench, w=1.0):
     e[slot][0 if result < bench else 1] += w * br.imps(abs(result - bench))
 
 
-def errors(contract, tricks, vul, par_ns, par_rank, pmode=False, table=P):
+def errors(contract, tricks, vul, par_ns, par_rank, ctx=None, pmode=False, table=P):
     """Contract and doubling errors [NS, EW]; pmode: the doubled assumption
     weighted by p."""
     e = {"contract": [0.0, 0.0], "doubling": [0.0, 0.0]}
@@ -120,7 +159,7 @@ def errors(contract, tricks, vul, par_ns, par_rank, pmode=False, table=P):
     elif dbl == 0 and not made and (br.rank(lv, s) > par_rank or mine(actual) > mine(par_ns)):
         assumed = as_(1)
         if pmode:
-            p = p_of(contract, tricks, vul, table)
+            p = p_for(contract, tricks, vul, par_ns, ctx, table)
             charge(e, "contract", assumed, par_ns, p)
             charge(e, "contract", actual, par_ns, 1 - p)
             charge(e, "doubling", actual, assumed, p if DOUBLING in ("p", "field") else 1.0)
@@ -129,7 +168,7 @@ def errors(contract, tricks, vul, par_ns, par_rank, pmode=False, table=P):
             br.rank(lv, s) > par_rank or mine(as_(0)) > mine(par_ns)):
         # The defenders doubled where the field doubles with p: credit them
         # (1 - p) of the gap (a negative error), as a result against the field.
-        p = p_of(contract, tricks, vul, table)
+        p = p_for(contract, tricks, vul, par_ns, ctx, table)
         e["doubling"][1 if decl in "NS" else 0] -= (1 - p) * br.imps(abs(actual - as_(0)))
         assumed = actual
     else:
@@ -187,14 +226,24 @@ def table_of(x, which, y=None):
     if ns is None or src.get("par_ns") is None:
         return None
     if c is None:
-        return (None, 0, vul, src["par_ns"], par_rank_of(src.get("par_contract"), src["par_ns"], vul))
+        return (None, 0, vul, src["par_ns"], par_rank_of(src.get("par_contract"), src["par_ns"], vul), None)
     if x.get("dd") and isinstance(x["dd"].get("tricks"), list) and len(x["dd"]["tricks"]) == 4:
         t = x["dd"]["tricks"]["NESW".index(c[3])][STRAINS.index(c[1])]
     else:
         t = tricks_from_score(c, ns, vul)
     if t is None:
         return None
-    return (c, t, vul, src["par_ns"], par_rank_of(src.get("par_contract"), src["par_ns"], vul))
+    ctx = {"deal": x["deal"], "dealer": x["dealer"][0],
+           "calls": [canon(k) for k in x["ours" if which == "ours" else "reference"]]}
+    return (c, t, vul, src["par_ns"], par_rank_of(src.get("par_contract"), src["par_ns"], vul), ctx)
+
+
+def canon(c):
+    """A compare JSON call as '1NT', '4S', 'Pass', 'X', 'XX'."""
+    if isinstance(c, str):
+        return {"Double": "X", "Redouble": "XX"}.get(c, c)
+    b = c["Bid"]
+    return f"{b['level']}{ {'Clubs': 'C', 'Diamonds': 'D', 'Hearts': 'H', 'Spades': 'S', 'NoTrump': 'NT'}[b['strain']]}"
 
 
 def whole(boards, table=P):
@@ -317,7 +366,9 @@ def bidpbn(paths, table=P):
             pr = par_rank_of(dd.get("par"), dd["par_ns"], vul)
             n += 1
             for mode in ("now", "p"):
-                e = errors(c, t, vul, dd["par_ns"], pr, pmode=(mode == "p"), table=table)
+                ctx = {"deal": b["deal"], "dealer": b["dealer"][0],
+                       "calls": [x["call"] for x in b.get("calls", [])]} if b.get("calls") else None
+                e = errors(c, t, vul, dd["par_ns"], pr, ctx, pmode=(mode == "p"), table=table)
                 for kind in ("contract", "doubling"):
                     for s, nm in ((0, "NS"), (1, "EW")):
                         tot[mode][f"{nm} {kind}"] += e[kind][s]
@@ -332,6 +383,9 @@ def main():
     ap.add_argument("--bidpbn", nargs="+", help="bid-pbn --json files")
     ap.add_argument("--profile", default="default",
                     help="the game's p: a [profile.NAME] of --p-file (default, brill, natural, bba)")
+    ap.add_argument("--p-model", help="use the fitted model of this profile (default, brill, natural, bba); "
+                    "the band table stays the fallback where the auction is not known")
+    ap.add_argument("--model-file", default=MODELS)
     ap.add_argument("--p-file", default=PROFILES, help="the profiles (default probes/doubling-p.toml)")
     ap.add_argument("--scale", type=float, default=1.0, help="multiply every p by this (sensitivity)")
     ap.add_argument("--doubling", choices=["full", "p", "field"], default="full",
@@ -339,6 +393,9 @@ def main():
                          "or field (p times the gap for a missed double, minus (1-p) times it for one taken)")
     a = ap.parse_args()
     table = load_profile(a.profile, a.p_file)
+    global MODEL
+    if a.p_model:
+        MODEL = load_model(a.p_model, a.model_file)
     global DOUBLING
     DOUBLING = a.doubling
     if a.scale != 1.0:
