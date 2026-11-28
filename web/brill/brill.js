@@ -349,8 +349,42 @@ async function field() {
   window.brillField = f
 }
 
+// Response times: brill-times.json (probes/tools/brill_times.py).
+const ms = (v) => (v == null ? '–' : v >= 10000 ? (v / 1000).toFixed(0) + ' s' : v >= 1000 ? (v / 1000).toFixed(1) + ' s' : v + ' ms')
+
+async function times() {
+  let t
+  try {
+    const r = await fetch('brill/brill-times.json', { cache: 'no-cache' })
+    if (!r.ok) return
+    t = await r.json()
+  } catch { return }
+  $('times-panel').hidden = false
+  $('times-span').textContent = `through ${t.through}`
+  if (t.limit_s) $('times-limit').textContent = t.limit_s
+  $('times').innerHTML = `<tr><th>Entrant</th><th class="num">Tables</th><th class="num">Bidding median</th>` +
+    `<th class="num">p90</th><th class="num">p99</th><th class="num">slowest</th><th class="num">Play median</th>` +
+    `<th class="num">p90</th><th>With a person</th></tr>` +
+    t.entrants.map((e) => `<tr${e.name === t.us ? ' class="us"' : ''}><td>${esc(e.name)}</td><td class="num">${e.tables}</td>` +
+      `<td class="num">${ms(e.median_ms)}</td><td class="num">${ms(e.p90_ms)}</td><td class="num">${ms(e.p99_ms)}</td>` +
+      `<td class="num">${ms(e.max_ms)}</td><td class="num">${ms(e.card_median_ms)}</td><td class="num">${ms(e.card_p90_ms)}</td>` +
+      `<td>${esc(e.grade)}${e.stalls ? ' <span class="hint">(stalls)</span>' : ''}</td></tr>`).join('') +
+    (t.brill_nesw ? `<tr><td>Brill as N/E/W</td><td class="num">${t.brill_nesw.tables}</td><td class="num">${ms(t.brill_nesw.median_ms)}</td>` +
+      `<td class="num">${ms(t.brill_nesw.p90_ms)}</td><td class="num">${ms(t.brill_nesw.p99_ms)}</td><td class="num">${ms(t.brill_nesw.max_ms)}</td>` +
+      `<td></td><td></td><td></td></tr>` : '') +
+    `<tr><td colspan="9" class="hint">Entrants with fewer than 100 timed tables are left out; early days carry no timings.</td></tr>`
+  const s = (v, d = 2) => (v == null ? '–' : v.toFixed(d) + ' s')
+  $('times-rusty').innerHTML = `<tr><th>Day</th><th class="num">a call</th><th class="num">a card</th>` +
+    `<th class="num">slowest decision</th><th class="num">slowest board, one player</th><th class="num">events over</th></tr>` +
+    [...t.rusty].reverse().map((d) => `<tr><td>${d.date}</td><td class="num">${s(d.call_s)}</td><td class="num">${s(d.card_s)}</td>` +
+      `<td class="num">${s(d.slowest_s, 1)}</td><td class="num">${s(d.slowest_player_s, 0)}</td>` +
+      `<td class="num${d.events_over ? ' over' : ''}">${d.events_over == null ? '–' : `${d.events_over} of ${d.events.length}`}</td></tr>`).join('')
+  window.brillTimes = t
+}
+
 async function main() {
   field()
+  times()
   let data
   try {
     const r = await fetch('brill/brill-dd.json', { cache: 'no-cache' })

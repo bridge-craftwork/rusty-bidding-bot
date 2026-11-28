@@ -180,6 +180,7 @@ probes/tools/conv_ab.py                                             # .rbb-cache
 probes/tools/status_data.py --compare /tmp/all.json                 # web/status/status.json
 probes/tools/brill_fetch.py && probes/tools/brill_deployments.py && probes/tools/brill_dd_data.py  # the Brill dashboard
 probes/tools/brill_field.py --dashboard web/brill/brill-field.json                               # its field ranking
+probes/tools/brill_times.py --dashboard web/brill/brill-times.json                               # response times
 ```
 
 and commit `web/status/status.json`. `status_data.py` reads the
@@ -233,6 +234,15 @@ written by `probes/tools/brill_field.py --dashboard
 web/brill/brill-field.json` from the field PBNs and the DD cache (its
 docstring covers the method and what the nightly job needs). The panel
 stays hidden when the file is missing.
+
+"Response time" follows it: every entrant's ms a call (bidding) and ms a
+card (play) from the field PBNs' `DecisionTime` tags, per-table averages
+as Brill measures them, graded for play with a person (instant under
+100 ms, quick under 0.5 s, noticeable under 1.5 s, slow; "stalls" when the
+99th percentile is over 5 s), and Rusty's own times by day from the
+results mails, against Brill's limit per player per board. Data:
+`brill/brill-times.json`, written by `probes/tools/brill_times.py
+--dashboard web/brill/brill-times.json` (standard library, no DD).
 
 ## Auction explorer
 

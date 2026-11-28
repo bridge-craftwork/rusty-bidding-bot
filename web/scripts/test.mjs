@@ -365,6 +365,10 @@ await test('the Brill page: brill-dd.json parses, sessions and deployments are w
     }
   }
   for (const a of field.regulars) for (const b of field.regulars) if (a !== b) assert.ok(field.matrix[a][b], `${a} - ${b}`)
+  const times = JSON.parse(await readFile(path.join(dist, 'brill', 'brill-times.json'), 'utf8'))
+  assert.ok(times.entrants.some((e) => e.name === times.us), 'the response times name us')
+  for (const e of times.entrants) assert.ok(Number.isFinite(e.median_ms) && e.tables >= 100, `${e.name} times`)
+  for (const d of times.rusty) assert.ok(d.date && d.events.length, `rusty times ${d.date}`)
   const html = await readFile(path.join(dist, 'brill.html'), 'utf8')
   assert.match(html, /src="brill\/brill\.js"/)
   for (const page of ['index.html', 'status.html', 'explorer.html', 'validate.html']) {

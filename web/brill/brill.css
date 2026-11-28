@@ -68,3 +68,5 @@
 .brill .ci { color: var(--color-text-secondary); font-size: .75rem; }
 .brill table.matrix td, .brill table.matrix th { padding: .2rem .35rem; font-size: .75rem; }
 .brill #field-panel details { margin-top: .6rem; }
+
+.brill td.over { color: var(--color-text-danger, #c0392b); font-weight: 600; }

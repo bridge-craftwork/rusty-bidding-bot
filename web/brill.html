@@ -121,6 +121,21 @@
     </details>
   </section>
 
+  <section class="panel" aria-labelledby="h-times" id="times-panel" hidden>
+    <h2 id="h-times">Response time <span class="unit" id="times-span"></span></h2>
+    <p class="hint">How long each entrant takes, as Brill measures it from its side (so a robot's network is
+      included). <b>Bidding</b>: ms a call, from the field PBNs' <code>DecisionTime</code>, averaged per table;
+      median, 90th and 99th percentile and the slowest table. <b>Play</b>: ms a card, the same way. <b>With a
+      person</b> grades the median call: instant (under 100 ms), quick (under 0.5 s), noticeable (under 1.5 s),
+      slow; "stalls" means 1 table in 100 averages over 5 s a call.</p>
+    <div class="scroll"><table class="times" id="times"></table></div>
+    <h3>Rusty against Brill's time limit</h3>
+    <p class="hint">From the daily results mails: Rusty's seat as Brill times it, bidding by Rusty, card play by
+      BEN on the droplet. The limit is <span id="times-limit">15</span> s per player per board; "over" counts the
+      day's events where Rusty's slowest board went over it (the mails give it from 2026-11-20).</p>
+    <div class="scroll"><table id="times-rusty"></table></div>
+  </section>
+
   <section class="panel" aria-labelledby="h-deploys">
     <h2 id="h-deploys">Deployments</h2>
     <p class="hint">From rusty-seat-service's tags and history and the platform's compose file
@@ -142,7 +157,9 @@
   <p id="foot">Data: <a href="brill/brill-dd.json">brill-dd.json</a>, written by
   <code>probes/tools/brill_dd_data.py</code> from the Brill daily results mails
   (<code>probes/tools/brill_fetch.py</code>); the field ranking: <a href="brill/brill-field.json">brill-field.json</a>,
-  written by <code>probes/tools/brill_field.py</code> from the field PBNs.</p>
+  written by <code>probes/tools/brill_field.py</code> from the field PBNs; response times:
+  <a href="brill/brill-times.json">brill-times.json</a>, written by <code>probes/tools/brill_times.py</code>
+  from the mails and the field PBNs.</p>
 </footer>
 
 <script type="module" src="brill/brill.js"></script>
