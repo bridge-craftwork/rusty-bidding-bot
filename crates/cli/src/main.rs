@@ -1802,8 +1802,10 @@ fn call_batch(
             row["id"] = id;
         }
         writeln!(out, "{}", serde_json::to_string(&row)?)?;
+        // Each answer as it is made: a caller over a pipe (match.py, a
+        // seat service) waits for it before sending the next position.
+        out.flush()?;
     }
-    out.flush()?;
     Ok(())
 }
 

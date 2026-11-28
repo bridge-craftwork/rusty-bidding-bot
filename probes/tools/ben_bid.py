@@ -25,6 +25,10 @@ and par) are carried over; the auction, contract and declarer are BEN's.
 `% CC1` / `% CC2` name the cards Rusty plays in `rbb compare` (looked up in
 DIR/bbsa/; default by config, copied there from cards/bbsa/).
 An alerted call gets bba-cli's `=n=` note with EPBot's explanation of it.
+
+A worker (`--worker`) also answers single positions: a request with
+`hand` and `auction` instead of `hands` gets one call back
+(`probes/tools/match.py` interleaves BEN with other robots that way).
 """
 
 import argparse
@@ -194,8 +198,42 @@ def worker_main(a):
     proto.write(json.dumps({"ready": True, "load_s": round(time.time() - t0, 2),
                             "rss_mb": round(me.memory_info().rss / 2**20)}) + "\n")
 
+    def one_call(hand, auction, seat, dealer_i, vuln):
+        """BEN's call for `hand` at `seat` after `auction` (BEN's notation,
+        PAD_START first): (call, alert, explanation), as REST /bid makes it."""
+        bot = BotBid(vuln, hand, models, sampler, seat, dealer_i, dds, False, False)
+        _, bba_controlled, _ = bot.explain_auction(auction)
+        bot.bba_is_controlling = bba_controlled
+        call = bot.bid(auction).bid
+        alert, expl = False, None
+        try:
+            expl, alert = bot.bbabot.explain_last_bid(auction + [call])
+            alert = alert is True or str(alert).lower() == "true"
+        except Exception:  # noqa: BLE001 - an explanation is optional
+            pass
+        return call, bool(alert), expl
+
     for line in sys.stdin:
         req = json.loads(line)
+        if "hand" in req:
+            # One position (match.py): {"id", "hand", "auction": [calls in
+            # BEN's notation], "dealer", "vul", "mp"?} -> {"id", "call", ...}.
+            dealer_i = "NESW".index(req["dealer"])
+            if req.get("mp") is not None:
+                models.matchpoint = req["mp"]
+            auction = ["PAD_START"] * dealer_i + list(req["auction"])
+            t = time.time()
+            out = {"id": req.get("id")}
+            try:
+                call, alert, expl = one_call(req["hand"], auction, len(auction) % 4, dealer_i,
+                                             vul_map[req["vul"]])
+                out.update(call={"PASS": "Pass"}.get(call, call), alert=alert, explanation=expl)
+            except Exception as e:  # noqa: BLE001 - reported, the caller decides
+                out["error"] = f"{type(e).__name__}: {e}"
+            out["secs"] = round(time.time() - t, 4)
+            out["rss_mb"] = round(me.memory_info().rss / 2**20)
+            proto.write(json.dumps(out) + "\n")
+            continue
         hands = req["hands"]
         dealer_i = "NESW".index(req["dealer"])
         vuln = vul_map[req["vul"]]

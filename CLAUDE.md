@@ -359,6 +359,16 @@ local checkouts").
   every response cached in `.rbb-cache/brill-service/explain/` (main
   checkout) and never fetched twice, so a rerun resumes. Run the fetch
   in the background (2000 auctions take ~35 min).
+- `probes/tools/match.py --run DIR [--a rusty:card=21GF-GIB] [--b ben:config=GIB-BBO]
+  [--count N --seed S | --pbn F | --pavlicek START --count N] [--workers 4] [--resume]`:
+  a two-table bidding match between robots, seats swapped, at double
+  dummy, the robots asked call by call (BEN through `ben_bid.py`'s worker
+  answering single positions). IMPs a board to A with a 95% interval and
+  even/odd halves, a matchpoint figure, the boards by kind of difference,
+  each robot's contract and doubling errors, the first differing call, and
+  response time a call per robot; `--bench A|B --bench-workers N` replays a
+  robot's positions for latency at one worker and throughput at N. A robot
+  is a class in `ROBOTS` (bba-cli, Brill's /bid, WBridge5 to come).
 - `probes/tools/brill_replay.py [FIELD.pbn...] [--card 21GF-GIB]`: our
   past Brill tables replayed with today's engine: the actual auction up
   to the first South call that changes, then South from `rbb call` and
