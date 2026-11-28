@@ -434,6 +434,26 @@ against one robot switches all of its style at once. Each style also lists
 every item it changes. That list is the map of what will need its own
 setting later.
 
+### 3.10 One-point differences wait for double dummy (Rick, 2026-11-28)
+
+Where our range is within a point of GIB's or Brill's, it stays. The
+robots differ by about a point among themselves (the range probe), and
+double-dummy analysis will settle those boundaries later. The lower-level
+work looks for gaps (calls and rules that are missing) and larger range
+issues: two points or more, or a floor below every robot's.
+
+### 3.11 Forces come from the auction's shape (Rick, 2026-11-27)
+
+After 1M-1NT-2NT any bid by responder is game forcing, whatever it
+means. A force like that is bounded: it ends at game. A general "never
+pass partner's call we cannot read" is not: if both partners take that
+view the auction can run to 7NT, and after one unread call the next is
+apt to be unread too. So a "no rule applies" pass of a forcing call is
+fixed by marking the forcing shape in the rules (with a last-resort game
+bid when forced and no rule applies, uncontested only), not by changing
+the engine's fallback. Thorvald's board: Brill daily 2026-11-24 MP
+strongest hand, board 6.
+
 ### 3.7 What "total points" means in the GIB comparison
 
 GIB states HCP and total points: HCP plus length for the long hand,
@@ -788,6 +808,14 @@ they are not forgotten. Highest first; "par" means settle by par tests.
     with a doubleton, help-suit try after their double, takeout double of
     1S-P-3S read as penalty). The seat service plays the `Brill` card, not
     21GF-GIB.
+    Done 2026-11-28 on `bottom-review` (db07ca7): (a) second calls in
+    competition, opener side (+532 IMPs on the opener's contract errors,
+    100,000 random deals; 8 of 12 boards) and defending side (+274; 16 of
+    17); the 1M-1NT-2NT force and the forced-game fallback (+41; 4 of the
+    9 round-3 "no rule" passes). Remaining: (b)-(g); the call grid
+    (docs/reviews/2026-11-27-call-grid.md on rbb branch `undefined-calls`:
+    235 "basic" holes, defined by GIB and a named Brill rule set) is the
+    next fill-in queue.
 15. Higher levels, after all of the above: opener's passes after game,
     GIB's Drury continuation after 3M (4.3), slam thresholds, quantitative
     4NT, `serious-3nt.test`.
