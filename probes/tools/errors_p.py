@@ -13,7 +13,8 @@ declarers) as doubled. Robots double such contracts far less often than
 that (Brill as defender 5.5% of contracts that go down, BBA 12%), so the
 overbidder is overcharged. Here the same contract is taken as doubled
 with probability `p` (by band, declarer's vulnerability and
-undertricks, the table P below; never 1):
+undertricks; never 1), from a profile in probes/doubling-p.toml chosen by
+the game (`--profile default|brill|natural|bba`; Rick, 2026-11-28):
 
     contract error = p * E(doubled) + (1 - p) * E(undoubled)
 
@@ -36,6 +37,7 @@ import json
 import os
 import re
 import sys
+import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import brill_report as br  # noqa: E402
@@ -66,13 +68,33 @@ def band(level, strain):
     return "part 1-2" if level <= 2 else "part 3+"
 
 
+# How the doubling error is charged (--doubling): full (now), p, field.
+DOUBLING = "full"
+
+PROFILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "doubling-p.toml")
+
+
+def load_profile(name="default", path=PROFILES):
+    """A `p` table from probes/doubling-p.toml ([profile.NAME]); the
+    built-in P when the file is missing and the name is the default."""
+    if not os.path.exists(path):
+        if name == "default":
+            return dict(P)
+        sys.exit(f"errors_p: no {path} for profile {name!r}")
+    with open(path, "rb") as f:
+        profiles = tomllib.load(f).get("profile", {})
+    if name not in profiles:
+        sys.exit(f"errors_p: no profile {name!r} in {path} (have {', '.join(profiles)})")
+    return {k: tuple(v) for k, v in profiles[name].items()}
+
+
 def p_of(contract, tricks, vul, table=P):
     lv, s, _, decl = contract
     b = band(lv, s)
-    if b == "game":
-        b += " vul" if br.vulnerable(vul, decl) else " nv"
+    v = " vul" if br.vulnerable(vul, decl) else " nv"
+    row = table.get(b + v) or table[b]
     ut = lv + 6 - tricks
-    return table[b][min(ut, 3) - 1]
+    return min(0.95, row[min(ut, 3) - 1])
 
 
 def charge(e, slot, result, bench, w=1.0):
@@ -101,8 +123,15 @@ def errors(contract, tricks, vul, par_ns, par_rank, pmode=False, table=P):
             p = p_of(contract, tricks, vul, table)
             charge(e, "contract", assumed, par_ns, p)
             charge(e, "contract", actual, par_ns, 1 - p)
-            charge(e, "doubling", actual, assumed)
+            charge(e, "doubling", actual, assumed, p if DOUBLING in ("p", "field") else 1.0)
             return e
+    elif pmode and DOUBLING == "field" and dbl == 1 and not made and (
+            br.rank(lv, s) > par_rank or mine(as_(0)) > mine(par_ns)):
+        # The defenders doubled where the field doubles with p: credit them
+        # (1 - p) of the gap (a negative error), as a result against the field.
+        p = p_of(contract, tricks, vul, table)
+        e["doubling"][1 if decl in "NS" else 0] -= (1 - p) * br.imps(abs(actual - as_(0)))
+        assumed = actual
     else:
         assumed = actual
     charge(e, "contract", assumed, par_ns)
@@ -206,6 +235,7 @@ def diff(base, var, judge="contract", table=P):
     cells = collections.defaultdict(lambda: [0.0, 0.0])
     n = [0, 0]
     flips = 0
+    diff.gains = {"now": [], "p": []}
     for v in var:
         b = B.get(key(v))
         if not b:
@@ -239,7 +269,18 @@ def diff(base, var, judge="contract", table=P):
         sg = lambda x: (x > 1e-9) - (x < -1e-9)  # noqa: E731
         if sg(gn) != sg(gp):
             flips += 1
+        diff.gains["now"].append(gn)
+        diff.gains["p"].append(gp)
     return cells, n, flips
+
+
+def zscore(g):
+    """The total over its standard error, board swings independent (self_ab.py's z)."""
+    if len(g) < 2:
+        return 0.0
+    m = sum(g) / len(g)
+    sd = (sum(x * x for x in g) / len(g) - m * m) ** 0.5
+    return sum(g) / (sd * len(g) ** 0.5) if sd else 0.0
 
 
 def verdict_line(cells, n, judge, mode):
@@ -289,12 +330,17 @@ def main():
     ap.add_argument("--judge", choices=["contract", "doubling"], default="contract")
     ap.add_argument("--pairs", help="a directory of NAME.base.json / NAME.variant.json pairs")
     ap.add_argument("--bidpbn", nargs="+", help="bid-pbn --json files")
-    ap.add_argument("--p-table", help="a JSON file replacing P ({band: [1, 2, 3+ down]})")
+    ap.add_argument("--profile", default="default",
+                    help="the game's p: a [profile.NAME] of --p-file (default, brill, natural, bba)")
+    ap.add_argument("--p-file", default=PROFILES, help="the profiles (default probes/doubling-p.toml)")
     ap.add_argument("--scale", type=float, default=1.0, help="multiply every p by this (sensitivity)")
+    ap.add_argument("--doubling", choices=["full", "p", "field"], default="full",
+                    help="the doubling error with p: full gap (default, Rick 2026-11-28), p times the gap, "
+                         "or field (p times the gap for a missed double, minus (1-p) times it for one taken)")
     a = ap.parse_args()
-    table = dict(P)
-    if a.p_table:
-        table.update({k: tuple(v) for k, v in json.load(open(a.p_table)).items()})
+    table = load_profile(a.profile, a.p_file)
+    global DOUBLING
+    DOUBLING = a.doubling
     if a.scale != 1.0:
         table = {k: tuple(min(0.95, x * a.scale) for x in v) for k, v in table.items()}
     if a.bidpbn:
@@ -342,7 +388,7 @@ def main():
         for mode in ("now", "p"):
             t, per, e, o, ag = verdict_line(cells, n, a.judge, mode)
             print(f"VERDICT ({'errors now' if mode == 'now' else 'errors with p'}): the actor's {a.judge} errors "
-                  f"{t:+.1f} IMPs ({per:+.2f}/bd; halves {e:+.1f} / {o:+.1f}, {ag}; positive = fewer)")
+                  f"{t:+.1f} IMPs ({per:+.2f}/bd; halves {e:+.1f} / {o:+.1f}, {ag}; z {zscore(diff.gains[mode]):+.1f}; positive = fewer)")
         for name in ("contract actor", "contract other", "doubling actor", "doubling other"):
             print(f"  {name:16} now {sum(cells['now ' + name]):+8.1f}   p {sum(cells['p ' + name]):+8.1f}")
         print(f"boards where the actor's verdict changes sign: {flips}")

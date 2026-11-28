@@ -1,0 +1,59 @@
+# The opponents' doubling rate `p` for errors_p.py, one profile per game
+# (Rick, 2026-11-28: "p belongs to the game, not to one global table").
+#
+# p = the share of contracts that go down at double dummy *above par* (where
+# the errors yardstick takes them as doubled) that the defenders doubled.
+# Each key is a band, optionally followed by the declarer's vulnerability
+# ("nv" / "vul"); the value is [1 down, 2 down, 3+ down]. errors_p.py looks
+# up "BAND nv|vul" first, then "BAND". Bands: "part 1-2", "part 3+" (three
+# level, and 4C/4D), "game", "slam". Never 1 (Rick); floored at 0.01.
+#
+# Measured by `probes/tools/doubling_report.py defenders` (review
+# docs/reviews/2026-11-28-doubling.md, section 4); the per-vulnerability
+# cells are shrunk toward the band's rate over both vulnerabilities
+# (20 contracts' weight), so thin cells (Brill's slams, part scores 3+
+# down) do not swing on a handful of boards.
+
+# The default (Rick, 2026-11-28): the rounded mean of Brill and BBA.
+[profile.default]
+"part 1-2" = [0.03, 0.06, 0.20]
+"part 3+" = [0.05, 0.12, 0.20]
+"game nv" = [0.10, 0.24, 0.45]
+"game vul" = [0.05, 0.12, 0.25]
+"slam" = [0.02, 0.07, 0.25]
+
+# The Brill Challenge: Brill defending, 1,600 boards of the dailies
+# 2026-10-08..11-26, every entrant's N-S contracts (5,379 down above par).
+[profile.brill]
+"part 1-2 nv" = [0.01, 0.01, 0.28]   # n = 535, 163, 40
+"part 1-2 vul" = [0.02, 0.05, 0.03]  # n = 388, 112, 70
+"part 3+ nv" = [0.01, 0.04, 0.07]    # n = 320, 241, 62
+"part 3+ vul" = [0.01, 0.02, 0.01]   # n = 268, 132, 29
+"game nv" = [0.07, 0.18, 0.39]       # n = 746, 362, 193
+"game vul" = [0.01, 0.07, 0.18]      # n = 691, 409, 222
+"slam nv" = [0.01, 0.01, 0.33]       # n = 93, 84, 41
+"slam vul" = [0.01, 0.02, 0.22]      # n = 109, 42, 27
+
+# Natural: Rusty's own defenders, self-play on the 100,000 Pavlicek random
+# deals (rbb 0.19.0, NS 21GF-DEFAULT, EW 21GF-GIB; 27,215 down above par).
+# For Rusty v Rusty and for Rusty at a table with a student.
+[profile.natural]
+"part 1-2 nv" = [0.08, 0.15, 0.33]   # n = 2778, 1423, 764
+"part 1-2 vul" = [0.08, 0.14, 0.21]  # n = 2535, 1101, 691
+"part 3+ nv" = [0.08, 0.17, 0.31]    # n = 2059, 1112, 615
+"part 3+ vul" = [0.06, 0.13, 0.26]   # n = 1665, 883, 457
+"game nv" = [0.04, 0.09, 0.25]       # n = 3183, 1443, 671
+"game vul" = [0.03, 0.07, 0.16]      # n = 2954, 1337, 602
+"slam nv" = [0.01, 0.01, 0.01]       # n = 316, 116, 39
+"slam vul" = [0.01, 0.01, 0.01]      # n = 348, 92, 31
+
+# For reference: BBA self-play (bba-cli 0.3.0, the same random deals; 25,790).
+[profile.bba]
+"part 1-2 nv" = [0.04, 0.09, 0.24]
+"part 1-2 vul" = [0.06, 0.11, 0.29]
+"part 3+ nv" = [0.10, 0.21, 0.35]
+"part 3+ vul" = [0.08, 0.18, 0.33]
+"game nv" = [0.13, 0.30, 0.50]
+"game vul" = [0.08, 0.17, 0.31]
+"slam nv" = [0.04, 0.16, 0.22]
+"slam vul" = [0.04, 0.08, 0.22]
