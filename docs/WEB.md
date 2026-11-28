@@ -179,6 +179,7 @@ probes/tools/self_ab.py --batch probes/self-ab.toml                 # .rbb-cache
 probes/tools/conv_ab.py                                             # .rbb-cache/conv-ab (bba-cli twice per scenario)
 probes/tools/status_data.py --compare /tmp/all.json                 # web/status/status.json
 probes/tools/brill_fetch.py && probes/tools/brill_deployments.py && probes/tools/brill_dd_data.py  # the Brill dashboard
+probes/tools/brill_field.py --dashboard web/brill/brill-field.json                               # its field ranking
 ```
 
 and commit `web/status/status.json`. `status_data.py` reads the
@@ -221,6 +222,17 @@ on the droplet; `--from-json`, `--dry-run`), confidence "recorded". After
 `brill_fetch.py`, run `brill_deployments.py` and `brill_dd_data.py` and
 commit the TOML and the JSON. `node web/scripts/test.mjs` checks
 that it parses and the pages link to it.
+
+The page's last panel, "The field at double dummy", ranks every entrant of
+the dailies by its bidding (each table's contract scored double dummy:
+cross-IMPs and MP%, normal and strongest-hand events), with Rusty's paired
+difference against each, Rusty against the regular robots by deployment
+period, the regulars' all-pairs matrix and how often Brill doubles a
+North-South contract that goes down. Data: `brill/brill-field.json`,
+written by `probes/tools/brill_field.py --dashboard
+web/brill/brill-field.json` from the field PBNs and the DD cache (its
+docstring covers the method and what the nightly job needs). The panel
+stays hidden when the file is missing.
 
 ## Auction explorer
 

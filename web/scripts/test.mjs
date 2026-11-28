@@ -357,6 +357,14 @@ await test('the Brill page: brill-dd.json parses, sessions and deployments are w
     if (benSeen) assert.ok(d.in_force.ben, `${d.date} ${d.label}: in_force.ben`)
     if (d.confidence === 'recorded') assert.ok(d.started_at && Number.isInteger(d.recorded_id), d.label)
   }
+  const field = JSON.parse(await readFile(path.join(dist, 'brill', 'brill-field.json'), 'utf8'))
+  assert.ok(field.entrants.some((e) => e.name === field.us), 'the field ranking names us')
+  for (const e of field.entrants) {
+    for (const k of ['imp_all', 'mp_all', 'rusty_minus']) {
+      if (e[k]) assert.ok(typeof e[k][0] === 'number' && e[k][2] > 0, `${e.name} ${k}`)
+    }
+  }
+  for (const a of field.regulars) for (const b of field.regulars) if (a !== b) assert.ok(field.matrix[a][b], `${a} - ${b}`)
   const html = await readFile(path.join(dist, 'brill.html'), 'utf8')
   assert.match(html, /src="brill\/brill\.js"/)
   for (const page of ['index.html', 'status.html', 'explorer.html', 'validate.html']) {

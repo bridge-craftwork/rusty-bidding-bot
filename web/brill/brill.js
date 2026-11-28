@@ -285,7 +285,72 @@ function sessionTable(data) {
     `Declaring and defending: tricks over double dummy, over that many boards.</td></tr>`
 }
 
+// The field ranking: brill-field.json (probes/tools/brill_field.py).
+// Intervals are [mean, half-width of the 95% interval, n].
+const fmtCi = (v, mp = false) => (!v ? '–'
+  : (mp ? v[0].toFixed(1) : (v[0] > 0 ? '+' : '') + v[0].toFixed(2)) +
+    (v[1] == null ? '' : ` <span class="ci">±${mp ? v[1].toFixed(1) : v[1].toFixed(2)}</span>`))
+const ciClass = (v) => (!v || v[1] == null ? '' : v[0] - v[1] > 0 ? 'up' : v[0] + v[1] < 0 ? 'down' : '')
+
+function fieldTable(f, kind) {
+  const us = f.us
+  const rows = [...f.entrants].sort((a, b) => (b[`imp_${kind}`]?.[0] ?? -99) - (a[`imp_${kind}`]?.[0] ?? -99))
+  $('field').innerHTML = `<tr><th class="num">#</th><th>Entrant</th><th class="num">Boards</th>` +
+    `<th class="num">Cross-IMPs a board</th><th class="num">MP%</th>` +
+    `<th class="num">${esc(us)} minus</th><th class="num">differ</th><th class="num">ms a call</th><th></th></tr>` +
+    rows.map((e, i) => `<tr${e.name === us ? ' class="us"' : ''}><td class="num">${i + 1}</td><td>${esc(e.name)}</td>` +
+      `<td class="num">${e.boards}</td><td class="num">${fmtCi(e[`imp_${kind}`])}</td>` +
+      `<td class="num">${fmtCi(e[`mp_${kind}`], true)}</td>` +
+      `<td class="num delta ${ciClass(e.rusty_minus)}">${e.name === us ? '' : fmtCi(e.rusty_minus)}</td>` +
+      `<td class="num">${e.rusty_minus ? Math.round(100 * e.rusty_minus[3]) + '%' : ''}</td>` +
+      `<td class="num">${e.ms ?? '–'}</td><td class="hint">${esc(e.note || '')}</td></tr>`).join('') +
+    `<tr><td colspan="9" class="hint">Entrants with fewer than 100 boards are left out (${f.others}). ` +
+    `"${esc(us)} minus" is paired over all boards (IMP and MP events), whichever events are shown; a coloured ` +
+    `figure's interval excludes zero.</td></tr>`
+}
+
+function fieldExtras(f) {
+  const names = Object.keys(f.periods[0]?.vs || {})
+  $('field-periods').innerHTML = `<tr><th>Period</th><th>From</th>${names.map((n) => `<th class="num">${esc(f.us)} minus ${esc(n)}</th>`).join('')}<th class="num">Boards</th></tr>` +
+    f.periods.map((p) => `<tr><td>${esc(p.label)}</td><td>${p.start}</td>` +
+      names.map((n) => `<td class="num delta ${ciClass(p.vs[n])}">${fmtCi(p.vs[n])}</td>`).join('') +
+      `<td class="num">${Math.max(...names.map((n) => p.vs[n]?.[2] ?? 0))}</td></tr>`).join('')
+  const regs = f.regulars
+  $('field-matrix').innerHTML = `<tr><th>Row minus column</th>${regs.map((n) => `<th class="num">${esc(n)}</th>`).join('')}</tr>` +
+    regs.map((a) => `<tr${a === f.us ? ' class="us"' : ''}><th>${esc(a)}</th>` +
+      regs.map((b) => (a === b ? '<td></td>' : `<td class="num delta ${ciClass(f.matrix[a][b])}">${fmtCi(f.matrix[a][b])}</td>`)).join('') +
+      '</tr>').join('') +
+    `<tr><td colspan="${regs.length + 1}" class="hint">IMPs a board on shared boards, entrants with at least ${f.regular} boards.</td></tr>`
+  const dim = { all: 'All', band: 'By level', vul: 'By vulnerability (declarer)', 'band above par': 'Above par, by level' }
+  let last = null
+  $('field-doubles').innerHTML = `<tr><th></th><th></th><th class="num">Contracts down</th><th class="num">Doubled</th><th class="num">Share</th></tr>` +
+    f.brill_doubles.map((r) => {
+      const head = r.dimension !== last ? dim[r.dimension] || r.dimension : ''
+      last = r.dimension
+      return `<tr><td>${esc(head)}</td><td>${r.dimension === 'all' ? '' : esc(r.value)}</td><td class="num">${r.n}</td>` +
+        `<td class="num">${r.doubled}</td><td class="num">${r.rate == null ? '–' : (100 * r.rate).toFixed(1) + '%'}</td></tr>`
+    }).join('')
+}
+
+async function field() {
+  let f
+  try {
+    const r = await fetch('brill/brill-field.json', { cache: 'no-cache' })
+    if (!r.ok) return
+    f = await r.json()
+  } catch { return }
+  $('field-panel').hidden = false
+  $('field-span').textContent = `${f.boards} boards, ${f.from} to ${f.through}`
+  const sel = $('field-events')
+  const draw = () => fieldTable(f, sel.value)
+  sel.addEventListener('change', draw)
+  draw()
+  fieldExtras(f)
+  window.brillField = f
+}
+
 async function main() {
+  field()
   let data
   try {
     const r = await fetch('brill/brill-dd.json', { cache: 'no-cache' })

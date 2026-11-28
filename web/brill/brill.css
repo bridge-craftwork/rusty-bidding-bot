@@ -62,3 +62,9 @@
 .brill details summary { cursor: pointer; font-weight: 600; }
 .delta.up { color: var(--st-good); }
 .delta.down { color: var(--st-poor); }
+
+/* The field ranking (brill-field.json). */
+.brill tr.us td, .brill tr.us th { font-weight: 600; background: var(--color-background-secondary); }
+.brill .ci { color: var(--color-text-secondary); font-size: .75rem; }
+.brill table.matrix td, .brill table.matrix th { padding: .2rem .35rem; font-size: .75rem; }
+.brill #field-panel details { margin-top: .6rem; }

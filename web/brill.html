@@ -85,6 +85,42 @@
     <div class="scroll"><table class="periods" id="periods"></table></div>
   </section>
 
+  <section class="panel" aria-labelledby="h-field" id="field-panel" hidden>
+    <h2 id="h-field">The field at double dummy <span class="unit" id="field-span"></span></h2>
+    <p class="hint">Every entrant's bidding: each table's contract scored double dummy, so the card play drops out.
+      Brill robots sit North, East and West at every table and the entrant South, so all tables of a board face the
+      same opponents. <b>Cross-IMPs</b> (IMP events): each table against every other table of the board, averaged;
+      <b>MP%</b> (MP events) likewise. <b>Rusty minus</b>: Rusty's score minus the entrant's on the boards both
+      played (IMP and MP events), in IMPs a board; negative means the entrant bid better; "differ" is the share of
+      those boards where the two scores differ. ± is a 95% interval (normal approximation over boards).
+      Entrants that take over 5 seconds a call are flagged as likely people.</p>
+    <div class="tools">
+      <label class="narrow">Events
+        <select id="field-events">
+          <option value="all">both</option>
+          <option value="normal">Daily IMP / Daily MP</option>
+          <option value="strongest">strongest hand only</option>
+        </select>
+      </label>
+    </div>
+    <div class="scroll"><table class="field" id="field"></table></div>
+    <details>
+      <summary>Rusty against the regular robots, by deployment period</summary>
+      <div class="scroll"><table id="field-periods"></table></div>
+    </details>
+    <details>
+      <summary>The regulars against each other</summary>
+      <div class="scroll"><table class="matrix" id="field-matrix"></table></div>
+    </details>
+    <details>
+      <summary>How often Brill doubles a contract that goes down</summary>
+      <p class="hint">North-South contracts (the entrant and Brill as partner) that go down double dummy, all tables
+        pooled, and the share Brill's East-West doubled. "Above par" outranks every par contract or beats par
+        undoubled: the bid the opponents should punish.</p>
+      <div class="scroll"><table id="field-doubles"></table></div>
+    </details>
+  </section>
+
   <section class="panel" aria-labelledby="h-deploys">
     <h2 id="h-deploys">Deployments</h2>
     <p class="hint">From rusty-seat-service's tags and history and the platform's compose file
@@ -105,7 +141,8 @@
 <footer class="foot">
   <p id="foot">Data: <a href="brill/brill-dd.json">brill-dd.json</a>, written by
   <code>probes/tools/brill_dd_data.py</code> from the Brill daily results mails
-  (<code>probes/tools/brill_fetch.py</code>).</p>
+  (<code>probes/tools/brill_fetch.py</code>); the field ranking: <a href="brill/brill-field.json">brill-field.json</a>,
+  written by <code>probes/tools/brill_field.py</code> from the field PBNs.</p>
 </footer>
 
 <script type="module" src="brill/brill.js"></script>
