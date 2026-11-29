@@ -7,6 +7,8 @@
 //! section 5): suit lengths, HCP ranges, balanced, and the words
 //! *artificial*, *forcing*, *game forcing* and *transfer*. What it cannot
 //! place it leaves out, so a text it does not understand says nothing.
+//! EPBot's explanations (BBA, and BEN, which asks EPBot) write a maximum
+//! with a trailing dash, "11- HCP" and "6-!H"; that is read too.
 //!
 //! Soundness over coverage: a clause that asks ("asks for a 4-card
 //! major"), offers a choice ("22+ HCP or 9+ playing tricks") or denies
@@ -329,6 +331,12 @@ fn quantity(toks: &[Tok], i: usize) -> Option<(Range, bool, usize)> {
     match (toks.get(i + 1), n(i + 2)) {
         (Some(Tok::Plus), _) => Some((Range::new(a, i32::MAX), true, i + 2)),
         (Some(Tok::Dash | Tok::Slash), Some(b)) if b >= a => Some((Range::new(a, b), true, i + 3)),
+        // EPBot's maximum, a trailing dash: "11- HCP", "6-!H" (at most
+        // six hearts). Not "4-card", where the dash joins the length to
+        // its word.
+        (Some(Tok::Dash), None) if !matches!(w(i + 2), Some("card" | "cards")) => {
+            Some((Range::new(0, a), true, i + 2))
+        }
         (Some(Tok::Word(o)), Some(b)) if (o == "to" || o == "or") && b >= a => {
             Some((Range::new(a, b), true, i + 3))
         }
@@ -767,6 +775,33 @@ mod tests {
         assert!(p.hcp.is_none(), "a choice is not certain: {p:?}");
         // Support with no suit named says nothing we can place.
         assert_eq!(conds("3-card support, 6-9 HCP"), c(&["hcp=6..9"]));
+    }
+
+    #[test]
+    fn epbot_maximum() {
+        // EPBot (BBA) writes a maximum as a trailing dash: BEN's
+        // explanations (probes/tools/match.py, 2026-11-28).
+        assert_eq!(conds("11- HCP"), c(&["hcp<=11"]));
+        assert_eq!(conds(" -- ; 11- HCP"), c(&["hcp<=11"]));
+        assert_eq!(conds("6-!H"), c(&["H<=6"]));
+        assert_eq!(conds("6-♠"), c(&["S<=6"]));
+        assert_eq!(
+            conds("3+ !D -- 3+!D; 6-!H; 6-!S; 11-21 HCP"),
+            c(&["hcp=11..21", "S<=6", "H<=6", "D>=3"])
+        );
+        assert_eq!(
+            conds("Bidable suit -- 6-!H; 4+!S; 6-29 HCP; Forcing"),
+            c(&["hcp=6..29", "S>=4", "H<=6"])
+        );
+        assert_eq!(
+            conds("Waiting -- ; 11- HCP; Artificial; Forcing"),
+            c(&["hcp<=11"])
+        );
+        // The dash of a length's own word is not a maximum.
+        assert_eq!(conds("4-card spade suit"), c(&["S>=4"]));
+        assert_eq!(conds("a 5-card suit"), c(&[]));
+        // A bare maximum names nothing: not read as strength.
+        assert!(conds("11-").is_empty());
     }
 
     #[test]

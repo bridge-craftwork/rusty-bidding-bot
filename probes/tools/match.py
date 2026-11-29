@@ -19,8 +19,12 @@ a board is table 1's North-South score minus table 2's.
 
 - `rusty`: `rbb call --batch` (this checkout's release binary, else the
   main checkout's, unless `--rbb`; a build from before 2026-11-28 holds its
-  answers until stdin closes and hangs here), `card=` a stock card name (cards/bbsa/) or a path (default
-  21GF-GIB), `rules=` a rules path. Rusty reads both sides by that card.
+  answers until stdin closes and hangs here), `card=` a stock card name
+  (cards/bbsa/), `ben:NAME` (BEN's EPBot card: cards/bbsa/BEN-NAME.bbsa,
+  else BEN's tree) or a path (default 21GF-GIB), `rules=` a rules path.
+  Rusty reads both sides by that card, unless `their=CARD` names the
+  opponents'. `meanings` passes the opponents' explanations as announced
+  meanings.
 - `ben`: BEN through `ben_bid.py --worker` answering single positions,
   `config=` (default GIB-BBO), `fast` (no search), `set=section.key=value`
   (repeatable, `;`-separated).
@@ -281,13 +285,22 @@ class Robot:
 
 
 def card_path(card, args=None):
-    """A stock card name (cards/bbsa/), `ben:NAME` (the EPBot card BEN's
-    config consults, in BEN's tree: BBA/CC/NAME.bbsa), or a path."""
+    """A stock card name (cards/bbsa/, this checkout's first), `ben:NAME`
+    (the EPBot card BEN's config consults: the committed copy
+    cards/bbsa/BEN-NAME.bbsa, else BEN's tree, BBA/CC/NAME.bbsa), or a path."""
+    stock = [os.path.join(d, "cards", "bbsa") for d in dict.fromkeys((ROOT, MAIN))]
     if card.startswith("ben:"):
+        for d in stock:
+            p = os.path.join(d, "BEN-" + card[4:] + ".bbsa")
+            if os.path.exists(p):
+                return p
         ben = args.ben if args else os.path.join(MAIN, ".rbb-cache", "ben", "ben-0.9.0.5")
         return os.path.join(os.path.abspath(ben), "BBA", "CC", card[4:] + ".bbsa")
-    p = os.path.join(MAIN, "cards", "bbsa", card + ".bbsa")
-    return p if os.path.exists(p) else os.path.abspath(card)
+    for d in stock:
+        p = os.path.join(d, card + ".bbsa")
+        if os.path.exists(p):
+            return p
+    return os.path.abspath(card)
 
 
 class Rusty(Robot):
