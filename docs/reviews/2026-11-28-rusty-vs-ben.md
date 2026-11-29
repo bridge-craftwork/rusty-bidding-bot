@@ -85,8 +85,7 @@ Rusty heard 18,391 BEN calls, each counted once, at the next Rusty seat:
 - **The cheap fix:** `parse.rs` does not read `N-` (at most N) as a range,
   either for HCP or for suits (`6-!H`). Reading it would cover about 18,600
   of the 25,000 unread clauses. "Bidable suit", "Nat." and "NT style" carry no
-  numbers of their own. Not done here: it is an engine change to judge on its
-  own.
+  numbers of their own. This was done afterwards; see §4.
 
 **Response time.** Meanings cost Rusty about 1.5 times per call: on one
 worker on a loaded machine, a mean of 36.5 ms against 23.0 ms and a p90 of
@@ -134,9 +133,10 @@ change the system:
 21GF-GIB also has keys from a newer BBA version, such as the Lavinthal and
 Mark signals, that BEN's card lacks.
 
-**Built, cheaply, without copying the file.** BEN is GPL-3, so the card is
-not committed here. `match.py` resolves `card=ben:GIB-BBO` (or
-`their=ben:GIB-BBO`) to BEN's own tree. `rusty:their=CARD` makes Rusty read
+**Built cheaply.** At first the card was not committed, because BEN is
+GPL-3. It is now committed as `cards/bbsa/BEN-GIB-BBO.bbsa` on Rick's ruling
+(§4). `match.py` resolves `card=ben:GIB-BBO` (or `their=ben:GIB-BBO`) to the
+committed file, and falls back to BEN's own tree. `rusty:their=CARD` makes Rusty read
 the opponents by their card: a `call --batch` pool for each side, since `-c`
 is North-South's card and `--ew-card` East-West's.
 
@@ -147,10 +147,7 @@ an auction on 2 boards out of 2,000. Rusty's reading of opponents mostly
 doesn't look at their card fields, and the meanings already carry the
 announced conventions.
 
-**Still open:** Rusty *playing* BEN's card (`card=ben:GIB-BBO`) would be a
-same-system match and needs no new work. I didn't run it. Rick should decide
-whether the GPL card file, or a JSON derived from it, may be committed under
-`cards/` (`rbb card import-bbsa` makes one in a second).
+**Rusty playing BEN's card** (the same system at both tables) is in §4.
 
 ## 3. 10,000 boards on Pavlicek's solved deals
 
@@ -206,6 +203,97 @@ eight calls. This is the yardstick to watch for judgment work against BEN.
 BEN's worst calls take seconds even here. In interactive play they would be
 noticeable.
 
+## 4. Follow-up: the parser reads EPBot's maximum; Rusty plays BEN's card
+
+Rick ruled on the three open questions (2026-11-28).
+
+- **The card is committed.** `cards/bbsa/BEN-GIB-BBO.bbsa` is a byte-for-byte
+  copy of lorserker/ben `BBA/CC/GIB-BBO.bbsa`, from tag v0.9.0.5 (commit
+  `5105d309`). Rick: "ben is gpl-3, but this just defines its interface -
+  it is for consumers like ours, and we will receive no pushback". The
+  source and licence are recorded in `cards/README.md`. It is a stock card,
+  so the binaries embed it.
+- **The parser reads EPBot's maximum.** `meanings::parse` reads a number
+  with a trailing dash as a maximum: "11- HCP" is `hcp<=11` and "6-!H" is
+  `H<=6`. The dash in "4-card" is not read that way. There are unit tests,
+  and docs/CONTRACT.md names the form. `./dev-build.sh test --workspace`
+  passes.
+
+Both runs below use the new binary, on the same 2,000 seed-2 deals as §1.
+
+**Meanings with the new parser.** Rusty 21GF-GIB with meanings scored
+−1.377 IMPs a board (95% −1.614 .. −1.140) and 41.4% MP. Before the parser
+change the same setup scored −1.375.
+
+- **Paired against the earlier meanings run:** −0.002 a board (95% −0.004 ..
+  +0.001). One board changed, by −3 IMPs, in competition.
+- **Paired against no meanings:** +0.033 (95% +0.006 .. +0.059), the same as
+  before.
+- **Recognition rose from 64% to 99.9%** of the 18,392 heard calls: 46%
+  agreed with the rule's reading, 42% narrowed it, 7% were unread calls taken
+  from the text, 4% matched a name and 1% contradicted the rule. Only 22
+  calls read nothing.
+- **By clause, reading rose from 59.6% to 89.6%.** What is left carries no
+  numbers: "Bidable suit" 2,281, "Nat." 1,748, "NT style" 413, "Takeout
+  double" 228, "Preemptive" 189, "Weak natural NM" 175.
+- **Rusty now reads nearly everything BEN says, but bids almost the same.**
+  The maxima mostly agree with what our rules already infer (a pass shows
+  under an opening), or narrow it in ways no later call depends on. The
+  meanings gain is the 28 boards of §1, which came from names and lengths.
+
+**Rusty playing BEN's card** (`card=ben:GIB-BBO`, with meanings). This is
+the same system at both tables: BEN reads Rusty by that card too, since its
+`bba_their_cc` is the same file.
+
+| | 21GF-GIB + meanings | BEN's card + meanings |
+|---|---|---|
+| IMPs a board to Rusty (95%) | −1.377 (−1.614 .. −1.140) | −1.381 (−1.619 .. −1.144) |
+| even / odd | −1.428 / −1.326 | −1.439 / −1.324 |
+| MP% | 41.4 | 41.4 |
+| contract / doubling errors a board, Rusty | 5.31 / 1.41 | 5.32 / 1.41 |
+| first differing call (boards; among calls 1–4) | 1,663; 956 | 1,657; 948 |
+
+**Paired: −0.004 IMPs a board (95% −0.075 .. +0.066).** The auctions changed
+on 138 boards (7%), and the changes cancel. Of those 138, by kind at the
+BEN-card table:
+
+| kind | boards | IMPs |
+|---|---|---|
+| strain | 32 | +87 |
+| same contract, other hand | 9 | +26 |
+| game vs part score | 12 | +14 |
+| same contract | 43 | −2 |
+| level within tier | 16 | −14 |
+| doubling only | 2 | −19 |
+| competition | 14 | −26 |
+| slam vs game or less | 10 | −75 |
+
+The kind breakdown over all 2,000 boards barely moves:
+
+| kind | 21GF-GIB | BEN's card |
+|---|---|---|
+| declaring side | −1,248 | −1,272 |
+| strain | −873 | −792 |
+| game vs part score | −341 | −335 |
+| slam vs game or less | −91 | −161 |
+| level within tier | −176 | −161 |
+| doubling only | −24 | −36 |
+
+**System or judgment: judgment.** Playing BEN's own card closes none of the
+1.38 IMPs a board. The two tables still part on 1,657 of 2,000 boards, 948
+of them within the first four calls. With the same card, the first
+difference is how a hand is valued and which call is chosen: opening or
+not, overcall or not, which response. It is not the conventions. The loss
+stays where §3 put it, in who declares (competition) and in the strain.
+
+The card does matter for the system's own sequences. Minor Suit Stayman,
+Soloway and Forcing 1NT gain in strain (+87 on 32 boards). Slams lose, −75
+on 10 boards: BEN's card has Exclusion, Namyats and 5NT pick-a-slam off, and
+plays 5NT as an inviting king ask, a key with no field here. So there is no
+case for switching Rusty's default card. The work is the core judgment that
+`docs/JUDGMENT-LAYER.md` names, measured by the errors at the first
+differing call.
+
 ## Reproduce
 
     ./dev-build.sh build --release -p rbb-cli
@@ -219,6 +307,13 @@ noticeable.
     python3 probes/tools/match.py --run $M/rusty-meanings-vs-ben-2000 --heard
     ./cpu-gate.sh python3 probes/tools/match.py --run $M/rusty-meanings-vs-ben-pavlicek-5000000-10k \
         --a rusty:card=21GF-GIB,meanings --pavlicek 5000000 --count 10000 --workers 4 --resume
+    # §4, with the parser change (a355e3d):
+    ./cpu-gate.sh python3 probes/tools/match.py --run $M/rusty-meanings2-vs-ben-2000 \
+        --a rusty:card=21GF-GIB,meanings --pbn $M/rusty-vs-ben-2000/deals.pbn --workers 4 --resume
+    ./cpu-gate.sh python3 probes/tools/match.py --run $M/rusty-bencard-play-meanings2-vs-ben-2000 \
+        --a rusty:card=ben:GIB-BBO,meanings --pbn $M/rusty-vs-ben-2000/deals.pbn --workers 4 --resume
+    python3 probes/tools/match.py --run $M/rusty-meanings-vs-ben-2000 --paired $M/rusty-meanings2-vs-ben-2000
+    python3 probes/tools/match.py --run $M/rusty-meanings2-vs-ben-2000 --paired $M/rusty-bencard-play-meanings2-vs-ben-2000
 
 BEN comes from `.rbb-cache/ben/ben-0.9.0.5` in the main checkout
 (`probes/ben/README.md`). The Pavlicek deals come from
