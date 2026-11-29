@@ -161,6 +161,35 @@ IMP +0.53 ± 0.26 a board over the actual results (21GF-GIB: +0.20 ±
 loses the ranges, the 1NT overcall and `general.system`, which have no
 `.bbsa` key; our engine plays the JSON.
 
+## BEN-GIB-BBO
+
+The card BEN (lorserker/ben, the neural-network robot) consults for its
+`GIB-BBO` config: `bba_our_cc` and `bba_their_cc` in `src/config/GIB-BBO.conf`.
+EPBot uses it to explain every call BEN makes, and BEN uses it when it asks
+EPBot for a call. BEN's bidding itself comes from a network trained on
+GIB-on-BBO auctions, so the card is the nearest written description of what
+BEN plays, not a full one.
+
+- Source: <https://github.com/lorserker/ben/blob/5105d309fb397cfee0c2be326305a2f9703e22ed/BBA/CC/GIB-BBO.bbsa>
+  (`BBA/CC/GIB-BBO.bbsa`, tag `v0.9.0.5`, commit `5105d309`), copied
+  byte for byte (git blob `2285396d`, the same as on `main` on 2026-11-28).
+- Licence: BEN is GPL-3.0. Rick (2026-11-28): "ben is gpl-3, but this just
+  defines its interface - it is for consumers like ours, and we will
+  receive no pushback." So the file is committed here unchanged, credited
+  to BEN.
+- Coverage (`rbb card coverage`): 98%. One setting is switched on that no rule
+  reads (`notrump.one_nt.allow_6_minor`), and five keys have no field:
+  1NT opening NT style, King ask by 5NT inviting, Natural 3N entering style,
+  Strength Lawrence structure, Two suit takeout double.
+- Against `21GF-GIB` it differs on 54 of 174 keys. BEN has Forcing 1NT,
+  1NT–2♠ Minor Suit Stayman and 1NT–2NT to clubs, Soloway jump shifts,
+  Maximal doubles, strong 1X–(1Y)–2Z, fourth suit game forcing, and Minor
+  Suit Stayman over 2NT. It has Drury, Exclusion, Namyats, the 4NT opening,
+  Lebensohl after 1m, Walsh and Unusual 4NT off.
+- Used by `probes/tools/match.py` (`card=ben:GIB-BBO`, `their=ben:GIB-BBO`;
+  the committed file first, then BEN's own tree). Measurements are in
+  `docs/reviews/2026-11-28-rusty-vs-ben.md`.
+
 ## Known gaps (fields or mappings missing)
 
 For a convention-card pull request:

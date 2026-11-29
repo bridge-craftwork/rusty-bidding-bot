@@ -123,7 +123,8 @@ entry given). For each opponent's text:
   other call of theirs are read by our module for it;
 - then the text is parsed (`meanings::parse`: HCP and total-point ranges,
   suit lengths, balanced, shortness, artificial, forcing and game forcing,
-  transfer to a suit). For a call no rule reads, what it says is added to
+  transfer to a suit; a maximum also as EPBot writes it, a trailing dash:
+  "11- HCP", "6-!H"). For a call no rule reads, what it says is added to
   the caller's knowledge, so later rules (`partner.*`, `lho.*`, the
   opponents' terms) see it; a text that parses to nothing changes nothing.
 

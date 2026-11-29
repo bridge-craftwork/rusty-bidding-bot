@@ -345,6 +345,11 @@ local checkouts").
   `probes/tools/brill_fetch.py [--report]` pulls new days into
   `.rbb-cache/brill/<day>/` through the script's token-protected web app
   (config `~/.config/rusty-bidding-bot/brill-drive.json`) and reports on them.
+  Then `probes/tools/brill_deployments.py` (rusty-seat-service's recorded
+  deployments, `ssh bridge-droplet` to its `/deployments`, appended to
+  `probes/brill-deployments.toml`; a no-op until that service is deployed)
+  and `probes/tools/brill_dd_data.py` (the mails' actual and double-dummy scores and
+  `probes/brill-deployments.toml` into `web/brill/brill-dd.json`, the dashboard `web/brill.html`); commit the JSON.
 - `probes/tools/brill_probe.py run [--top 2000]`: where our reading of
   auctions on 21GF-GIB differs from Brill's. The top N auctions of a
   compare JSON (`auctions`), Brill's `/explain` of each from Thorvald's
@@ -365,6 +370,16 @@ local checkouts").
   or not); `agreed --tag T` compares ranges only on calls with the same
   kind of meaning on fully agreed paths, and queues the rest as GIB
   treatments by frequency. docs/BIDDING-MODEL.md section 4.
+- `probes/tools/match.py --run DIR [--a rusty:card=21GF-GIB] [--b ben:config=GIB-BBO]
+  [--count N --seed S | --pbn F | --pavlicek START --count N] [--workers 4] [--resume]`:
+  a two-table bidding match between robots, seats swapped, at double
+  dummy, the robots asked call by call (BEN through `ben_bid.py`'s worker
+  answering single positions). IMPs a board to A with a 95% interval and
+  even/odd halves, a matchpoint figure, the boards by kind of difference,
+  each robot's contract and doubling errors, the first differing call, and
+  response time a call per robot; `--bench A|B --bench-workers N` replays a
+  robot's positions for latency at one worker and throughput at N. A robot
+  is a class in `ROBOTS` (bba-cli, Brill's /bid, WBridge5 to come).
 - `probes/tools/brill_replay.py [FIELD.pbn...] [--card 21GF-GIB]`: our
   past Brill tables replayed with today's engine: the actual auction up
   to the first South call that changes, then South from `rbb call` and
