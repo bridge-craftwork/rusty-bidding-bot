@@ -75,6 +75,7 @@ DOUBLING = "full"
 
 # The fitted model (--p-model PROFILE): probes/doubling-p-model.json.
 MODEL = None
+RULED_1NT = False   # --ruled-1nt: Rick's 0.95 for the runout from a double of their 1NT opening
 MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "doubling-p-model.json")
 
 
@@ -90,7 +91,7 @@ def load_model(profile, path=MODELS):
             sys.exit(f"errors_p: no model {n!r} in {path} (have {', '.join(ms)})")
 
     def one(m, f, at):
-        return dm.p_of(m, f)
+        return dm.p_of(m, f, ruled=RULED_1NT)
 
     def p(f, at):
         return sum(one(ms[n], f, at) for n in names) / len(names)
@@ -386,6 +387,8 @@ def main():
     ap.add_argument("--p-model", help="use the fitted model of this profile (default, brill, natural, bba); "
                     "the band table stays the fallback where the auction is not known")
     ap.add_argument("--model-file", default=MODELS)
+    ap.add_argument("--ruled-1nt", action="store_true",
+                    help="the runout from a double of their 1NT opening at Rick's ruled 0.95, not the fitted p")
     ap.add_argument("--p-file", default=PROFILES, help="the profiles (default probes/doubling-p.toml)")
     ap.add_argument("--scale", type=float, default=1.0, help="multiply every p by this (sensitivity)")
     ap.add_argument("--doubling", choices=["full", "p", "field"], default="full",
@@ -394,6 +397,8 @@ def main():
     a = ap.parse_args()
     table = load_profile(a.profile, a.p_file)
     global MODEL
+    global RULED_1NT
+    RULED_1NT = a.ruled_1nt
     if a.p_model:
         MODEL = load_model(a.p_model, a.model_file)
     global DOUBLING

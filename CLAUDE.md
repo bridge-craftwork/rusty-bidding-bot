@@ -73,6 +73,9 @@ regression.
 - `Practice-Bidding-Scenarios`: reference corpora `bba/` (BBA, 500 boards per
   scenario), `GIB/`, card settings `bbsa/`, scenario definitions `btn/`.
 - `BBA-tools`: `bba-cli` for producing reference auctions.
+- `bridge_deals_db`: expert human deals (Vugraph, Pavlicek, lovebridge; data in
+  `releases/current/`, from the GitHub release assets); `probes/tools/bridge_deals_db.sh`
+  updates it. No licence: internal measurement only, never commit any of it.
 
 ## Commands
 

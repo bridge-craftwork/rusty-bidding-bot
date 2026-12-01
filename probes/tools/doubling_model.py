@@ -220,14 +220,18 @@ def rows_of(path, filt):
         if not c:
             continue
         c = tuple(c)
-        if filt and c[3] not in filt:
+        sides = "".join(x for x in filt.split(",") if x in ("NS", "EW"))
+        forms = [x[5:] for x in filt.split(",") if x.startswith("form=")]
+        if forms and t.get("scoring") not in forms:
+            continue
+        if sides and c[3] not in sides:
             continue
         if t["ddtricks"] >= c[0] + 6 or not above_par(c, t["ddtricks"], t["vul"], t["par_ns"], t["par_rank"]):
             continue
         y = 1 if c[2] >= 1 and doubler_side(t["calls"], t["dealer"]) not in (None, side(c[3])) else 0
         f, at, bd = features(t["deal"], t["dealer"], t["calls"], c, t["ddtricks"], t["vul"], t["par_ns"])
         held = int(hashlib.md5(t["deal"].encode()).hexdigest(), 16) % 5 == 0
-        out.append({"f": f, "y": y, "at": at, "band": bd, "vul": br.vulnerable(t["vul"], c[3]),
+        out.append({"f": f, "y": y, "at": at, "band": bd, "vul": br.vulnerable(t["vul"], c[3]), "form": t.get("scoring"),
                     "ut": min(c[0] + 6 - t["ddtricks"], 3), "held": held, "lv": c[0], "strain": c[1]})
     return out
 
@@ -342,24 +346,23 @@ def first_bid_index(calls):
 
 
 def feature_names(rows):
-    return [k for k in rows[0]["f"] if k not in ("t_max", "pen1nt")]
+    return [k for k in rows[0]["f"] if k not in ("t_max",)]
 
 
-def p_of(model, f, ruled=True):
-    """p for features f: Rick's ruling for the runout from a double of their
-    1NT opening (ruled, not fitted), else the model."""
+def p_of(model, f, ruled=False):
+    """p for features f from the model; with `ruled`, Rick's 2026-11-28
+    ruling for the runout from a double of their 1NT opening instead."""
     if ruled and f.get("pen1nt"):
         return PENALTY_PRIOR
     return predict(model, f)
 
 
 # Rick (2026-11-28): "1NT (X) showing an equivalent hand. this is nearly
-# 100% p." The runout from a direct double of their 1NT opening takes this
-# p in every profile: ruled, not fitted (Brill's data has 3 such contracts;
-# Rusty's and BBA's robots double the runout 25% and 33% of the time, a
-# defensive gap of theirs, not the standard). The other penalty-oriented
-# contexts (a redouble, a double left in, a double of a notrump overcall)
-# are fitted through `at_penalty`.
+# 100% p." Fitted since 2026-11-30 (feature `pen1nt`): the experts of
+# bridge_deals_db double that runout 36% of the time above par (1,829
+# contracts; 51% at IMPs and 62% at matchpoints when the doubler holds 15+
+# and no five-card major), so the ruling is not confirmed and the model's
+# value stands; `ruled=True` (errors_p.py --ruled-1nt) restores it.
 PENALTY_PRIOR = 0.95
 
 
@@ -369,8 +372,9 @@ def main():
     ap.add_argument("specs", nargs="+")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "doubling-p-model.json"))
     ap.add_argument("--lam", type=float, default=2.0)
+    ap.add_argument("--merge", action="store_true", help="keep the models already in --out that are not refitted")
     a = ap.parse_args()
-    models = {}
+    models = json.load(open(a.out))["models"] if a.merge and os.path.exists(a.out) else {}
     for spec in a.specs:
         name, _, rest = spec.partition("=")
         path, _, filt = rest.partition(":")
@@ -419,7 +423,7 @@ def main():
         pz = m["penalty"]
         print(f"\npenalty-oriented contracts: {pz['n']} ({pz['doubled']} doubled); of them the runout from a "
               f"direct double of their 1NT opening: {pz['1nt_opening_n']} ({pz['1nt_opening_doubled']} doubled, "
-              f"the model alone {pz['1nt_opening_fitted_p'] or 0:.2f}); ruled p {PENALTY_PRIOR} used there")
+              f"the model {pz['1nt_opening_fitted_p'] or 0:.2f}; Rick's ruled p {PENALTY_PRIOR} only with --ruled-1nt)")
         # typical cases (all rows, model p averaged over the matching contracts)
         cases = {
             "1-level part score, 1 down, uncontested": lambda r: r["lv"] == 1 and r["ut"] == 1 and r["at"] == "uncontested",
@@ -429,7 +433,7 @@ def main():
             "game try failed by one (uncontested game, 1 down)": lambda r: r["band"] == "game" and r["at"] == "uncontested" and r["ut"] == 1,
             "5-level save over their 4M": lambda r: r["at"] == "sacrifice" and r["lv"] == 5,
             "runout after a penalty-oriented double": lambda r: r["at"] == "penalty",
-            "runout from a direct double of their 1NT opening (ruled)": lambda r: r["f"]["pen1nt"] == 1,
+            "runout from a direct double of their 1NT opening": lambda r: r["f"]["pen1nt"] == 1,
             "the defenders showed 20+ HCP (balance of power theirs)": lambda r: r["f"]["def_shown"] >= 20,
         }
         print("\n| case | contracts | doubled | model p | band table p |\n|---|---|---|---|---|")
@@ -446,7 +450,7 @@ def main():
         models[name] = m
     with open(a.out, "w") as f:
         json.dump({"about": "doubling_model.py fit: logistic p of a double, by environment; "
-                   "pen1nt: the ruled penalty_prior_p stands for the runout from a direct double of their 1NT opening",
+                   "pen1nt fitted; penalty_prior_p is Rick's ruled value, used only on request (errors_p.py --ruled-1nt)",
                    "clamp": [LO, HI], "penalty_prior_p": PENALTY_PRIOR, "models": models}, f, indent=1)
     print(f"wrote {a.out}", file=sys.stderr)
 
