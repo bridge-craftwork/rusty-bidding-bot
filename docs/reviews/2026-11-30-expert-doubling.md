@@ -272,3 +272,19 @@ What it says:
   deals, `doubling_model.py fit`, `doubling_forms.py`, `doubling_gaps.py`,
   `errors_p.py --p-model`. Intermediate files are in the session scratch, not
   committed.
+
+## Rick's rulings (2026-11-30)
+
+1. **1NT (X) runouts:** keep the fitted value as the default (the experts
+   double 36% overall, 51-62% with an equivalent hand). `--ruled-1nt` keeps
+   the 0.95 for comparison.
+2. **The opponents' default `p` follows the scoring form:** `expert-imp`,
+   `expert-mp`, `expert-bam` at a human table; `brill` at the Brill
+   Challenge; the robot mean for unknown robots.
+3. **Student table:** the opponents are modelled with `natural`; the experts
+   are the target for Rusty's own doubling.
+4. **The sacrifice double:** Rusty's default is tuned toward the experts;
+   Brill play gets its own setting.
+5. **Where `p` lives:** inside the engine's valuation, one setting read by
+   both the yardstick and the bid-past-par judgment; a rule-language term
+   later only if rules need it.
