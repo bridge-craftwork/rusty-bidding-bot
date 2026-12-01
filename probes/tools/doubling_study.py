@@ -30,6 +30,7 @@ import gzip
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -191,6 +192,141 @@ def load_rbbjson(paths, src, dd_pbn):
                             b.get("scoring") or "MP", calls, c, tr, p_ns, p_rank)
             row["rules"] = [x.get("rule") for x in b.get("calls", [])]
             out.append(row)
+    return out
+
+
+BDDB_VUL = {"B": "All", "Z": "None", "N": "NS", "E": "EW"}
+
+
+BAM_RE = re.compile(r"\bBAM\b|board.a.match", re.I)
+
+
+def bddb_forms(release_dir):
+    """{DealUID: IMP | MP | BAM | UNKNOWN} from RawDB's events.csv and
+    deals.csv (ScoringForm per event and match; BAM is labelled IMPs in the
+    data but named BAM or Board-a-Match in the event or match name)."""
+    import csv
+    csv.field_size_limit(10 ** 9)
+    form = {}
+    for row in csv.DictReader(open(os.path.join(release_dir, "events.csv"), encoding="utf-8")):
+        f = {"IMPs": "IMP", "MPs": "MP"}.get(row["ScoringForm"], "UNKNOWN")
+        if BAM_RE.search(row["EventName"] + " " + row["MatchName"]):
+            f = "BAM"
+        form[(row["EventUID"], row["MatchID"])] = f
+    out = {}
+    for row in csv.DictReader(open(os.path.join(release_dir, "deals.csv"), encoding="utf-8")):
+        out[row["DealUID"]] = form.get((row["EventUID"], row["MatchID"]), "UNKNOWN")
+    return out
+
+
+def bddb_calls(auction):
+    calls = []
+    for x in auction.split("-"):
+        c = br.norm_call(x)
+        if c is None:
+            return None
+        calls.append(c)
+    return calls + ["Pass"] * 3
+
+
+def load_bddb(release_dir, src="expert", only_down=True, mp_dd=None, callback=None):
+    """bridge_deals_db (expert games; releases/<tag>/ of the sibling
+    checkout, probes/tools/bridge_deals_db.sh). Team deals: FullDeals.csv
+    (deal, dealer, vulnerability, DD table) and FullBoards.csv (each table's
+    auction and contract). Pairs (MP) deals are not in those (two-table
+    deals only): with `mp_dd` (an `rbb dd` output over them) they come from
+    RawDB's deals.csv and boards.csv. The scoring form of every table (IMP,
+    MP, BAM) goes in `scoring`; UNKNOWN is dropped. Par from the DD table
+    with brill_field.par, as for the other environments (checked against
+    the dataset's ParScoreNS). only_down: keep the tables whose contract
+    goes down at DD (the doubling sample). Internal measurement only: the
+    data has no licence; never commit it."""
+    import csv
+    csv.field_size_limit(10 ** 9)
+    forms = bddb_forms(release_dir) if os.path.exists(os.path.join(release_dir, "events.csv")) else {}
+    deals = {}
+    par_diff = 0
+    for row in csv.DictReader(open(os.path.join(release_dir, "FullDeals.csv"), encoding="utf-8")):
+        try:
+            tr = {s: [int(row[f"DD_{s}_{x}"]) for x in "CDHSN"] for s in SEATS}
+        except (ValueError, KeyError):
+            continue
+        vul = BDDB_VUL.get(row["Vulnerability"])
+        hands = br.deal_hands(row["Hands"])
+        if not vul or not hands:
+            continue
+        p_ns, p_rank = par_of(tr, vul)
+        try:
+            par_diff += p_ns != int(row["ParScoreNS"])
+        except ValueError:
+            pass
+        deals[row["DealUID"]] = (br.deal_north(hands), row["Dealer"], vul, tr, p_ns, p_rank)
+    print(f"bddb: {len(deals)} team deals; par differs from ParScoreNS on {par_diff}", file=sys.stderr)
+    out = []
+    skipped = collections.Counter()
+    kept = collections.Counter()
+
+    def add(uid, table_id, auction, d, form):
+        if form not in ("IMP", "MP", "BAM"):
+            skipped["form " + form] += 1
+            return
+        deal, dealer, vul, tr, p_ns, p_rank = d
+        calls = bddb_calls(auction) if auction else None
+        if calls is None:
+            skipped["auction"] += 1
+            return
+        c = contract_of(calls, dealer)
+        if c is None:
+            skipped["passed out"] += 1
+            return
+        if only_down and tr[c[3]][STRAINS.index(c[1])] >= c[0] + 6:
+            return
+        t = table_row(src, f"bddb|{uid}|{table_id}", deal, dealer, vul, "IMP", calls, c, tr, p_ns, p_rank)
+        t["scoring"] = form
+        if callback:
+            callback(t)
+            kept[form] += 1
+        else:
+            out.append(t)
+
+    for row in csv.DictReader(open(os.path.join(release_dir, "FullBoards.csv"), encoding="utf-8")):
+        d = deals.get(row["DealUID"])
+        if not d:
+            skipped["no deal"] += 1
+            continue
+        if row.get("AuctionCheck") != "Legal":
+            skipped["auction"] += 1
+            continue
+        add(row["DealUID"], row["TableID"], row["Auction"], d, forms.get(row["DealUID"], "IMP"))
+    if mp_dd:
+        dd = {}
+        for line in open(mp_dd):
+            r = json.loads(line)
+            tr = r["tricks"]
+            dd[r["deal"]] = {s: tr[5 * i:5 * i + 5] for i, s in enumerate(SEATS)} if isinstance(tr, list) and len(tr) == 20 else tr
+        mpd = {}
+        for row in csv.DictReader(open(os.path.join(release_dir, "deals.csv"), encoding="utf-8")):
+            if forms.get(row["DealUID"]) != "MP" or row["DealUID"] in deals:
+                continue
+            vul = BDDB_VUL.get(row["Vulnerability"])
+            hands = br.deal_hands(row["Hands"])
+            if not vul or not hands:
+                continue
+            deal = br.deal_north(hands)
+            tr = dd.get(deal)
+            if tr is None:
+                skipped["MP deal without DD"] += 1
+                continue
+            p_ns, p_rank = par_of(tr, vul)
+            mpd[row["DealUID"]] = (deal, row["Dealer"], vul, tr, p_ns, p_rank)
+        n0 = len(out)
+        for row in csv.DictReader(open(os.path.join(release_dir, "boards.csv"), encoding="utf-8")):
+            d = mpd.get(row["DealUID"])
+            if d:
+                add(row["DealUID"], row["TableID"], row["Auction"], d, "MP")
+        print(f"bddb: {len(mpd)} pairs deals, {len(out) - n0} pairs tables kept", file=sys.stderr)
+    print(f"bddb: {len(out)} tables kept; skipped {dict(skipped)}; by form "
+          f"{dict(collections.Counter(t['scoring'] for t in out) + kept)}", file=sys.stderr)
     return out
 
 
@@ -415,9 +551,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("extract")
-    e.add_argument("--source", choices=["brill", "pbn", "rbbjson"], required=True)
+    e.add_argument("--source", choices=["brill", "pbn", "rbbjson", "bddb"], required=True)
     e.add_argument("files", nargs="*")
     e.add_argument("--dd-pbn", help="rbbjson: the PBN with the DD tables")
+    e.add_argument("--mp-dd", help="bddb: `rbb dd` output over the pairs deals (adds the MP tables)")
     e.add_argument("--src", help="name for the tables (pbn/rbbjson)")
     e.add_argument("--out", required=True, help="prefix: OUT.tables.jsonl, OUT.pos.jsonl, OUT.q.jsonl")
     k = sub.add_parser("know")
@@ -432,6 +569,8 @@ def main():
             tables = load_brill()
         elif a.source == "pbn":
             tables = load_pbn(a.files, a.src or "pbn")
+        elif a.source == "bddb":
+            tables = load_bddb(a.files[0], a.src or "expert", mp_dd=a.mp_dd)
         else:
             tables = load_rbbjson(a.files, a.src or "rbb", a.dd_pbn)
         pos, qs = extract(tables)
