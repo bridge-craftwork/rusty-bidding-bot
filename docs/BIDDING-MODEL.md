@@ -819,6 +819,77 @@ they are not forgotten. Highest first; "par" means settle by par tests.
 15. Higher levels, after all of the above: opener's passes after game,
     GIB's Drury continuation after 3M (4.3), slam thresholds, quantitative
     4NT, `serious-3nt.test`.
+16. Done 2026-11-28/30 on `bottom-review` (100k random deals; the verdict
+    is the acting side's errors).
+    - **The competitive round:**
+      - comp-sellout: the overcaller after the advancer's raise, and
+        (2x) P (3x). +738.
+      - nmf-nt: the NMF fix; a natural-NT opener with a range of 3 points
+        or less never asks for keycards (the `nt_opener_limited` term:
+        4NT, Minorwood and Kickback, 2♣-2♦-2NT/3NT included); Stayman and
+        Jacoby follow-ups; opener's 4m choice is not Minorwood; NMF after a
+        minor rebid as the card treatment
+        `new_minor_forcing:after_minor_rebid`. +447.
+      - comp-lebensohl: over their majors two-suiter. +14.
+      - comp-grid: interference over our weak two and our 2♣; the
+        pass-out seat; responder after their X or overcall; vs their
+        strong 2♣; natural 4M/5m over their four-level jump.
+      - Together +1,134 (halves agree), distance from par +1,308.
+      - Later: the takeout double of 1m with both majors (−41, kept);
+        free bids at 9-11 after their X (+28); the Brill card's splinter
+        over their double of our major; no keycard after a 2♣ opening
+        (−79, kept by the common-floors ruling).
+    - **Hedges (Rick, 2026-11-29):** two weighted hedges,
+      `hedge_weight = unfavourable + imps`. The 3M competitive rule
+      fires when the weight is below 2. IMP slice unchanged; MP −227
+      (halves disagree).
+    - **Doubles** (judged on doubling errors):
+      - GIB's floors for the three missing doubles, and a freak
+        two-suiter bids on rather than doubling (Rick): +183.
+      - The four-level doubles are DSI. Partner leaves them in with a
+        likely source of tricks (`dsi_defence(y)`: 3 quick tricks or trump
+        strength) and pulls with unexpected length in partner's suit
+        (Rick, 2026-11-30); Texas DSI; the sacrifice double needs a trump
+        honour and 2 quick tricks ("lack of sure tricks, and lack of good
+        trumps"). −52 doubling, +48 contract.
+      - The expert doubling queue: +2,155 IMPs doubling (halves +932 /
+        +1,223), contract −41 / +104. It includes:
+        - the rescue after (1x) P (1y) X (XX): +1,017;
+        - doubling a fit only in the majors: +252;
+        - four trumps for a one-level double: +110;
+        - the double of their overcall of our preempt: +74;
+        - the slam double on two sure tricks: +186;
+        - their game: +217;
+        - their three-level part score: +186;
+        - the pushed game: +66.
+      - Card field `competitive.penalty_double_style` (`expert`
+        default, `strict`; expert doubles are off on the Brill system).
+    - **Open for Rick:** the extra-trump pull (kept as the default);
+      the 1-2 level sacrifice double (unbuilt, about even); the runout
+      double after 1NT X (kept); the sure-tricks slam double as the
+      default, with Lightner as a card setting later.
+17. Before the rebalance (Rick, 2026-12-02):
+    - (a) the call grid's basic holes: 57 of 235 still open on
+      541067b (41 competitive, 16 uncontested);
+    - (b) item 13;
+    - (c) the Brill card's own conventions and 14(g);
+    - (d) the par tests 5-7;
+    - (e) 14(e) and 14(f);
+    - (f) the early differences in the Rusty vs BEN match, if the BEN
+      checkpoint shows that early calls still cost most.
+
+    Then the rebalance, in this order:
+    1. placement (strain and declarer);
+    2. game thresholds, with a role-aware `tp` (item 9);
+    3. competitive judgment, with the opponents' doubling skill `p` in
+       the valuation (one setting: expert-imp/mp/bam, brill, the robot
+       mean, natural; per opponent later, from the player names the seat
+       service logs);
+    4. slam entry (item 15);
+    5. a doubling re-check.
+
+    Each step is judged on 100k random deals by `errors_diff.py`, with
+    the BEN match as the outside check.
 
 ## Sources
 
