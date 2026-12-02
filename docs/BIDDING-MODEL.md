@@ -891,6 +891,38 @@ they are not forgotten. Highest first; "par" means settle by par tests.
     Each step is judged on 100k random deals by `errors_diff.py`, with
     the BEN match as the outside check.
 
+    **Done 2026-12-02** (pack `bottom-review` 2078ae6, rbb `freak-patterns`
+    756acb2).
+    - **(a)** 37 of the 41 competitive holes (+100) and 13 of the 16
+      uncontested (+249).
+    - **(b)** a heard meaning that contradicts our reading, omits its main
+      promise or moves a range by 2+ replaces it (docs/CONTRACT.md). It
+      changes no calls yet: the rules key on the auction, not on their
+      ranges.
+    - **(c)** the Brill card's conventions: 1M-1NT-2NT 17-18, impossible
+      2♠, named super-accepts, Jacoby splinters, Texas over 3NT, the
+      minor-transfer splinters, the takeout double of their limit raise.
+      +11 on the Brill system over the rest.
+    - **(d)** all three par tests keep the current values.
+    - **(e)** +601.
+    - **(f)** the jump-shift rebids and the cue raise (+2,143), and the
+      1NT-2NT bottom point (+366).
+    - **All but (c) together:** +3,542 on the actor's contract errors
+      (halves +1,918 / +1,624), distance from par +2,760.
+
+    For the higher levels:
+    - responder's slam bidding opposite a named super-accept (−79);
+    - responder's 3NT stops after a jump shift with slam values;
+    - 1♥-4♠ preemptive (−22).
+
+    For Rick:
+    - **style:** light openings, light overcalls, 1NT with a five-card
+      major or a six-card minor;
+    - **BEN's choices:** 1♣-1♦ with a four-card major, Soloway on 21GF-GIB,
+      the three-card limit raise through 1NT;
+    - **Brill:** Brill's 9-HCP responder floor over its 2NT; Brill's 1NT
+      (2♣) 2NT club transfer, which isn't built.
+
 ## Sources
 
 - Rick's rulings, 2026-11-24 and 2026-11-25 (this session's
