@@ -139,14 +139,29 @@ Rick's rulings (2026-11-20) on how a text is read:
   on for every call of that side, the calls before the announced one
   included: Cappelletti named on advancer's 2D relay reads overcaller's
   2C as Cappelletti too.
-- **A rule's reading is narrowed, not replaced.** When one of our rules
-  reads the call, the text's ranges and lengths are intersected with what
-  the rule shows: where every part agrees with it, the parts that narrow
-  it are added (`Step::heard.read` `narrowed`, `shows` the parts; `agrees`
-  when none narrows); where any part contradicts it (an empty
-  intersection), our reading stands and the whole text is ignored
-  (`contradicts`, with a warning). The text's artificial and forcing
-  flags do not override the rule's.
+- **A rule's reading is narrowed where the text describes the same
+  agreement, and replaced where it describes another** (Rick, 2026-11-20;
+  the replacement 2026-12-02, BIDDING-MODEL §8 item 13). When one of our
+  rules reads the call, the text's ranges and lengths are first
+  intersected with what the rule shows: where every part agrees, the parts
+  that narrow it are added (`Step::heard.read` `narrowed`, `shows` the
+  parts; `agrees` when none narrows). The text **replaces** the rule's
+  reading (`replaced`, with a warning naming why) when it:
+  - contradicts it (an empty intersection);
+  - names suit lengths but leaves out a suit the call itself promised
+    four or more cards in (the main promise: Brill's "weak, 6+ hearts" for
+    a jump our rule reads as fit-showing, with four clubs);
+  - or states a floor below the one the call set, or a closed range whose
+    top is above the call's, by two HCP or more or by a card in a suit (their 2NT over our weak
+    two is weaker than ours; "4+ hearts" for a 1H we read as five).
+  Replaced, the caller shows what it showed before the call plus the
+  text; the call's artificial and forcing flags are the text's, and the
+  caller's side state (agreed suit, force, ask) is as before the call.
+  The opponents' own words are the authority on their agreement; a text
+  that only adds detail still narrows. Only when the text cannot stand
+  with what the caller showed before the call is it ignored
+  (`contradicts`, with a warning) and our reading kept. Without a rule
+  reading the call, the text's flags count as well.
 - **Drury is Reverse Drury.** A plain "Drury" switches on
   `bidding_conventions/drury` with `:reverse`; "Original Drury" or
   "Standard Drury" sets `:reverse=false` (the pack's table).
@@ -160,7 +175,7 @@ Rick's rulings (2026-11-20) on how a text is read:
 
 `Step::heard` records each text and what it did (the name and the changes,
 the conditions read, and `read`: `unread` for a call no rule read,
-`narrowed`, `agrees` or `contradicts` for one a rule read). `review_with` and `rules_at_with` take the same
+`narrowed`, `agrees`, `replaced` or `contradicts` for one a rule read). `review_with` and `rules_at_with` take the same
 input. `rbb call` and `explain-auction` take `--meanings '["", "..."]'`
 (aligned with the auction) and `--meaning N=text`; `explain-auction
 --heard-by SEAT` names the listener; `call --batch` reads a `meanings`

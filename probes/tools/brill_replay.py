@@ -110,6 +110,9 @@ class Brill:
         self.hits = 0
         self.errors = 0
         self.log = os.path.join(CACHE, "brill-service", "replay-failures.jsonl")
+        # The explanation of each answer, by (ctx, seat): what Brill would
+        # tell the opponents (seat API `meanings`).
+        self.said = {}
 
     def key(self, q):
         return hashlib.sha1(json.dumps(q, sort_keys=True).encode()).hexdigest()
@@ -121,7 +124,9 @@ class Brill:
         if os.path.exists(path):
             self.hits += 1
             with open(path) as f:
-                return from_brill(json.load(f)["answer"]["bid"])
+                ans = json.load(f)["answer"]
+            self.said[(q["ctx"], seat)] = ans.get("explanation") or ""
+            return from_brill(ans["bid"])
         if self.offline:
             raise LookupError("not cached (offline)")
         url = f"{BASE}/bid?" + urllib.parse.urlencode({**q, "details": "false"})
@@ -137,6 +142,7 @@ class Brill:
                     raw = r.read()
                 ans = json.loads(raw)
                 call = from_brill(ans["bid"])
+                self.said[(q["ctx"], seat)] = ans.get("explanation") or ""
                 tmp = path + ".tmp"
                 with open(tmp, "w") as f:
                     json.dump({"query": q, "answer": ans,
@@ -181,20 +187,44 @@ def rule_id(rule):
 class Engine:
     def __init__(self, args, card, ew_card=None):
         self.rbb, self.card = args.rbb, card
+        self.meanings = args.meanings
         self.ew = ["--ew-card", ew_card] if ew_card else []
-        self.rules = os.path.join(ROOT, "conventions")
+        # The rules: compiled in unless --rules (a pack checkout), at
+        # --rules-at when given.
+        self.rules = (["--rules", args.rules] if args.rules else []) + (
+            ["--rules-at", args.rules_at] if args.rules and args.rules_at else [])
         self.memo = {}
 
-    def call(self, hand, calls, dealer, vul, scoring):
-        k = (hand, tuple(calls), dealer, vul, scoring)
+    def call(self, hand, calls, dealer, vul, scoring, heard=None):
+        """`heard`: the opponents' explanations, aligned with `calls`
+        (passed as `--meanings` unless `--meanings none`)."""
+        said = []
+        if heard and self.meanings != "none":
+            said = [said_text(h, self.meanings) for h in heard]
+            if not any(said):
+                said = []
+        k = (hand, tuple(calls), dealer, vul, scoring, tuple(said))
         if k not in self.memo:
+            extra = ["--meanings", json.dumps(said)] if said else []
             d = br.run_json([self.rbb, "call", br.sorted_hand(hand), "-a", " ".join(calls),
                              "-d", dealer, "-v", br.vul_arg(vul), "-s", scoring, "-c", self.card,
-                             *self.ew, "--rules", self.rules, "--json"])
+                             *self.ew, *self.rules, *extra, "--json"])
             self.memo[k] = {"call": br.call_name(d["call"]), "rule": rule_id(d.get("rule")),
                             "module": (d.get("rule") or {}).get("module") or "(no rule)",
                             "explanation": d.get("explanation") or ""}
         return self.memo[k]
+
+
+def said_text(text, mode):
+    """An explanation as the opponents would hear it: `full` as Brill gives
+    it, `text` its readable part only (before ` :: ` or a PBN note's
+    ` [rule]`)."""
+    text = text or ""
+    if mode == "text":
+        for sep in (" :: ", "::", " ["):
+            if sep in text:
+                text = text.split(sep, 1)[0]
+    return text.strip()
 
 
 # ----------------------------------------------------------------- replay
@@ -207,26 +237,39 @@ def replay(t, scoring, eng, brill):
     """The board replayed: (calls, divergence index or None, first changed
     call info). Raises LookupError when a needed Brill answer is missing."""
     actual = [c for c, _ in t["calls"]]
+    notes = ["" if n in (None, "?") else n for _, n in t["calls"]]
     first = t["first"]
     calls, div, change = [], None, None
+    heard = []
+
+    def hear(i, text):
+        # South hears East and West only.
+        heard.append(text if seat_at(first, i) in ("E", "W") else "")
+
     for i, c in enumerate(actual):
         if seat_at(first, i) == "S":
-            e = eng.call(t["hands"]["S"], calls, first, t["vul"], scoring)
+            e = eng.call(t["hands"]["S"], calls, first, t["vul"], scoring, heard)
             if e["call"] != c:
                 div, change = i, {**e, "was": c, "index": i, "prefix": " ".join(calls)}
                 calls.append(e["call"])
+                hear(i, "")
                 break
         calls.append(c)
+        hear(i, notes[i])
     if div is None:
         return calls, None, None
     while not br.auction_complete(calls):
         if len(calls) > 80:
             raise RuntimeError("auction did not end")
         s = seat_at(first, len(calls))
+        i = len(calls)
         if s == "S":
-            calls.append(eng.call(t["hands"]["S"], calls, first, t["vul"], scoring)["call"])
+            calls.append(eng.call(t["hands"]["S"], calls, first, t["vul"], scoring, heard)["call"])
+            hear(i, "")
         else:
+            ctx = ctx_of(calls)
             calls.append(brill.bid(t["hands"][s], calls, first, s, t["vul"], scoring))
+            hear(i, brill.said.get((ctx, s), ""))
     return calls, div, change
 
 
@@ -553,6 +596,11 @@ def main():
     ap.add_argument("--check", type=int, default=10, help="boards for the determinism check")
     ap.add_argument("--interval", type=float, default=1.0, help="seconds between requests (>= 1)")
     ap.add_argument("--offline", action="store_true", help="Brill cache only, no requests")
+    ap.add_argument("--rules", help="a pack checkout (default: the rules compiled into --rbb)")
+    ap.add_argument("--rules-at", help="with --rules: the pack as at this git ref")
+    ap.add_argument("--meanings", choices=["none", "text", "full"], default="none",
+                    help="pass East-West's explanations to our engine as the seat service does "
+                         "(the PBN notes, Brill's answers): none, the readable part, or as given")
     ap.add_argument("--out-dir", default=os.path.join(CACHE, "brill"))
     ap.add_argument("--rbb", default=br.RBB)
     ap.add_argument("--dd-cache", default=os.path.join(CACHE, "dd.jsonl"))
