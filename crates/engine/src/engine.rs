@@ -114,9 +114,15 @@ pub enum HeardRead {
     Narrowed,
     /// A rule read the call and the text says nothing it does not.
     Agrees,
-    /// A rule read the call and the text contradicts it: the rule's
-    /// reading is kept and the text ignored.
+    /// A rule read the call and the text contradicts it, and what the
+    /// caller showed before too: the rule's reading is kept and the text
+    /// ignored.
     Contradicts,
+    /// A rule read the call but the text describes another agreement (it
+    /// contradicts the rule, leaves out the rule's main promise, or
+    /// reaches below its floor): the caller shows what it showed before
+    /// plus the text, with the text's flags.
+    Replaced,
 }
 
 impl HeardRead {

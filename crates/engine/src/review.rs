@@ -560,6 +560,10 @@ pub fn heard_text(h: &crate::Heard) -> String {
         }
         crate::HeardRead::Agrees => parts.push("agrees with our reading".into()),
         crate::HeardRead::Contradicts => parts.push("contradicts our reading: ignored".into()),
+        crate::HeardRead::Replaced => parts.push(format!(
+            "replaces our reading: shows {}",
+            h.shows.join(", ")
+        )),
         _ if !h.shows.is_empty() => parts.push(format!("shows {}", h.shows.join(", "))),
         _ => {}
     }
