@@ -454,6 +454,37 @@ bid when forced and no rule applies, uncontested only), not by changing
 the engine's fallback. Thorvald's board: Brill daily 2026-11-24 MP
 strongest hand, board 6.
 
+### 3.12 A six-card major is shown before notrump (rebalance step 1, 2026-12-02)
+
+The largest single strain class against BEN (checkpoint ck-bottom541067b,
+10k Pavlicek boards) is "we played notrump, BEN a major": 511 boards,
+-1,120 IMPs, and the first differing call is usually a 2NT or 3NT that
+hides a six-card major (1D-1S-2C-3NT with KQJ962 of spades; 1S-3D-3NT with
+AQT872). On 100k random deals the same calls lead our "wrong strain or
+declarer" class. The principle:
+
+- **Whoever holds six of a major shows it before bidding notrump**, when
+  partner's bidding has not denied a doubleton in it. Six opposite a
+  doubleton is the most common eight-card fit, and the notrump call
+  closes the auction before partner can say "two".
+- **The notrump calls that a six-card major would borrow are read as
+  denying it** (2NT/3NT by responder after opener's new-suit rebid show
+  at most five of responder's major, as GIB's tree reads them: "4-5 S").
+- **The six-card hand's ladder:** weak, rebid the major (2M); invitational,
+  jump in it (3M, 11-12: GIB's tree "invitational jump rebid, 6+");
+  game values, fourth suit forcing and then game in the major opposite
+  any answer that does not show a better place, or 4M directly on a card
+  without fourth suit forcing.
+- **Opener too**: over responder's invitational jump shift (which denies
+  three of opener's major) six of the major and a singleton or void in
+  responder's minor play 4M, not 3NT.
+
+Minors are left out: 3NT with six diamonds is still right (five of a
+minor's eleven tricks are not worth the nine of notrump), and the rules
+say `y<=5 | y is C | y is D` for that reason. The pack's rules are in
+responder-rebids.bid, fourth-suit-forcing.bid and rebids.bid (the
+rebal-placement branch); results in section 8, item 18.
+
 ### 3.7 What "total points" means in the GIB comparison
 
 GIB states HCP and total points: HCP plus length for the long hand,
@@ -922,6 +953,20 @@ they are not forgotten. Highest first; "par" means settle by par tests.
       the three-card limit raise through 1NT;
     - **Brill:** Brill's 9-HCP responder floor over its 2NT; Brill's 1NT
       (2♣) 2NT club transfer, which isn't built.
+
+18. Rebalance step 1, placement (2026-12-02, pack branch `rebal-placement`,
+    07028bb, not merged): the six-card major before notrump (3.12). On
+    100,000 random deals against pack 2078ae6, the acting side's contract
+    errors +439 IMPs (halves +229 / +210), distance from par +483, 480
+    boards changed; `.test` all pass but the five known serious-3nt
+    cases. Analysis of the BEN strain boards by strain pair (ours / BEN):
+    NT/M 511 boards -1,120; m/M 278, -1,167; m/NT 289, -562; NT/m 429,
+    -515. The m/M and m/NT groups start mostly at the opening or at an
+    overcall decision (light openings and overcalls: style, step 3), not
+    at placement. Not done yet, next candidates in this step: 1NT-3NT
+    with 4-3-3-3 and a four-card major (31 of the random set's 1NT-3NT
+    wrong-strain boards; BBA uses Stayman), and "who declares"
+    (right-siding), which needs its own pass over the BEN boards.
 
 ## Sources
 
