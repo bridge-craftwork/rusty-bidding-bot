@@ -687,6 +687,58 @@ The comparison in section 4 pairs GIB's total points with our support
 points in the agreed suit, for the hand that has shown fewer trumps than
 partner, and with our declarer points otherwise (3.3).
 
+### 3.17 Doubles: trump tricks, not frequency (rebalance step 5, 2026-12-03)
+
+Judged on the acting side's doubling errors on 100k random deals
+(halves agreeing), contract errors and distance from par beside it. Base:
+bottom-review e9db7de. Details: pack `penalty-doubles.notes.md`, "Rebalance
+step 5".
+
+**Where the doubling errors were.** Against BBA we were -10,720 IMPs
+worse in doubling. The big cells are frequency, not judgment: their
+uncontested game going down undoubled (6,023 boards against BBA's 3,701,
+from step 2's extra games), their part score while par is ours, and
+their pushed part scores (from step 3's sell-outs). A static double-dummy
+scan of every defender's last pass showed which doubles a rule can see
+and that pay: pushed part scores lose everywhere; five trumps with a top
+honour in their low part score, and four trumps with three of AKQJT (or
+five with two) against their uncontested game, gain.
+
+**Built (pack `rebal-double`, rules d8c7b76):**
+
+| change | boards | doubling (halves) | contract | par |
+|---|---|---|---|---|
+| their two-level part score on 21 known, three trumps with an honour, two quick tricks | 25 | +25 (+22 / +3) | +8 | -44 |
+| a trump stack: five of theirs with a top honour, 8 HCP, partner has bid (alone at two and three level) | 91 | +80 (+8 / +72) | -13 | -282 |
+| their uncontested game on trump tricks (four with three of AKQJT, or five with two) | 446 | +786 (+309 / +477) | 0 | -1,002 |
+| **all three, the stack at the two level only** | 522 | **+889 (+388 / +501)** | +4 | -1,213 |
+
+The parts add (25 + 80 + 786 = 891 with the stack at both levels); the
+stack lost at the three level (-50) and stays at the two. Distance from
+par falls because a penalty double of a contract above par moves the
+score away from par; the doubling column is the yardstick for a double.
+
+**Principles:**
+- **Double on trump tricks, not on the count of contracts that go down.**
+  The undoubled failures that step 2 and step 3 created are mostly not
+  doubleable from the auction; the ones that are, are trump holdings.
+- **An uncontested game is doubled on trump tricks alone:** four trumps
+  with three of the top five, or five with two. Partner's silence does
+  not matter.
+- **A trump stack doubles their two-level part score** when partner has
+  bid: five with a top honour and 8 HCP.
+- **Item 2 is built at the two level** on 21 known (20 known was even).
+
+**The four doubling defaults, re-measured (each removed):** the
+extra-trump pull's shortness clause never fires on random deals (kept);
+the runout double after 1NT X, removing it +23 with halves differing
+(kept); the sure-tricks slam double, removing it -125 with halves
+agreeing (kept); the 1-2 level sacrifice double is the two-level item
+above.
+
+**p:** not needed; none of these doubles turns on how likely the
+opponents are to double.
+
 ## 4. Checking ranges against GIB's bidding tree
 
 **Decided (Rick, 2026-11-25):** use GIB's bidding tree to check our
@@ -1190,6 +1242,13 @@ they are not forgotten. Highest first; "par" means settle by par tests.
     The serious-3nt test failures are resolved by DD (0 failures).
     Open: notrump slam invitations at 31-32, the 2C opener after 2D,
     the BEN check.
+23. Rebalance step 5, the doubling re-check (2026-12-03, pack branch
+    `rebal-double`, d8c7b76 plus tests and notes): +889 IMPs in the
+    acting side's doubling errors on 100k random deals (halves +388 /
+    +501), contract +4, par -1,213 (3.17). The four defaults re-measured
+    and kept. Open: the BEN check; the uncontested-game double in front
+    of declarer (-36 over 8 boards), not restricted because the rule
+    cannot tell declarer from dummy.
 
 ## Sources
 
