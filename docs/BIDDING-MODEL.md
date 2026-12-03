@@ -553,6 +553,93 @@ support points: game was worth +0.8 a board before the accept moved,
 - **A point below GIB's tree is fine.** Game after 1M-2M from 17 where GIB
   has 18: double dummy is enough to depart from GIB here.
 
+### 3.15 Competitive judgment: what the passes and the doubles were hiding (rebalance step 3, 2026-12-02)
+
+Method: a static double-dummy scan of the 100k random-deal base, at each
+decision the alternative scored against the contract as it stood (valid
+only where the auction would have ended there, or where their last bid
+was natural and not forcing: cue bids and artificial calls make the scan
+lie). The BEN match (ck2, s1p1, s2) chose where to look. The verdict is
+always the 100k run: the acting side's contract errors, halves agreeing,
+with doubling errors and distance from par beside it.
+
+**Built (pack `rebal-compete`, final 79194a3), increments in order:**
+
+| change | contract | halves | doubling | par |
+|---|---|---|---|---|
+| a defender's own long suit when they compete (V1) | +423 | +225 / +198 | +578 | +47 |
+| opener's free three-level rebid: seven cards or 17+ (V2) | +919 | +295 / +624 | -643 | +23 |
+| the same, seven cards and their cue bid (V2b) | +154 | +96 / +58 | +83 | -21 |
+| takeout double of a major with three of theirs only from 15 (V4) | +430 | +251 / +179 | -241 | -13 |
+| 1NT over their one-level overcall 8-10, GIB's floor (V5) | +164 | +91 / +73 | -81 | -72 |
+| 4M opposite the weak two over their three-level bid, 18+ (V6) | +54 | +23 / +31 | +7 | +59 |
+| six-card long-suit conditions back to V1's (V1c) | +76 | +54 / +22 | -52 | -3 |
+| **all, against base b4dac89** | **+1,935** | **+933 / +1,002** | **-191** | **+5** |
+
+**Principles:**
+- **A long suit does not sell out.** A defender who has bid his own suit,
+  unraised, bids it again over their competition with seven cards (two
+  or three level), or with six at the two level not vulnerable or short
+  in their suit, and at the three level only not vulnerable, short in
+  their suit, with 13+. Five cards never.
+- **Partner's silence caps opener.** After 1x (*) P (*), a free rebid at
+  the three level over their natural bid needs seven cards or 17+; the
+  reopening seat, their cue bid of our suit and their four-level bid
+  keep the 13+ rebid.
+- **Shape before values for a minimum takeout double of a major:** two
+  or fewer of theirs, or 15+.
+- **Game before the Law:** a game-going hand opposite a weak two bids
+  game, not "competes to play".
+
+**The doubling column.** Most of the doubling losses (V2, V4, V5) are
+boards where we used to play our own contract undoubled and now sell out
+while their contract goes down undoubled: a penalty double we no longer
+convert (V2: -724 of -643 net). That is step 5's work (doubling
+re-check), not a cost of bidding on: their doubles of contracts we no
+longer reach were -60. Where both columns lost (their four-level bid,
+contract -75 and doubling -140) the old rebid stays.
+
+**Tried and not built:** the opening side's seven-card compete (+31,
+halves differ); the two-level overcaller's game over their raise (-9 on
+9 boards); a generic "game: the fit and the values" rule in the Law's
+module (it became the reading of 1H (2S) 4H and broke opener's double).
+The Law's own bids were near even in the static scan (-242 at the
+vulnerable three level on 1,321 boards, +630 at the two level not
+vulnerable): no change.
+
+**Style, measured for Rick (card fields, default unchanged):**
+
+| setting | boards | contract | halves | doubling | par |
+|---|---|---|---|---|---|
+| `general.min_hcp_open=11` | 11,622 | -7,708 | -3,591 / -4,117 | +4,159 | -2,325 |
+| `general.min_hcp_open=10` | 16,439 | -13,953 | -6,506 / -7,447 | +6,390 | -4,890 |
+| `overcalls.one_level_min=7` | 438 | -170 | -40 / -130 | -117 | +31 |
+| `overcalls.one_level_min=6` | 858 | -406 | -125 / -281 | -195 | -64 |
+| `overcalls.two_level_min=11` | 1,625 | -360 | -222 / -138 | +319 | -792 |
+| `overcalls.two_level_min=10` | 3,184 | -949 | -526 / -423 | +701 | -1,304 |
+
+Every lighter setting loses, both halves. The light openings lose most,
+but the follow-ups still read the opening as 12+ (responder's game
+ladder, the common floors), so the field change alone measures the
+mismatch as much as the style; a fair test of light openings needs the
+follow-ups to read the lighter floor, and the very-light card fields
+(`general.third_fourth_light`, `general.very_light.*`) wired. The
+overcall floors cost less but lose too. BEN's opening-pass and
+no-overcall losses (base:66, overcalls:500) are IMP losses at double
+dummy, and the errors yardstick charged BEN more than us at
+overcalls:500 over 1m (B-A +91).
+
+**p, the opponents' doubling chance:** no decision measured here needed
+it as a rule term (Rick 2026-11-30: a term only if rules need it). The
+design, when a sacrifice or bid-on decision does: one engine setting,
+`p` (per-seat, defaulting to the robot mean of BBA and Brill, natural
+at a student table), read by the valuation as the expected cost of a
+contract above par: undoubled down with 1-p, doubled down with p. A
+rule would reach it through one term, `they.double_rate` (0..100), and
+the obvious first reader is the bid-on decision over their game and
+the sacrifice. The opponent table (robot name to p) comes from the
+seat service's logged player names.
+
 ### 3.7 What "total points" means in the GIB comparison
 
 GIB states HCP and total points: HCP plus length for the long hand,
@@ -1053,6 +1140,12 @@ they are not forgotten. Highest first; "par" means settle by par tests.
     point lower (3.14), +791 IMPs in the acting side's contract errors on
     100k random deals. Open: the long hand's shortness (3.14), notrump
     invitations on 23 (diffuse), the BEN check of the branch.
+21. Rebalance step 3, competitive judgment (2026-12-02/03, pack branch
+    `rebal-compete`, 79194a3 plus tests and notes): +1,935 IMPs in the
+    acting side's contract errors on 100k random deals (halves +933 /
+    +1,002), doubling -191, par +5 (3.15). Open: the doubling column's
+    missed penalty doubles after we sell out (step 5); light openings
+    and overcalls (style table in 3.15, Rick's call); the BEN check.
 
 ## Sources
 
