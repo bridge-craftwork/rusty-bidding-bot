@@ -485,6 +485,35 @@ say `y<=5 | y is C | y is D` for that reason. The pack's rules are in
 responder-rebids.bid, fourth-suit-forcing.bid and rebids.bid (the
 rebal-placement branch); results in section 8, item 18.
 
+### 3.13 Who declares is decided by competing, not by right-siding (rebalance step 1, 2026-12-02)
+
+"Declaring side" is the biggest kind of difference against BEN
+(checkpoint ck2, 10k Pavlicek boards: 2,264 boards, -5,209 IMPs). It
+means the other side declares at the other table, so it measures who
+wins the auction, not which partner plays it:
+
+- BEN's side declared at both tables on 1,761 boards (-4,134): we were
+  outbid or did not enter. Rusty's side declared at both on 439 (-926):
+  we bought it too high. 64 were passed out at one table (-149).
+- Where the first difference is early (calls 1-4), it is mostly our
+  pass where BEN bids: opening (149 boards, -427), an overcall or
+  advance (about 270 boards, -500). 628 boards (-1,536) part later,
+  in the competitive rounds.
+
+Right-siding proper, the same strain played by the other partner, is
+small:
+
+- Against BEN, "same contract, other hand" is 435 boards for -29 IMPs;
+  same side and strain at another level with a different declarer
+  taking a different number of tricks is about -60 more.
+- On 100k random deals, letting partner declare our contract (DD
+  tricks from the other hand) would cost 5,203 IMPs net; no uncontested
+  auction gains more than about +50 IMPs (1D-1H-1S-3NT, 189 boards).
+
+So step 1 has no right-siding rule to build; the declaring-side losses
+belong to step 3 (competitive judgment and the style questions on light
+openings and overcalls). See item 19 in section 8.
+
 ### 3.7 What "total points" means in the GIB comparison
 
 GIB states HCP and total points: HCP plus length for the long hand,
@@ -967,6 +996,19 @@ they are not forgotten. Highest first; "par" means settle by par tests.
     with 4-3-3-3 and a four-card major (31 of the random set's 1NT-3NT
     wrong-strain boards; BBA uses Stayman), and "who declares"
     (right-siding), which needs its own pass over the BEN boards.
+
+19. Rebalance step 1, part 2 (2026-12-02, pack branch `rebal-declarer`,
+    9bf5ba4, notes only): who declares and 1NT-3NT with 4-3-3-3.
+    Right-siding is not a leak (3.13): the "declaring side" kind against
+    BEN is competition. 1NT-3NT with 4-3-3-3 and a four-card major
+    through Stayman, on 100k random deals against 07028bb: game values
+    only -34 IMPs in the acting side's contract errors (halves -29 /
+    -5), every strength -189 (halves -196 / +7); 3NT stays (Rick
+    2026-09-21; stayman.notes.md). The BEN check of part 1 (pack
+    07028bb) was +0.006 a board against ck2; NT where BEN played a major
+    went from 510 boards, -1,089, to 478, -979. The rest is diffuse:
+    half the boards part after call 4, and no first-difference group
+    exceeds -23 IMPs. Step 1 ends here; step 2 (game thresholds) next.
 
 ## Sources
 
