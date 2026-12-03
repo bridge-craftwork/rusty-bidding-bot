@@ -514,6 +514,41 @@ So step 1 has no right-siding rule to build; the declaring-side losses
 belong to step 3 (competitive judgment and the style questions on light
 openings and overcalls). See item 19 in section 8.
 
+### 3.14 Game thresholds: one point lower after a major raise (rebalance step 2, 2026-12-02)
+
+At double dummy a major-suit game pays from about 22-23 combined HCP;
+uncontested we bid it 41% of the time at 22 and 62% at 23 (100k random
+deals, pack 07028bb). The leak sat with opener after a raise of his
+major: the 71ad51d ladder, set to GIB's numbers when the count became HCP
+plus length (3.3), was a point too high. Its par test the other way (one
+point higher, 8.17(d)) had lost 319.
+
+**Built (pack `rebal-games`, 6fb5082), the count unchanged (HCP plus
+length for the long hand):**
+- opposite the limit raise, game from 14 (was 15);
+- after 1M-2M and the competitive single raise, game from 17 (was 18),
+  invite or try with 16, pass up to 15;
+- responder after a game try accepts from 9 support points, or 7 with
+  help in the try suit (was 10 and 8).
+
+**Verdict:** 100k random deals, the acting side's contract errors **+791
+IMPs** (halves +571 / +220), distance from par +929, 577 boards. The
+limit-raise accept alone was +435; the 1M-2M game +120 on top, the try
+answers +28, the competitive ladder +236.
+
+**Not changed:** notrump. 3NT on 23 combined HCP makes 22% and we bid it
+42%, but the loss is spread across many auctions (the worst, 1NT-2NT-3NT
+on 23, is 44 boards and -74 IMPs). Responder's limit raise with 12
+support points: game was worth +0.8 a board before the accept moved,
++0.2 to +0.5 after; left alone.
+
+**For Rick:** the long hand's shortness. Counting opener's singleton or
+void opposite the limit raise (tp(M)>=14 in place of HCP plus length
+14) gained a little more in contract errors (+481 against +435) on twice
+the boards, and much more in side IMPs (+943 against +638): the extra
+games are near break-even once a failing game is taken as doubled. Kept
+to HCP plus length, as ruled on 2026-11-25.
+
 ### 3.7 What "total points" means in the GIB comparison
 
 GIB states HCP and total points: HCP plus length for the long hand,
@@ -1009,6 +1044,11 @@ they are not forgotten. Highest first; "par" means settle by par tests.
     went from 510 boards, -1,089, to 478, -979. The rest is diffuse:
     half the boards part after call 4, and no first-difference group
     exceeds -23 IMPs. Step 1 ends here; step 2 (game thresholds) next.
+20. Rebalance step 2, game thresholds (2026-12-02, pack branch
+    `rebal-games`, 6fb5082): opener's ladder after a major raise one
+    point lower (3.14), +791 IMPs in the acting side's contract errors on
+    100k random deals. Open: the long hand's shortness (3.14), notrump
+    invitations on 23 (diffuse), the BEN check of the branch.
 
 ## Sources
 
