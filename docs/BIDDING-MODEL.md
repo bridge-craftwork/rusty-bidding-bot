@@ -640,6 +640,44 @@ the obvious first reader is the bid-on decision over their game and
 the sacrifice. The opponent table (robot name to p) comes from the
 seat service's logged player names.
 
+### 3.16 Slam entry: the routes were missing, not the counts (rebalance step 4, 2026-12-03)
+
+On the 100k random deals (pack 79194a3) the slams BBA bid and we did
+not cost 24,417 IMPs on 2,033 boards, against 6,768 on 600 the other
+way; with 33-34 HCP between us we bid slam 58-65% of the time when we
+ended in notrump (BBA 87-97%). The counts in slam-entry (30/31/32 on
+partner's floor) were not the problem: the auctions that should carry
+the count had no call for it, so the hand fell to a "game, no fit" 3NT
+or a fallback.
+
+- **Four of partner's minor agrees it** in a game force, on the slam
+  count (it passes 3NT): 1D-2H-3C-4C, 1D-2H-3D-4D. +710.
+- **Facing a limited partner, the unlimited hand asks on partner's
+  floor** (no losers test, Rick 2026-11-24): 1D-1S-4S-4NT, 1S-3S-4S-4NT.
+  +637.
+- **Drury's slam try gets answers:** a control bid with the top of the
+  raise, else 4M, which opener passes below 22. +388.
+- **The bba-style minor transfers take slam hands** (a shortness with
+  game values, or 14+), then splinter or try with 4m; opener cues to
+  accept, never asks (Rick 2026-11-28). +75.
+- **2C-2D-3m:** responder shows a five-card major instead of the 3NT
+  fallback. +74 (a 4m support raise lost 314 and was dropped).
+- **6NT / 7NT on 33 / 37 between us** with no fit possible: a narrow
+  catch, +13.
+- **Serious 3NT (Lawrence style):** the five failing tests were wrong by
+  double dummy (opener's 13-14 opposite responder's 16+ 3S makes 6S
+  51-56%), and now expect what the engine bids.
+
+Together (9f0a853 against 79194a3): **+1,897 IMPs** in the acting
+side's contract errors (halves +970 / +927), distance from par +1,820,
+doubling +17, 831 boards; "short of slam" 9,907 boards / 122,721 IMPs
+-> 9,616 / 118,936. `bid test` 3,795 of 3,795.
+
+Still open: notrump slam invitations at 31-32 (the 2/1 responder's
+3NT with 17-19 opposite an unlimited opener; quantitative 4NT is
+keycard there once a suit is bid); the 2C opener's slam after a
+waiting 2D (BBA's positives find them); the BEN check.
+
 ### 3.7 What "total points" means in the GIB comparison
 
 GIB states HCP and total points: HCP plus length for the long hand,
@@ -1146,6 +1184,12 @@ they are not forgotten. Highest first; "par" means settle by par tests.
     +1,002), doubling -191, par +5 (3.15). Open: the doubling column's
     missed penalty doubles after we sell out (step 5); light openings
     and overcalls (style table in 3.15, Rick's call); the BEN check.
+22. Rebalance step 4, slam entry (2026-12-03, pack branch `rebal-slam`,
+    9f0a853 plus notes): +1,897 IMPs in the acting side's contract
+    errors on 100k random deals (halves +970 / +927), par +1,820 (3.16).
+    The serious-3nt test failures are resolved by DD (0 failures).
+    Open: notrump slam invitations at 31-32, the 2C opener after 2D,
+    the BEN check.
 
 ## Sources
 
