@@ -1043,7 +1043,7 @@ they are not forgotten. Highest first; "par" means settle by par tests.
     through Stayman, on 100k random deals against 07028bb: game values
     only -34 IMPs in the acting side's contract errors (halves -29 /
     -5), every strength -189 (halves -196 / +7); 3NT stays (Rick
-    2026-09-21; stayman.notes.md). The BEN check of part 1 (pack
+    2026-09-21, confirmed 2026-12-02; stayman.notes.md). The BEN check of part 1 (pack
     07028bb) was +0.006 a board against ck2; NT where BEN played a major
     went from 510 boards, -1,089, to 478, -979. The rest is diffuse:
     half the boards part after call 4, and no first-difference group
