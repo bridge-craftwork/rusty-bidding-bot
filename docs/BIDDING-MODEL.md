@@ -542,12 +542,16 @@ on 23, is 44 boards and -74 IMPs). Responder's limit raise with 12
 support points: game was worth +0.8 a board before the accept moved,
 +0.2 to +0.5 after; left alone.
 
-**For Rick:** the long hand's shortness. Counting opener's singleton or
-void opposite the limit raise (tp(M)>=14 in place of HCP plus length
-14) gained a little more in contract errors (+481 against +435) on twice
-the boards, and much more in side IMPs (+943 against +638): the extra
-games are near break-even once a failing game is taken as doubled. Kept
-to HCP plus length, as ruled on 2026-11-25.
+**Rick, 2026-12-02:**
+- **The long hand's shortness: not counted for now.** Counting opener's
+  singleton or void opposite the limit raise (tp(M)>=14 in place of HCP
+  plus length 14) gained a little more in contract errors (+481 against
+  +435) on twice the boards. The extra games are near break-even once a
+  failing game is taken as doubled. There are advanced ways to count the
+  long trump hand's shortness, but we forgo them for now and keep HCP
+  plus length (the variant is on local pack branch `games-v1t`).
+- **A point below GIB's tree is fine.** Game after 1M-2M from 17 where GIB
+  has 18: double dummy is enough to depart from GIB here.
 
 ### 3.7 What "total points" means in the GIB comparison
 
