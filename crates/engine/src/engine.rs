@@ -1076,13 +1076,13 @@ impl Engine {
         }
         // Not natural by the rule's other marks (`Position::alerted`): its
         // own alert flag (the regulator's alert would make bidding depend
-        // on the regulator), or a question it asks partner.
+        // on the regulator). A question it asks does not count: a
+        // natural sign-off raise sets `ask=signoff`.
+        // A side suit under the game in the suit agreed (after this call's
+        // `sets`) is a cue bid or a try, whatever the rule says.
         let alerted = best
             .is_some_and(|b| matches!(sys.rules[b.entry].rule.alert, Some(Alert::Alert { .. })))
-            || pos.sides[side(caller)]
-                .ask
-                .as_ref()
-                .is_some_and(|a| a.by == caller);
+            || Position::side_suit_under_trump_game(pos.sides[side(caller)].trump, call);
         pos.alerted.resize(pos.calls.len(), false);
         pos.alerted.push(alerted);
         pos.artificial.resize(pos.calls.len(), false);

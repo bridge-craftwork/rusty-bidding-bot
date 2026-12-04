@@ -91,8 +91,10 @@ pub struct Position {
     pub unread: Vec<bool>,
     /// Beside `calls`: whether the call is not natural by some reading
     /// other than the rule's `artificial` flag: the rule that read it
-    /// alerts it (its own `alert`, not the regulator's) or asks partner a
-    /// question (`sets ask=...`), or the opponents' announcement called it
+    /// alerts it (its own `alert`, not the regulator's), or it is a side
+    /// suit under the game in the suit its side had agreed after the call
+    /// (`side_suit_under_trump_game`), or the opponents' announcement
+    /// called it
     /// artificial (a cue bid, an ask, a keycard answer) where our rule
     /// read it as natural. Missing entries count as no
     /// (`Position::last_artificial`).
@@ -232,7 +234,8 @@ impl Position {
     }
 
     /// `d`'s last call is a bid that is not natural: the rule that read it
-    /// marks it artificial, alerts it or asks with it, or the opponents
+    /// marks it artificial or alerts it, it bid a side suit under the game
+    /// in their agreed trump, or the opponents
     /// announced it as artificial (`alerted`). An answer to partner's
     /// question counts only when one of those holds (a keycard answer is
     /// marked artificial; a Stayman answer or a transfer completion is
@@ -246,6 +249,23 @@ impl Position {
                     && (self.artificial.get(i).copied().unwrap_or(false)
                         || self.alerted.get(i).copied().unwrap_or(false))
             })
+    }
+
+    /// A bid in a side suit below the game in the agreed trump suit (a
+    /// cue bid, a control bid, a game try: 4♦ or 4♥ with clubs agreed, 3♥
+    /// with spades), whatever the rule that read it says: once a suit is
+    /// agreed, a new suit short of its game is not where they mean to
+    /// play. Notrump and bids from the trump game up (4♠ over hearts, a
+    /// choice of games) are left alone.
+    pub fn side_suit_under_trump_game(trump: Option<Strain>, call: &Call) -> bool {
+        let (Some(t), Call::Bid { level, strain }) = (trump, call) else {
+            return false;
+        };
+        if t == Strain::NoTrump || *strain == Strain::NoTrump || *strain == t {
+            return false;
+        }
+        let game = if t.is_major() { 4 } else { 5 };
+        (*level, *strain as u8) < (game, t as u8)
     }
 
     pub fn side_acted(&self, d: Direction) -> bool {
@@ -553,6 +573,20 @@ mod tests {
         // A double over it is West's own last call, not a bid.
         pos.calls.push(Call::Double);
         assert!(!pos.last_artificial(Direction::West));
+    }
+
+    #[test]
+    fn a_side_suit_under_the_trump_game_is_not_natural() {
+        let under =
+            |t, c: &str| Position::side_suit_under_trump_game(t, &Call::from_pbn(c).unwrap());
+        let (c, h) = (Some(Strain::Clubs), Some(Strain::Hearts));
+        assert!(under(c, "4D") && under(c, "4H") && under(c, "4S"));
+        assert!(!under(c, "5D"), "past their game");
+        assert!(!under(c, "4C") && !under(c, "3N") && !under(c, "4N"));
+        assert!(under(h, "3S") && under(h, "4C") && under(h, "4D"));
+        assert!(!under(h, "4S"), "a choice of games");
+        assert!(!under(None, "4D") && !under(Some(Strain::NoTrump), "4D"));
+        assert!(!under(h, "X") && !under(h, "P"));
     }
 
     fn pos(calls: &str) -> Position {

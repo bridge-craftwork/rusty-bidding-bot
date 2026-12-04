@@ -1177,8 +1177,9 @@ impl<'a> Ctx<'a> {
             // `partner.unread`: no rule read their last call.
             "unread" => Val::Bool(Tri::from_bool(self.pos.unread(seat))),
             // `rho.last_artificial`: their last call is a bid that is not
-            // natural: marked artificial, alerted or an ask by the rule
-            // that read it, or announced artificial (Position::last_artificial).
+            // natural: marked artificial or alerted by the rule that read
+            // it, a side suit under their trump game, or announced
+            // artificial (Position::last_artificial).
             "last_artificial" => Val::Bool(Tri::from_bool(self.pos.last_artificial(seat))),
             // `partner.bypassed(x)`: their last bid skipped a bid in x that
             // was available (Position::bypassed). Public, like `last`.
@@ -2279,7 +2280,7 @@ const SEAT_ATTRS: &[Term] = &[
     ),
     t(
         "last_artificial",
-        "that seat's last call is a bid that is not natural: the rule that read it marks it artificial, alerts it or asks a question with it, or the opponents announced it as artificial (a cue bid, an ask, a keycard answer); an answer to partner's question only when so marked (`rho.last_artificial`)",
+        "that seat's last call is a bid that is not natural: the rule that read it marks it artificial or alerts it, it is a side suit under the game in the suit its side agreed (a cue bid, a try: 4D or 4H with clubs agreed), or the opponents announced it as artificial (a cue bid, an ask, a keycard answer); an answer to partner's question or an ask only when so marked (`rho.last_artificial`)",
     ),
     f(
         "denied",
