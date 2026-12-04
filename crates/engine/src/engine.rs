@@ -1074,6 +1074,17 @@ impl Engine {
         {
             pos.sides[side(caller)].systems = Some(pos.calls.len());
         }
+        // Not natural by the rule's other marks (`Position::alerted`): its
+        // own alert flag (the regulator's alert would make bidding depend
+        // on the regulator), or a question it asks partner.
+        let alerted = best
+            .is_some_and(|b| matches!(sys.rules[b.entry].rule.alert, Some(Alert::Alert { .. })))
+            || pos.sides[side(caller)]
+                .ask
+                .as_ref()
+                .is_some_and(|a| a.by == caller);
+        pos.alerted.resize(pos.calls.len(), false);
+        pos.alerted.push(alerted);
         pos.artificial.resize(pos.calls.len(), false);
         pos.artificial.push(step.artificial);
         pos.answers.resize(pos.calls.len(), false);

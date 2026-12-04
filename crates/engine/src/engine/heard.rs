@@ -453,6 +453,10 @@ impl Engine {
                 if let Some(a) = pos.artificial.get_mut(at) {
                     *a = parsed.artificial;
                 }
+                // Our rule's alert and ask went with its reading.
+                if let Some(a) = pos.alerted.get_mut(at) {
+                    *a = parsed.artificial;
+                }
                 heard.artificial = parsed.artificial;
                 if parsed.forcing != Forcing::None {
                     heard.forcing = parsed.forcing;
@@ -470,7 +474,20 @@ impl Engine {
             step.warnings.push(format!(
                 "announced {text:?} contradicts our reading of {call} and what {caller:?} showed before: text ignored"
             ));
-        } else if !narrowed.is_empty() {
+            return;
+        }
+        // The text stands with our reading but calls the call artificial
+        // where our rule reads it as natural (BEN's "Cue bid ...;
+        // Artificial" over our "game in the heart fit"): the reading
+        // stays, and the call is marked not natural
+        // (`Position::last_artificial`).
+        if parsed.artificial && !pos.artificial.get(at).copied().unwrap_or(false) {
+            heard.artificial = true;
+            pos.alerted.resize(at + 1, false);
+            pos.alerted[at] = true;
+            push_heard(pos, at, "artificial");
+        }
+        if !narrowed.is_empty() {
             heard.read = HeardRead::Narrowed;
             push_heard(pos, at, &narrowed.join(", "));
             pos.knowledge[caller.to_index()] = k.clone();

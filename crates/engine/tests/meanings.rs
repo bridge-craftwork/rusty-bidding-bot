@@ -526,6 +526,71 @@ fn an_unread_call_with_a_text_counts_as_read() {
 }
 
 #[test]
+fn last_artificial_follows_our_reading() {
+    // The Brill card (North-South) reads its own calls. Stayman and the
+    // transfer are artificial, the answer and the completion natural, a
+    // keycard answer artificial.
+    let e = engine();
+    let at = |a: &str, d: Direction| {
+        e.interpret(Direction::North, NV, IMP, &calls(a))
+            .position
+            .last_artificial(d)
+    };
+    assert!(at("1NT Pass 2C", Direction::South), "Stayman");
+    assert!(!at("1NT Pass 2C Pass 2H", Direction::North), "its answer");
+    assert!(at("1NT Pass 2D", Direction::South), "a transfer");
+    assert!(
+        !at("1NT Pass 2D Pass 2H", Direction::North),
+        "its completion"
+    );
+    assert!(!at("1NT Pass 2D Pass 2H Pass", Direction::East), "a pass");
+    assert!(!at("1S Pass 4S", Direction::South), "a natural game");
+    assert!(at("1S Pass 3S Pass 4NT", Direction::North), "a keycard ask");
+    assert!(
+        at("1S Pass 3S Pass 4NT Pass 5D", Direction::South),
+        "a keycard answer"
+    );
+}
+
+#[test]
+fn an_artificial_text_marks_a_natural_reading() {
+    // East's 1H, a rule reads it as natural; "5+ hearts" agrees and
+    // leaves it natural, "5+ hearts, artificial" keeps the reading but
+    // marks the call artificial (BEN's "Cue bid ...; Artificial" over a
+    // call our rule reads as natural), and the caches tell it apart.
+    let a = calls("1H");
+    let plain = engine().interpret_with(
+        Direction::East,
+        NV,
+        IMP,
+        &a,
+        &heard_by_south(&["5+ hearts"]),
+    );
+    assert!(!plain.position.last_artificial(Direction::East));
+    let read = engine().interpret_with(
+        Direction::East,
+        NV,
+        IMP,
+        &a,
+        &heard_by_south(&["5+ hearts, artificial"]),
+    );
+    let s = &read.steps[0];
+    assert_eq!(s.rule, plain.steps[0].rule, "the rule still reads it");
+    assert_eq!(read.position.knowledge, plain.position.knowledge);
+    assert!(read.position.last_artificial(Direction::East));
+    assert!(!read
+        .position
+        .named(Direction::East, bridge_types::Strain::NoTrump));
+    assert!(
+        read.position
+            .named(Direction::East, bridge_types::Strain::Hearts),
+        "`named` keeps the rule's reading"
+    );
+    assert!(s.heard.as_ref().unwrap().artificial);
+    assert_ne!(read.position.heard, plain.position.heard);
+}
+
+#[test]
 fn drury_is_reverse_unless_original() {
     // Dealer East: E P, S P, W 1H, N P, E 2C (Drury); North and South hear.
     let a = calls("P P 1H P 2C P 2D");

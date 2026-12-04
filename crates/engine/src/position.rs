@@ -89,6 +89,15 @@ pub struct Position {
     /// Beside `calls`: whether no rule read the call (a call the system
     /// gives no meaning). Missing entries count as read.
     pub unread: Vec<bool>,
+    /// Beside `calls`: whether the call is not natural by some reading
+    /// other than the rule's `artificial` flag: the rule that read it
+    /// alerts it (its own `alert`, not the regulator's) or asks partner a
+    /// question (`sets ask=...`), or the opponents' announcement called it
+    /// artificial (a cue bid, an ask, a keycard answer) where our rule
+    /// read it as natural. Missing entries count as no
+    /// (`Position::last_artificial`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alerted: Vec<bool>,
     /// By `Direction::to_index`.
     pub knowledge: [SeatKnowledge; 4],
     /// By `side`.
@@ -110,6 +119,7 @@ impl Position {
             artificial: Vec::new(),
             answers: Vec::new(),
             unread: Vec::new(),
+            alerted: Vec::new(),
             knowledge: Default::default(),
             sides: Default::default(),
             heard: String::new(),
@@ -219,6 +229,23 @@ impl Position {
             .rev()
             .find(|&i| self.caller(i) == d)
             .is_some_and(|i| self.unread.get(i).copied().unwrap_or(false))
+    }
+
+    /// `d`'s last call is a bid that is not natural: the rule that read it
+    /// marks it artificial, alerts it or asks with it, or the opponents
+    /// announced it as artificial (`alerted`). An answer to partner's
+    /// question counts only when one of those holds (a keycard answer is
+    /// marked artificial; a Stayman answer or a transfer completion is
+    /// natural and may be played). Passes, doubles and redoubles are not.
+    pub fn last_artificial(&self, d: Direction) -> bool {
+        (0..self.calls.len())
+            .rev()
+            .find(|&i| self.caller(i) == d)
+            .is_some_and(|i| {
+                self.calls[i].is_bid()
+                    && (self.artificial.get(i).copied().unwrap_or(false)
+                        || self.alerted.get(i).copied().unwrap_or(false))
+            })
     }
 
     pub fn side_acted(&self, d: Direction) -> bool {
@@ -489,6 +516,43 @@ mod tests {
         assert!(!pos.artificial_contract(Direction::North));
         pos.answers[6] = false;
         assert!(pos.artificial_contract(Direction::North));
+    }
+
+    #[test]
+    fn last_artificial_reads_the_seats_last_bid() {
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::from_pbn("IMP").unwrap(),
+        );
+        let bid = |level, strain| Call::Bid { level, strain };
+        // N 1NT, E P, S 2C (Stayman: artificial), W P, N 2D (an answer,
+        // natural), E P, S 3H (natural by the rule, announced as a cue
+        // bid: `alerted`), W X.
+        for (c, art, alerted) in [
+            (bid(1, Strain::NoTrump), false, false),
+            (Call::Pass, false, false),
+            (bid(2, Strain::Clubs), true, false),
+            (Call::Pass, false, false),
+            (bid(2, Strain::Diamonds), false, false),
+            (Call::Pass, false, false),
+        ] {
+            pos.calls.push(c);
+            pos.artificial.push(art);
+            pos.alerted.push(alerted);
+        }
+        assert!(pos.last_artificial(Direction::South));
+        assert!(!pos.last_artificial(Direction::North), "a natural answer");
+        assert!(!pos.last_artificial(Direction::East), "a pass is not");
+        assert!(!pos.last_artificial(Direction::West), "no call yet");
+        // Missing entries count as natural.
+        pos.calls.push(bid(3, Strain::Hearts));
+        assert!(!pos.last_artificial(Direction::South));
+        pos.alerted.push(true);
+        assert!(pos.last_artificial(Direction::South));
+        // A double over it is West's own last call, not a bid.
+        pos.calls.push(Call::Double);
+        assert!(!pos.last_artificial(Direction::West));
     }
 
     fn pos(calls: &str) -> Position {
