@@ -215,6 +215,24 @@ Estimated path, head to head:
 - clearly beating BEN on its own system is unlikely, and not Rusty's
   purpose.
 
+**Calibration measured (2026-12-05):** BBA, playing the same 21GF-GIB
+card on the same 10,000 boards, scores **−0.466 IMPs a board** against
+BEN (95% −0.550 .. −0.382; halves −0.470 / −0.461; MP 47.5%). Rusty (s8)
+trails BBA by **0.727 a board** on the same deals (−0.844 .. −0.610).
+The gap is mostly:
+- competition: −3,079 IMPs;
+- strain: −2,487;
+- game: −1,600;
+- slam: −936.
+
+So a mature rule-based robot is about −0.5 head to head. Phases A–C aim
+for that, and the target of −0.3 needs something beyond BBA's level.
+
+In the field, BBA trails BEN by 0.28 cross-IMPs a board against 0.47
+head to head (a ratio of about 0.6), while Rusty's ratio is 0.27. The
+head-to-head-to-field factor isn't one number per robot, so forecasts
+should come from Brill replays, not from that factor.
+
 **Calibration runs:**
 - BBA against BEN on the same 10,000 boards (running 2026-12-05);
 - Brill against BEN, with Brill's Docker image (6, item 6).
