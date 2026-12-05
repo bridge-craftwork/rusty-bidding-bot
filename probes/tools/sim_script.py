@@ -9,7 +9,8 @@ seat) and the candidate final contracts, it
    auction (and again with `--meanings`, when given, to see which
    opponents' explanations changed our reading);
 2. writes a dealer3 script: `predeal` our hand; one condition per other
-   seat from its shown ranges (HCP, each suit's length, balanced when
+   seat from what it has shown (`--conditions`, below: its `shown`
+   constraints translated, after its HCP and suit-length ranges, balanced when
    known), ANDed with any `--fragment-cond` for that seat; an `average`
    per candidate of its score undoubled, doubled (`x4Sx`) and doubled
    only when it fails; the IMP difference of each candidate against the
@@ -35,10 +36,28 @@ without one, the declarer is the first seat of the candidate's side that
 named the strain in the auction, else our seat (for an opponents'
 contract name the declarer: `4H:E`).
 
-**Known limitation (not fixed here).** The knowledge view keeps each suit
-as its own range and loses the relations and exclusions between them: a
-1D opener reads 3-8 diamonds with clubs 0-6, which admits longer clubs, a
-five-card major and a balanced 15-17. Where a call's real conditions
+**Conditions** (`--conditions shown|ranges`, default `shown`). The
+knowledge view's ranges keep each suit on its own and lose the relations
+and exclusions between them: a 1D opener reads 3-8 diamonds with clubs
+0-6, which admits longer clubs, a five-card major and a balanced 15-17.
+`shown` adds each seat's `shown` list from `explain-auction --json` (the
+`shows` of its calls and `!(...)` for each alternative it passed over),
+parsed and written as dealer3: suit lengths and their comparisons
+(`D>C`), `hcp`, `length_points`, `points`, `suit_points`, `tens`,
+`controls`, `losers`, `keycards(x)`, `top5(x)`, `quality(x)` (`top3`),
+`tp(x)`, `has(R,x)`, `stop(x)`, `balanced`, `semibalanced`, `shape 5-5-x-x`,
+`longest`/`second_longest`/`shortest` against a number, `x in 2|5`, and
+`|`, `,`, `!`. A term with no dealer3 equivalent (`wasted_hcp`,
+`quick_tricks`, `bare(x)`, `maybe`, `is`, a partner's term) is relaxed by
+its polarity, true where required and false where excluded, so the dealt
+condition is always implied by the real one and that clause falls back to
+the ranges, which stay in as a pre-filter. The JSON's `translation`
+records per seat how many clauses were translated, partly translated or
+fell back, and which terms. A 1D opener on 21GF-GIB deals 3/4/5/6/7
+diamonds 4/34/38/20/4% this way (PBS `oneDiamond` 4/40/32/18/4%; ranges
+39% three-card), no longer clubs and no balanced 15-17.
+
+`ranges` is the old behaviour. Where a call's real conditions still
 matter, add the PBS dealer fragment that defines it (Rick, 2026-12-05):
 
     --fragment Predict-Opening-1-Bid-North --fragment-cond N=oneDiamond
@@ -49,6 +68,12 @@ the seat's knowledge (fragments are written for a fixed seat: pick the
 file for the seat you condition). Every seat's source is recorded in the
 JSON (`sources`): `knowledge`, `meanings` (their announced explanation
 changed our reading of that seat), and `fragment:<name>`.
+
+**Cards.** `-c` is the card for every seat; `--ew-card` gives East-West
+their own (the Brill robots: `--ew-card Brill`). Each side is read by its
+own card. Opponents' `--meanings` (Brill's notes on its calls, say) are
+heard by our seat: partner's are never read, and an opponent's text only
+narrows a call a rule reads or describes one none does (`meanings::parse`).
 """
 
 from __future__ import annotations
@@ -160,6 +185,8 @@ def parse_contract(spec: str, auction: list[str], dealer: str, our: str) -> dict
 def explain(rbb: str, a, meanings: str | None) -> list[dict]:
     cmd = [rbb, "explain-auction", "--json", "-a", a.auction, "-d", a.dealer, "-v", a.vul,
            "-c", a.card, "-s", a.scoring]
+    if getattr(a, "ew_card", None):
+        cmd += ["--ew-card", a.ew_card]
     for s in a.set or []:
         cmd += ["--set", s]
     if a.rules:
@@ -205,6 +232,356 @@ def seat_condition(seat: str, r: dict) -> list[str]:
     return out
 
 
+# ---- the knowledge view's `shown` conditions, as dealer3 expressions ----
+#
+# `explain-auction --json` gives each seat's `shown`: every constraint its
+# calls showed or denied (a call's `shows`, and `!(...)` for each
+# alternative it did not choose), printed in `.bid` syntax by bidspec's
+# Display: `,` is and, `|` is or and binds tighter, `!` not, `( )` group,
+# `x=lo..hi`, `x in 2|5`, `shape 5-5-x-x` (the sorted distribution).
+# Each is parsed here and written as a dealer3 expression. A term dealer3
+# cannot say is relaxed by its polarity (true where it is required, false
+# where it is excluded), so the condition dealt is always implied by the
+# real one: those clauses fall back to the per-suit ranges, which stay in
+# the condition anyway as a cheap pre-filter.
+
+_TOK = re.compile(r"\s*(shape\s+[0-9x-]+|\.\.|<=|>=|!=|[(),|!<>=+\-]|\d+|[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*)")
+_SUIT_LETTER = {"S": "spades", "H": "hearts", "D": "diamonds", "C": "clubs"}
+_CMP = {"=": "==", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
+BAL_SHAPES = "any 4333 + any 4432 + any 5332"
+
+
+def _tokens(s: str) -> list[str]:
+    out, i = [], 0
+    while i < len(s):
+        m = _TOK.match(s, i)
+        if not m or m.end() == i:
+            if s[i:].strip() == "":
+                break
+            raise ValueError(f"cannot read {s[i:]!r}")
+        out.append(m.group(1))
+        i = m.end()
+    return out
+
+
+class _Parser:
+    """bidspec's printed expressions back to a tree of tuples."""
+
+    def __init__(self, s: str):
+        self.t, self.i = _tokens(s), 0
+
+    def peek(self, k: int = 0):
+        return self.t[self.i + k] if self.i + k < len(self.t) else None
+
+    def take(self, want: str | None = None) -> str:
+        tok = self.peek()
+        if tok is None or (want is not None and tok != want):
+            raise ValueError(f"expected {want!r}, found {tok!r}")
+        self.i += 1
+        return tok
+
+    def parse(self):
+        e = self.conj()
+        if self.peek() is not None:
+            raise ValueError(f"trailing {self.t[self.i:]}")
+        return e
+
+    def conj(self):
+        items = [self.disj()]
+        while self.peek() == ",":
+            self.take()
+            items.append(self.disj())
+        return items[0] if len(items) == 1 else ("and", items)
+
+    def disj(self):
+        items = [self.unary()]
+        while self.peek() == "|":
+            self.take()
+            items.append(self.unary())
+        return items[0] if len(items) == 1 else ("or", items)
+
+    def unary(self):
+        tok = self.peek()
+        if tok == "!":
+            self.take()
+            return ("not", self.unary())
+        if tok == "maybe":
+            self.take()
+            return ("maybe", self.unary())
+        if tok == "(":
+            self.take()
+            e = self.conj()
+            self.take(")")
+            return e
+        if tok is not None and tok.startswith("shape"):
+            self.take()
+            return ("shape", tok.split(None, 1)[1])
+        return self.comparison()
+
+    def comparison(self):
+        lhs = self.arith()
+        tok = self.peek()
+        if tok in _CMP:
+            self.take()
+            rhs = self.arith()
+            if tok == "=" and self.peek() == "..":
+                self.take()
+                return ("range", lhs, rhs, self.arith())
+            return ("cmp", tok, lhs, rhs)
+        if tok == "in":
+            self.take()
+            vals = [int(self.take())]
+            while self.peek() == "|" and str(self.peek(1) or "").isdigit():
+                self.take()
+                vals.append(int(self.take()))
+            return ("in", lhs, vals)
+        if tok == "is":
+            self.take()
+            neg = self.peek() == "not" and self.take()
+            return ("opaque", f"is {'not ' if neg else ''}{self.take()}")
+        return ("bool", lhs)
+
+    def arith(self):
+        e = self.atom()
+        while self.peek() in ("+", "-"):
+            op = self.take()
+            e = ("add" if op == "+" else "sub", e, self.atom())
+        return e
+
+    def atom(self):
+        tok = self.take()
+        if tok == "-":
+            return ("neg", self.atom())
+        if tok.isdigit():
+            return ("int", int(tok))
+        args = None
+        if self.peek() == "(":
+            self.take()
+            args = []
+            while self.peek() != ")":
+                args.append(self.take())
+                if self.peek() == ",":
+                    self.take()
+            self.take(")")
+        return ("term", tok, tuple(args) if args is not None else None)
+
+
+class _Fallback(Exception):
+    pass
+
+
+class ShownTranslator:
+    """One seat's `shown` strings as one dealer3 condition."""
+
+    def __init__(self, seat: str):
+        self.w = SEAT_WORD[seat]
+        self.missing: list[str] = []  # terms with no dealer3 equivalent, this clause
+
+    def _len(self, s: str) -> str:
+        return f"{_SUIT_LETTER[s]}({self.w})"
+
+    def _lp(self) -> str:
+        return "(" + " + ".join(f"({self._len(s)} > 4 ? {self._len(s)} - 4 : 0)" for s in SUITS) + ")"
+
+    def _count_ge(self, k: int) -> str:
+        return "(" + " + ".join(f"({self._len(s)} >= {k})" for s in SUITS) + ")"
+
+    def value(self, e) -> str:
+        """An integer term."""
+        kind = e[0]
+        if kind == "int":
+            return str(e[1])
+        if kind == "neg":
+            return f"(0 - {self.value(e[1])})"
+        if kind in ("add", "sub"):
+            return f"({self.value(e[1])} {'+' if kind == 'add' else '-'} {self.value(e[2])})"
+        if kind != "term":
+            raise _Fallback(str(e))
+        name, args = e[1], e[2]
+        w = self.w
+        if name.startswith("me."):
+            name = name[3:]
+        if args is None:
+            if name in _SUIT_LETTER:
+                return self._len(name)
+            simple = {"hcp": f"hcp({w})", "controls": f"controls({w})", "losers": f"losers({w})",
+                      "tens": f"tens({w})", "length_points": self._lp()}
+            if name in simple:
+                return simple[name]
+            if name == "points":  # HCP + 1/2 a ten + a card beyond four, whole part
+                return f"(hcp({w}) + {self._lp()} + tens({w}) / 2)"
+            if name == "suit_points":  # HCP + 1/2 a card beyond four, whole part
+                return f"(hcp({w}) + {self._lp()} / 2)"
+        elif len(args) == 1:
+            x = args[0]
+            if name == "keycards" and x == "N":
+                return f"aces({w})"
+            if x in _SUIT_LETTER:
+                sw = _SUIT_LETTER[x]
+                if name == "keycards":
+                    return f"(aces({w}) + kings({w}, {sw}))"
+                if name == "top5":
+                    return f"top5({w}, {sw})"
+                if name == "quality":  # A, K, Q held
+                    return f"top3({w}, {sw})"
+                if name == "tp":  # HCP + shortness (5/3/1) capped by the trumps held
+                    sh = " + ".join(f"({self._len(s)} == 0 ? 5 : ({self._len(s)} == 1 ? 3 : ({self._len(s)} == 2 ? 1 : 0)))"
+                                    for s in SUITS if s != x)
+                    return f"(hcp({w}) + (({sh}) < {self._len(x)} ? ({sh}) : {self._len(x)}))"
+        raise _Fallback(name + (f"({','.join(args)})" if args else ""))
+
+    def _rank_cmp(self, rank: int, op: str, k: int) -> str:
+        """The rank-th longest suit (1 longest, 2 second, 4 shortest) against k."""
+        ge = lambda n: f"({self._count_ge(n)} >= {rank})"  # noqa: E731
+        if op == ">=":
+            return ge(k)
+        if op == ">":
+            return ge(k + 1)
+        if op == "<=":
+            return f"!{ge(k + 1)}"
+        if op == "<":
+            return f"!{ge(k)}"
+        if op == "=":
+            return f"({ge(k)} && !{ge(k + 1)})"
+        return f"!({ge(k)} && !{ge(k + 1)})"
+
+    def boolean(self, e) -> str:
+        kind = e[0]
+        w = self.w
+        if kind in ("cmp", "range"):
+            lhs = e[2] if kind == "cmp" else e[1]
+            ranks = {"longest": 1, "second_longest": 2, "shortest": 4}
+            if lhs[0] == "term" and lhs[2] is None and lhs[1] in ranks:
+                r = ranks[lhs[1]]
+                if kind == "range" and e[2][0] == "int" and e[3][0] == "int":
+                    return f"({self._rank_cmp(r, '>=', e[2][1])} && {self._rank_cmp(r, '<=', e[3][1])})"
+                if kind == "cmp" and e[3][0] == "int":
+                    return self._rank_cmp(r, e[1], e[3][1])
+                raise _Fallback(lhs[1])
+            if kind == "range":
+                v = self.value(e[1])
+                return f"({v} >= {self.value(e[2])} && {v} <= {self.value(e[3])})"
+            return f"({self.value(e[2])} {_CMP[e[1]]} {self.value(e[3])})"
+        if kind == "in":
+            v = self.value(e[1])
+            return "(" + " || ".join(f"{v} == {x}" for x in e[2]) + ")"
+        if kind == "shape":
+            pats = shape_patterns(e[1])
+            if pats is None:
+                raise _Fallback(f"shape {e[1]}")
+            if not pats:
+                return "0"
+            return f"shape({w}, " + " + ".join(f"any {p}" for p in pats) + ")"
+        if kind == "bool" and e[1][0] == "term":
+            name, args = e[1][1], e[1][2]
+            if name.startswith("me."):
+                name = name[3:]
+            if name == "balanced" and args is None:
+                return f"shape({w}, {BAL_SHAPES})"
+            if name == "semibalanced" and args is None:
+                return "(" + " && ".join(f"{self._len(s)} >= 2 && {self._len(s)} <= 6" for s in SUITS) + ")"
+            if name == "has" and args and len(args) == 2 and args[1] in _SUIT_LETTER and args[0] in "AKQJT":
+                return f"hascard({w}, {args[0]}{args[1]})"
+            if name == "stop" and args and len(args) == 1 and args[0] in _SUIT_LETTER:
+                sw, n = _SUIT_LETTER[args[0]], self._len(args[0])
+                return (f"(aces({w}, {sw}) >= 1 || (kings({w}, {sw}) >= 1 && {n} >= 2) || "
+                        f"(queens({w}, {sw}) >= 1 && {n} >= 3) || (jacks({w}, {sw}) >= 1 && {n} >= 4))")
+            raise _Fallback(name + (f"({','.join(args)})" if args else ""))
+        if kind == "opaque":
+            raise _Fallback(e[1])
+        raise _Fallback(kind)
+
+    def expr(self, e, positive: bool = True) -> str:
+        """`e` in dealer3, an untranslatable atom relaxed by its polarity
+        ("1" where required, "0" where excluded): implied by the real one."""
+        kind = e[0]
+        if kind == "not":
+            inner = self.expr(e[1], not positive)
+            return {"1": "0", "0": "1"}.get(inner, f"!({inner})")
+        if kind == "maybe":
+            self.missing.append("maybe")
+            return "1" if positive else "0"
+        if kind in ("and", "or"):
+            parts = [self.expr(x, positive) for x in e[1]]
+            absorb, unit = ("0", "1") if kind == "and" else ("1", "0")
+            if absorb in parts:
+                return absorb
+            parts = [p for p in parts if p != unit]
+            if not parts:
+                return unit
+            return parts[0] if len(parts) == 1 else "(" + (" && " if kind == "and" else " || ").join(parts) + ")"
+        try:
+            return self.boolean(e)
+        except _Fallback as f:
+            self.missing.append(str(f))
+            return "1" if positive else "0"
+
+    def clause(self, text: str) -> tuple[str, list[str]]:
+        """One `shown` string: its dealer3 expression ("1" when nothing is
+        left) and the terms that fell back."""
+        self.missing = []
+        try:
+            tree = _Parser(text).parse()
+        except ValueError as err:
+            return "1", [f"unparsed: {err}"]
+        return self.expr(tree), list(self.missing)
+
+
+def shape_patterns(pattern: str) -> list[str] | None:
+    """bidspec's `shape 5-5-x-x` / `shape 4333` (the distribution sorted
+    longest first) as the dealer3 `any` patterns it admits."""
+    parts = pattern.split("-") if "-" in pattern else list(pattern)
+    if len(parts) != 4 or any(p != "x" and not p.isdigit() for p in parts):
+        return None
+    out = []
+    for a in range(13, -1, -1):
+        for b in range(min(a, 13 - a), -1, -1):
+            for c in range(min(b, 13 - a - b), -1, -1):
+                d = 13 - a - b - c
+                if d > c or d < 0:
+                    continue
+                dist = (a, b, c, d)
+                if all(p == "x" or int(p) == v for p, v in zip(parts, dist)):
+                    if max(dist) > 9:
+                        return None  # dealer3 patterns are one digit a suit
+                    out.append("".join(map(str, dist)))
+    return out
+
+
+def seat_shown_condition(seat: str, shown: list[str]) -> tuple[list[str], dict]:
+    """The seat's `shown` constraints as dealer3 condition parts, and the
+    record of what was translated and what fell back to the ranges."""
+    tr = ShownTranslator(seat)
+    parts, rec = [], {"clauses": len(shown), "translated": 0, "partial": 0, "fell_back": 0, "terms": {}}
+    for text in shown:
+        expr, missing = tr.clause(text)
+        if expr == "0":
+            # a contradiction would deal nothing: keep the ranges alone
+            missing = missing + ["contradiction"]
+            expr = "1"
+        if expr != "1":
+            parts.append(expr)
+        if not missing:
+            rec["translated"] += 1
+        elif expr == "1":
+            rec["fell_back"] += 1
+        else:
+            rec["partial"] += 1
+        for m in missing:
+            rec["terms"][m] = rec["terms"].get(m, 0) + 1
+    return parts, rec
+
+
+def seat_conditions(seat: str, k: dict, mode: str) -> tuple[list[str], dict | None]:
+    """A seat's condition parts from its knowledge row: the ranges (always,
+    as the pre-filter), then with mode `shown` its translated `shown`."""
+    conds = seat_condition(seat, seat_ranges(k))
+    if mode != "shown":
+        return conds, None
+    parts, rec = seat_shown_condition(seat, k.get("shown") or [])
+    return conds + parts, rec
+
+
 def fragment_text(spec: str) -> tuple[str, str]:
     p = Path(spec)
     if not p.exists():
@@ -238,9 +615,10 @@ def down_doubled(c: dict, our: str, vul_sides: set[str]) -> str:
 
 def build_script(a, hand, cands, conds, fragments, vul_sides) -> str:
     us = SEAT_WORD[a.seat]
+    cards = a.card if not getattr(a, "ew_card", None) else f"NS {a.card}, EW {a.ew_card}"
     lines = [
         "# Generated by probes/tools/sim_script.py (ROADMAP 5.6, TOOLS 4)",
-        f"# auction: {a.auction} (dealer {a.dealer}, vul {a.vul}, card {a.card}); we are {a.seat}",
+        f"# auction: {a.auction} (dealer {a.dealer}, vul {a.vul}, card {cards}); we are {a.seat}",
         f"# candidates: {', '.join(c['name'] + ' by ' + c['declarer'] for c in cands)}",
         "",
     ]
@@ -280,11 +658,16 @@ def main() -> int:
     ap.add_argument("-d", "--dealer", default="N", choices=list(SEATS))
     ap.add_argument("-v", "--vul", default="None", choices=["None", "NS", "EW", "All"])
     ap.add_argument("-s", "--scoring", default="IMP", choices=["IMP", "MP"])
-    ap.add_argument("-c", "--card", default="21GF-DEFAULT")
+    ap.add_argument("-c", "--card", default="21GF-DEFAULT",
+                    help="card for both sides (North-South's when --ew-card is given)")
+    ap.add_argument("--ew-card", help="a different card for East-West (e.g. Brill for the Brill robots)")
     ap.add_argument("--set", action="append", help="card change, path=value (repeatable)")
     ap.add_argument("--rules", help="rules for explain-auction (default: compiled in)")
     ap.add_argument("--contracts", required=True, help="candidates, comma-separated: 4S,3S or 4H:E,4Sx")
     ap.add_argument("--meanings", help="the opponents' announced meanings, a JSON array aligned with the auction")
+    ap.add_argument("--conditions", choices=["shown", "ranges"], default="shown",
+                    help="deal each seat from its shown conditions (translated, with the ranges as a "
+                         "pre-filter; default) or from the per-suit ranges alone")
     ap.add_argument("--fragment", action="append", default=[], help="a dealer fragment file or PBS script name")
     ap.add_argument("--fragment-cond", action="append", default=[], metavar="SEAT=EXPR",
                     help="a condition for a seat, ANDed with its knowledge (uses the fragments' names)")
@@ -309,19 +692,23 @@ def main() -> int:
     vul_sides = {"None": set(), "NS": {"NS"}, "EW": {"EW"}, "All": {"NS", "EW"}}[a.vul]
 
     rows = explain(rbb, a, None)
-    ranges = {SEATS[i]: seat_ranges(k) for i, k in enumerate(rows[-1]["seats"])}
+    know = {SEATS[i]: k for i, k in enumerate(rows[-1]["seats"])}
     sources = {s: ["knowledge"] for s in SEATS if s != a.seat}
     if a.meanings:
         heard = explain(rbb, a, a.meanings)
-        hr = {SEATS[i]: seat_ranges(k) for i, k in enumerate(heard[-1]["seats"])}
+        hk = {SEATS[i]: k for i, k in enumerate(heard[-1]["seats"])}
         for s in SEATS:
             if s != a.seat and side(s) != side(a.seat):
-                if hr[s] != ranges[s]:
+                if seat_ranges(hk[s]) != seat_ranges(know[s]) or hk[s].get("shown") != know[s].get("shown"):
                     sources[s] = ["meanings"]
-                ranges[s] = hr[s]
+                know[s] = hk[s]
     t_explain = time.perf_counter() - t0
 
-    conds = {s: seat_condition(s, ranges[s]) for s in SEATS}
+    conds, translation = {}, {}
+    for s in SEATS:
+        conds[s], rec = seat_conditions(s, know[s], a.conditions)
+        if rec is not None and s != a.seat:
+            translation[s] = rec
     fragments = [fragment_text(f) for f in a.fragment]
     for fc in a.fragment_cond:
         seat, _, expr = fc.partition("=")
@@ -380,10 +767,12 @@ def main() -> int:
 
     result = {
         "position": {"hand": a.hand, "seat": a.seat, "auction": a.auction, "dealer": a.dealer,
-                     "vul": a.vul, "card": a.card, "scoring": a.scoring},
+                     "vul": a.vul, "card": a.card, "ew_card": a.ew_card or a.card, "scoring": a.scoring},
         "candidates": out_c,
         "imp_diffs": diffs,
         "sources": sources,
+        "condition_mode": a.conditions,
+        "translation": translation,
         "conditions": {s: conds[s] for s in SEATS if s != a.seat},
         "samples": {"requested": a.samples, "accepted": n, "generated": stats["generated"],
                     "acceptance": round(n / stats["generated"], 4) if stats["generated"] else None,

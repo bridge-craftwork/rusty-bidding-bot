@@ -261,6 +261,24 @@ Card for what calls mean, rules for which calls exist, primitives (and simulatio
 
 ### 5.5 Phase A: values to the card (a refactor; bidding must not change)
 
+
+**Revised (Rick, 2026-12-05):** existing card fields first, and a private
+tuning layer instead of hundreds of new shared fields.
+1. The literals that duplicate existing fields read those fields: 164
+   bounds on 14 fields, mostly the weak-two ranges in preempts.bid (a
+   plays-my-card bug). A full cross-check is running.
+2. A **tuning layer**: a common file holding every tuning value with
+   today's literal as its default, plus one override file per robot
+   profile (BEN, Brill, GIB, BBA), so adding a robot never changes another
+   robot's file. Rules read the values like params. They are not in the
+   shared card vocabulary, the editor, the `.bbsa` export or the shared
+   naming, but they ship with the pack so the rules load. Style branches
+   that differ only in numbers collapse into the profile files. A value
+   graduates to a shared field only if players need it as an agreement.
+3. The 3+-sites cut decides shared field versus tuning value.
+
+All conversions are identical refactors, as below.
+
 1. **Inventory.** List every literal strength threshold and every
    `style is` branch with module, file:line, the value, the kind, and
    the card field it maps to (existing, or new).
@@ -316,8 +334,13 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
    crates, seeded by position, with a cap on samples and time. A rule
    marks a decision point (a language addition, CONTRACT.md and the
    language version).
-4. **One family end to end.** Start with the game decision after an
-   invitation or a raise, then contested game and sacrifice decisions.
+4. **One family end to end: penalty doubles first (Rick, 2026-12-05).**
+   Experts double 18% of failing contracts above par and the robots far less,
+   though experts face the same risks (running, doubling a make), so there is
+   room for Rusty to double more often, and better than the field. The
+   candidates are final contracts (their contract undoubled or doubled, with
+   their escape modelled), so no rollout is needed. Then the game decision
+   after an invitation or a raise, and contested game and sacrifice decisions.
    Its thresholds and priorities go; one decision point replaces them.
    It's judged by the adoption rule (WORKFLOW 5), with the BEN check (3 minutes) and a fall in the
    family's clause and priority counts.

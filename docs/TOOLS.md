@@ -81,6 +81,13 @@ par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
 | **Bob Salita's Elo site** | Independent rankings: Elo, Bidding (DD cross-IMPs, the same measure as ours), Par, Declarer, Defender, Lead | A second opinion with the same data | Same noise as the field |
 | **Expert humans** | Doubling rates by auction type (bridge_deals_db) | The target for our own doubling | No partnership with Rusty |
 
+**Card source differs by tool (2026-12-05).** `rbb compare` (the 100k
+runs) reads the stock **`.bbsa`** cards. `match.py` and
+`brill_replay.py` read the **JSON** cards. A setting that only the JSON
+card carries, such as `preempts.vul_one_honour` (on in 21GF-GIB.json),
+is off in a compare run unless the run adds `--ns-set`/`--ew-set`. Record
+the card source in every registered result (6.3).
+
 ## 3. What each test costs
 
 Wall time on this Mac (12 cores; cpu-gate runs one heavy job at a time
@@ -233,6 +240,34 @@ in the dailies (15 s a board) and for a person.
    range-based primitive is the fallback when simulation is off, so it's
    still built, just second.
 
+### Scoring a penalty double (Rick, 2026-12-05)
+
+- **A double gives a trick away.** Declarer is warned about the strong
+  hand or the bad break, so experts double normally only when they expect
+  to set the contract by two or more. Double dummy doesn't know this, so
+  the doubled candidate is scored with declarer making one more trick
+  than DD. That one trick is a setting to be fitted: bridge_deals_db has
+  actual results beside DD for doubled and undoubled contracts, so the
+  real tip-off can be measured.
+- **The scoring form changes the decision:**
+  - **IMPs:** the risk is lopsided. A vulnerable 2S doubled and making
+    scores 670 against 110, while setting it one more trick gains only
+    100. So the decision is the expected IMPs of doubled against
+    undoubled, using `imps()`.
+  - **MP:** the double turns the board into roughly top-or-bottom. The
+    decision is the chance it improves the score against the chance it
+    worsens it: `average` of indicator expressions such as
+    `tricks(...) < needed`.
+
+**The tip-off, measured (2026-12-05):** in expert team games, the same
+deal, declarer and contract, doubled at one table and undoubled at the
+other (7,023 pairs), shows no trick given away. Declarer's
+actual-minus-DD tricks differ by −0.013 ± 0.021 overall, and by
++0.056 ± 0.069 for 2-3 level majors (659 pairs). So the default is **no
+adjustment**; the +1 trick is a sensitivity check only. Rick: if a robot
+doesn't use the double in its card play, we don't adjust for it.
+Whether BEN does is being measured (docs/reviews/2026-12-05-ben-play-doubled.md).
+
 ### Rollouts for early calls
 
 They need one thing the late decisions don't: a **rollout**. "1S or
@@ -349,7 +384,9 @@ card. With a 13-15 1NT, for example, 1D promises either a balanced hand
 outside the 1NT range or an unbalanced hand with 5+ diamonds (rarely
 4-4-4-1). Static text can't keep up with that, and the knowledge view's
 per-suit ranges lose it (a 1D reading of 3-8 diamonds allowed 39% three-card
-diamond suits where real 1D openers have 4.5%).
+diamond suits where real 1D openers have 4.5%). The `shown` list of
+`explain-auction --json` keeps them; `sim_script.py --conditions shown`
+(the default) deals from it translated into dealer3, 4% three-card.
 
 **Offline only (Rick, 2026-12-05).** We don't work out inferences live
 for the opponents: our card shows the basic agreements, and they draw
