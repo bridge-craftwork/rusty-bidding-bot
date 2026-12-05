@@ -271,6 +271,35 @@ fn tokens(clause: &str) -> Vec<Tok> {
     out
 }
 
+/// A bid's level and strain at `k` ("2C", "1NT", "2 hearts"): a number
+/// followed by a strain word.
+fn names_call(toks: &[Tok], k: usize) -> bool {
+    matches!(toks.get(k), Some(Tok::Num(1..=7)))
+        && matches!(
+            word(toks.get(k + 1)),
+            Some(
+                "c" | "d"
+                    | "h"
+                    | "s"
+                    | "n"
+                    | "nt"
+                    | "clubs"
+                    | "club"
+                    | "diamonds"
+                    | "diamond"
+                    | "hearts"
+                    | "heart"
+                    | "spades"
+                    | "spade"
+                    | "notrump"
+                    | "!c"
+                    | "!d"
+                    | "!h"
+                    | "!s"
+            )
+        )
+}
+
 fn word<'a>(t: Option<&'a Tok>) -> Option<&'a str> {
     match t {
         Some(Tok::Word(w)) => Some(w.as_str()),
@@ -315,6 +344,10 @@ fn quantity(toks: &[Tok], i: usize) -> Option<(Range, bool, usize)> {
         (_, Some("up"), Some("to")) => Some((2, false, false)),
         (_, Some("less" | "fewer"), Some("than")) => Some((2, false, true)),
         (_, Some("more"), Some("than")) => Some((2, true, true)),
+        // Brill's notes: "under 10 HCP" (at most 9), "over 15".
+        // Not a call: "over 2C", "over 1NT" name the bid, not a bound.
+        (_, Some("under" | "below"), _) if !names_call(toks, i + 1) => Some((1, false, true)),
+        (_, Some("over" | "above"), _) if !names_call(toks, i + 1) => Some((1, true, true)),
         _ => None,
     };
     if let Some((skip, floor, strict)) = prefixed {
@@ -815,6 +848,13 @@ mod tests {
         assert_eq!(conds("max 9 HCP"), c(&["hcp<=9"]));
         assert_eq!(conds("at most 9 HCP"), c(&["hcp<=9"]));
         assert_eq!(conds("less than 10 HCP"), c(&["hcp<=9"]));
+        assert_eq!(conds("fewer than 10 HCP"), c(&["hcp<=9"]));
+        assert_eq!(conds("under 10 HCP"), c(&["hcp<=9"]));
+        assert_eq!(conds("below 10 HCP"), c(&["hcp<=9"]));
+        assert_eq!(conds("over 15 HCP"), c(&["hcp>=16"]));
+        // A call named after "over" is not a bound.
+        assert_eq!(conds("Transfer over 1NT; 5+ !H"), c(&["H>=5"]));
+        assert_eq!(conds("Natural over 2C -- 10-12 HCP"), c(&["hcp=10..12"]));
         assert_eq!(conds("at least 16 high card points"), c(&["hcp>=16"]));
         assert_eq!(conds("≥16 HCP"), c(&["hcp>=16"]));
         assert_eq!(conds("0-14 HCP"), c(&["hcp<=14"]));
