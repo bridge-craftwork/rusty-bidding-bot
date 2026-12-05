@@ -215,6 +215,24 @@ Estimated path, head to head:
 - clearly beating BEN on its own system is unlikely, and not Rusty's
   purpose.
 
+**Calibration measured (2026-12-05):** BBA, playing the same 21GF-GIB
+card on the same 10,000 boards, scores **−0.466 IMPs a board** against
+BEN (95% −0.550 .. −0.382; halves −0.470 / −0.461; MP 47.5%). Rusty (s8)
+trails BBA by **0.727 a board** on the same deals (−0.844 .. −0.610).
+The gap is mostly:
+- competition: −3,079 IMPs;
+- strain: −2,487;
+- game: −1,600;
+- slam: −936.
+
+So a mature rule-based robot is about −0.5 head to head. Phases A–C aim
+for that, and the target of −0.3 needs something beyond BBA's level.
+
+In the field, BBA trails BEN by 0.28 cross-IMPs a board against 0.47
+head to head (a ratio of about 0.6), while Rusty's ratio is 0.27. The
+head-to-head-to-field factor isn't one number per robot, so forecasts
+should come from Brill replays, not from that factor.
+
 **Calibration runs:**
 - BBA against BEN on the same 10,000 boards (running 2026-12-05);
 - Brill against BEN, with Brill's Docker image (6, item 6).
@@ -386,7 +404,7 @@ like BEN?") become card settings, not rule changes.
     major. +54 on 100k, post hoc. Needs a BEN check.
 - **After the foundation:**
   - the opening side against interference;
-  - p in the yardstick (`errors_diff.py --p-model`);
+  - ~~p in the yardstick~~: done 2026-12-05 (`errors_diff.py --p-model`, the verdict p-weighted);
   - the Brill partnership (`brill_probe.py` refreshed);
   - measuring the scoring-dependent rules at MP.
 - **Release:** whether to release the finished bottom work now (+0.14
@@ -398,12 +416,9 @@ like BEN?") become card settings, not rule changes.
 
 1. ~~Standing permissions~~: approved 2026-12-05 (WORKFLOW 9.2).
 2. ~~The adoption rule~~: approved 2026-12-05, with style changes as robot-card settings (WORKFLOW 5).
-3. **Release:** cut a release candidate from `bottom-review` and run the
-   Brill replay forecast before deploying?
-4. **The doubling error:** keep option A, the full gap, and move the
-   verdict to the p-weighted contract side (5.10, after the foundation)?
-5. **Merge `ben-checkpoint`** to main, so the BEN tools, the answer
-   cache and the record are shared.
+3. ~~Release~~: approved 2026-12-05: release now, after a Brill replay check. The vulnerable preempt floor becomes a card setting (default off, on for the Brill, BEN and 21GF-GIB cards); overcalls-1m V4 likewise if its BEN check holds.
+4. ~~The doubling error~~: decided 2026-12-05. It keeps option A, the full gap. The verdict moves to the p-weighted contract side now (robot-mean profile by default, brill for Brill-seat decisions), with the p = 1 figure printed beside it for a few weeks. Done the same day: `errors_diff.py --p-model PROFILE` (`one` for the old figure), also in `self_ab.py` and `conv_ab.py`.
+5. ~~Merge `ben-checkpoint`~~: done 2026-12-05 (e03bd0d: the tools, the answer cache, the record and these docs).
 6. ~~Brill's Docker image~~ (asked for in Rick's reply to Thorvald, 2026-12-05): Thorvald offers it for our own testing
    (`ghcr.io/thorvaldaagaard/brill`, private; his RobotDockerImages.md,
    2026-12-03). It needs your GitHub user name sent to him, and it pairs
