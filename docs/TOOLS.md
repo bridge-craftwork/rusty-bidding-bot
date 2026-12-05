@@ -81,6 +81,13 @@ par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
 | **Bob Salita's Elo site** | Independent rankings: Elo, Bidding (DD cross-IMPs, the same measure as ours), Par, Declarer, Defender, Lead | A second opinion with the same data | Same noise as the field |
 | **Expert humans** | Doubling rates by auction type (bridge_deals_db) | The target for our own doubling | No partnership with Rusty |
 
+**Card source differs by tool (2026-12-05).** `rbb compare` (the 100k
+runs) reads the stock **`.bbsa`** cards. `match.py` and
+`brill_replay.py` read the **JSON** cards. A setting that only the JSON
+card carries, such as `preempts.vul_one_honour` (on in 21GF-GIB.json),
+is off in a compare run unless the run adds `--ns-set`/`--ew-set`. Record
+the card source in every registered result (6.3).
+
 ## 3. What each test costs
 
 Wall time on this Mac (12 cores; cpu-gate runs one heavy job at a time
