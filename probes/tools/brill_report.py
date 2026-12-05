@@ -363,10 +363,15 @@ def parse_contract(text, decl):
 
 
 def deal_hands(deal):
-    """{seat: 'S.H.D.C'} from a PBN deal string."""
+    """{seat: 'S.H.D.C'} from a PBN deal string; None unless all four hands
+    are given in full (Brill's field PBN sometimes writes `-` for the hands
+    other than South's on a board: 2026-11-29 and 2026-12-03, board 8)."""
     first, _, rest = deal.strip().partition(":")
     hands = rest.split()
     if len(hands) != 4 or first.upper() not in SEATS:
+        return None
+    if any(not re.fullmatch(r"(?:[AKQJT2-9]*\.){3}[AKQJT2-9]*", h, re.I)
+           or len(h) != 16 for h in hands):
         return None
     i = SEATS.index(first.upper())
     return {SEATS[(i + k) % 4]: hands[k] for k in range(4)}
@@ -404,6 +409,8 @@ def tables_of(games, us):
         t = g["tags"]
         hands = deal_hands(t.get("Deal", ""))
         if not hands:
+            if t.get("Deal", "").strip():
+                bad.append(f"board {t.get('Board')}: incomplete deal for {t.get('South')}")
             continue
         first = (t.get("Auction") or t.get("Dealer") or "N").upper()[:1]
         calls = parse_auction(g["auction"], g["notes"])
