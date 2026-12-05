@@ -384,7 +384,9 @@ card. With a 13-15 1NT, for example, 1D promises either a balanced hand
 outside the 1NT range or an unbalanced hand with 5+ diamonds (rarely
 4-4-4-1). Static text can't keep up with that, and the knowledge view's
 per-suit ranges lose it (a 1D reading of 3-8 diamonds allowed 39% three-card
-diamond suits where real 1D openers have 4.5%).
+diamond suits where real 1D openers have 4.5%). The `shown` list of
+`explain-auction --json` keeps them; `sim_script.py --conditions shown`
+(the default) deals from it translated into dealer3, 4% three-card.
 
 **Offline only (Rick, 2026-12-05).** We don't work out inferences live
 for the opponents: our card shows the basic agreements, and they draw

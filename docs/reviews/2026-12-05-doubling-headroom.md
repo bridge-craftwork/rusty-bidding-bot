@@ -273,6 +273,62 @@ make the IMP double pay.
   opponents' calls (`--fragment`), or with a check that the dealt hands bid
   the auction (ROADMAP 5.6 Phase B), and rerun this pilot as the yardstick.
 
+### 6a. Re-run with the `shown` conditions (2026-12-05)
+
+**What changed.** `sim_script.py --conditions shown` (now the default)
+deals each seat from its `shown` list in `explain-auction --json`: the
+`shows` of its calls and the `!(...)` of every alternative it passed over,
+parsed and written as dealer3. The per-suit ranges stay in as a
+pre-filter. Of the 16,565 clauses in these 303 positions, 16,562 were
+translated whole. The other 3 use `wasted_hcp` and were dropped, leaving
+the ranges for those clauses.
+
+**Check on 1D openings** (21GF-GIB, 20,000 hands each):
+
+| | 3 | 4 | 5 | 6 | 7+ | longer clubs | 5-card major | bal 15-17 |
+|---|---|---|---|---|---|---|---|---|
+| ranges | 39% | 35% | 19% | 6% | 2% | 23% | 21% | 11% |
+| **shown** | 4% | 34% | 38% | 20% | 4% | 0 | 1% (with 6+ D) | 0 |
+| PBS `oneDiamond` | 4% | 40% | 32% | 18% | 5% | 0 | 1% | 0 |
+
+**Pilot re-run:** the same 303 positions, N=100, plain DD, seed 1.
+`--conditions ranges` reproduces section 6 exactly. With `shown`, 15
+positions dealt fewer than 20 hands and were rerun on the ranges; 3
+stayed thin and were dropped, as before.
+
+| form | threshold | hit (ranges -> shown) | false alarm | net a board |
+|---|---|---|---|---|
+| IMP | > 0 | 58% -> 55% (30/55) | 33% -> **25%** (23/92) | -0.077 -> -0.026 IMP |
+| IMP | > +2 | 45% -> 35% | 18% -> 16% | -0.029 -> -0.026 |
+| MP | > 0 | 52% -> **61%** (37/61) | 33% -> **21%** (19/92) | -0.23% -> **+0.74%** |
+| MP | > 0.4 | 34% -> 41% | 10% -> **2%** (2/92) | +0.45% -> **+0.96%** |
+| MP | > 0.6 | 28% -> 30% | 4% -> 2% | +0.54% -> +0.66% |
+
+The +1 trick check: IMP net -0.090 a board (was -0.108), MP +0.08% (was
++0.03%).
+
+- **Making contracts now go down in 40% of the samples (IMP; was 45%)
+  and 34% at MP (was 41%).** Failing ones go down in 57% and 60%. The gap
+  widened from 16 points to 17 at IMP and from 17 to 26 at MP.
+- **At MP the simulation now pays at any threshold.** At 0.4 it catches
+  two fifths of the failing contracts for 2 false alarms in 92: about a
+  third of the South-last oracle (2.9%).
+- **At IMPs it still does not.** A quarter of the making contracts still
+  look like doubles.
+- **The new limit is our reading of Brill's calls, not the translation.**
+  The real opponents' hands meet every seat's condition in only 115 of
+  303 positions with `shown`, against 185 with the ranges. Examples: a
+  9-count 5-4 in the minors passes in first seat, where 21GF-GIB reads the
+  pass as denying a minor two-suiter; a takeout double with four spades.
+  The samples exclude the real hand there. Brill's card is not 21GF-GIB,
+  so the next step is the opponents' own card, or announced meanings
+  (`--meanings`), before tuning thresholds.
+- **Time per decision:** 1.6 s mean with `shown`, against 1.0 s with the
+  ranges. Each decision includes explain (~0.25 s), 100 DD deals on 4
+  cores, and the reruns. Acceptance is lower: 1D alone accepts 11%,
+  against 34% with the ranges. In all, 492 s wall-clock and 705 s user
+  for the 303 positions.
+
 ## Caveats
 
 - **The DD rescore is static.** A double is assumed to stand: no redouble, no

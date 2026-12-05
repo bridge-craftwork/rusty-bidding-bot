@@ -7,8 +7,8 @@ docs/reviews/2026-12-05-doubling-headroom.md (ROADMAP 5.6, TOOLS 4).
 
 POS.jsonl: doubling_headroom.py --pilot-out (South's hand, the auction up
 to South's call in the pass-out seat, their contract). For each position
-it builds sim_script.py's script (the same knowledge conditions, its
-functions) with its own averages. The main scoring is plain DD (Rick,
+it builds sim_script.py's script (the same conditions, `--conditions
+shown|ranges`, its functions) with its own averages. The main scoring is plain DD (Rick,
 2026-12-05: no adjustment unless the robot's play uses the double;
 bridge_deals_db shows no trick given away); the doubled candidate is also
 scored with declarer making one more trick than DD when it would fail,
@@ -19,8 +19,11 @@ as a sensitivity check (`imp1`, `mp1`):
 - MP decision: the chance doubling scores better minus the chance it
   scores worse (`D > U ? 1 : D < U ? -1 : 0`), at DD and with the trick.
 
-The simulation says double when the measure is positive. Resumable: the
-positions already in --out are skipped.
+The simulation says double when the measure is positive. With `shown`
+conditions a position that deals fewer than 20 is rerun on the ranges
+(`fallback` in its record; `--no-fallback` keeps the thin result).
+`actual_fits` records whether each other seat's real hand meets its
+condition. Resumable: the positions already in --out are skipped.
 """
 import argparse
 import collections
@@ -38,13 +41,17 @@ import sim_script as ss  # noqa: E402
 VULMAP = {"None": "None", "NS": "NS", "EW": "EW", "All": "All", "Both": "All", "-": "None", "Love": "None"}
 
 
-def script_for(pos, card, rbb):
+def script_for(pos, card, rbb, mode="shown"):
     vul = VULMAP.get(pos["vul"], pos["vul"])
     a = SimpleNamespace(auction=pos["auction"], dealer=pos["dealer"], vul=vul, card=card,
                         scoring=pos["scoring"], set=None, rules=None, seat="S")
     rows = ss.explain(rbb, a, None)
-    ranges = {ss.SEATS[i]: ss.seat_ranges(k) for i, k in enumerate(rows[-1]["seats"])}
-    conds = {s: ss.seat_condition(s, ranges[s]) for s in ss.SEATS}
+    conds, trans = {}, {}
+    for i, k in enumerate(rows[-1]["seats"]):
+        s = ss.SEATS[i]
+        conds[s], rec = ss.seat_conditions(s, k, mode)
+        if rec is not None and s != "S":
+            trans[s] = rec
     hand = ss.parse_hand(pos["hand"])
     auction = [ss.norm_call(c) for c in pos["auction"].split()]
     c = ss.parse_contract(pos["contract"], auction, pos["dealer"], "S")
@@ -70,7 +77,28 @@ def script_for(pos, card, rbb):
              f"predeal south {held}",
              "condition " + ("\n    and ".join(parts) if parts else "1"),
              "action", ",\n".join(acts)]
-    return "\n".join(lines) + "\n", rows
+    return "\n".join(lines) + "\n", conds, trans
+
+
+def actual_fits(pos, conds, dealer3):
+    """Does each other seat's real hand (the deal's) meet its condition?"""
+    first, _, hands = pos["deal"].partition(":")
+    order = [ss.SEATS[(ss.SEATS.index(first) + i) % 4] for i in range(4)]
+    pre = []
+    for seat, h in zip(order, hands.split()):
+        hd = ss.parse_hand(h)
+        pre.append(f"{ss.SEAT_WORD[seat]} " + ", ".join(f"{x}{hd[x]}" for x in ss.SUITS if hd[x]))
+    acts = [f'  average "{s}" ' + ("(" + " and ".join(conds[s]) + ")" if conds[s] else "1")
+            for s in ss.SEATS if s != "S"]
+    text = "predeal " + " ".join(pre) + "\ncondition 1\naction\n" + ",\n".join(acts) + "\n"
+    with tempfile.NamedTemporaryFile("w", suffix=".dlr", delete=False) as tf:
+        tf.write(text)
+        path = tf.name
+    r = subprocess.run([dealer3, "-q", "--stats-json", "-s", "1", "-p", "1", path], capture_output=True, text=True)
+    os.unlink(path)
+    if r.returncode:
+        return None
+    return {x["label"]: bool(x["value"]) for x in json.loads(r.stdout)["averages"]}
 
 
 def run(a):
@@ -85,27 +113,39 @@ def run(a):
     threads = os.environ.get("RBB_CPUS", "4")
     for i, p in enumerate(todo):
         t0 = time.perf_counter()
-        try:
-            text, _rows = script_for(p, a.card, rbb)
-        except SystemExit as e:
-            f.write(json.dumps({**p, "error": f"explain: {e}"}) + "\n")
-            continue
-        with tempfile.NamedTemporaryFile("w", suffix=".dlr", delete=False) as tf:
-            tf.write(text)
-            path = tf.name
-        r = subprocess.run([dealer3, "-q", "--stats-json", "-s", "1", "-p", str(a.n), "-g", str(a.generate),
-                            "-R", threads, path], capture_output=True, text=True)
-        os.unlink(path)
-        if r.returncode:
-            f.write(json.dumps({**p, "error": r.stderr[-400:], "script": text}) + "\n")
-            continue
-        st = json.loads(r.stdout)
-        avg = {x["label"]: x["value"] for x in st["averages"]}
-        f.write(json.dumps({**p, "sim": avg, "accepted": st["produced"], "generated": st["generated"],
-                            "ms": round(1000 * (time.perf_counter() - t0))}) + "\n")
+        modes = [a.conditions] + (["ranges"] if a.conditions == "shown" and not a.no_fallback else [])
+        rec = None
+        for mode in modes:
+            try:
+                text, conds, trans = script_for(p, a.card, rbb, mode)
+            except SystemExit as e:
+                rec = {**p, "error": f"explain: {e}"}
+                break
+            with tempfile.NamedTemporaryFile("w", suffix=".dlr", delete=False) as tf:
+                tf.write(text)
+                path = tf.name
+            r = subprocess.run([dealer3, "-q", "--stats-json", "-s", "1", "-p", str(a.n), "-g", str(a.generate),
+                                "-R", threads, path], capture_output=True, text=True)
+            os.unlink(path)
+            if r.returncode:
+                rec = {**p, "error": r.stderr[-400:], "script": text}
+                break
+            st = json.loads(r.stdout)
+            avg = {x["label"]: x["value"] for x in st["averages"]}
+            fits = actual_fits(p, conds, dealer3)
+            if rec is None:
+                rec = {**p, "conditions": mode, "translation": trans, "actual_fits": fits}
+            else:
+                # shown dealt too few: the ranges' result stands, marked
+                rec["fallback"] = {"conditions": mode, "shown_accepted": rec["accepted"]}
+            rec.update({"sim": avg, "accepted": st["produced"], "generated": st["generated"]})
+            if st["produced"] >= 20:
+                break
+        rec["ms"] = round(1000 * (time.perf_counter() - t0))
+        f.write(json.dumps(rec) + "\n")
         f.flush()
         if i % 20 == 0:
-            print(f"  {i}/{len(todo)} {p['label']} {avg.get('imp1')} {round(1000 * (time.perf_counter() - t0))} ms",
+            print(f"  {i}/{len(todo)} {p['label']} {rec.get('sim', {}).get('imp1')} {rec['ms']} ms",
                   file=sys.stderr)
 
 
@@ -113,7 +153,8 @@ def report(path):
     R = [json.loads(x) for x in open(path) if x.strip()]
     ok = [r for r in R if "sim" in r and r["accepted"] >= 20]
     print(f"{len(R)} positions, {len(ok)} simulated with >= 20 deals; errors {sum('error' in r for r in R)}, "
-          f"thin {sum('sim' in r and r['accepted'] < 20 for r in R)}")
+          f"thin {sum('sim' in r and r['accepted'] < 20 for r in R)}; "
+          f"shown dealt < 20 so the ranges stand {sum('fallback' in r for r in R)}")
     for sc in ("IMP", "MP"):
         S = [r for r in ok if r["scoring"] == sc]
         for meas in (("imp", "imp1") if sc == "IMP" else ("mp", "mp1")):
@@ -136,6 +177,19 @@ def report(path):
             if L:
                 m = sum(r["sim"]["down"] for r in L) / len(L)
                 print(f"   {sc} {lab}: mean simulated P(down) {m:.2f}")
+    fits = [r["actual_fits"] for r in R if r.get("actual_fits")]
+    if fits:
+        allfit = sum(all(v.values()) for v in fits)
+        print(f"real hands meet their seats' conditions: {allfit}/{len(fits)} positions "
+              f"(by seat: " + ", ".join(f"{s} {sum(v[s] for v in fits)}" for s in "WNE") + ")")
+    terms = collections.Counter()
+    tot = collections.Counter()
+    for r in R:
+        for rec in (r.get("translation") or {}).values():
+            terms.update(rec["terms"])
+            tot.update({k: rec[k] for k in ("clauses", "translated", "partial", "fell_back")})
+    if tot:
+        print(f"shown clauses: {dict(tot)}; fell back on {dict(terms)}")
     ms = [r["ms"] for r in ok]
     if ms:
         print(f"ms a position: mean {sum(ms) / len(ms):.0f}, total {sum(ms) / 1000:.0f} s")
@@ -149,6 +203,10 @@ def main():
     ap.add_argument("-n", type=int, default=100)
     ap.add_argument("--generate", type=int, default=2_000_000)
     ap.add_argument("--card", default="21GF-GIB")
+    ap.add_argument("--conditions", choices=["shown", "ranges"], default="shown",
+                    help="sim_script's conditions: shown (translated, ranges as pre-filter) or ranges")
+    ap.add_argument("--no-fallback", action="store_true",
+                    help="with shown: do not rerun with the ranges when shown deals fewer than 20")
     a = ap.parse_args()
     if a.report:
         report(a.report)
