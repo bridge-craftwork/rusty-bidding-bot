@@ -37,7 +37,8 @@ yardstick (Rick, 2026-10-01):
 - **Only the acting side** (Rick, 2026-10-31): a change is judged on the
   errors of the side that made the first differing call
   (`errors_diff.py`, VERDICT line). The other side's failure to double
-  says nothing about the call.
+  says nothing about the call. Its contract errors are weighted by the
+  doubling chance p (2.2), not taken as doubled.
 
 ### 2.2 The doubling chance, p
 
@@ -56,10 +57,16 @@ par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
   2026-11-28 and 11-30).
 - **The doubling error keeps the full gap** for now (option A; how to
   charge it is still open, ROADMAP 6).
-- **Where p is used today:** `errors_p.py` rescores any compare JSON
-  with it. The verdict tools (`errors_diff.py`, `self_ab.py`, the
-  rebalance) still use p = 1, "taken as doubled". **p is not in the
-  engine yet.** The design is one setting read by the valuation, plus a
+- **Where p is used today:** the verdict is p-weighted (Rick,
+  2026-12-05). `errors_diff.py`'s VERDICT line is the acting side's
+  contract errors with p from the `default` profile (`--p-model
+  PROFILE` for another), using `errors_p.py`'s code; `self_ab.py` and
+  `conv_ab.py` take the same `--p-model`. The old p = 1 figure, "taken
+  as doubled", is printed beside it for comparison, and `--p-model one`
+  makes it the verdict again, exactly as before (for notes written
+  before 2026-12-05; the ovc1m pair's +54 is +48 with p). `--judge
+  doubling` is unchanged. `errors_p.py` still rescores any compare JSON
+  with either yardstick. **p is not in the engine yet.** The design is one setting read by the valuation, plus a
   rule term `they.double_rate` (BIDDING-MODEL 3.15). It was not needed
   by any rebalance decision.
 

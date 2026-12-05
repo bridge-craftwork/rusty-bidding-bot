@@ -289,14 +289,21 @@ local checkouts").
   par; judge a **doubling** change on its **doubling** errors. Report
   the other half beside it.
   **Only the side bidding the change** (Rick, 2026-10-31): the verdict
-  is the errors of the side that made the first differing call, its
-  result taken as doubled where it went down undoubled above par. Our
+  is the errors of the side that made the first differing call. Our
   defending engine's failure to double (the other side's doubling
   errors) says nothing about the call: for the Unusual 2NT, judge the
-  2NT bidder's contract errors only. `probes/tools/errors_diff.py BASE
-  VARIANT [--judge doubling]` prints that as its VERDICT line, the rest
-  as context; `self_ab.py` and `conv_ab.py` score the same way
-  (`judge = "doubling"` in their TOML for a doubling convention).
+  2NT bidder's contract errors only. **The contract errors are
+  p-weighted** (Rick, 2026-12-05): a contract that went down undoubled
+  above par is charged p × doubled + (1 − p) × undoubled, p from the
+  fitted doubling model (docs/TOOLS.md 2.2), profile `default` (the mean
+  of BBA and Brill) unless `--p-model brill|bba|natural|expert-imp|...`;
+  the doubling errors keep the full gap. `probes/tools/errors_diff.py
+  BASE VARIANT [--judge doubling] [--p-model P]` prints that as its
+  VERDICT line, the old p = 1 figure ("taken as doubled") beside it,
+  the rest as context; `--p-model one` gives the old verdict exactly
+  (for notes written before 2026-12-05). `self_ab.py` and `conv_ab.py`
+  score the same way and take the same `--p-model` (`judge =
+  "doubling"` in their TOML for a doubling convention).
   `probes/tools/sideimps.py BASE.json VARIANT.json` (IMPs to the side
   that made the first differing call) predates it and is flattered by
   weak runouts; use it only as a third opinion.
