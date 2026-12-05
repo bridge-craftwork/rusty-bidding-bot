@@ -450,25 +450,27 @@ fn a_text_that_contradicts_what_was_shown_before_is_ignored() {
 #[test]
 fn a_text_that_leaves_out_the_main_promise_replaces_it() {
     // North opens 1C (the Brill card), East doubles, South jumps to 2H,
-    // heard by West. Our rule for the jump after a double promises clubs;
-    // Brill's text says a weak two in hearts, which stands with four clubs
-    // but never names them: their agreement is the weak jump, so the clubs
-    // go (item 13).
+    // heard by West. Our rule reads the jump as a weak jump shift in
+    // hearts; the text describes a club raise that never names hearts:
+    // their agreement is another one, so the hearts go (item 13).
     let a = calls("1C X 2H");
     let plain = engine().interpret(Direction::North, NV, IMP, &a);
     let k0 = &plain.steps[2].knowledge;
     assert!(plain.steps[2].rule.is_some());
-    assert!(k0.len[0].lo >= 4, "the fit jump promises clubs: {k0:?}");
+    assert!(
+        k0.len[2].lo >= 6,
+        "the weak jump shift promises hearts: {k0:?}"
+    );
     let m = Meanings::heard_by(
         Direction::West,
-        texts(&["", "", "Weak, 6+ hearts, 5-10 HCP"]),
+        texts(&["", "", "Raise: 4+ clubs, 5-10 HCP"]),
     );
     let read = engine().interpret_with(Direction::North, NV, IMP, &a, &m);
     let s = &read.steps[2];
     let h = s.heard.as_ref().unwrap();
     assert_eq!(h.read, HeardRead::Replaced, "{:?}", s.warnings);
-    assert_eq!(s.knowledge.len[0].lo, 0, "no clubs promised");
-    assert_eq!(s.knowledge.len[2].lo, 6);
+    assert_eq!(s.knowledge.len[2].lo, 0, "no hearts promised");
+    assert_eq!(s.knowledge.len[0].lo, 4);
     assert_eq!((s.knowledge.hcp.lo, s.knowledge.hcp.hi), (5, 10));
     assert!(!s.artificial);
 }
