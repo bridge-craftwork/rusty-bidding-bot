@@ -382,6 +382,18 @@ async function times() {
   window.brillTimes = t
 }
 
+// A warning when the data is more than two days behind today: the nightly
+// job (~/bin/brill-daily) adds each day's events the same evening, so an
+// older `through` means the job has been failing.
+function stale(through) {
+  const el = $('stale')
+  if (!through) return
+  const days = Math.floor((Date.now() - Date.parse(through + 'T00:00:00')) / 86400000)
+  if (days <= 2) return
+  el.textContent = `The data stops at ${through}, ${days} days ago: the nightly update has not run since then.`
+  el.hidden = false
+}
+
 async function main() {
   field()
   times()
@@ -393,6 +405,7 @@ async function main() {
     $('summary').textContent = 'Could not load brill/brill-dd.json: ' + e.message
     return
   }
+  stale(data.through)
   const ps = periods(data)
   const dates = data.rows.map((r) => r.date).sort()
   const range = [dates[0], data.through]
