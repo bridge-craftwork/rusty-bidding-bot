@@ -1176,6 +1176,11 @@ impl<'a> Ctx<'a> {
             "jumped" => Val::Bool(Tri::from_bool(self.pos.jumped(seat))),
             // `partner.unread`: no rule read their last call.
             "unread" => Val::Bool(Tri::from_bool(self.pos.unread(seat))),
+            // `rho.last_artificial`: their last call is a bid that is not
+            // natural: marked artificial or alerted by the rule that read
+            // it, a side suit under their trump game, or announced
+            // artificial (Position::last_artificial).
+            "last_artificial" => Val::Bool(Tri::from_bool(self.pos.last_artificial(seat))),
             // `partner.bypassed(x)`: their last bid skipped a bid in x that
             // was available (Position::bypassed). Public, like `last`.
             // The control-bid dialogue: `denied(x)`, a suit this seat skipped;
@@ -2273,6 +2278,10 @@ const SEAT_ATTRS: &[Term] = &[
         "unread",
         "no rule read that seat's last call: our system gives it no meaning",
     ),
+    t(
+        "last_artificial",
+        "that seat's last call is a bid that is not natural: the rule that read it marks it artificial or alerts it, it is a side suit under the game in the suit its side agreed (a cue bid, a try: 4D or 4H with clubs agreed), or the opponents announced it as artificial (a cue bid, an ask, a keycard answer); an answer to partner's question or an ask only when so marked (`rho.last_artificial`)",
+    ),
     f(
         "denied",
         "(x)",
@@ -3240,6 +3249,38 @@ mod term_tests {
         assert_eq!(holds(&north, "!bare(C), bare_suits = 1"), Ok(Tri::True));
     }
 
+    /// `rho.last_artificial`: their last bid, not natural by the rule
+    /// that read it or by their announcement (`Position::last_artificial`).
+    #[test]
+    fn last_artificial_is_a_seat_attribute() {
+        let bid = |s: &str| Call::from_pbn(s).unwrap();
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::from_pbn("IMP").unwrap(),
+        );
+        for c in ["1N", "P", "2C", "P", "2D"] {
+            pos.calls.push(bid(c));
+        }
+        pos.artificial = vec![false, false, true, false, false];
+        let params = Params::default();
+        let ctx = |actor| Ctx {
+            pos: &pos,
+            actor,
+            hand: None,
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let holds = |c: &Ctx, e: &str| c.cond(&when_of(e), &mut Bindings::default());
+        // East: RHO North answered naturally, LHO South asked.
+        let east = ctx(Direction::East);
+        assert_eq!(holds(&east, "lho.last_artificial"), Ok(Tri::True));
+        assert_eq!(holds(&east, "rho.last_artificial"), Ok(Tri::False));
+        assert_eq!(holds(&east, "partner.last_artificial"), Ok(Tri::False));
+        assert!(errors("rho.last_artificial, !lho.last_artificial").is_empty());
+    }
+
     /// `wasted_hcp` and `working_hcp`: honours opposite partner's shown
     /// shortness (Rick, 2026-11-07).
     #[test]
@@ -3506,7 +3547,12 @@ mod knowledge_soundness {
         };
         let exprs: Vec<Expr> = SHOWS.iter().map(|s| when_of(s)).collect();
         let mut seed = 0x9e37_79b9_7f4a_7c15u64;
-        let hands: Vec<Facts> = (0..3000).map(|_| hand(&mut seed)).collect();
+        // Freak patterns are read as absent until shown (docs/BIDDING-MODEL.md
+        // 3.5), so narrowing may exclude them.
+        let hands: Vec<Facts> = (0..3000)
+            .map(|_| hand(&mut seed))
+            .filter(|f| !crate::knowledge::is_freak(&f.dist))
+            .collect();
         for v in [Valuation::default(), bba] {
             let fits: Vec<Vec<bool>> = exprs
                 .iter()

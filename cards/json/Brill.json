@@ -112,7 +112,7 @@
       "play": false
     },
     "impossible_2s": {
-      "play": false
+      "play": true
     },
     "jacoby_2nt": {
       "play": true
@@ -238,7 +238,8 @@
   "preempts": {
     "namyats": {
       "play": false
-    }
+    },
+    "vul_one_honour": true
   },
   "slam": {
     "blackwood": {
@@ -353,5 +354,8 @@
       "range_min": 11,
       "range_max": 15
     }
+  },
+  "vs_to_double": {
+    "jump_shift": "weak"
   }
 }

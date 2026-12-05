@@ -325,20 +325,21 @@ fn announcements_by_audience() {
         ),
         (
             "2C",
-            "Strong 2C; 17+ HCP, artificial, game forcing",
-            "Strong 2C; 17+ HCP, artificial, game forcing",
+            "Strong 2C; 19+ HCP, artificial, game forcing",
+            "Strong 2C; 19+ HCP, artificial, game forcing",
         ),
         (
             "1S Pass 4D",
-            "Splinter: 4+ spades, game values, at most one diamonds; 11-15 HCP, 15-23 support \
+            "Splinter: 4+ spades, game values, at most one diamonds; 10-12 HCP, 13-19 support \
              points, unbalanced, 0-1 diamonds, artificial, game forcing",
-            "Splinter: 4+ spades, game values, 0-1 diamonds; 11-15 HCP, 15-23 support points, \
+            "Splinter: 4+ spades, game values, 0-1 diamonds; 10-12 HCP, 13-19 support points, \
              unbalanced, artificial, game forcing",
         ),
         (
             "2H",
-            "Weak two: six hearts, 4-10; 4-10 HCP, unbalanced, 6 hearts",
-            "Weak two: 6 hearts, 4-10; 4-10 HCP, unbalanced",
+            "Weak two: six hearts, 4-10; 4-10 HCP, unbalanced, 1-4 spades, 6 hearts, 1-4 diamonds, \
+             1-4 clubs",
+            "Weak two: 6 hearts, 4-10; 4-10 HCP, unbalanced, 1-4 spades, 1-4 diamonds, 1-4 clubs",
         ),
     ];
     let read = |e: &Engine, a: &str| {

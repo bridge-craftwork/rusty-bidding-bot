@@ -20,7 +20,7 @@ a board is table 1's North-South score minus table 2's.
 - `rusty`: `rbb call --batch` (this checkout's release binary, else the
   main checkout's, unless `--rbb`; a build from before 2026-11-28 holds its
   answers until stdin closes and hangs here), `card=` a stock card name
-  (cards/bbsa/), `ben:NAME` (BEN's EPBot card: cards/bbsa/BEN-NAME.bbsa,
+  (cards/json/, else cards/bbsa/), `ben:NAME` (BEN's EPBot card: cards/bbsa/BEN-NAME.bbsa,
   else BEN's tree) or a path (default 21GF-GIB), `rules=` a rules path.
   Rusty reads both sides by that card, unless `their=CARD` names the
   opponents'. `meanings` passes the opponents' explanations as announced
@@ -312,19 +312,23 @@ class Robot:
 
 
 def card_path(card, args=None):
-    """A stock card name (cards/bbsa/, this checkout's first), `ben:NAME`
-    (the EPBot card BEN's config consults: the committed copy
-    cards/bbsa/BEN-NAME.bbsa, else BEN's tree, BBA/CC/NAME.bbsa), or a path."""
-    stock = [os.path.join(d, "cards", "bbsa") for d in dict.fromkeys((ROOT, MAIN))]
+    """A stock card name (cards/json/ then cards/bbsa/, this checkout's
+    first: a stock card that also comes as card JSON plays the JSON, as
+    `rbb -c NAME` does), `ben:NAME` (the EPBot card BEN's config consults:
+    the committed copy cards/json/BEN-NAME.json or cards/bbsa/BEN-NAME.bbsa,
+    else BEN's tree, BBA/CC/NAME.bbsa), or a path."""
+    roots = list(dict.fromkeys((ROOT, MAIN)))
+    stock = [(os.path.join(d, "cards", "json"), ".json") for d in roots] \
+        + [(os.path.join(d, "cards", "bbsa"), ".bbsa") for d in roots]
     if card.startswith("ben:"):
-        for d in stock:
-            p = os.path.join(d, "BEN-" + card[4:] + ".bbsa")
+        for d, ext in stock:
+            p = os.path.join(d, "BEN-" + card[4:] + ext)
             if os.path.exists(p):
                 return p
         ben = args.ben if args else os.path.join(MAIN, ".rbb-cache", "ben", "ben-0.9.0.5")
         return os.path.join(os.path.abspath(ben), "BBA", "CC", card[4:] + ".bbsa")
-    for d in stock:
-        p = os.path.join(d, card + ".bbsa")
+    for d, ext in stock:
+        p = os.path.join(d, card + ext)
         if os.path.exists(p):
             return p
     return os.path.abspath(card)

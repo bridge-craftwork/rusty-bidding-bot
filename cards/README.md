@@ -190,6 +190,26 @@ BEN plays, not a full one.
   the committed file first, then BEN's own tree). Measurements are in
   `docs/reviews/2026-11-28-rusty-vs-ben.md`.
 
+## Our settings on BBA's and BEN's cards: 21GF-GIB.json, BEN-GIB-BBO.json
+
+`json/21GF-GIB.json` and `json/BEN-GIB-BBO.json` are their `.bbsa`
+(`rbb card import-bbsa bbsa/X.bbsa --rules ../bridge-common-conventions`)
+plus settings no `.bbsa` key carries, so `rbb -c 21GF-GIB` (and the
+`.test` runner, the WASM build, `match.py`, `brill_replay.py`) plays them.
+The `.bbsa` stays BBA's card, byte for byte. When the `.bbsa` changes
+(a corpus refresh), import it again and set these again:
+
+- `preempts.vul_one_honour = true`: vulnerable, a weak two or a
+  three-level major preempt on one of A K Q with 6+ HCP (Rick,
+  2026-12-05, decisions group 3b; the pack's
+  `rules/base/preempts.notes.md`). Also on in `json/Brill.json`. Off by
+  default, so 21GF-DEFAULT and the textbook cards keep the good suit.
+
+`rbb compare` reads Practice-Bidding-Scenarios' own `bbsa/` (BBA's
+cards), not these: there 21GF-GIB plays the field off unless the run sets
+it (`--ew-set preempts.vul_one_honour=true` for the random deals'
+East-West).
+
 ## Known gaps (fields or mappings missing)
 
 For a convention-card pull request:

@@ -4,6 +4,7 @@
 //! for a call no rule reads, what the text says becomes what it shows.
 
 use super::*;
+use crate::knowledge::Range;
 use crate::meanings::{self, Meanings};
 use crate::HeardRead;
 
@@ -77,6 +78,70 @@ fn condition(text: &str) -> Option<Expr> {
         .first()?
         .shows
         .clone()
+}
+
+/// The least length a rule's promise counts as its main one: a text
+/// that names lengths but leaves out a suit the call promised four or more
+/// cards in describes another agreement.
+const MAIN_LENGTH: i32 = 4;
+
+/// How far an announced HCP floor or top must reach past the rule's to
+/// count as another agreement: a point either way is the same agreement
+/// counted differently (Rick, 2026-11-28: one-point differences wait for
+/// double dummy), and narrowing reads it.
+const HCP_MARGIN: i32 = 2;
+
+/// Whether a text that stands with the rule's reading still describes
+/// another agreement, and why: it names lengths but leaves out a suit the
+/// call promised at least `MAIN_LENGTH` cards in (the fit-showing jump's
+/// four clubs under Brill's "weak, 6+ hearts"), or it states a floor below
+/// the one the call set, or a closed range whose top is above the call's,
+/// by two HCP or more, or a card in a suit (their 2NT is weaker than ours). Only what the call
+/// itself set counts (`ruled` beyond `before`): earlier calls' limits stay
+/// in either reading.
+#[allow(clippy::needless_range_loop)]
+fn replaces(
+    parsed: &meanings::Parsed,
+    before: &SeatKnowledge,
+    ruled: &SeatKnowledge,
+) -> Option<String> {
+    const SUIT: [&str; 4] = ["clubs", "diamonds", "hearts", "spades"];
+    let names_lengths = parsed.len.iter().any(|r| r.is_some_and(|r| r.lo > 0));
+    if names_lengths {
+        for s in 0..4 {
+            if parsed.len[s].is_none()
+                && ruled.len[s].lo >= MAIN_LENGTH
+                && ruled.len[s].lo > before.len[s].lo
+            {
+                return Some(format!(
+                    "leaves out the {}+ {} it promised",
+                    ruled.len[s].lo, SUIT[s]
+                ));
+            }
+        }
+    }
+    let wider = |name: &str, said: Range, ours: Range, was: Range, max: i32, margin: i32| {
+        if said.lo > 0 && said.lo + margin <= ours.lo && ours.lo > was.lo {
+            return Some(format!("{name} from {}, ours from {}", said.lo, ours.lo));
+        }
+        if said.hi < max && said.hi >= ours.hi + margin && ours.hi < was.hi {
+            return Some(format!("{name} to {}, ours to {}", said.hi, ours.hi));
+        }
+        None
+    };
+    if let Some(r) = parsed.hcp {
+        if let Some(w) = wider("HCP", r, ruled.hcp, before.hcp, 37, HCP_MARGIN) {
+            return Some(w);
+        }
+    }
+    for s in 0..4 {
+        if let Some(r) = parsed.len[s] {
+            if let Some(w) = wider(SUIT[s], r, ruled.len[s], before.len[s], 13, 1) {
+                return Some(w);
+            }
+        }
+    }
+    None
 }
 
 impl Engine {
@@ -211,8 +276,13 @@ impl Engine {
     }
 
     /// `advance`, then what the call's announcement adds: for a call no
-    /// rule read, what the text says it shows.
+    /// rule read, what the text says it shows; for one a rule read, the
+    /// text narrows that reading, or replaces it when it describes another
+    /// agreement (`replaces`).
     fn advance_heard(&self, pos: &mut Position, call: &Call, planned: Option<&Planned>) -> Step {
+        // What the reading may need to go back to: every seat's knowledge
+        // and the caller's side state before the call.
+        let before = planned.map(|_| (pos.knowledge.clone(), pos.sides.clone()));
         let mut step = self.advance(pos, call);
         let Some(planned) = planned else {
             return step;
@@ -280,50 +350,153 @@ impl Engine {
                 }
             }
         } else {
-            // A rule read the call (Rick, 2026-11-20): the text narrows
-            // that reading where the two agree; where any part contradicts
-            // it, the rule's reading stands and the text is ignored (it is
-            // likely describing another agreement). Its flags are the
-            // rule's.
-            let conds = parsed.conditions();
-            let mut k = pos.knowledge(caller).clone();
-            let mut narrowed = Vec::new();
-            let mut contradicts = false;
-            for c in conds.iter() {
-                let Some(e) = condition(c) else {
-                    step.warnings
-                        .push(format!("announced `{c}`: not a condition"));
-                    continue;
-                };
-                let mut t = k.clone();
-                if !t.add(e) {
-                    contradicts = true;
-                    break;
-                }
-                if bounds(&t) != bounds(&k) {
-                    k = t;
-                    narrowed.push(c.clone());
-                }
-            }
-            if contradicts {
-                heard.read = HeardRead::Contradicts;
-                step.warnings.push(format!(
-                    "announced {:?} contradicts our reading of {call}: text ignored",
-                    planned.text
-                ));
-            } else if !narrowed.is_empty() {
-                heard.read = HeardRead::Narrowed;
-                push_heard(pos, at, &narrowed.join(", "));
-                pos.knowledge[caller.to_index()] = k.clone();
-                step.knowledge = k;
-                pos.apply_deck_hcp();
-                heard.shows = narrowed;
-            } else if !conds.is_empty() {
-                heard.read = HeardRead::Agrees;
-            }
+            let (knowledge0, sides0) = before.expect("kept when a text was planned");
+            self.read_ruled(
+                pos,
+                &mut step,
+                &mut heard,
+                &parsed,
+                &knowledge0[caller.to_index()],
+                &knowledge0,
+                &sides0,
+                call,
+                &planned.text,
+                at,
+            );
         }
         step.heard = Some(heard);
         step
+    }
+
+    /// A rule read the call and the opponents announced a text for it.
+    /// The text narrows the rule's reading where it describes the same
+    /// agreement; where it describes another (`replaces`), the caller's
+    /// reading is what it showed before the call plus what the text says,
+    /// with the text's flags. When the text cannot even stand with what
+    /// the caller showed before, the rule's reading stays and the text is
+    /// ignored.
+    #[allow(clippy::too_many_arguments)]
+    fn read_ruled(
+        &self,
+        pos: &mut Position,
+        step: &mut Step,
+        heard: &mut Heard,
+        parsed: &meanings::Parsed,
+        k_before: &SeatKnowledge,
+        knowledge0: &[SeatKnowledge; 4],
+        sides0: &[SideState; 2],
+        call: &Call,
+        text: &str,
+        at: usize,
+    ) {
+        let caller = step.caller;
+        let conds = parsed.conditions();
+        let exprs: Vec<(String, Expr)> = conds
+            .iter()
+            .filter_map(|c| match condition(c) {
+                Some(e) => Some((c.clone(), e)),
+                None => {
+                    step.warnings
+                        .push(format!("announced `{c}`: not a condition"));
+                    None
+                }
+            })
+            .collect();
+        let ruled = pos.knowledge(caller).clone();
+        // Narrowing first: every part must stand with the rule's reading.
+        let mut k = ruled.clone();
+        let mut narrowed = Vec::new();
+        let mut contradicts = false;
+        for (c, e) in &exprs {
+            let mut t = k.clone();
+            if !t.add(e.clone()) {
+                contradicts = true;
+                break;
+            }
+            if bounds(&t) != bounds(&k) {
+                k = t;
+                narrowed.push(c.clone());
+            }
+        }
+        let why = if contradicts {
+            Some("contradicts".to_string())
+        } else {
+            replaces(parsed, k_before, &ruled)
+        };
+        if let Some(why) = why {
+            // Their agreement, not ours: what the caller showed before the
+            // call, plus the text.
+            let mut r = k_before.clone();
+            let mut shows = Vec::new();
+            let mut stands = true;
+            for (c, e) in &exprs {
+                if !r.add(e.clone()) {
+                    stands = false;
+                    break;
+                }
+                shows.push(c.clone());
+            }
+            if stands {
+                heard.read = HeardRead::Replaced;
+                step.warnings.push(format!(
+                    "announced {text:?} replaces our reading of {call} ({why})"
+                ));
+                let s = side(caller);
+                pos.knowledge = knowledge0.clone();
+                pos.knowledge[caller.to_index()] = r.clone();
+                pos.apply_deck_hcp();
+                step.knowledge = pos.knowledge(caller).clone();
+                pos.sides[s] = sides0[s].clone();
+                // The other side's state keeps what the call did to it
+                // (an opponent acted).
+                step.artificial = parsed.artificial;
+                if let Some(a) = pos.artificial.get_mut(at) {
+                    *a = parsed.artificial;
+                }
+                // Our rule's alert and ask went with its reading.
+                if let Some(a) = pos.alerted.get_mut(at) {
+                    *a = parsed.artificial;
+                }
+                heard.artificial = parsed.artificial;
+                if parsed.forcing != Forcing::None {
+                    heard.forcing = parsed.forcing;
+                    let st = &mut pos.sides[s];
+                    if force_rank(parsed.forcing) > force_rank(st.forcing) {
+                        st.forcing = parsed.forcing;
+                        st.forcing_by = Some(caller);
+                    }
+                }
+                push_heard(pos, at, &format!("replaced: {}", parsed.summary()));
+                heard.shows = shows;
+                return;
+            }
+            heard.read = HeardRead::Contradicts;
+            step.warnings.push(format!(
+                "announced {text:?} contradicts our reading of {call} and what {caller:?} showed before: text ignored"
+            ));
+            return;
+        }
+        // The text stands with our reading but calls the call artificial
+        // where our rule reads it as natural (BEN's "Cue bid ...;
+        // Artificial" over our "game in the heart fit"): the reading
+        // stays, and the call is marked not natural
+        // (`Position::last_artificial`).
+        if parsed.artificial && !pos.artificial.get(at).copied().unwrap_or(false) {
+            heard.artificial = true;
+            pos.alerted.resize(at + 1, false);
+            pos.alerted[at] = true;
+            push_heard(pos, at, "artificial");
+        }
+        if !narrowed.is_empty() {
+            heard.read = HeardRead::Narrowed;
+            push_heard(pos, at, &narrowed.join(", "));
+            pos.knowledge[caller.to_index()] = k.clone();
+            step.knowledge = k;
+            pos.apply_deck_hcp();
+            heard.shows = narrowed;
+        } else if !conds.is_empty() {
+            heard.read = HeardRead::Agrees;
+        }
     }
 
     fn interpret_planned(

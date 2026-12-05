@@ -327,7 +327,8 @@ enum Command {
         /// Scoring: MP or IMP.
         #[arg(short, long, default_value = "MP")]
         scoring: String,
-        /// Card for both sides (.bbsa or card JSON).
+        /// Card for both sides: a .bbsa or card JSON file, or a stock card
+        /// name (e.g. 21GF-GIB).
         #[arg(short, long)]
         card: PathBuf,
         /// A different card for East-West.
@@ -1828,9 +1829,9 @@ fn call(
     batch: bool,
 ) -> Result<()> {
     let rules = rule_set(rules, rules_at)?;
-    let ns = load_card(&rules.vocab, card)?;
+    let ns = card_or_stock(&rules.vocab, &card.to_string_lossy())?;
     let ew = match ew_card {
-        Some(p) => load_card(&rules.vocab, p)?,
+        Some(p) => card_or_stock(&rules.vocab, &p.to_string_lossy())?,
         None => ns.clone(),
     };
     let engine = rbb_engine::Engine::new(&ns, &ew, &rules)

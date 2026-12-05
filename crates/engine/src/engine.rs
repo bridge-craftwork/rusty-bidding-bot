@@ -114,9 +114,15 @@ pub enum HeardRead {
     Narrowed,
     /// A rule read the call and the text says nothing it does not.
     Agrees,
-    /// A rule read the call and the text contradicts it: the rule's
-    /// reading is kept and the text ignored.
+    /// A rule read the call and the text contradicts it, and what the
+    /// caller showed before too: the rule's reading is kept and the text
+    /// ignored.
     Contradicts,
+    /// A rule read the call but the text describes another agreement (it
+    /// contradicts the rule, leaves out the rule's main promise, or
+    /// reaches below its floor): the caller shows what it showed before
+    /// plus the text, with the text's flags.
+    Replaced,
 }
 
 impl HeardRead {
@@ -914,13 +920,28 @@ impl Engine {
                         .map(|s| ctx.resolve(s, &mut c.b.clone()))
                 })
                 .collect();
+            // `converts X`: the caller's last double is read again without
+            // its meaning (a power double after a takeout double); what it
+            // denied stays, and this call says what the hand is.
+            if let Some(conv) = &entry.rule.converts {
+                let now = pos.calls.len();
+                let earlier = (1..=now / 4).map(|n| now - 4 * n).find(|&i| {
+                    matches!(
+                        (conv.as_str(), &pos.calls[i]),
+                        ("X", Call::Double) | ("XX", Call::Redouble)
+                    )
+                });
+                if let Some(again) = earlier.and_then(|i| k.without_meaning_of(i)) {
+                    k = again;
+                }
+            }
             if meanings.len() == matching.len() && !meanings.is_empty() {
                 let meaning = if meanings.len() == 1 {
                     meanings.into_iter().next().unwrap()
                 } else {
                     Expr::Or { any: meanings }
                 };
-                if !k.add(meaning) {
+                if !k.add_meaning(meaning, pos.calls.len()) {
                     warnings.push(format!("{call} contradicts what {caller:?} showed before"));
                 }
             }
@@ -1053,6 +1074,17 @@ impl Engine {
         {
             pos.sides[side(caller)].systems = Some(pos.calls.len());
         }
+        // Not natural by the rule's other marks (`Position::alerted`): its
+        // own alert flag (the regulator's alert would make bidding depend
+        // on the regulator). A question it asks does not count: a
+        // natural sign-off raise sets `ask=signoff`.
+        // A side suit under the game in the suit agreed (after this call's
+        // `sets`) is a cue bid or a try, whatever the rule says.
+        let alerted = best
+            .is_some_and(|b| matches!(sys.rules[b.entry].rule.alert, Some(Alert::Alert { .. })))
+            || Position::side_suit_under_trump_game(pos.sides[side(caller)].trump, call);
+        pos.alerted.resize(pos.calls.len(), false);
+        pos.alerted.push(alerted);
         pos.artificial.resize(pos.calls.len(), false);
         pos.artificial.push(step.artificial);
         pos.answers.resize(pos.calls.len(), false);
