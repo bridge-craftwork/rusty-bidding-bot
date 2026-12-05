@@ -233,6 +233,25 @@ in the dailies (15 s a board) and for a person.
    range-based primitive is the fallback when simulation is off, so it's
    still built, just second.
 
+### Scoring a penalty double (Rick, 2026-12-05)
+
+- **A double gives a trick away.** Declarer is warned about the strong
+  hand or the bad break, so experts double normally only when they expect
+  to set the contract by two or more. Double dummy doesn't know this, so
+  the doubled candidate is scored with declarer making one more trick
+  than DD. That one trick is a setting to be fitted: bridge_deals_db has
+  actual results beside DD for doubled and undoubled contracts, so the
+  real tip-off can be measured.
+- **The scoring form changes the decision:**
+  - **IMPs:** the risk is lopsided. A vulnerable 2S doubled and making
+    scores 670 against 110, while setting it one more trick gains only
+    100. So the decision is the expected IMPs of doubled against
+    undoubled, using `imps()`.
+  - **MP:** the double turns the board into roughly top-or-bottom. The
+    decision is the chance it improves the score against the chance it
+    worsens it: `average` of indicator expressions such as
+    `tricks(...) < needed`.
+
 ### Rollouts for early calls
 
 They need one thing the late decisions don't: a **rollout**. "1S or
