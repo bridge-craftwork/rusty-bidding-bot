@@ -17,19 +17,20 @@ jobs queue in arrival order: the first in line holds the admission lock while
 it waits, so a big job is not starved by small ones slipping past.
 
 Mechanics: one lock file per token (~/.cache/rbb/tokens/tN) and an admission
-lock (~/.cache/rbb/cpu.admit), all flock(2). The tokens are taken as open file
-descriptors that survive exec, so they are held exactly as long as the
-command (and anything it leaves running) lives, and freed by the kernel when
-it exits, however it exits. Each holder writes ~/.cache/rbb/holders/<pid>
+lock (~/.cache/rbb/cpu.admit), all flock(2). The tokens are open file descriptors
+of the gate process, which runs the command as a child and waits for it,
+so they are held exactly as long as the command runs and freed by the
+kernel when the gate exits, however it exits. Each holder writes ~/.cache/rbb/holders/<pid>
 (grant, start time, directory, command) for those waiting, the roadmap chart
 and the watchdog. The old single lock (~/.cache/rbb/cpu.gate, taken by
 lockf(1) in older copies of cpu-gate.sh in agent worktrees) still counts:
 while it is held this gate treats every token as busy.
 
 RBB_CPU_GATE_HELD (set for the command) makes nested calls run straight away;
-RBB_CPU_GATE=off skips the gate. A ledger line per job goes to
-~/.cache/rbb/ledger.tsv: start, grant, pid, directory, command (the end is
-the holder file's disappearance; TOOLS.md 6.1).
+RBB_CPU_GATE=off skips the gate. Each job writes two ledger lines
+to ~/.cache/rbb/ledger.tsv: a start (time, grant, pid, directory, command)
+and an end (time, grant, pid, rc=exit status, seconds, command); a
+negative rc is a kill. TOOLS.md 6.1; ~/bin/rusty-watchdog reads it.
 """
 import fcntl
 import os
@@ -136,27 +137,45 @@ def main():
         time.sleep(1)
     os.close(admit)  # next in line may now look
 
-    for fd in taken:
-        os.set_inheritable(fd, True)
+    # Run the command as a child and wait, so the end is known: the ledger
+    # gets an end line with the exit status (a crash or a kill is visible to
+    # the watchdog) and the holder file goes away. The tokens stay with this
+    # process and are freed when it exits, however it exits.
+    import signal
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    start = time.time()
+    me = os.getpid()
     line = f"{grant} {stamp} {os.getcwd()}: {' '.join(args)}"
-    with open(os.path.join(HOLD_DIR, str(os.getpid())), "w") as f:
+    hold = os.path.join(HOLD_DIR, str(me))
+    with open(hold, "w") as f:
         f.write(line + "\n")
-    try:
-        with open(os.path.join(GATE_DIR, "ledger.tsv"), "a") as f:
-            f.write(f"{stamp}\t{grant}\t{os.getpid()}\t{os.getcwd()}\t{' '.join(args)}\n")
-    except OSError:
-        pass
-    env = os.environ
+    ledger = os.path.join(GATE_DIR, "ledger.tsv")
+
+    def log(fields):
+        try:
+            with open(ledger, "a") as f:
+                f.write("\t".join(str(x) for x in fields) + "\n")
+        except OSError:
+            pass
+
+    log([stamp, "start", grant, me, os.getcwd(), " ".join(args)])
+    env = dict(os.environ)
     env["RBB_CPU_GATE_HELD"] = "1"
     env["RBB_CPUS"] = str(grant)
     for k in ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "RAYON_NUM_THREADS"):
         env[k] = str(grant)
+    nice = int(os.environ.get("RBB_NICE", "5"))
+    child = subprocess.Popen(args, env=env, preexec_fn=lambda: os.nice(nice))
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda s, _f: child.send_signal(s))
+    rc = child.wait()
+    log([time.strftime("%Y-%m-%d %H:%M:%S"), "end", grant, me, f"rc={rc}", f"{time.time() - start:.0f}s",
+         " ".join(args)])
     try:
-        os.nice(int(os.environ.get("RBB_NICE", "5")))
+        os.unlink(hold)
     except OSError:
         pass
-    os.execvpe(args[0], args, env)
+    sys.exit(rc if rc >= 0 else 128 - rc)
 
 
 if __name__ == "__main__":
