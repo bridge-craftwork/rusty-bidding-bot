@@ -1,0 +1,515 @@
+# Tools
+
+What we measure with, what each tool costs, and the infrastructure that keeps long runs honest. How to *use* these to make a change is docs/WORKFLOW.md; where we're going is docs/ROADMAP.md. The command reference stays in CLAUDE.md.
+
+*As of 2026-12-05.*
+
+## 1. References
+
+| Reference | What it gives us | How we run it |
+|---|---|---|
+| **Double-dummy par** | The yardstick for every contract | `rbb dd` (bridge-solver), cached in `.rbb-cache/dd.jsonl` |
+| **BBA** (EPBot) | Reference auctions, 500 boards per scenario; convention scores | `bba-cli`, local; corpus in `../Practice-Bidding-Scenarios/bba` |
+| **BEN** v0.9.0.5 | The strongest open-source bidder; our head-to-head opponent | Native, local (`ben_bid.py`, `.rbb-cache/ben`); also on the droplet for card play |
+| **Brill** | Our partner and opponents in the dailies | Public `/bid` and `/explain` (one request a second); daily field PBNs by mail |
+| **GIB** | Ranges of the GIB/BBO system | BBO's `gibrest` bidding tree (`gib_tree.py`), archived |
+| **WBridge5** | Judgment probes | Parallels VM (`wbridge5_bid.py`) |
+| **Expert humans** | Doubling rates, auctions | `../bridge_deals_db` (968K boards of expert team games; internal use only) |
+| **Pavlicek's 10M deals** | Solved deals in a fixed order | Positions by record number (`--pavlicek START`) |
+| **The Brill field** | 25 robots and some humans on the same boards daily | Field PBNs, `brill_field.py`, our Brill page; Bob Salita's Elo site |
+
+## 2. Yardsticks
+
+
+
+### 2.1 Par and the errors yardstick
+
+Every contract is played double dummy and compared with par.
+**Distance from par** alone counts a successful sacrifice or a penalty
+double of an overbid as a loss, so judgment work uses the **errors**
+yardstick (Rick, 2026-10-01):
+
+- **Contract error:** an above-par contract that goes down undoubled is
+  scored as if doubled, and the side it leaves worse off is charged.
+- **Doubling error:** the gap between the actual result and that
+  assumed one (failing to double, doubling a making contract,
+  redoubling into a set), charged to the side it hurts.
+- **Only the acting side** (Rick, 2026-10-31): a change is judged on the
+  errors of the side that made the first differing call
+  (`errors_diff.py`, VERDICT line). The other side's failure to double
+  says nothing about the call.
+
+### 2.2 The doubling chance, p
+
+"Taken as doubled" overcharges: robots and people double far less than
+always. `p` is the chance the opponents double a failing contract above
+par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
+
+- **Fitted, not a constant** (Rick, 2026-11-28: sacrifices expect a
+  double, one-level part scores almost never do). `doubling_model.py` is
+  a logistic fit on the auction type, the level, game or slam,
+  vulnerability, the undertricks, and the doubler's trumps and strength.
+  It is stored in `probes/doubling-p-model.json`.
+- **Profiles by opponent:** brill, bba, natural (Rusty), expert-imp,
+  expert-mp and expert-bam. The default is the mean of BBA and Brill.
+  Use brill at the Brill Challenge and natural at a student table (Rick,
+  2026-11-28 and 11-30).
+- **The doubling error keeps the full gap** for now (option A; how to
+  charge it is still open, ROADMAP 6).
+- **Where p is used today:** `errors_p.py` rescores any compare JSON
+  with it. The verdict tools (`errors_diff.py`, `self_ab.py`, the
+  rebalance) still use p = 1, "taken as doubled". **p is not in the
+  engine yet.** The design is one setting read by the valuation, plus a
+  rule term `they.double_rate` (BIDDING-MODEL 3.15). It was not needed
+  by any rebalance decision.
+
+### 2.3 Where we measure
+
+| Yardstick | What it is | Strength | Blind spot |
+|---|---|---|---|
+| **100,000 random deals** | Rusty against Rusty, the acting side's contract or doubling errors, halves must agree | Large and fast; finds every changed position | Both sides are Rusty, so a weakness both share costs nothing (the step 5 doubles: +889 here, flat against BEN) |
+| **BEN match** | 10,000 Pavlicek boards from record 5,000,000, two tables with seats swapped, IMPs at DD, paired against the previous run (`match.py`) | Head-to-head against a strong, different robot; ±0.02 IMPs a board paired | Our 21GF-GIB card, Rusty partnering Rusty; no Brill partnership |
+| **Brill replay** | Our past Brill tables with today's engine as South, Brill's live `/bid` for the rest, DD against the field (`brill_replay.py`) | The forecast for the dailies: Brill partner, Brill card, real boards | Slow (Brill's server, one request a second); only changed auctions |
+| **Brill field** | Every entrant's DD cross-IMPs and MP% in the dailies, paired against each robot on the same boards (our Brill page) | The real ranking | ±0.2 IMPs a board after two months; slow to show a change |
+| **Bob Salita's Elo site** | Independent rankings: Elo, Bidding (DD cross-IMPs, the same measure as ours), Par, Declarer, Defender, Lead | A second opinion with the same data | Same noise as the field |
+| **Expert humans** | Doubling rates by auction type (bridge_deals_db) | The target for our own doubling | No partnership with Rusty |
+
+## 3. What each test costs
+
+Wall time on this Mac (12 cores; cpu-gate runs one heavy job at a time
+on 10 of them).
+- **Measured** means timed on 2026-12-05 or taken from run logs.
+- **Estimate** means derived from per-call rates.
+
+| Test | What it answers | Time | Basis | Bottleneck |
+|---|---|---|---|---|
+| `rbb call`, `bid rules`, `explain-auction` | What we bid here, and why | under 1 s | measured | none |
+| `rbb call --batch` | Many positions, one engine | ~5 ms a position (21 ms mean in the BEN match) | measured | none |
+| `rbb grid` probe | How a decision varies with the hand, against BBA | ~0.5 s a spec | CLAUDE.md | none |
+| bba-cli bidding a deal file | BBA's auctions | 500 boards in 1 s | measured | none |
+| `compare` one scenario, `--limit 50` | Tripwire: did other calls change? | ~2 s | measured | none |
+| `compare` all 342 scenarios | Against BBA, every scenario | ~45 s | CLAUDE.md | none |
+| `bid test` (3,796 cases) | Regression: the pack's expectations | **4 min** | measured (241 s) | the whole pack every time; `bid test <module>` runs one module |
+| 100,000 random deals, one variant | Net gain or loss in the acting side's errors | **4 min** with the gate free, ~8 min waiting | run logs, 12-04 | engine time; the base run is reusable |
+| `errors_diff.py`, `match_families.py`, `match_game_split.py` | Verdicts and breakdowns from existing runs | seconds | measured | none |
+| **BEN match, 10,000 boards** | Head to head, paired with the last run | **~3–4 min** with BEN's answers cached and 10 workers (192 s measured); 2 h 20 min before the cache | measured (s8 re-run, 2026-12-05) | Rusty's 102,000 calls; BEN only at positions a change creates (~0.3 s each) |
+| BEN match, 2,000 boards | Quicker head to head, ±0.1 a board | ~28 min | estimate | BEN |
+| BEN, one position (`ben_bid.py`) | What BEN bids here | ~0.3 s, plus model load | match logs | none |
+| Brill `/bid` or `/explain` | Brill's call or reading | 1 s a request (our courtesy limit), cached forever | tool default | Thorvald's server |
+| `brill_probe.py`, 2,000 auctions | Where our reading of Brill differs | ~35 min first time, minutes after | CLAUDE.md | Brill, 1 a second |
+| `brill_replay.py` | Forecast in the dailies | ~1 h first run (about 8 Brill calls per changed board), minutes after | estimate | Brill, 1 a second |
+| GIB tree (`gib_tree.py`) | GIB's ranges | 1 s a position, archived | tool default | BBO, 1 a second |
+| WBridge5 | Judgment probes | ~1.3 s a call | Brill DecisionTime | a 10,000-board match would take ~3 days: probes only |
+| Release build after an engine change | | a few minutes | estimate | compiler |
+
+**Where the hours go.** A change today runs:
+- the targeted tests (seconds);
+- `bid test` (4 min);
+- 100,000 deals (4–8 min);
+- the BEN check (2 h 20 min, plus any wait for the gate).
+
+That's about 2½–3 hours, 90% of it waiting for BEN. Since only one
+heavy job runs at a time, a BEN check also blocks every other 100k run
+for its duration.
+
+**The fix, done 2026-12-05 (b64f1a1 on `ben-checkpoint`): cache BEN.** BEN is deterministic. Between s7 and
+s8, all 101,439 BEN positions that occurred in both runs got the same
+call, and s8 needed only 126 new ones. With a persistent answer cache,
+a paired BEN check only asks BEN at positions our change created. That
+makes it Rusty's ~102,000 calls (about 9 minutes on 4 workers, less on
+more) plus a minute of BEN: **measured: 192 s at 10 workers, 310 s at 4, against 8,349 s; boards
+identical, 500 live re-asks agree.** Brill's and GIB's answers are already cached this way.
+
+**Other speedups:**
+- Run `bid test` on the changed modules while working, and the full
+  pack once before adopting.
+- Reuse the 100k base run for every variant against the same head.
+- Ask questions about BEN, Brill or BBA as single positions (seconds),
+  not as a match.
+
+**Human round trips cost more than any test.** These are the messages
+between sessions and the waits for an approval or a ruling. WORKFLOW 9
+removes most of them.
+
+## 4. Simulation (dealer3)
+
+Being built (ROADMAP 5.6). Simulation decides close calls by dealing the hidden hands consistent with the auction and scoring each candidate double dummy.
+
+**The design: dealer3 does the simulation.** dealer3 is ours, and rbb
+already reads scripts with its crates (`rbb deal run`). Its language has
+everything a decision needs:
+
+| Need | dealer3 |
+|---|---|
+| Fix our own hand | `predeal` |
+| Match what each seat has shown | `hcp()`, suit lengths, `shape()`, controls, conditions |
+| Play a candidate double dummy | `tricks(compass, strain)` (also `dds`), solved per deal and remembered |
+| Score it | `score(vul, x4H, tricks)`, doubled `x4Hx`, redoubled `x4Hxx` |
+| Compare candidates | `imps(score(...) - score(...))` |
+| Par | `par(ns)`, nearly free once the deal is solved |
+| Statistics over the samples | `average`, one- and two-dimensional `frequency` |
+| Reproducible | `--seed`, threaded |
+
+A decision is then a generated script:
+- `predeal` our hand;
+- one condition per seat from the engine's knowledge view, meaning what
+  each call showed, read through the card;
+- an `average` per candidate contract, plus the IMP difference between
+  them.
+
+Example: after 1S P 2S P 3H P (a help-suit game try), should we bid 4S or
+3S?
+
+```
+predeal north SAKJ32.H5.D...
+condition hcp(south) >= 6 and hcp(south) <= 9 and spades(south) >= 3 and ...
+average "4S"  score(vul, x4S, tricks(north, spades))
+average "3S"  score(vul, x3S, tricks(north, spades))
+average "imps 4S-3S" imps(score(vul, x4S, tricks(north, spades)) - score(vul, x3S, tricks(north, spades)))
+```
+
+**The opponents' hands (Rick, 2026-12-05):** each opponent's condition
+uses everything we know about their calls, in this order:
+1. **Their explanation**, when they gave one. The engine already reads
+   it: `--meanings` and `meanings::parse`, which handles Brill's
+   `ranges :: text` standard and EPBot's "N-" tops. A named convention
+   switches that field on in their card (`announced-names.toml`).
+   - Where it narrows our reading, the two are intersected.
+   - Where it contradicts ours, it replaces ours (engine item 13,
+     `heard-replace`).
+2. **Our reading of the same call**, under their card when we know it,
+   otherwise ours. This is what we'd mean by the call.
+3. **Their passes and non-actions count too.** A pass where they could
+   have overcalled denies an overcall in *their* style. So the robot
+   cards (Brill, BEN; ROADMAP 5.8) also model opponents: against BEN's light
+   overcalls, BEN's pass denies less than ours would.
+
+Explanations from robots can be loose or wrong, and some text won't
+parse. For those, the condition falls back to our reading, and every
+script records which source each seat's condition came from. The offline
+check reports how often explanations were used and how much they changed
+the decision. A seat whose conditions make sampling fail (too few
+deals) is widened to our reading, and the event is logged: it usually
+means a reading bug.
+
+**The doubling chance, p:** a failing contract scores
+`p × doubled + (1 − p) × undoubled`. Take `average` of `x4S` and `x4Sx`
+and combine them with the opponents' p from the robot profile.
+
+**What changes in the rules:** they still decide which calls the hand
+qualifies for, and what each call means. At a marked **decision point**
+the engine chooses among those calls by the script's averages, instead
+of thresholds and priority ranks. Explanations stay the rule's own;
+partner reads the call as now. The seed comes from the position, so
+the same position always gets the same call. Tests stay stable, and the
+BEN answer cache still works.
+
+**Cost.** Our solver did 199 full tables (20 strain-declarer results
+each) in 2.8 s wall, 15 s CPU: about 4 ms a contract on one thread. 50
+samples × 2 candidate contracts is about 100 solves, roughly 0.1 s over
+the cores. Limited to one or two decision points a board, that's fine
+in the dailies (15 s a board) and for a person.
+
+**Limits, and how they're handled:**
+1. **Samples are only as good as our ranges.** Where Rusty reads an
+   auction too wide or wrong, simulation picks from the wrong hands.
+   It will show which readings are off, which Phase A and the knowledge
+   view then fix.
+2. **The rest of the auction.** A call is often not the final contract.
+   Start with decisions whose candidates are, or quickly become, final
+   contracts: game or not, compete or pass, double or bid on, the strain
+   at game, slam or not. That's where the big swings are. Bidding each
+   sample out with Rusty comes later, if ever.
+3. **Double dummy flatters declarer** slightly. Accept that first; fit
+   a correction later on the solved-deal libraries if it matters.
+4. **Textbook mode.** A student card may want textbook calls. The
+   range-based primitive is the fallback when simulation is off, so it's
+   still built, just second.
+
+### Rollouts for early calls
+
+They need one thing the late decisions don't: a **rollout**. "1S or
+pass" isn't a contract, so each sample's auction is bid out to its end
+after each candidate, then the final contract is scored double dummy.
+The rollout bidder is Rusty itself: our side on our card, the opponents
+on their card or robot card. That evaluates the call by what actually
+follows it, including our own later judgment.
+- **Cost, offline:** about 10 calls × 5 ms a rollout. 50 samples × 2
+  candidates is about 5 s of CPU a decision, under a second on 10
+  cores. 1,000 decision points is about 10 minutes of gate time.
+- **Cost, live:** limited to a few close spots a board, so within the
+  dailies' 15 s a board. Fast enough for a person only if capped at
+  20–30 samples.
+
+### What triggers a simulation
+
+The trigger is fitted, not guessed. Run the simulation offline at every decision point of a decision type, record where it disagrees with the rules, whether that gains on the actual deal, and the CPU it cost. Then fit a simple trigger on features the engine has at the decision:
+- how far the hand sits from the rule's threshold;
+- how many calls the hand qualifies for;
+- the priority gap between them;
+- the decision type, the level, vulnerability and the scoring.
+
+The trigger chosen is the one that buys the most IMPs per CPU second,
+since CPU is the budget (WORKFLOW 6). That gives each decision type a
+"simulate when" rule and an expected gain and cost. It can be one
+setting (a simulation budget: off, close calls, generous) and tuned
+like any other.
+
+BEN does the same thing its own way: it simulates when the network's
+second choice scores above a threshold that falls as the auction goes
+on (`search_threshold`, from 10% on the first call).
+
+### How many deals a decision needs (Rick, 2026-12-05)
+
+The samples a decision needs depend on how much the auction has
+already said.
+- **Deep in a slam auction after keycard answers,** the hidden hands
+  are tightly bounded, so a few dozen deals settle it.
+- **"Open this hand or not?"** leaves three hands almost unknown and
+  needs a rollout. The IMP difference between the choices is small and
+  noisy, so it may take 100 to 1,000 times as many deals for the same
+  confidence.
+
+**Measured per decision type, offline:**
+- Run each decision at a large reference N (e.g. 2,000 deals, or
+  20,000 for openings).
+- Then re-run at N = 10, 20, 50, 100, 200, 500… with different seeds.
+- Record how often the small-N choice agrees with the reference, and
+  the IMPs lost when it doesn't.
+- The result is a curve per type: deals against decision quality, and
+  the N needed for, say, 95% agreement. dealer3 gives the spread too:
+  `average` of the IMP difference and of its square gives the
+  variance.
+
+**Online, the sample count adapts.** Deal in batches of 20 and stop as
+soon as the 95% interval of the IMP difference between the best two
+candidates excludes zero, or at the type's cap. Clear decisions stop
+after one or two batches; only the genuinely close ones spend the
+budget.
+
+**Offline versus online:**
+- **Online** simulation is for decision types whose curve reaches good
+  quality within the time budget: late, well-described decisions such
+  as game, slam, compete or double after several calls.
+- **Offline** simulation is for the rest: openings, overcalls, first
+  responses. There, large offline runs characterise the decision across
+  hand features: HCP, shape, suit quality, seat, vulnerability, and the
+  opponents' style. The result is distilled into a primitive or a card
+  value, such as an opening floor by shape or an overcall's suit
+  quality. Those are cheap and explainable at the table, and they
+  become registered results (6.3) that go stale when their inputs
+  change.
+
+### Likely ranges (Rick, 2026-12-05)
+
+A shown range is not a uniform one. After a 1C opening showing 12-21,
+partner holds 12-14 far more often than 19-21, and our own hand shifts
+it further. Generation alone answers this, without double dummy, so it
+costs milliseconds:
+1. Deal a few thousand hands consistent with what every seat has shown
+   and with our hand.
+2. Read off each seat's distribution: HCP, points, suit lengths.
+
+**A primitive, and a feed to other primitives:**
+- Terms such as `partner.hcp.likely_max` / `likely_min` (the 5th and
+  95th percentiles), `partner.hcp.median`, and `partner.chance(hcp>=18)`,
+  with the same for lengths and for the opponents.
+- Other primitives use the distribution instead of the range's ends.
+  The game estimate weighs partner's likely strength, and the
+  competitive estimate the opponents' likely fit.
+- `explain-auction` can show it beside the range: "12-21 (likely
+  12-16)".
+
+**When tightening to the likely range is safe.** It's the human logic
+"don't play for partner's 21": partner with the rare big hand will bid
+again. So rules use the likely range when partner still has a turn
+under the auction's forcing structure (BIDDING-MODEL 2 and 3.11). Where
+our call ends the auction, they keep the full range, or ask for the
+chance directly. Which percentile each decision type uses is a setting,
+fitted offline like the triggers and judged on the 100k and the BEN
+check.
+
+**Cost and caching.** Generation is fast enough to run live. The
+results are cached by (auction, card, our hand), and common auctions
+can be precomputed offline as tables, which are registered results
+(6.3).
+
+### Auditing what our calls tell other robots (Rick, 2026-12-05)
+
+The explanation a call sends (the seat API, Thorvald's `ranges :: text`
+standard) must carry its **negative inferences**, and those depend on the
+card. With a 13-15 1NT, for example, 1D promises either a balanced hand
+outside the 1NT range or an unbalanced hand with 5+ diamonds (rarely
+4-4-4-1). Static text can't keep up with that, and the knowledge view's
+per-suit ranges lose it (a 1D reading of 3-8 diamonds allowed 39% three-card
+diamond suits where real 1D openers have 4.5%).
+
+**Offline only (Rick, 2026-12-05).** We don't work out inferences live
+for the opponents: our card shows the basic agreements, and they draw
+their own inferences. The audit runs offline, to check that our card,
+our explanation text and our own reading agree with what the rules
+really bid. For **our own** decisions, the same inferences come from the
+likely-range primitive, or are simply baked into the rules. For example,
+after (1D) P (P) to us, opener isn't a 1NT opener. A sample (PBS fragment,
+RHO at most 5 HCP, 20,000 deals) gave:
+- unbalanced minimum (up to 15): 38%;
+- balanced 11-14: 36%;
+- unbalanced 16-17: 10%;
+- balanced 18-21: 9%;
+- unbalanced 18+: 7%.
+
+So the balancing decision is made on a likely minimum (74%), even though
+RHO is weak.
+
+**The audit, per card:**
+1. Generate hands that make the call: random deals filtered by `rbb call
+   --batch` at the position. 20,000 opener rebids took 6 s on 4 cores.
+2. Read off the true bounds (HCP, each suit, balanced or not) and the
+   common shapes, as promises (min and max) and as frequencies.
+3. Compare them with the explanation we send and with the knowledge view
+   partner and the simulation read, and report every gap.
+   - Bounds we promise but break are bugs.
+   - Inferences we hold but don't state are missing text.
+   - Ranges the knowledge view keeps too wide are reading gaps, as in
+     1H-1S-2H not capping spades.
+
+The PBS fragments (`../Practice-Bidding-Scenarios/script/`) generate the
+earlier calls of an auction cheaply, for example 1D openers and their
+responses.
+
+## 5. Complexity report
+
+A tool (`probes/tools/pack_complexity.py`, to write) reports per module
+and in total:
+- rules;
+- condition clauses;
+- `|` alternatives;
+- priority lines;
+- literal strength thresholds against param or primitive references;
+- `style is` branches.
+
+Every verdict line prints the change beside the IMPs. Baselines:
+- pack main (11-29): 2,417 rules, 6,347 clauses, 1,515 `|`, 1,320
+  priorities;
+- `bottom-review` (12-04): 2,840 rules, 8,228 clauses, 1,978 `|`, 1,665
+  priorities;
+- `bottom-review` thresholds: ~1,040 literal, ~110 param; 227 style
+  branches.
+
+## 6. Run infrastructure
+
+### 6.0 Core quotas
+
+This Mac has 12 cores. Rick (2026-10-05): keep two free for other work.
+
+**Core tokens (Rick, 2026-12-05; on main as d319269).** `cpu-gate.sh
+[-c N] <command>` (the work is in `scripts/cpu_gate.py`) holds a budget
+of 10 tokens, every core but two.
+- A job asks for N tokens and waits, in arrival order, until N are
+  free. The first job waiting holds the queue, so a build isn't starved
+  by checks slipping past.
+- It then runs with `RBB_CPUS=N` and the cargo, test and Rayon thread
+  counts set to match, at nice 5.
+
+| Kind of job | Grant |
+|---|---|
+| Builds: `dev-build.sh`, cargo | all 10 (automatic) |
+| Checks: BEN check, 100k compare, `bid test`, probes | 4 (the default) |
+| Studies and simulations | `-c 6` |
+| `brill-daily`'s field and times steps | 4 |
+
+Two checks run side by side; a build still has the machine. Give
+`match.py` no more `--workers` than its grant.
+
+What's running is in `~/.cache/rbb/holders/<pid>`, which the roadmap
+chart shows. `~/.cache/rbb/ledger.tsv` gets a line per job: start,
+grant, pid, directory, command.
+
+During the changeover, older copies of `cpu-gate.sh` in branches that
+haven't merged main still take the old single lock
+(`~/.cache/rbb/cpu.gate`). The new gate treats that lock as all tokens
+busy, but the old copies don't see tokens, so merge main into working
+branches.
+
+### 6.1 The CPU ledger
+
+cpu-gate appends a line per job to a
+   ledger: start, end, wall time, checkout and command. A weekly line in
+   the digest reports gate busy hours, idle hours while work was
+   waiting, and the top consumers. That shows whether the next speedup
+   is a cache, a smaller test or more hardware.
+
+### 6.2 The watchdog
+
+**Live since 2026-12-05:** `~/bin/rusty-watchdog`, launchd
+`com.rick.rusty-watchdog`, every 10 minutes. A job whose process tree
+uses no CPU for 15 minutes is a stall; a ledger end line with a non-zero
+exit status is a crash. Each problem sends one Pushover alert ("Rusty
+jobs") and a line to `alerts.log` in the Rusty Roadmap folder, and the
+chart shows the latest. The original proposal follows.
+
+**A watchdog outside the sessions** (a launchd job like
+   `brill-daily`, every 10 minutes) checks:
+   - the cpu-gate holder's pid is alive;
+   - its log has moved in the last 15 minutes;
+   - no job is past its ETA by more than half.
+
+   On a failure it sends one Pushover alert naming the job, the
+   checkout and the last log line, and writes the stall to the open
+   list. It also reports the gate idle for over 30 minutes while a job
+   ledger entry says work is queued.
+
+### 6.3 The results registry
+
+Some results steer everything after them: baselines, fitted
+parameters, calibrations. These get a record of what produced them, and
+a way to tell when they've gone stale and need a re-run. An everyday
+compare doesn't; it is checked and thrown away.
+
+**Registered results** (`probes/results/`, one TOML file each, a tool to
+write: `probes/tools/results.py record | status | stale`):
+
+| Result | Steers | Inputs it depends on |
+|---|---|---|
+| BEN baseline run (s8 and its successors) | Every BEN check's pairing | engine commit, pack commit, card, BEN version and config, deal set |
+| 100k base run per integration head | Every variant's verdict | engine, pack, deal set, scoring |
+| Simulation trigger calibration (ROADMAP 5.6, step 2c) | When the engine simulates | the rules that fire at those decision points, the card values they read, the explanation parser and the opponents' explanation sources, the dealer3 script generator, dealer3 and solver versions, seeds and sample counts, the decision-point set |
+| Simulation offline check (ROADMAP 5.6, step 2) | Which decision types use simulation | the same as the trigger calibration |
+| Fitted primitive parameters (ROADMAP 5.7) | Judgment thresholds | the feature code, the training deals, the fit settings |
+| The doubling-chance model (2.2) | Doubling verdicts, and later the engine | the feature extractor, the data sets (Brill field, bridge_deals_db release, random deals) |
+| Field translation factor (6: head to head ×0.27) | Forecasts | the BEN and field runs it came from |
+| Complexity baselines (5) | Complexity verdicts | the pack commit |
+
+**Each record holds:**
+- the inputs as fingerprints: commits, plus content hashes of the
+  specific files used (the rule modules that fired, the card file, the
+  generator, the data set);
+- the tool, its version and its command line;
+- seeds and sample sizes;
+- the date and the CPU cost;
+- the outputs, or the path to them;
+- the downstream results and settings that consume it.
+
+**Narrow fingerprints, so a result goes stale only when its own inputs
+change.** The engine can report which rule modules and card fields were
+consulted at each decision point. A trigger calibration for opening
+decisions then depends on `base.bid`, `general.min_hcp_open`
+and the like, not on every pack commit. A change to the slam rules
+leaves it current.
+
+**Staleness and re-runs.**
+- `results.py stale` compares each record's fingerprints with the
+  current tree and lists the stale results, with the input that
+  changed and the re-run cost.
+- The weekly digest (WORKFLOW 9.3) lists them.
+- Stale results go into the CPU queue (WORKFLOW 6), most consequential first:
+  a stale baseline blocks verdicts; a stale calibration only blurs
+  them.
+- A result that is stale but whose rerun would be expensive can be kept
+  as "stale, accepted" with the reason, so the choice is visible rather
+  than silent.
+
+**Provenance for decisions.** When a registered result drives a
+setting, the setting's notes cite the record. A setting such as a
+trigger threshold, a primitive weight or p for a robot can then always
+be traced back to the run that set it, and re-derived from it.

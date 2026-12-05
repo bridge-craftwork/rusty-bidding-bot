@@ -50,6 +50,26 @@ notes), `summary.json` / `summary.txt`, `bench-*.json`, `logs/`.
 `--resume` keeps the boards already played and plays the rest; without it
 the boards are played again. The deals are dealt once and kept.
 
+**Answer cache.** A deterministic robot (BEN; `deterministic = True` on
+its class) answers from a persistent cache when it has seen the position
+before: `.rbb-cache/match/answers/<robot-id>.jsonl` in the main checkout,
+one JSON line per position, appended (under a file lock, so concurrent
+workers and runs may share it). The key holds everything that can change
+the answer: the robot's identity (`cache_ident`: for BEN its source path,
+config, `fast` and `set=`), the full deal, dealer, vulnerability, scoring,
+the seat and the auction so far (BEN is not passed the explanations, so
+they are not in its key). A line keeps the call, alert, explanation and
+the original ms. Rusty is never cached: its rules change between runs. A
+cached robot starts its workers only on its first miss. `--no-cache`
+bypasses the cache; `--verify-cache N` asks N random cached positions live
+and exits nonzero on any difference; `--warm-cache RUN...` fills it from
+earlier runs' boards.jsonl (positions of a run whose robot spec and
+scoring match). The summary reports cached and asked calls apart, and the
+latency figures cover only the calls asked live (`--bench` never uses the
+cache). With BEN answered from the cache only Rusty is live, so more
+workers pay: 10,000 Pavlicek boards took 310 s at `--workers 4` and 192 s
+at 10, against 8,349 s live (2026-12-05).
+
 **Summary.** IMPs a board to A with a 95% interval (boards are paired by
 construction: one number a board), even and odd boards apart; a
 matchpoint-style figure (each board a two-table top: win, tie, loss);
@@ -70,6 +90,8 @@ come out the same.
 """
 
 import argparse
+import fcntl
+import hashlib
 import json
 import math
 import os
@@ -267,9 +289,14 @@ class Robot:
     "dealer": "N", "vul": "None|NS|EW|All", "scoring": "IMP|MP"} and gives
     {"call", "alert", "explanation", "rule"?, "secs"}."""
     kind = None
+    deterministic = False  # the same position always gets the same answer: cacheable
 
     def __init__(self, opts, args):
         self.opts, self.args = opts, args
+
+    def cache_ident(self):
+        """What, besides the position, decides the answer (a deterministic robot)."""
+        raise NotImplementedError
 
     def start(self, workers, log_dir, threads=None):
         raise NotImplementedError
@@ -380,6 +407,18 @@ class Rusty(Robot):
 
 class Ben(Robot):
     kind = "ben"
+    deterministic = True  # checked: s7 and s8 agreed on all 101,439 shared positions
+
+    def cache_ident(self):
+        sets = ";".join(s for s in (self.opts.get("set") or "").split(";") if s)
+        ident = {"robot": "ben", "ben": os.path.realpath(self.args.ben),
+                 "config": self.opts.get("config", "GIB-BBO"), "fast": bool(self.opts.get("fast")),
+                 "set": sets}
+        base = os.path.basename(os.path.realpath(self.args.ben))
+        rid = ((base if base.startswith("ben") else f"ben-{base}") + f"-{ident['config']}"
+               + ("-fast" if ident["fast"] else "")
+               + (f"-set{hashlib.sha1(sets.encode()).hexdigest()[:8]}" if sets else ""))
+        return rid, ident
 
     @property
     def name(self):
@@ -421,6 +460,207 @@ class Ben(Robot):
 
 
 ROBOTS = {"rusty": Rusty, "ben": Ben}
+
+ANSWERS = os.path.join(MAIN, ".rbb-cache", "match", "answers")
+
+
+def pos_seat(pos):
+    return SEATS[(SEATS.index(pos["dealer"]) + len(pos["calls"])) % 4]
+
+
+class AnswerCache:
+    """A deterministic robot's answers by position, kept across runs."""
+
+    def __init__(self, robot_id, ident, path=None):
+        self.ident = ident
+        self.path = path or os.path.join(ANSWERS, robot_id + ".jsonl")
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self.lock = threading.Lock()
+        self.d = {}
+        if os.path.exists(self.path):
+            with open(self.path) as f:
+                for line in f:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:  # a torn last line: ignore it
+                        continue
+                    self.d[r["k"]] = r
+
+    def key(self, deal, dealer, vul, scoring, seat, calls):
+        k = {**self.ident, "deal": deal, "dealer": dealer, "vul": vul, "scoring": scoring,
+             "seat": seat, "calls": list(calls)}
+        return hashlib.sha1(json.dumps(k, sort_keys=True).encode()).hexdigest()
+
+    def pos_key(self, pos):
+        return self.key(pos["deal"], pos["dealer"], pos["vul"], pos["scoring"], pos_seat(pos), pos["calls"])
+
+    def get(self, k):
+        return self.d.get(k)
+
+    def put(self, k, pos_fields, call, alert, expl, ms):
+        rec = {"k": k, **pos_fields, "call": call, "alert": bool(alert), "expl": expl, "ms": ms}
+        with self.lock:
+            if k in self.d:
+                return False
+            self.d[k] = rec
+            line = (json.dumps(rec) + "\n").encode()
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                os.write(fd, line)
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+        return True
+
+
+class _NoPool:
+    rss_mb = 0
+    startup_s = []
+    restarts = 0
+
+
+class Cached(Robot):
+    """A deterministic robot behind its answer cache; its workers start on the first miss."""
+
+    def __init__(self, robot, cache):
+        self.r, self.cache = robot, cache
+        self.kind, self.name = robot.kind, robot.name
+        self.hits, self.misses = 0, 0
+        self.started, self.lock = False, threading.Lock()
+        self.start_args = None
+
+    @property
+    def pool(self):
+        return self.r.pool if self.started else _NoPool()
+
+    def start(self, workers, log_dir, threads=None):
+        self.start_args = (workers, log_dir, threads)
+
+    def ensure(self):
+        with self.lock:
+            if not self.started:
+                t = time.time()
+                self.r.start(*self.start_args)
+                log(f"{self.name}: a cache miss, {self.start_args[0]} workers up in {time.time() - t:.1f} s")
+                self.started = True
+
+    def call(self, pos):
+        t = time.perf_counter()
+        k = self.cache.pos_key(pos)
+        hit = self.cache.get(k)
+        if hit:
+            with self.lock:
+                self.hits += 1
+            return {"call": hit["call"], "alert": hit["alert"], "explanation": hit["expl"],
+                    "secs": time.perf_counter() - t, "cached": True}
+        self.ensure()
+        r = self.r.call(pos)
+        with self.lock:
+            self.misses += 1
+        if not r.get("error"):
+            self.cache.put(k, {"deal": pos["deal"], "dealer": pos["dealer"], "vul": pos["vul"],
+                               "scoring": pos["scoring"], "seat": pos_seat(pos), "calls": list(pos["calls"])},
+                           r["call"], r.get("alert"), r.get("explanation"), round(r["secs"] * 1000, 1))
+        return r
+
+    def stop(self):
+        if self.started:
+            self.r.stop()
+
+    def startup(self):
+        return self.r.startup() if self.started else {"workers_s": [], "restarts": 0}
+
+
+def with_cache(robot, no_cache=False):
+    if no_cache or not robot.deterministic:
+        return robot
+    rid, ident = robot.cache_ident()
+    c = AnswerCache(rid, ident)
+    log(f"{robot.name}: answer cache {c.path} ({len(c.d)} positions)")
+    return Cached(robot, c)
+
+
+def verify_cache(robot, n, workers, log_dir):
+    """Ask n random cached positions live; the number that differ."""
+    rid, ident = robot.cache_ident()
+    c = AnswerCache(rid, ident)
+    recs = list(c.d.values())
+    random.Random(len(recs)).shuffle(recs)
+    recs = recs[:n]
+    log(f"verify {len(recs)} of {len(c.d)} cached positions of {robot.name} live ({c.path})")
+    robot.start(workers, log_dir)
+    todo = queue.Queue()
+    for r in recs:
+        todo.put(r)
+    bad, asked, lock = [], [0], threading.Lock()
+
+    def one():
+        while True:
+            try:
+                rec = todo.get_nowait()
+            except queue.Empty:
+                return
+            hands = hands_nesw(rec["deal"])
+            pos = {"hand": hands[SEATS.index(rec["seat"])], "calls": rec["calls"], "dealer": rec["dealer"],
+                   "vul": rec["vul"], "scoring": rec["scoring"], "deal": rec["deal"], "texts": []}
+            assert c.pos_key(pos) == rec["k"], "the key does not rebuild from the stored position"
+            r = robot.call(pos)
+            got = (r.get("call"), bool(r.get("alert")), r.get("explanation"))
+            want = (rec["call"], rec["alert"], rec["expl"])
+            with lock:
+                asked[0] += 1
+                if got != want:
+                    bad.append({"position": {k: rec[k] for k in ("deal", "dealer", "vul", "scoring", "seat", "calls")},
+                                "cached": want, "live": got, "error": r.get("error")})
+    ts = [threading.Thread(target=one) for _ in range(workers)]
+    for th in ts:
+        th.start()
+    for th in ts:
+        th.join()
+    robot.stop()
+    for b in bad:
+        log(f"MISMATCH: {json.dumps(b)}")
+    log(f"verify-cache: {asked[0]} asked, {len(bad)} differ" + (" -- THE CACHE IS NOT SAFE" if bad else ", all agree"))
+    return len(bad)
+
+
+def warm_cache(robot, spec, scoring, runs):
+    """Fill the cache from earlier runs' boards.jsonl, where the run's robot spec and scoring match."""
+    rid, ident = robot.cache_ident()
+    c = AnswerCache(rid, ident)
+    before, conflicts = len(c.d), []
+    for run in runs:
+        m = json.load(open(os.path.join(run, "match.json")))
+        slots = [s for s, sp in m["robots"].items() if sp == spec]
+        if not slots or m.get("scoring") != scoring:
+            log(f"warm: skip {run}: no robot {spec!r} at scoring {scoring} ({m['robots']}, {m.get('scoring')})")
+            continue
+        n_new = n_seen = 0
+        for b in load_boards(run).values():
+            for tb in b["tables"]:
+                for i, mt in enumerate(tb["meta"]):
+                    if mt["by"] not in slots:
+                        continue
+                    seat = SEATS[(SEATS.index(b["dealer"]) + i) % 4]
+                    calls = tb["calls"][:i]
+                    k = c.key(b["deal"], b["dealer"], b["vul"], scoring, seat, calls)
+                    old = c.get(k)
+                    if old:
+                        n_seen += 1
+                        if (old["call"], old["alert"], old["expl"]) != (tb["calls"][i], bool(mt["alert"]), mt.get("expl")):
+                            conflicts.append((run, b["board"], seat, calls))
+                        continue
+                    if mt.get("cached"):
+                        continue  # not timed live; the line that cached it has the ms
+                    c.put(k, {"deal": b["deal"], "dealer": b["dealer"], "vul": b["vul"], "scoring": scoring,
+                              "seat": seat, "calls": calls}, tb["calls"][i], mt["alert"], mt.get("expl"), mt["ms"])
+                    n_new += 1
+        log(f"warm: {os.path.basename(run)}: {n_new} new positions, {n_seen} already cached")
+    for x in conflicts[:20]:
+        log(f"warm: CONFLICT {x}")
+    log(f"warm: {before} -> {len(c.d)} positions in {c.path}; {len(conflicts)} conflicts")
+    return len(conflicts)
 
 
 def make_robot(spec, args):
@@ -558,7 +798,8 @@ def play_table(hands, deal, robots, scoring):
         seat = (dealer + len(calls)) % 4
         slot, robot = robots["NS" if seat % 2 == 0 else "EW"]
         r = robot.call({"hand": hands[seat], "calls": list(calls), "dealer": deal["dealer"],
-                        "vul": deal["vul"], "scoring": scoring, "texts": [m["expl"] for m in meta]})
+                        "vul": deal["vul"], "scoring": scoring, "texts": [m["expl"] for m in meta],
+                        "deal": deal["deal"]})
         if r.get("error"):
             raise BoardError(f"{robot.name} at {SEATS[seat]} after {' '.join(calls) or '-'}: {r['error']}")
         if not legal(r["call"], calls):
@@ -568,6 +809,8 @@ def play_table(hands, deal, robots, scoring):
              "expl": r.get("explanation")}
         if r.get("rule"):
             m["rule"] = r["rule"]
+        if r.get("cached"):
+            m["cached"] = True
         if "heard" in r:  # how this robot heard the call before it
             m["heard_prev"] = r["heard"]
         meta.append(m)
@@ -701,8 +944,13 @@ def summarize(boards, settings):
                            for k, lo, hi in (("1-4", 0, 4), ("5-8", 4, 8), ("9-12", 8, 12), ("13+", 12, 999))}}
     lat = {}
     for slot in "AB":
-        ms = [m["ms"] for b in boards for tb in b["tables"] for m in tb["meta"] if m["by"] == slot]
+        ms = [m["ms"] for b in boards for tb in b["tables"] for m in tb["meta"]
+              if m["by"] == slot and not m.get("cached")]
+        n_cached = sum(1 for b in boards for tb in b["tables"] for m in tb["meta"]
+                       if m["by"] == slot and m.get("cached"))
         lat[slot] = latency(ms)
+        if n_cached:
+            lat[slot]["cached"] = n_cached
     s["latency"] = lat
     heard = {}
     for slot in "AB":
@@ -756,13 +1004,17 @@ def render_summary(s, settings, run_info=None):
               f"  that side's contract errors, B minus A: {c['mean']:+.3f} a board (95% {c['ci95'][0]:+.3f} .. "
               f"{c['ci95'][1]:+.3f}); doubling {d['mean']:+.3f}",
               "  at call number: " + ", ".join(f"{k}: {v}" for k, v in f["by_call_number"].items())]
-    L += ["", "Response time a call (harness, request to answer):",
+    L += ["", "Response time a call (harness, request to answer; calls asked live, not cached answers):",
           f"  {'robot':<22}{'calls':>7}{'median':>9}{'p90':>9}{'max':>9}{'mean':>9}{'calls/s/worker':>16}"]
     for slot in "AB":
         x = s["latency"].get(slot) or {}
-        if x:
+        if x.get("calls"):
             L.append(f"  {slot} {s['names'][slot]:<20}{x['calls']:>7}{x['median_ms']:>7.1f}ms{x['p90_ms']:>7.1f}ms"
                      f"{x['max_ms']:>7.1f}ms{x['mean_ms']:>7.1f}ms{x['calls_per_s_per_worker']:>16}")
+    for slot in "AB":
+        x = s["latency"].get(slot) or {}
+        if x.get("cached"):
+            L.append(f"  {slot}: {x['cached']:,} cached, {x.get('calls', 0):,} asked")
     for slot, h in (s.get("heard") or {}).items():
         L += ["", f"{slot} {s['names'][slot]} heard the opponents' explanations of {h['calls']} calls: "
                   f"{h['recognised_pct']}% read something ("
@@ -1020,6 +1272,11 @@ def main():
     ap.add_argument("--dd-cache", default=os.path.join(MAIN, ".rbb-cache", "dd.jsonl"))
     ap.add_argument("--ben", default=os.environ.get("BEN_SRC", os.path.join(MAIN, ".rbb-cache", "ben", "ben-0.9.0.5")))
     ap.add_argument("--ben-python")
+    ap.add_argument("--no-cache", action="store_true", help="ask a deterministic robot live, not its answer cache")
+    ap.add_argument("--verify-cache", type=int, metavar="N",
+                    help="ask N random cached positions of each cached robot live; nonzero exit on a difference")
+    ap.add_argument("--warm-cache", nargs="+", metavar="RUN",
+                    help="fill the answer cache from these runs' boards.jsonl (same robot spec and scoring)")
     a = ap.parse_args()
 
     run = os.path.abspath(a.run)
@@ -1028,6 +1285,17 @@ def main():
     old = json.load(open(mpath)) if os.path.exists(mpath) else None
     if a.paired:
         return paired(run, os.path.abspath(a.paired))
+    if a.warm_cache or a.verify_cache:
+        bad = 0
+        for spec in (a.a, a.b):
+            r = make_robot(spec, a)
+            if not r.deterministic:
+                continue
+            if a.warm_cache:
+                bad += warm_cache(r, spec, a.scoring, [os.path.abspath(x) for x in a.warm_cache])
+            if a.verify_cache:
+                bad += verify_cache(r, a.verify_cache, a.workers, os.path.join(run, "logs"))
+        sys.exit(1 if bad else 0)
     if a.summary or a.bench or a.heard:
         if not old:
             sys.exit(f"{run}: no match.json")
@@ -1043,7 +1311,7 @@ def main():
         src = f"pavlicek {a.pavlicek} count {a.count}"
     else:
         src = f"random seed {a.seed} count {a.count}"
-    A, B = make_robot(a.a, a), make_robot(a.b, a)
+    A, B = (with_cache(make_robot(x, a), a.no_cache) for x in (a.a, a.b))
     settings = {"robots": {"A": a.a, "B": a.b}, "names": {"A": A.name, "B": B.name}, "deals": src,
                 "scoring": a.scoring, "event": os.path.basename(run)}
     if old:
@@ -1119,7 +1387,10 @@ def main():
     wall = time.time() - t0
     for e in errors:
         log(f"match: {e}")
-    info = {"boards": played[0], "workers": a.workers, "wall_s": round(wall, 1),
+    cache = {r.name: {"cached": r.hits, "asked": r.misses} for r in (A, B) if isinstance(r, Cached)}
+    for k, v in cache.items():
+        log(f"{k}: {v['cached']:,} cached, {v['asked']:,} asked")
+    info = {"boards": played[0], "workers": a.workers, "wall_s": round(wall, 1), "cache": cache,
             "boards_per_hour": round(3600 * played[0] / wall) if wall else None, "startup": startup,
             "errors": errors, "ben_rss_mb": {r.name: r.pool.rss_mb for r in (A, B) if r.kind == "ben"}}
     keep = {d["board"] for d in deals}
