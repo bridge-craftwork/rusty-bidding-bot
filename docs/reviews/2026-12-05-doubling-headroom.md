@@ -329,6 +329,110 @@ The +1 trick check: IMP net -0.090 a board (was -0.108), MP +0.08% (was
   against 34% with the ranges. In all, 492 s wall-clock and 705 s user
   for the 303 positions.
 
+### 6b. Reading the other three seats as Brill (2026-12-05)
+
+**What changed.**
+- `sim_script.py --ew-card` and `doubling_sim_pilot.py --card/--ew-card`
+  read each side with its own card. In the dailies Rusty plays the Brill
+  card too, so `--card Brill` reads all four seats as Brill.
+- `doubling_sim_pilot.py --notes` hears each opponent's `[Note]` from the
+  field PBN (Brill's explanation of its call) as its announced meaning
+  (`--meanings`, heard by South; partner's are never read). `clean_note`
+  drops the example deal (`Board: n, Hand: ...`), the `[...]` formula,
+  `{tags}`, the default's boilerplate and `NOT (...)` partnership totals.
+- Every record now has `excluded_by`: for each seat whose real hand misses
+  its condition, the first call after which the condition excludes it,
+  with the rule, explanation and the clauses the hand fails. `--report`
+  groups them and prints each threshold's hit, false alarm and net a
+  board (926 IMP boards, 928 MP boards, as in section 3).
+
+**Runs.** The same 303 positions, N=100, plain DD, seed 1, `shown`
+conditions, falling back to the ranges below 20 deals. The 21GF-GIB
+column was rerun with the new pilot and reproduces 6a exactly.
+
+| | 21GF-GIB (6a) | Brill card | Brill card + notes |
+|---|---|---|---|
+| real hands meet every seat's condition | 115 | **116** | 109 |
+| by seat W / N / E | 191 / 268 / 199 | 191 / 265 / 201 | 189 / 265 / 197 |
+| dealt < 20 (rerun on ranges) | 15 | 17 | 19 |
+| still thin, dropped | 3 | 3 | 7 |
+| IMP > 0: hit / false alarm / net a board | 55% / 25% / -0.026 | 53% / 27% / -0.049 | 49% / 21% / **-0.006** |
+| IMP > +2 | 35% / 16% / -0.026 | 35% / 16% / -0.032 | 34% / 13% / -0.004 |
+| MP > 0 | 61% / 21% / +0.74% | 61% / 20% / +0.80% | 59% / 19% / +0.72% |
+| MP > 0.4 | 41% / 2% / +0.96% | 43% / 2% / **+1.01%** | 38% / 3% / +0.83% |
+| MP > 0.6 | 30% / 2% / +0.66% | 30% / 2% / +0.67% | 28% / 3% / +0.56% |
+
+(With notes, 7 thin positions drop out: 53 failing and 89 making at IMP,
+61 and 93 at MP.) The +1 trick check: IMP -0.099 / -0.061 a board, MP
++0.08% in both.
+
+**What it says.**
+- **The Brill card changes almost nothing.** 116 positions fit against
+  115; the decisions move by a board or two. The engine's reading of a
+  call is mostly its rule, and the Brill card shares the base rules with
+  21GF-GIB: what excludes the real hands is how those rules read Brill's
+  calls, not the card's settings.
+- **Brill's notes make the fit worse (109).** Of 1,049 opponents' notes
+  heard, 263 agree with our reading, 97 narrow it, 9 replace it, 17
+  describe a call no rule reads; 662 say nothing the parser reads.
+  Against the Brill card alone, the notes exclude 12 real seats and let in 6. Some are Brill's
+  explanation not matching its own hand ("Nat, Inv, 10-12" with 9 HCP,
+  "10+ hcp, 3+ S" with less). Some are misreads by `meanings::parse`:
+  "Shapely game raise: 4+ trumps, exactly 6 losers, under 10 HCP" is
+  read as `hcp=10` and replaces the rule's reading (a parser bug for the
+  main session); "Asking for majors, or a single-suited minor slam try,
+  Smolen ..." narrows Stayman to `!balanced`.
+- **The IMP decision is now close to even** with notes (-0.006 a board at
+  > 0, -0.004 at > 2), mostly by fewer false alarms; within noise of the
+  Brill-card run. The MP decision stays profitable at every threshold,
+  best at 0.4 with the Brill card alone (+1.01% a board).
+- **Every one of the 17 positions that dealt fewer than 20 hands (Brill
+  card) also excludes a real hand**: the thin deals and the misfits are
+  the same reading gaps, below.
+
+**The calls that still exclude the real hands** (Brill card, 252 seats in
+187 positions). The call that first excludes the hand is the seat's own
+in 250 of them: a pass in 64, a bid in 175, a double in 11. In 56 only
+a passed-over alternative (`!(...)`) excludes the hand; in the rest it
+is what the call shows. The tail is long: 164 rules. By kind:
+
+1. **Passes read as denying a bid Brill would not make (64 seats).**
+   "No opening bid" (15): `Pass` with AK7532.T843.5.T3 excluded by the
+   denied weak two (Brill passes a 6-4 with a side major); a 10-count with
+   five diamonds (T8.762.AQT76.KQ5). "No overcall" (8): 9.KQ9.8743.KJ984 over 1H (denied
+   Unusual/two-suiter); AQJ63.T72.632.T9 over 1C-1H (denied 1S overcall).
+   "No further bid" (8): a pass denying a competitive raise to the
+   three-level with a fit (the total-tricks rule).
+2. **Opener's rebids (47 seats, `base/rebids.bid`).** A five-card suit
+   rebid read as six ("Rebids hearts: six or more", 1H-P-1S-2D-2H with five);
+   "Minimum, no fit" passes read as `!(H>=6, suit_points<=15)` or capped
+   at 15 HCP; jump rebids and 2NT/3NT rebids outside our HCP windows;
+   new-suit rebids read as 4+.
+3. **Raises and new suits after interference or a double (44 seats,
+   `after-interference.bid`, `advances.bid`).** Brill raises 1D-(1S)-2D
+   with four; raises 1C-(1D)-3C with T65.85.964.AK964 (five clubs, 7
+   HCP, flat; we read six, at most 5 HCP, unbalanced); bids
+   Pass-1C-X-1D with four hearts (we read no four-card major).
+4. **Competing to play by the Law (11 seats, `total-tricks.bid`).** 3S
+   in 1S-X-2S-3C-P-P-3S read as five spades (Brill has three); 4D over a
+   double read as five diamonds. The rule counts our fit from lengths
+   Brill does not hold.
+5. **Responses and responder's rebids below our floors (41 seats,
+   `responses.bid`, `responder-rebids.bid`).** 1H-P-1S with J764.54.64.KT975
+   (4 HCP; we read 6+); "Weak: 6+ spades" (1H-1S-1NT-2S with five);
+   "Invitational: 11-12" with 10; 4H preempt raise with 4 HCP. Brill's
+   openings are also lighter than ours (5 seats: 1C with a flat 11, or
+   10 with six clubs).
+
+These are reading gaps for the main session: the rules' floors and the
+alternatives a pass denies, as Brill plays them. Fixing them in the
+rules changes our own bidding too, so they belong in the Brill card's
+treatments or in a separate reading of the robots' calls (ROADMAP 5.5),
+not in the base rules.
+
+**Time:** about 1.7 s a decision; 510 s wall-clock a run on 4 cores, two
+runs (Brill card, Brill card + notes) plus the 21GF-GIB baseline.
+
 ## Caveats
 
 - **The DD rescore is static.** A double is assumed to stand: no redouble, no
@@ -345,7 +449,8 @@ The +1 trick check: IMP net -0.090 a board (was -0.108), MP +0.08% (was
   are East-West contracts only. The experts' auction types use the same
   classifier.
 - **One card for every seat in the pilot:** 21GF-GIB for the Brill opponents'
-  knowledge, as brill_replay assumes.
+  knowledge, as brill_replay assumes (sections 6 and 6a); section 6b reads
+  every seat with the Brill card, which changes little.
 
 ## CPU
 
