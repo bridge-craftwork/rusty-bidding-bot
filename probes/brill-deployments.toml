@@ -129,3 +129,16 @@ ben = "0.9.0.5"
 what = "BEN 0.8.8.7 -> 0.9.0.5 (new play and lead models, bridge-solver DD, scoring read per request), systems.conf cut to 21GF-GIB for memory"
 evidence = "switched 2026-11-27 19:21 UTC (deploy.sh ben; /opt/bridge-craftwork/deploy.log), after that day's dailies; bridge-craftwork-platform #35"
 confidence = "stated"
+
+[[deployment]]
+date = "2026-12-02"
+kind = "bidding"
+label = "seat v0.4.1-5-gaf78331 / rbb v0.19.0"
+what = "Recorded: git_describe v0.4.0-8-g45fe37e -> v0.4.1-5-gaf78331"
+evidence = "rusty-seat-service deployments row 3, started 2026-12-01T15:47:00Z: seat v0.4.1-5-gaf78331 (image :main), rbb v0.19.0 (3cd7c30), convention-card v0.47.0, pack 33-2a5c3bc603498a6d, card Brill, BEN 0.9.0.5"
+confidence = "recorded"
+started_at = "2026-12-01T15:47:00Z"
+recorded_id = 3
+rbb = "v0.19.0"
+seat = "v0.4.1-5-gaf78331"
+card = "Brill"
