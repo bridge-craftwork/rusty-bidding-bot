@@ -31,6 +31,10 @@ ctx, dealer, seat, vul, matchtype) under the main checkout's
 `.rbb-cache/brill-service/bid/` and never fetched again, so a rerun
 resumes; a stop after 5 consecutive failures (rerun to resume).
 `--offline` uses the cache only (a board that needs a fetch is skipped).
+`--brill-url http://localhost:5200` asks a local container of Brill's
+private image instead (test use only; `scripts/brill-local.sh start`):
+no rate limit, answers cached apart under
+`.rbb-cache/brill-local/<image digest>/bid/` (brill_local.py).
 
 `--card` is a stock name (`cards/json/<name>.json` where there is one, as
 `rbb` plays it, else `cards/bbsa/<name>.bbsa`) or a file; a card that does
@@ -56,10 +60,11 @@ import urllib.request
 from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import brill_local  # noqa: E402
 import brill_report as br  # noqa: E402
 
 ROOT = br.ROOT
-BASE = "https://brillservice.aalborgdata.dk"
+BASE = brill_local.PUBLIC
 UA = "rusty-bidding-bot brill_replay (rick.wilson.ca@gmail.com)"
 SEATS = "NESW"
 
@@ -100,16 +105,23 @@ def vul_brill(v):
 
 class Brill:
     def __init__(self, args):
-        self.dir = os.path.join(CACHE, "brill-service", "bid")
+        self.base = (args.brill_url or BASE).rstrip("/")
+        self.local = not brill_local.is_public(self.base)
+        if self.local and not args.offline:
+            brill_local.require_up(self.base)
+        root = brill_local.cache_root(CACHE, self.base)
+        self.dir = os.path.join(root, "bid")
         os.makedirs(self.dir, exist_ok=True)
         self.offline = args.offline
-        self.interval = max(1.0, args.interval)
+        # The public service: at most one request a second. A local
+        # container: no limit (the replay is sequential anyway).
+        self.interval = 0.0 if self.local else max(1.0, args.interval)
         self.last = 0.0
         self.fails = 0
         self.fetched = 0
         self.hits = 0
         self.errors = 0
-        self.log = os.path.join(CACHE, "brill-service", "replay-failures.jsonl")
+        self.log = os.path.join(root, "replay-failures.jsonl")
         # The explanation of each answer, by (ctx, seat): what Brill would
         # tell the opponents (seat API `meanings`).
         self.said = {}
@@ -129,7 +141,7 @@ class Brill:
             return from_brill(ans["bid"])
         if self.offline:
             raise LookupError("not cached (offline)")
-        url = f"{BASE}/bid?" + urllib.parse.urlencode({**q, "details": "false"})
+        url = f"{self.base}/bid?" + urllib.parse.urlencode({**q, "details": "false"})
         delay = 2.0
         while True:
             wait = self.last + self.interval - time.time()
@@ -596,6 +608,9 @@ def main():
     ap.add_argument("--check", type=int, default=10, help="boards for the determinism check")
     ap.add_argument("--interval", type=float, default=1.0, help="seconds between requests (>= 1)")
     ap.add_argument("--offline", action="store_true", help="Brill cache only, no requests")
+    ap.add_argument("--brill-url", help="a local Brill container (http://localhost:5200, "
+                    "scripts/brill-local.sh start): no rate limit, its own cache by image digest "
+                    "(default: the public service)")
     ap.add_argument("--rules", help="a pack checkout (default: the rules compiled into --rbb)")
     ap.add_argument("--rules-at", help="with --rules: the pack as at this git ref")
     ap.add_argument("--meanings", choices=["none", "text", "full"], default="none",

@@ -397,7 +397,8 @@ local checkouts").
   each robot's contract and doubling errors, the first differing call, and
   response time a call per robot; `--bench A|B --bench-workers N` replays a
   robot's positions for latency at one worker and throughput at N. A robot
-  is a class in `ROBOTS` (bba-cli, Brill's /bid, WBridge5 to come).
+  is a class in `ROBOTS` (`rusty`, `ben`, `brill`; bba-cli, WBridge5 to
+  come). `--b brill:url=local` plays local Brill (below).
 - `probes/tools/brill_replay.py [FIELD.pbn...] [--card 21GF-GIB]`: our
   past Brill tables replayed with today's engine: the actual auction up
   to the first South call that changes, then South from `rbb call` and
@@ -406,6 +407,17 @@ local checkouts").
   against the field's at DD (MP% / cross-IMPs). A determinism check
   (`--check 10`) asks Brill again along unchanged auctions. Writes
   `.rbb-cache/brill/replay-<card>.md` and `.json`.
+- **Local Brill** (Thorvald's private image, pull access for our testing
+  only: never redistribute, push or publish it): `scripts/brill-local.sh
+  start|stop|status` runs it in Colima on demand at
+  `http://localhost:5200` (no restart policy; stop it when done).
+  `brill_probe.py` and `brill_replay.py --brill-url
+  http://localhost:5200`, `match.py --b brill:url=local`: no rate limit,
+  ~10 ms a call instead of the public service's one a second; answers
+  cached apart by image digest (`.rbb-cache/brill-local/<digest>/`,
+  `match/answers/brill-local-<digest>.jsonl`). The container's CPU is
+  the grant's: run under `./cpu-gate.sh -c N` with N workers.
+  docs/TOOLS.md §1.
 - `crates/wasm/build.sh`: the WASM package (`crates/wasm/pkg`); API in
   docs/WASM.md, which a website builds on: change it compatibly or bump
   `API_VERSION`. `rbb bid reference` prints the conventions reference

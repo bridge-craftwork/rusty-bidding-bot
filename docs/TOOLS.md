@@ -11,12 +11,42 @@ What we measure with, what each tool costs, and the infrastructure that keeps lo
 | **Double-dummy par** | The yardstick for every contract | `rbb dd` (bridge-solver), cached in `.rbb-cache/dd.jsonl` |
 | **BBA** (EPBot) | Reference auctions, 500 boards per scenario; convention scores | `bba-cli`, local; corpus in `../Practice-Bidding-Scenarios/bba` |
 | **BEN** v0.9.0.5 | The strongest open-source bidder; our head-to-head opponent | Native, local (`ben_bid.py`, `.rbb-cache/ben`); also on the droplet for card play |
-| **Brill** | Our partner and opponents in the dailies | Public `/bid` and `/explain` (one request a second); daily field PBNs by mail |
+| **Brill** | Our partner and opponents in the dailies | Public `/bid` and `/explain` (one request a second); daily field PBNs by mail; **local Brill** (below) at full speed |
 | **GIB** | Ranges of the GIB/BBO system | BBO's `gibrest` bidding tree (`gib_tree.py`), archived |
 | **WBridge5** | Judgment probes | Parallels VM (`wbridge5_bid.py`) |
 | **Expert humans** | Doubling rates, auctions | `../bridge_deals_db` (968K boards of expert team games; internal use only) |
 | **Pavlicek's 10M deals** | Solved deals in a fixed order | Positions by record number (`--pavlicek START`) |
 | **The Brill field** | 25 robots and some humans on the same boards daily | Field PBNs, `brill_field.py`, our Brill page; Bob Salita's Elo site |
+
+**Local Brill** (2026-12-05). Thorvald Aagaard gave Rick pull access to
+his private Brill image, `ghcr.io/thorvaldaagaard/brill:latest`, for our
+own testing only: never redistribute, push or publish it, and keep it off
+public hosts. `scripts/brill-local.sh start|stop|status|pull` runs it in
+Colima on demand (no restart policy) at `http://localhost:5200`; `GET /`
+is the health check (`/healthz` is admin-only, 401 from outside the
+container). The tools take it with `match.py --b brill:url=local` and
+`brill_probe.py` / `brill_replay.py --brill-url http://localhost:5200`;
+the public service stays their default.
+- **Speed:** a `/bid` ~8 ms median and `/explain` ~7 ms sequential
+  (public: ~525 ms and ~845 ms, and our limit of one a second); 124 calls
+  a second at one connection, 281 at two, 466 at four. A 200-board match
+  against Rusty took 14 s at `--workers 4`.
+- **Image:** linux/amd64 only (.NET 10), so it runs under Rosetta in
+  Colima's aarch64 VM (4 CPUs, 4 GiB); it starts in ~20 s and holds
+  ~2.9 GiB of the 4 GiB. More parallelism than four needs a bigger VM.
+  Its CPU is the cpu-gate grant's: run under `./cpu-gate.sh -c N` with N
+  workers.
+- **Digest pinning:** answers are cached by the running image's digest
+  (`.rbb-cache/brill-local/<digest 12 hex>/{bid,explain}/`,
+  `.rbb-cache/match/answers/brill-local-<digest>.jsonl`), apart from the
+  public service's (`brill-service/`, and `brill-public-<version>` in
+  match). A `pull` that brings a new image starts a new cache; to run an
+  old one, `BRILL_IMAGE=ghcr.io/thorvaldaagaard/brill@sha256:...`.
+  The first image, `sha256:326fa2343a1b...` (Brill
+  0.1.0+20261205.1013.gdd85e0c), matched the public service on 20
+  `/bid` positions and 20 `/explain` auctions (162 calls) the same day,
+  and 300 re-asked match positions were identical: Brill is
+  deterministic.
 
 ## 2. Yardsticks
 
@@ -110,8 +140,10 @@ on 10 of them).
 | BEN match, 2,000 boards | Quicker head to head, ±0.1 a board | ~28 min | estimate | BEN |
 | BEN, one position (`ben_bid.py`) | What BEN bids here | ~0.3 s, plus model load | match logs | none |
 | Brill `/bid` or `/explain` | Brill's call or reading | 1 s a request (our courtesy limit), cached forever | tool default | Thorvald's server |
-| `brill_probe.py`, 2,000 auctions | Where our reading of Brill differs | ~35 min first time, minutes after | CLAUDE.md | Brill, 1 a second |
-| `brill_replay.py` | Forecast in the dailies | ~1 h first run (about 8 Brill calls per changed board), minutes after | estimate | Brill, 1 a second |
+| Local Brill `/bid` or `/explain` | The same, from our container | ~8 ms a call; 466 calls a second at 4 connections | measured | the Colima VM's 4 CPUs |
+| Brill match, 200 boards (`match.py --b brill:url=local`) | Head to head against Brill | **14 s** at 4 workers (1,940 Brill calls) | measured | Rusty |
+| `brill_probe.py`, 2,000 auctions | Where our reading of Brill differs | ~35 min first time, minutes after; ~1 min with `--brill-url` (estimate) | CLAUDE.md | Brill, 1 a second |
+| `brill_replay.py` | Forecast in the dailies | ~1 h first run (about 8 Brill calls per changed board), minutes after; one day's tables in 6 s with `--brill-url` | estimate / measured | Brill, 1 a second |
 | GIB tree (`gib_tree.py`) | GIB's ranges | 1 s a position, archived | tool default | BBO, 1 a second |
 | WBridge5 | Judgment probes | ~1.3 s a call | Brill DecisionTime | a 10,000-board match would take ~3 days: probes only |
 | Release build after an engine change | | a few minutes | estimate | compiler |

@@ -28,9 +28,19 @@ a board is table 1's North-South score minus table 2's.
 - `ben`: BEN through `ben_bid.py --worker` answering single positions,
   `config=` (default GIB-BBO), `fast` (no search), `set=section.key=value`
   (repeatable, `;`-separated).
+- `brill`: Brill's `GET /bid`. `url=local` (http://localhost:5200) or
+  `url=URL`: the local container of Thorvald's private image (test use
+  only; `scripts/brill-local.sh start`), `--workers` requests at once and
+  no rate limit; the container's CPU is the grant's, so run under
+  `./cpu-gate.sh -c N` with `--workers N`. Without `url`, the public
+  service, one request a second whatever `--workers` says. `system=`
+  (ourSystem: Brill-21GF, GIB-BBO), `their=` (theirSystem), `meanings`
+  (the opponents' explanations as `meanings`). Its answers are cached
+  like BEN's, under the image digest (local) or the service's /version
+  (public): `brill-local-<digest>` / `brill-public-<version>`.
 
 A robot is a class with `start(workers)`, `call(position) -> dict` and
-`stop()`; add one to ROBOTS (bba-cli, Brill's /bid, WBridge5 later).
+`stop()`; add one to ROBOTS (bba-cli, WBridge5 later).
 Every robot gets `--workers` processes, and `--workers` boards are bid at
 once.
 
@@ -101,12 +111,16 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import brill_local  # noqa: E402
 import brill_report as br  # noqa: E402
 from ben_bid import hands_nesw  # noqa: E402
 
+BRILL_UA = "rusty-bidding-bot match.py (rick.wilson.ca@gmail.com)"
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 # The main checkout (a worktree lives at MAIN/.claude/worktrees/NAME).
 MAIN = ROOT.split(os.sep + ".claude" + os.sep + "worktrees" + os.sep)[0]
@@ -463,7 +477,104 @@ class Ben(Robot):
                 "secs": secs, "worker_secs": d.get("secs")}
 
 
-ROBOTS = {"rusty": Rusty, "ben": Ben}
+class _HttpPool:
+    """Stands in for a worker pool: a bound on concurrent requests."""
+    rss_mb = 0
+    restarts = 0
+
+    def __init__(self):
+        self.startup_s = []
+
+    def stop(self):
+        pass
+
+
+class Brill(Robot):
+    """Brill's `GET /bid` (seat API encodings: rusty-seat-service
+    docs/seat-api.txt §3). `url=` a local container
+    (`scripts/brill-local.sh start`; `url=local` is http://localhost:5200):
+    `--workers` requests at once, no rate limit. Without `url` the public
+    service: one request at a time, at most one a second, whatever
+    `--workers` says (a guest on Thorvald's server)."""
+    kind = "brill"
+    deterministic = True  # cached by the image digest (local) or /version (public)
+
+    def __init__(self, opts, args):
+        super().__init__(opts, args)
+        u = opts.get("url") or brill_local.PUBLIC
+        self.url = (brill_local.LOCAL_DEFAULT if u == "local" else u).rstrip("/")
+        self.public = brill_local.is_public(self.url)
+        self.last, self.rate = 0.0, threading.Lock()
+
+    def cache_ident(self):
+        ident = {"robot": "brill", "system": self.opts.get("system", ""), "their": self.opts.get("their", ""),
+                 "meanings": bool(self.opts.get("meanings"))}
+        if self.public:
+            with urllib.request.urlopen(urllib.request.Request(
+                    self.url + "/version", headers={"User-Agent": BRILL_UA}), timeout=30) as r:
+                ver = json.loads(r.read())["version"]
+            ident["version"] = ver
+            rid = "brill-public-" + ver.split("+")[-1].replace("/", "_")
+        else:
+            brill_local.require_up(self.url)
+            d = brill_local.image_digest()
+            ident["digest"] = d
+            rid = "brill-local-" + d.split(":")[-1][:12]
+        extra = {k: v for k, v in ident.items() if k in ("system", "their") and v}
+        if extra or ident["meanings"]:
+            rid += "-" + hashlib.sha1(json.dumps([extra, ident["meanings"]], sort_keys=True).encode()).hexdigest()[:8]
+        return rid, ident
+
+    @property
+    def name(self):
+        return ("Brill" + (f" {self.opts['system']}" if self.opts.get("system") else "")
+                + (" (local)" if not self.public else " (public)")
+                + (" +meanings" if self.opts.get("meanings") else ""))
+
+    def start(self, workers, log_dir, threads=None):
+        if not self.public:
+            brill_local.require_up(self.url)
+        self.sem = threading.Semaphore(1 if self.public else workers)
+        self.pool = _HttpPool()
+
+    def call(self, pos):
+        n = len(pos["calls"])
+        seat = SEATS[(SEATS.index(pos["dealer"]) + n) % 4]
+        q = {"hand": br.sorted_hand(pos["hand"]),
+             "ctx": "".join({"Pass": "--", "X": "Db", "XX": "Rd"}.get(c) or c for c in pos["calls"]),
+             "dealer": pos["dealer"], "seat": seat, "vul": pos["vul"], "matchtype": pos["scoring"],
+             "details": "false"}
+        if self.opts.get("system"):
+            q["ourSystem"] = self.opts["system"]
+        if self.opts.get("their"):
+            q["theirSystem"] = self.opts["their"]
+        if self.opts.get("meanings") and pos.get("texts"):
+            q["meanings"] = json.dumps([(t or "") if (n - i) % 2 == 1 else "" for i, t in enumerate(pos["texts"])])
+        url = self.url + "/bid?" + urllib.parse.urlencode(q)
+        req = urllib.request.Request(url, headers={"User-Agent": BRILL_UA, "Accept": "application/json"})
+        with self.sem:
+            if self.public:
+                with self.rate:
+                    wait = self.last + 1.0 - time.time()
+                    if wait > 0:
+                        time.sleep(wait)
+                    self.last = time.time()
+            t = time.perf_counter()
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    d = json.loads(r.read())
+            except (OSError, ValueError) as e:
+                return {"error": f"Brill: {e}", "secs": time.perf_counter() - t}
+            secs = time.perf_counter() - t
+        call = br.norm_call(d["bid"].replace("--", "P").replace("Db", "X").replace("Rd", "XX"))
+        if call is None:
+            return {"error": f"Brill: unreadable call {d['bid']!r}", "secs": secs}
+        call = call[:-1] if call.endswith("NT") else call  # 1N, as the harness spells it
+        return {"call": call, "alert": bool(d.get("alert") or d.get("artificial")),
+                "explanation": d.get("explanation"), "rule": d.get("ruleSet"), "secs": secs}
+
+
+ROBOTS = {"rusty": Rusty, "ben": Ben, "brill": Brill}
 
 ANSWERS = os.path.join(MAIN, ".rbb-cache", "match", "answers")
 

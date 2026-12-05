@@ -27,6 +27,11 @@ second, a descriptive User-Agent, every response cached in
 never fetched again (a rerun resumes where it stopped), exponential back
 off on errors and a stop after 5 consecutive failures. Failures are logged
 in `.rbb-cache/brill-service/failures.jsonl`.
+`--brill-url http://localhost:5200`: a local container of Brill's private
+image (test use only; `scripts/brill-local.sh start`) answers instead,
+`--jobs` requests at once with no rate limit, cached (with the reports)
+under `.rbb-cache/brill-local/<image digest>/`; the auction list is read
+from the public cache when the local one has none.
 
 **report**: per call, the caller's knowledge after it: Brill's
 `extractedConstraints` of its first (winning) explanation against our
@@ -67,7 +72,10 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-BASE = "https://brillservice.aalborgdata.dk"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brill_local  # noqa: E402
+
+BASE = brill_local.PUBLIC
 UA = "rusty-bidding-bot brill_probe (rick.wilson.ca@gmail.com)"
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -84,6 +92,7 @@ def main_checkout():
 
 MAIN_CACHE = main_checkout() / ".rbb-cache"
 DEFAULT_COMPARE = MAIN_CACHE / "all-01f4f27.json"
+BRILL_URL = None  # --brill-url
 STRAIN = {"Clubs": "C", "Diamonds": "D", "Hearts": "H", "Spades": "S", "NoTrump": "NT"}
 SEATS = "NESW"
 SUITS = "CDHS"  # our `len` order
@@ -92,9 +101,23 @@ SYM = {"C": "♣", "D": "♦", "H": "♥", "S": "♠"}
 
 
 def cache_dir(args):
-    d = Path(args.cache) if args.cache else MAIN_CACHE / "brill-service"
+    """The public service's answers in `.rbb-cache/brill-service/`; a local
+    container's (`--brill-url`) in `.rbb-cache/brill-local/<digest>/`."""
+    d = Path(args.cache) if args.cache else Path(brill_local.cache_root(str(MAIN_CACHE), args.brill_url))
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def list_path(args):
+    """The auction list: this cache's, else the public cache's (the list
+    does not depend on who answers)."""
+    if args.list:
+        return Path(args.list)
+    name = f"auctions-top{args.top}.json"
+    p = cache_dir(args) / name
+    if not p.exists() and not args.cache and (MAIN_CACHE / "brill-service" / name).exists():
+        return MAIN_CACHE / "brill-service" / name
+    return p
 
 
 # ---------------------------------------------------------------- auctions
@@ -142,7 +165,7 @@ def cmd_auctions(args):
 
 
 def load_list(args):
-    p = Path(args.list) if args.list else cache_dir(args) / f"auctions-top{args.top}.json"
+    p = list_path(args)
     if not p.exists():
         sys.exit(f"{p} missing: run `auctions` first")
     return json.load(open(p))
@@ -150,8 +173,8 @@ def load_list(args):
 
 # ------------------------------------------------------------------- fetch
 
-def fetch_one(brill_auction):
-    url = f"{BASE}/explain?auction={urllib.parse.quote(brill_auction)}"
+def fetch_one(brill_auction, base=BASE):
+    url = f"{base}/explain?auction={urllib.parse.quote(brill_auction)}"
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read()
@@ -166,6 +189,8 @@ def cmd_fetch(args):
     if args.max:
         todo = todo[: args.max]
     print(f"{len(lst)} auctions, {len(lst) - len(todo)} cached, fetching {len(todo)}", flush=True)
+    if not brill_local.is_public(args.brill_url):
+        return fetch_local(args, ed, todo)
     fails = 0
     done = 0
     errors = 0
@@ -209,6 +234,34 @@ def cmd_fetch(args):
             el = time.time() - t0
             print(f"{done}/{len(todo)} fetched, {errors} errors, {el / 60:.1f} min", flush=True)
     report_fetch(done, errors, t0)
+
+
+def fetch_local(args, ed, todo):
+    """A local container: --jobs requests at once, no rate limit."""
+    base = args.brill_url.rstrip("/")
+    brill_local.require_up(base)
+    t0 = time.time()
+    errors = []
+
+    def one(r):
+        try:
+            raw = fetch_one(r["brill"], base)
+            if not isinstance(json.loads(raw), list):
+                raise ValueError(f"not a list: {raw[:200]!r}")
+            tmp = ed / f"{sha(r['brill'])}.json.tmp.{os.getpid()}"
+            tmp.write_bytes(raw)
+            tmp.rename(ed / f"{sha(r['brill'])}.json")
+            return True
+        except (urllib.error.URLError, ValueError, TimeoutError, OSError) as e:
+            errors.append({"auction": r["brill"], "error": str(e)[:300]})
+            return False
+    with ThreadPoolExecutor(args.jobs) as ex:
+        done = sum(ex.map(one, todo))
+    if errors:
+        with open(ed.parent / "failures.jsonl", "a") as f:
+            for e in errors:
+                f.write(json.dumps({**e, "time": time.strftime("%Y-%m-%dT%H:%M:%S")}) + "\n")
+    report_fetch(done, len(errors), t0)
 
 
 def report_fetch(done, errors, t0):
@@ -591,7 +644,8 @@ def brill_version_cached(cd):
     p = cd / "version.json"
     if not p.exists():
         try:
-            req = urllib.request.Request(f"{BASE}/version", headers={"User-Agent": UA})
+            req = urllib.request.Request(f"{(BRILL_URL or BASE).rstrip('/')}/version",
+                                         headers={"User-Agent": UA})
             p.write_bytes(urllib.request.urlopen(req, timeout=30).read())
         except Exception as e:  # noqa: BLE001
             return {"error": str(e)}
@@ -686,13 +740,20 @@ def main():
                     "format, instead of auctions-top<N>.json (e.g. brill_cases.py auctions); "
                     "use with --tag")
     ap.add_argument("--hcp-tol", type=int, default=2)
-    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--jobs", type=int, default=brill_local.default_workers(),
+                    help="parallel rbb runs (report) and, with --brill-url, requests (fetch); "
+                    "default the cpu-gate grant")
+    ap.add_argument("--brill-url", help="a local Brill container (http://localhost:5200, "
+                    "scripts/brill-local.sh start): no rate limit, its own cache by image digest "
+                    "(default: the public service)")
     ap.add_argument("--groups", type=int, default=60, help="groups in the markdown")
     ap.add_argument("--calls-out", action="store_true", help="also write calls-top<N>.jsonl")
     args = ap.parse_args()
     args.interval = max(args.interval, 1.0)
+    global BRILL_URL
+    BRILL_URL = args.brill_url
     if args.cmd in ("auctions", "run"):
-        if args.cmd == "auctions" or (not args.list and not (cache_dir(args) / f"auctions-top{args.top}.json").exists()):
+        if args.cmd == "auctions" or not list_path(args).exists():
             cmd_auctions(args)
     if args.cmd in ("fetch", "run"):
         cmd_fetch(args)
