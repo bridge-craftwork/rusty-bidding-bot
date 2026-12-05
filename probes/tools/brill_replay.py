@@ -182,7 +182,9 @@ class Engine:
     def __init__(self, args, card, ew_card=None):
         self.rbb, self.card = args.rbb, card
         self.ew = ["--ew-card", ew_card] if ew_card else []
-        self.rules = os.path.join(ROOT, "conventions")
+        # The rules: the binary's compiled-in snapshot unless --rules names a
+        # pack checkout or snapshot (the old ROOT/conventions no longer exists).
+        self.rules = ["--rules", args.rules] if getattr(args, "rules", None) else []
         self.memo = {}
 
     def call(self, hand, calls, dealer, vul, scoring):
@@ -190,7 +192,7 @@ class Engine:
         if k not in self.memo:
             d = br.run_json([self.rbb, "call", br.sorted_hand(hand), "-a", " ".join(calls),
                              "-d", dealer, "-v", br.vul_arg(vul), "-s", scoring, "-c", self.card,
-                             *self.ew, "--rules", self.rules, "--json"])
+                             *self.ew, *self.rules, "--json"])
             self.memo[k] = {"call": br.call_name(d["call"]), "rule": rule_id(d.get("rule")),
                             "module": (d.get("rule") or {}).get("module") or "(no rule)",
                             "explanation": d.get("explanation") or ""}
@@ -555,6 +557,7 @@ def main():
     ap.add_argument("--offline", action="store_true", help="Brill cache only, no requests")
     ap.add_argument("--out-dir", default=os.path.join(CACHE, "brill"))
     ap.add_argument("--rbb", default=br.RBB)
+    ap.add_argument("--rules", help="rules: a pack checkout or pack.json (default: the binary's compiled-in snapshot)")
     ap.add_argument("--dd-cache", default=os.path.join(CACHE, "dd.jsonl"))
     args = ap.parse_args()
     sys.exit(run(args))
