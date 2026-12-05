@@ -316,8 +316,13 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
    crates, seeded by position, with a cap on samples and time. A rule
    marks a decision point (a language addition, CONTRACT.md and the
    language version).
-4. **One family end to end.** Start with the game decision after an
-   invitation or a raise, then contested game and sacrifice decisions.
+4. **One family end to end: penalty doubles first (Rick, 2026-12-05).**
+   Experts double 18% of failing contracts above par and the robots far less,
+   though experts face the same risks (running, doubling a make), so there is
+   room for Rusty to double more often, and better than the field. The
+   candidates are final contracts (their contract undoubled or doubled, with
+   their escape modelled), so no rollout is needed. Then the game decision
+   after an invitation or a raise, and contested game and sacrifice decisions.
    Its thresholds and priorities go; one decision point replaces them.
    It's judged by the adoption rule (WORKFLOW 5), with the BEN check (3 minutes) and a fall in the
    family's clause and priority counts.
