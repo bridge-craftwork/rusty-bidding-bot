@@ -1,0 +1,416 @@
+# Roadmap
+
+Where Rusty's bidding is going, where it stands, and the foundation pass now under way. The tools are docs/TOOLS.md; how a change is made and judged is docs/WORKFLOW.md.
+
+*As of 2026-12-05.*
+
+## 1. Goal
+
+Rusty is a "practice my card" bot: many conventions, moderately good
+basic bidding (CLAUDE.md, "Pace"). The bidding should be defensible to a
+human partner and competitive with the other robots in the Brill
+Challenge, where it plays every day as South beside three Brills.
+
+The work runs in two layers. The **bottom** (the call grid, conventions,
+the first rounds of the auction) is fixed first. Then the **top
+rebalance** (placement, game thresholds, competitive judgment, slam
+entry, doubling) tunes the judgment that sits on it. Both are done; none
+of it is released yet (section 3).
+
+**Tuning is paused (Rick, 2026-12-05)** for a foundation pass (section
+5). A week of small fixes moved the BEN head-to-head only from −1.33 to
+−1.19 and grew the rules by a fifth.
+
+## 2. Where we stand
+
+**Against BEN** (10,000 boards, IMPs a board to Rusty):
+
+| Run | Rules | IMPs a board (95%) | MP |
+|---|---|---|---|
+| Original, 11-28 | main 6a735a9, about what Brill runs now | −1.332 | 41.7% |
+| After the bottom work (ck2) | bottom-review 2078ae6 | −1.256 | 42.2% |
+| After the rebalance (s6) | b31756a | −1.214 | 42.4% |
+| Latest (s8) | bba8707: plus vulnerable preempts and fourth seat | **−1.193** (−1.299 .. −1.088) | 42.6% |
+
+Paired, original to s8: **+0.139 a board** (+0.087 .. +0.191), on 1,980
+changed boards. The step-by-step record is in
+`docs/reviews/2026-12-02-ben-checkpoint.md` (branch `ben-checkpoint`,
+§§1-13).
+
+**What still loses to BEN** (s7/s8):
+- **The first four calls:** 58% of the boards that differ and about
+  −7,050 IMPs. Mostly passes where BEN opens or overcalls. The
+  overcall analysis (pack branch `overcalls-1m`) found BEN's light
+  overcalls are themselves worse by the errors yardstick. The IMPs are
+  lost later, by our opening side against interference and by not
+  doubling light overcalls.
+- **Games BEN bids and we don't:** about −1,740, mostly contested.
+  BEN's game makes 63% of the time.
+- **Slams BEN bids and we don't:** −1,100. BEN's slam makes 67% of the
+  time.
+
+**In the Brill field** (10-08 to 12-04, 1,854 boards, DD cross-IMPs a
+board):
+
+| Robot | Cross-IMPs | Rusty minus it, paired |
+|---|---|---|
+| BBOBen | +0.46 | −0.53 ±0.20 |
+| Brill | +0.35 | −0.49 ±0.18 |
+| BEN | +0.21 | −0.36 ±0.19 |
+| WBridge5 | +0.09 | −0.25 ±0.22 |
+| BBA | −0.07 | −0.23 ±0.19 |
+| **Rusty** | **−0.21** ±0.20 | |
+
+Rusty is last of the regular robots at IMPs, and 49.1% at MP. MortyAI,
+Bob Salita's BEN derivative, leads the robots at +0.70 over 510 boards.
+
+Bob's Elo site agrees. Bidding is −0.197 ±0.148, 20th of 25 robots.
+Par is +0.8 ±1.3, joint 9th with BEN. Most of these boards were bid by
+older engines; the latest period (rbb v0.19.0, from 11-21) is no
+better.
+
+**Against the experts:** experts double 18% of the contracts that go
+down above par; Rusty doubles 10.3%. Matching them is worth about +6
+IMPs per 100 boards (`docs/reviews/2026-11-30-expert-doubling.md`). The
+step 5 doubles moved toward it on random deals but were flat against
+BEN.
+
+## 3. Done, not yet released
+
+The Brill seat runs **rbb v0.19.0** (tagged 2026-11-20) on pack main of
+11-29. Waiting:
+
+- **Pack `bottom-review`:** 178 commits beyond pack main. This is the
+  bottom review (grid holes, Brill card conventions, the lower-level
+  items), the five rebalance steps and their follow-ups, vulnerable
+  preempts, fourth-seat openings, and `last_artificial`.
+- **rbb `freak-patterns`:** 33 commits beyond main, including the engine
+  term `last_artificial` (the pack needs rbb 55620ab or later) and
+  heard meanings replacing our reading.
+- **Not merged anywhere:** `ben-checkpoint` (the BEN record,
+  `match_families.py`, `match_game_split.py`); pack `overcalls-1m` (V4,
+  vulnerable weak jumps over a major, +54 on 100k, no BEN check yet);
+  `light-third-fourth` (a card field, off by default).
+
+On 100,000 random deals the rebalance steps gained, in the acting
+side's errors: placement +439, games +791, competition +1,935, slams
++1,897, doubling +889. Against BEN they gained +0.006, +0.005, +0.013,
++0.019 and +0.003 (after the artificial-call fix). The preempts gained
++0.013 and fourth seat +0.008.
+
+## 4. Forecast: what releasing it does to the ranking
+
+**Calibration.** In the dailies Rusty trails BEN by 0.36 cross-IMPs a
+board (paired, same boards, both with Brill partners). Head to head,
+with each robot bidding both seats in its own system, Rusty trails BEN
+by 1.33 IMPs a board. So a head-to-head difference shows up in the
+field at roughly a quarter of its size (0.36 / 1.33 = 0.27). That makes
+sense: in the dailies Rusty bids one seat of four, and its partner is
+Brill.
+
+**Forecast.** The +0.139 gained against BEN since the version Brill
+runs should be worth about **+0.04 cross-IMPs a board** in the field,
+say +0.03 to +0.07. That would take Rusty from −0.21 to about −0.17,
+still last of the regular robots and still about 0.1 behind BBA. On
+Bob's Bidding ranking it is about −0.16: no change of place, since the
+next robot up (Jack) is at −0.075.
+
+Two cautions:
+- **Undetectable in the dailies for months.** After two months the
+  field's interval is ±0.2, five times the effect. The **Brill
+  replay** is the way to check the forecast before release (WORKFLOW 9.3).
+- **Measured on 21GF-GIB, not the Brill card,** and without Brill as
+  partner. The Brill-card work (bottom review item c) gained +11 on
+  random deals, and its replay showed no real difference.
+
+**What would move the ranking.** Catching Brill and BBOBen needs about
++0.5 in the field, or roughly the whole of today's head-to-head gap to
+BEN. In order of the evidence:
+1. Our opening side against interference, and penalty doubles of
+   light overcalls. This is the biggest early-call loss, and the
+   overcall study points here rather than at our own overcalls.
+2. Contested game decisions (−1,374 of the −1,737 game loss).
+3. The Brill partnership itself: what Brill reads into our calls and
+   what we read into Brill's (`brill_probe.py`). It is invisible to the
+   BEN match, and possibly large.
+4. Slam entry where BEN's slam makes (−1,100).
+5. Doubling toward the experts, measured against BEN and not only on
+   random deals.
+
+## 5. The foundation pass (Rick, 2026-12-05; approved the same day)
+
+
+
+### 5.1 Why
+
+- **The loss is spread thin and sits in big swings.** The auctions differ
+  on 8,359 of the 10,000 BEN boards (s8). Swings of 10 IMPs or more are
+  about 60% of the net loss: 1,008 boards lost, 376 won, net −7,036.
+  Part-score swings of 1 to 5 IMPs net only −830.
+  - Of the big swings, 61% start in the first four calls. The cost comes
+    from the game or slam decision they lead to, not from the call
+    itself.
+  - A typical fix touches 50 to 500 boards and recovers part of them,
+    worth +0.005 to +0.02 a board.
+  - Per board, the 100k random-deal verdicts agree with the BEN checks.
+    Doubling is the exception, because BEN runs or redoubles. The
+    yardstick was right; each change was simply small.
+- **The rules are turning into patchwork.** Between pack main (11-29)
+  and `bottom-review` (12-04):
+  - rules rose from 2,417 to 2,840 (+18%);
+  - condition clauses from 6,347 to 8,228 (+30%);
+  - `|` alternatives from 1,515 to 1,978 (+31%);
+  - priority lines from 1,320 to 1,665 (+26%).
+- **The card barely drives the rules.**
+  - The rules read 60 distinct card fields through 264 `param`s.
+  - About 90% of the ~1,150 strength comparisons in rule conditions
+    are literal numbers (`hcp>=10`); only ~110 read a param or an
+    expression.
+  - 227 `style is …` branches (165 of them `bba`/`not bba`) put robot
+    styles in the rules.
+- **Judgment has no primitives.** Brill's rule files call engine
+  predicates for the decisions that matter:
+  - game: `S_game`, `H_compgame`, `NT_trickgame`, `covergame`;
+  - competition: `competitive`, `cansacrifice`, `penalty`,
+    `safety3level`, `lottraise`;
+  - strain and level: `BestPartscore`, `losers`, `loserlevel`;
+  - slam: `slammish`, `slamislikely`.
+
+  Rusty has counts for its own hand: points, support points, losers,
+  controls, quick tricks, the Law of Total Tricks safe level. But
+  `slam_try` and `grand_try` are placeholders (combined HCP 31 and 35),
+  and partner's losers, controls and quick tricks aren't tracked. So
+  every rule re-derives its judgment from HCP thresholds.
+
+### 5.2 The end-state target (Rick, 2026-12-05)
+
+**Within 0.3 IMPs a board of BEN head to head (21GF-GIB, 10,000 Pavlicek
+boards), at or above BBA in the Brill field, on any card.** We are at
+−1.19 head to head and last of the regular robots in the field.
+
+Why that and not "match BEN":
+- **BEN's training made it smooth, not wise.** Its network learned GIB's
+  auctions on BBO, and GIB is itself rules plus simulation. The millions
+  of deals taught it GIB's system and style smoothly; its edge in
+  judgment comes from its own simulation at close decisions. Our design
+  (rules, card-driven primitives, simulation where it pays) is the same
+  family as BEN's teacher.
+- **Rule-based robots already compete with BEN in the field.** Brill is
+  above it (+0.35 against +0.21 in our ranking), though helped by
+  partnering itself. WBridge5 and BBA are within noise of BEN on Bob's
+  Bidding ranking (+0.03 and +0.02 against +0.08). Rusty's gap is to the
+  rule-based robots, not to neural networks.
+- **Networks keep an edge** in smooth judgment across common auctions,
+  in the competitive long tail, and in putting all their capacity into
+  one system. Rusty has to play any card and explain itself.
+- **Our substitute for training is fitting.** The primitives' few
+  parameters can be fitted on millions of solved deals (Pavlicek's 10
+  million, bridge_deals_db's 968,000), as the doubling chance was. These
+  are small, explainable, card-independent models, not a network.
+
+Estimated path, head to head:
+- after Phases A–C done well, about −0.3 to −0.5, roughly where we'd
+  guess BBA and WBridge5 stand (not measured yet);
+- with good simulation in competition and slam, −0.2 to 0 is plausible;
+- clearly beating BEN on its own system is unlikely, and not Rusty's
+  purpose.
+
+**Calibration runs:**
+- BBA against BEN on the same 10,000 boards (running 2026-12-05);
+- Brill against BEN, with Brill's Docker image (6, item 6).
+
+They replace the guesses about where rule-based robots stand head to
+head.
+
+### 5.3 Rick's decisions (2026-12-05)
+
+1. **Tuning is paused** for the foundation pass, accepting little IMP
+   movement meanwhile.
+2. **Robot styles become cards.** A Brill card and a BEN card do nothing
+   but set card fields. They exist for our testing and contests, not for
+   students to choose.
+3. **No neural-network bidding.** A trained network plays one system:
+   BEN knows GIB plus BBA keycard and can't "play my card". It has no
+   variable 1NT range, no light doubles, no configurable number field.
+4. **Simulation stays on the table** for judgment primitives. It samples
+   the hidden hands from what our engine says the auction showed, which
+   the card drives, and solves them double dummy. A 10-12 1NT changes
+   the samples with no retraining.
+
+### 5.4 The architecture
+
+Card for what calls mean, rules for which calls exist, primitives (and simulation) for judgment: WORKFLOW 1. Every literal number in a rule becomes an agreement (card), judgment (primitive) or structure (stays).
+
+### 5.5 Phase A: values to the card (a refactor; bidding must not change)
+
+1. **Inventory.** List every literal strength threshold and every
+   `style is` branch with module, file:line, the value, the kind, and
+   the card field it maps to (existing, or new).
+2. **Card fields.** Add the missing agreement fields to the pack's
+   vocabulary, one pack PR per group (openings, responses, rebids,
+   competitive, slam). Each field's default is today's literal value.
+   Most won't map to `.bbsa`; they stay ours.
+3. **Robot cards.** Rewrite `general.style=bba`/`gib` and Brill's
+   treatments as named cards: `21GF-GIB`, a Brill card, a BEN card,
+   BBA's card. Each sets fields and holds no rule branches. Retire each
+   `style is` branch as its values reach the card.
+4. **Verification, per PR, all exact:**
+   - `bid test` passes;
+   - the scenario compare is identical for every card;
+   - the 100,000 random deals are identical;
+   - the BEN check is identical (3 minutes with the answer cache).
+
+   Any difference is a bug in the refactor, not a judgment.
+5. **Expected result:** fewer rules, since style duplicates collapse;
+   literal strength thresholds well under half of comparisons; style
+   branches near zero.
+
+This phase needs no bridge judgment, so it can run unattended under WORKFLOW 9.2.
+
+### 5.6 Phase B: simulation for close calls, with the primitives (starts now, beside Phase A)
+
+**Rick, 2026-12-05:** close calls (accept a game try, compete or pass,
+double or bid on, 4M or 3NT, slam or not) are where the tuning effort
+went and where it paid least. They should be decided by **simulation**,
+built early, in parallel with the primitives study. Every threshold and
+priority it replaces is rule complexity removed.
+
+How simulation works (dealer3 scripts, the opponents' explanations, p, cost, limits, rollouts, triggers): TOOLS 4.
+
+**Steps:**
+1. **Script generator, offline.** From `explain-auction --json` at a
+   position, write the dealer3 script: `predeal`, one condition per
+   seat, `average` per candidate. Run it with dealer3 or `rbb deal run`.
+   No engine change yet.
+2. **Offline check on real decisions.** Collect the game, competitive,
+   double, strain and slam decision points in the s8 BEN boards and the
+   100k random deals. For each, compare what each method would have
+   chosen, scored on the actual deal's DD result:
+   - today's rule;
+   - a range-based estimate (combined points, fit, losers);
+   - simulation at N = 20, 50 and 100.
+
+   Report by decision type: IMPs gained against today's rule, agreement
+   with BEN's choice where BEN was in the same spot, the sampler's
+   acceptance rate, and ms per decision. This sizes the gain before any
+   rule changes.
+3. **In the engine.** rbb builds the script in-process with dealer3's
+   crates, seeded by position, with a cap on samples and time. A rule
+   marks a decision point (a language addition, CONTRACT.md and the
+   language version).
+4. **One family end to end.** Start with the game decision after an
+   invitation or a raise, then contested game and sacrifice decisions.
+   Its thresholds and priorities go; one decision point replaces them.
+   It's judged by the adoption rule (WORKFLOW 5), with the BEN check (3 minutes) and a fall in the
+   family's clause and priority counts.
+
+**2b. Low-level close calls (Rick, 2026-12-05):** whether to open, overcall or double when it's close. These are the biggest early-call losses against BEN: passes where BEN opens or overcalls (base:66, overcalls:500, about −1,400 IMPs on the s8 boards). They need rollouts (TOOLS 4).
+- **How to test:** take the close opening, overcall and double decisions
+  from the s8 boards and the 100k deals, choose by rollout simulation,
+  then run the 100k and the BEN check (3 minutes) with that choice in
+  place.
+- **Order:** step 2 covers the late decisions first, since they need no
+  rollout. The rollout is step 2b. It can start as soon as the script
+  generator works, because the rollouts reuse `rbb call --batch`.
+
+**2d. Deals against quality (Rick, 2026-12-05):** for each decision
+type, measure how often a small sample agrees with a large reference
+run, and the IMPs lost when it doesn't (TOOLS 4). Types whose curve
+reaches good quality within the online budget get live simulation, with
+adaptive stopping. The rest (openings, overcalls, first responses) are
+simulated offline at scale and distilled into primitives or card
+values. The curve is cheap to measure for late decisions and needs
+overnight runs for openings.
+
+**2c. Fit the trigger (Rick, 2026-12-05):** simulate every decision of a type offline and fit when to simulate by IMPs per CPU second (TOOLS 4). Register the calibration (TOOLS 6.3): it goes stale when those rules, the card values they read, the opponents' explanation sources, the parser or the script generator change.
+
+With Brill's Docker image (6, item 6), Brill's choices at the same decision points are one more reference.
+
+### 5.7 Phase C: build the primitives, rewrite the hot families
+
+**First primitive candidate: likely ranges (Rick, 2026-12-05).** Each
+seat's likely HCP and lengths from fast generation, with no double
+dummy (TOOLS 4). It feeds the other primitives, and rules use it where
+partner still has a turn, replacing "what if partner has the top of the
+range" hedging with the measured odds. It's cheap enough to build early
+and to measure on its own with the 100k and the BEN check.
+
+1. Engine terms such as `we.game(x)`, `we.compete(x)`, `we.sacrifice(x)`
+   (reading p), `we.penalty`, `we.best_strain`, `we.slam(x)`, with
+   partner's losers, controls and quick tricks tracked where calls show
+   them. Each gets a `rbb bid terms` entry and a CONTRACT.md line.
+2. Rewrite the families with the biggest BEN losses on them: game
+   decisions after a fit, contested game decisions, penalty doubles of
+   light overcalls, slam entry. Each rewrite replaces thresholds and
+   priorities with one primitive call.
+3. **Adopted by the adoption rule (WORKFLOW 5), plus complexity:** the family's clause and
+   priority counts must fall.
+
+**Explanation audit (Rick, 2026-12-05).** The same sampling checks what
+our calls tell other robots and partner, per card (TOOLS 4, "Auditing").
+It runs offline, never live for the opponents; our card carries the
+basics and they draw their own inferences. It feeds Phase A (reading
+gaps, card-dependent inferences) and the Brill seat's explanations. It's
+cheap: seconds per auction.
+
+### 5.8 Phase D: robot cards by settings alone
+
+Tune the Brill card and the BEN card (aggression, light openings and
+overcalls, preempt floors, p) as settings only. Judge each against BEN
+and against a local Brill field: Rusty as South beside three Brills,
+against BEN, BBA or Brill in that seat on the same 10,000 deals, once
+the Brill image is available. The questions about style ("open light
+like BEN?") become card settings, not rule changes.
+
+### 5.9 Who does what
+
+- **The main session** (pack and engine):
+  - Phase A's card-field PRs and rule conversions;
+  - Phase B steps 3-4: the decision point in the engine and the first
+    family;
+  - Phase C's primitives and rewrites.
+- **The measurement session:**
+  - the complexity tool;
+  - Phase A's identity checks;
+  - Phase B steps 1-2: the dealer3 script generator and the offline
+    check;
+  - BEN and local-Brill checks, and the BEN record;
+  - this file.
+
+### 5.10 Parked and after the foundation
+
+- **Parked branches:**
+  - `open-fourth-4m` (36099b5): natural 4C/4D without Namyats. +85 on
+    100k, halves split. Rick's call.
+  - `overcalls-1m` (b4ed321): vulnerable weak jump overcalls over a
+    major. +54 on 100k, post hoc. Needs a BEN check.
+- **After the foundation:**
+  - the opening side against interference;
+  - p in the yardstick (`errors_diff.py --p-model`);
+  - the Brill partnership (`brill_probe.py` refreshed);
+  - measuring the scoring-dependent rules at MP.
+- **Release:** whether to release the finished bottom work now (+0.14
+  against BEN, forecast about +0.04 in the field) or after Phase A is
+  Rick's call (6, item 3). Phase A's refactor starts from
+  `bottom-review` either way.
+
+## 6. Open for Rick now
+
+1. ~~Standing permissions~~: approved 2026-12-05 (WORKFLOW 9.2).
+2. ~~The adoption rule~~: approved 2026-12-05, with style changes as robot-card settings (WORKFLOW 5).
+3. **Release:** cut a release candidate from `bottom-review` and run the
+   Brill replay forecast before deploying?
+4. **The doubling error:** keep option A, the full gap, and move the
+   verdict to the p-weighted contract side (5.10, after the foundation)?
+5. **Merge `ben-checkpoint`** to main, so the BEN tools, the answer
+   cache and the record are shared.
+6. ~~Brill's Docker image~~ (asked for in Rick's reply to Thorvald, 2026-12-05): Thorvald offers it for our own testing
+   (`ghcr.io/thorvaldaagaard/brill`, private; his RobotDockerImages.md,
+   2026-12-03). It needs your GitHub user name sent to him, and it pairs
+   with the Rusty image you offered him.
+7. ~~The foundation plan (5.2 to 5.9)~~: approved 2026-12-05; Phase A and B start.
+8. ~~The results registry (TOOLS 6.3)~~: approved 2026-12-05; the tool is built in Phase B.
+9. ~~The CPU ledger and the watchdog~~: approved and live 2026-12-05 (TOOLS 6.1-6.2, WORKFLOW 6-7):
+   - a cpu-gate change (a ledger line per job);
+   - a launchd watchdog with Pushover, like `brill-daily`;
+   - scheduled check-ins for delegated jobs.
