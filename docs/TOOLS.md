@@ -403,6 +403,20 @@ Every verdict line prints the change beside the IMPs. Baselines:
 - `bottom-review` thresholds: ~1,040 literal, ~110 param; 227 style
   branches.
 
+
+**Built (2026-12-05): `probes/tools/pack_complexity.py`** (`--diff BASE
+HEAD` for verdict lines, `--json`, `--hand` for the counting method
+used above, `--scope all` to include `conventions/`). Its default counts
+every rule line, as `rbb bid skills` does per module, and the conditions
+written on a rule's own line too. That is about a third more than the
+hand counts above, which looked only at `shows`/`when` lines. The
+baselines in the default counts, which verdicts use from now on:
+
+| | rules | clauses | `|` | priorities | literal thresholds | named | style branches |
+|---|---|---|---|---|---|---|---|
+| pack main d4c1a02 (11-29) | 3,118 | 9,067 | 1,863 | 1,320 | | | |
+| bottom-review (12-04) | 3,760 | 11,549 | 2,453 | 1,665 | 2,400 | 170 | 242 |
+
 ## 6. Run infrastructure
 
 ### 6.0 Core quotas
