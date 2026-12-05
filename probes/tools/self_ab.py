@@ -41,8 +41,12 @@ verdicts need them), through ./cpu-gate.sh, with --par, writing
 `<out>/<name>.base.json` and `<out>/<name>.variant.json` (default out:
 .rbb-cache/self-ab). `--reuse` keeps JSON files that are already there.
 
-The verdict line: boards changed; the change in the actor's errors
-(contract, doubling; positive: the variant makes fewer) and the other
+The verdict line: boards changed; the change in the actor's errors of
+the judged kind, its contract errors p-weighted as errors_diff.py's
+verdict is (`--p-model`, default the mean of BBA and Brill; `one` for
+the p = 1 verdict; Rick, 2026-12-05), the p = 1 figure beside it; the
+actor's errors (contract, doubling, p = 1; positive: the variant makes
+fewer) and the other
 side's; double-dummy IMPs to the actor; whether the even and odd board
 halves agree in sign on the actor's errors; z, the actor's total over
 its standard error; and the verdict: gains / loses when the halves
@@ -92,12 +96,14 @@ def verdict(name, spec, base_path, var_path, a):
     base = json.load(open(base_path))['boards']
     var = json.load(open(var_path))['boards']
     judge = spec.get('judge', 'contract')
-    cells, n, skipped, by, cnt, changed = errors_diff.diff(base, var, judge)
+    cells, n, skipped, by, cnt, changed = errors_diff.diff(base, var, judge, a.p_model)
     N = n[0] + n[1]
     tot = lambda k: sum(cells[k])
     # The actor's own errors of the judged kind (Rick, 2026-10-31):
-    # contract for a bidding convention, doubling for a doubling one.
-    act = list(cells[f'{judge} actor'])
+    # contract for a bidding convention, doubling for a doubling one;
+    # the contract errors p-weighted (--p-model; Rick, 2026-12-05).
+    act = list(cells[errors_diff.verdict_cell(judge)])
+    old = sum(cells[f'{judge} actor'])
     a_tot = act[0] + act[1]
     agree = (act[0] > 0 and act[1] > 0) or (act[0] < 0 and act[1] < 0)
     # z: the actor's total over its standard error (board swings taken
@@ -113,10 +119,11 @@ def verdict(name, spec, base_path, var_path, a):
         word = 'gains' if a_tot > 0 else 'loses'
     side = spec.get('side', 'both')
     line = (f"{name:24} {','.join(spec['scenarios'])[:60]:60} side={side:4} "
-            f"changed {N:4} (skip {skipped})  judge={judge}  actor: contract {tot('contract actor'):+5} "
+            f"changed {N:4} (skip {skipped})  judge={judge}  p={a.p_model}  "
+            f"verdict {a_tot:+6.0f} (as doubled {old:+5})  actor: contract {tot('contract actor'):+5} "
             f"doubling {tot('doubling actor'):+5}  other: contract {tot('contract other'):+5} "
             f"doubling {tot('doubling other'):+5}  DD-to-actor {tot('side IMPs (actor)'):+5}  "
-            f"halves {act[0]:+}/{act[1]:+} {'agree' if agree else 'differ'}  z {z:+.1f}  {word}")
+            f"halves {act[0]:+.0f}/{act[1]:+.0f} {'agree' if agree else 'differ'}  z {z:+.1f}  {word}")
     worst = sorted(changed, key=lambda z: z[2])[:a.worst]
     return line, worst
 
@@ -134,7 +141,7 @@ def one(name, spec, a):
           f'side {side or "both"}', flush=True)
     sys.stdout.flush()
     subprocess.run([sys.executable, os.path.join(HERE, 'errors_diff.py'), bp, vp, '--top', str(a.top),
-                    '--judge', spec.get('judge', 'contract')])
+                    '--judge', spec.get('judge', 'contract'), '--p-model', a.p_model])
     line, worst = verdict(name, spec, bp, vp, a)
     if worst:
         print('worst boards for the actor (scenario board actor IMPs side : first difference):')
@@ -160,6 +167,9 @@ def main():
     ap.add_argument('--reuse', action='store_true', help='keep JSON files already written')
     ap.add_argument('--top', type=int, default=4)
     ap.add_argument('--worst', type=int, default=5)
+    ap.add_argument('--p-model', default=errors_diff.P_DEFAULT, choices=errors_diff.P_PROFILES,
+                    help="the doubling chance of errors_diff.py's verdict (default: the mean of BBA and Brill; "
+                         "one: taken as doubled, the verdict before 2026-12-05)")
     a = ap.parse_args()
     if a.batch:
         specs = tomllib.load(open(a.batch, 'rb'))['ab']

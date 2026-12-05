@@ -404,7 +404,7 @@ like BEN?") become card settings, not rule changes.
     major. +54 on 100k, post hoc. Needs a BEN check.
 - **After the foundation:**
   - the opening side against interference;
-  - p in the yardstick (`errors_diff.py --p-model`);
+  - ~~p in the yardstick~~: done 2026-12-05 (`errors_diff.py --p-model`, the verdict p-weighted);
   - the Brill partnership (`brill_probe.py` refreshed);
   - measuring the scoring-dependent rules at MP.
 - **Release:** whether to release the finished bottom work now (+0.14
@@ -417,7 +417,7 @@ like BEN?") become card settings, not rule changes.
 1. ~~Standing permissions~~: approved 2026-12-05 (WORKFLOW 9.2).
 2. ~~The adoption rule~~: approved 2026-12-05, with style changes as robot-card settings (WORKFLOW 5).
 3. ~~Release~~: approved 2026-12-05: release now, after a Brill replay check. The vulnerable preempt floor becomes a card setting (default off, on for the Brill, BEN and 21GF-GIB cards); overcalls-1m V4 likewise if its BEN check holds.
-4. ~~The doubling error~~: decided 2026-12-05. It keeps option A, the full gap. The verdict moves to the p-weighted contract side now (robot-mean profile by default, brill for Brill-seat decisions), with the p = 1 figure printed beside it for a few weeks.
+4. ~~The doubling error~~: decided 2026-12-05. It keeps option A, the full gap. The verdict moves to the p-weighted contract side now (robot-mean profile by default, brill for Brill-seat decisions), with the p = 1 figure printed beside it for a few weeks. Done the same day: `errors_diff.py --p-model PROFILE` (`one` for the old figure), also in `self_ab.py` and `conv_ab.py`.
 5. ~~Merge `ben-checkpoint`~~: done 2026-12-05 (e03bd0d: the tools, the answer cache, the record and these docs).
 6. ~~Brill's Docker image~~ (asked for in Rick's reply to Thorvald, 2026-12-05): Thorvald offers it for our own testing
    (`ghcr.io/thorvaldaagaard/brill`, private; his RobotDockerImages.md,

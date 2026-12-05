@@ -23,8 +23,9 @@ made by doubling_model.py; the band table stays the fallback):
 E(x) being the IMPs between x and par, charged to the side x leaves worse
 off (as now). The doubling error is unchanged: the defenders are still
 charged the whole of what a double would have added, since that is what
-they left on the table whatever the field does. errors_diff.py is not
-changed; this is a second opinion beside it.
+they left on the table whatever the field does. errors_diff.py's verdict
+uses this code with the fitted model (Rick, 2026-12-05: `--p-model`, default
+`default`); this tool keeps both yardsticks side by side.
 
 Input: `rbb compare --json` (boards with `par`: our and BBA's DD scores
 and par; the contract's tricks are read back from its DD score, par's

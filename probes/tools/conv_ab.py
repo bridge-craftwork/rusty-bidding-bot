@@ -17,8 +17,11 @@ that used the convention (North-South) with the other side beside it.
 
 Errors here are North-South's contract errors (Rick, 2026-10-31: judge a
 change by the side bidding it, its result taken as doubled), or its
-doubling errors for a convention with `judge = "doubling"`,
-
+doubling errors for a convention with `judge = "doubling"`. The contract
+errors are p-weighted as errors_diff.py's verdict is (Rick, 2026-12-05:
+a failing contract above par charged p * doubled + (1 - p) * undoubled,
+`--p-model`, default the mean of BBA and Brill; `one` for the old
+"taken as doubled", kept beside it as `net_doubled`),
 summed over the changed boards: those where either engine's auction
 differs between on and off (a board where neither changed adds nothing
 to either gain). Positive: the convention does more for us than for BBA.
@@ -73,6 +76,9 @@ import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
+sys.path.insert(0, HERE)
+import errors_diff  # noqa: E402
+
 PBS = os.path.abspath(os.path.join(ROOT, '..', 'Practice-Bidding-Scenarios'))
 if not os.path.isdir(PBS):
     PBS = '/Volumes/Express2T/Development/GitHub/Practice-Bidding-Scenarios'
@@ -240,8 +246,20 @@ def side_err(e, side, judge='contract'):
     return e[judge][side]
 
 
-def score(on_json, off_json, judge='contract'):
-    """The four-way comparison of two compare runs on the same deals."""
+def score(on_json, off_json, judge='contract', p_model=errors_diff.P_DEFAULT):
+    """The four-way comparison of two compare runs on the same deals; NS's
+    contract errors p-weighted by `p_model` ('one': taken as doubled)."""
+    errors_diff.set_p_model(p_model)
+
+    def judged(b, which, e):
+        """NS's judged errors at the table; p-weighted contract errors where
+        the table can be rebuilt, compare's (p = 1) otherwise."""
+        if judge == 'contract' and p_model != 'one':
+            pc = errors_diff.p_contract_errors(b, which)
+            if pc is not None:
+                return pc[0]
+            s['p_fallback'] += 1
+        return side_err(e, 0, judge)
     key = lambda b: (b['scenario'], b['board'])
     on = {key(b): b for b in json.load(open(on_json))['boards']}
     offr = json.load(open(off_json))
@@ -249,7 +267,7 @@ def score(on_json, off_json, judge='contract'):
     onr = json.load(open(on_json))
     s = {'boards': 0, 'changed': 0, 'changed_ours': 0, 'changed_bba': 0, 'changed_both': 0, 'unscored': 0,
          'rusty_gain': 0, 'bba_gain': 0, 'rusty_gain_other': 0, 'bba_gain_other': 0,
-         'net_halves': [0, 0], 'rusty_contract': 0, 'rusty_doubling': 0, 'bba_contract': 0, 'bba_doubling': 0}
+         'net_halves': [0, 0], 'net_doubled': 0, 'p_model': p_model, 'p_fallback': 0, 'rusty_contract': 0, 'rusty_doubling': 0, 'bba_contract': 0, 'bba_doubling': 0}
     swings = []
     for k, b_on in on.items():
         b_off = off.get(k)
@@ -269,9 +287,10 @@ def score(on_json, off_json, judge='contract'):
         s['changed_bba'] += bc
         s['changed_both'] += rc and bc
         g = {}
-        for who, fld in (('rusty', 'ours_errors'), ('bba', 'reference_errors')):
+        for who, fld, which in (('rusty', 'ours_errors', 'ours'), ('bba', 'reference_errors', 'reference')):
             eon, eoff = p_on[fld], p_off[fld]
-            g[who] = side_err(eoff, 0, judge) - side_err(eon, 0, judge)
+            g[who] = judged(b_off, which, eoff) - judged(b_on, which, eon)
+            s['net_doubled'] += (1 if who == 'rusty' else -1) * (side_err(eoff, 0, judge) - side_err(eon, 0, judge))
             s[f'{who}_gain'] += g[who]
             s[f'{who}_gain_other'] += side_err(eoff, 1, 'all') - side_err(eon, 1, 'all')
             s[f'{who}_contract'] += eoff['contract'][0] - eon['contract'][0]
@@ -282,9 +301,12 @@ def score(on_json, off_json, judge='contract'):
         except ValueError:
             h = 0
         s['net_halves'][h] += net
-        swings.append((net, k[0], k[1], ' '.join(calls(b_on, 'ours')), ' '.join(calls(b_off, 'ours')),
+        swings.append((round(net, 1), k[0], k[1], ' '.join(calls(b_on, 'ours')), ' '.join(calls(b_off, 'ours')),
                        ' '.join(calls(b_on, 'reference')), ' '.join(calls(b_off, 'reference'))))
-    s['net'] = s['rusty_gain'] - s['bba_gain']
+    for f in ('rusty_gain', 'bba_gain'):
+        s[f] = round(s[f], 1)
+    s['net_halves'] = [round(x, 1) for x in s['net_halves']]
+    s['net'] = round(s['rusty_gain'] - s['bba_gain'], 1)
     s['net_other'] = s['rusty_gain_other'] - s['bba_gain_other']
     n = s['changed']
     s['net_per_changed'] = round(s['net'] / n, 3) if n else None
@@ -357,7 +379,7 @@ def one(spec, a):
     on_json, off_json = os.path.join(d, 'on.json'), os.path.join(d, 'off.json')
     compare_run(used, os.path.join(d, 'on'), spec.get('on', []), on_json, a)
     compare_run(used, os.path.join(d, 'off'), spec.get('on', []) + spec['off'], off_json, a)
-    s = score(on_json, off_json, spec.get('judge', 'contract'))
+    s = score(on_json, off_json, spec.get('judge', 'contract'), a.p_model)
     s['judge'] = spec.get('judge', 'contract')
     res['score'] = s
     nr = (s['no_rule_off'] - s['no_rule_on']) / max(1, s['boards']) * 100
@@ -385,8 +407,9 @@ def line(r):
     pc = lambda x: f'{x:+.2f}' if x is not None else '  -  '
     e, o = s['net_halves']
     return (f"{r['name']:22} {','.join(r['used'])[:44]:44} changed {s['changed']:4} "
-            f"(ours {s['changed_ours']}, BBA {s['changed_bba']})  Rusty {s['rusty_gain']:+5} BBA {s['bba_gain']:+5} "
-            f"net {s['net']:+5} = {pc(s['net_per_changed'])}/bd  halves {e:+}/{o:+} "
+            f"(ours {s['changed_ours']}, BBA {s['changed_bba']})  Rusty {s['rusty_gain']:+5.0f} BBA {s['bba_gain']:+5.0f} "
+            f"net {s['net']:+5.0f} = {pc(s['net_per_changed'])}/bd (as doubled {s.get('net_doubled', s['net']):+.0f})  "
+            f"halves {e:+.0f}/{o:+.0f} "
             f"{'agree' if s['halves_agree'] else 'differ'}  other {s['net_other']:+}  "
             f"no-rule {s['no_rule_on']}->{s['no_rule_off']}  {r.get('status') or 'unmeasured: ' + r.get('unmeasured', '')}")
 
@@ -403,6 +426,9 @@ def main():
                     help="keep BBA's PBNs (its auctions don't change with our rules) but re-run our compares")
     ap.add_argument('--max-no-rule', type=float, default=2.0,
                     help='extra no-rule positions per 100 boards in our off run that make it unmeasurable')
+    ap.add_argument('--p-model', default=errors_diff.P_DEFAULT, choices=errors_diff.P_PROFILES,
+                    help='the doubling chance of a failing contract above par in the contract errors (default: '
+                         'the mean of BBA and Brill; one: taken as doubled, the score before 2026-12-05)')
     a = ap.parse_args()
     specs = tomllib.load(open(a.batch, 'rb'))['conv']
     if a.only:
