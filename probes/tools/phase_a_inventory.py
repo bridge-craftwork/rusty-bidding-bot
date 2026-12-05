@@ -125,6 +125,19 @@ def strength_terms(x):
     return terms, seats
 
 
+def embedded_literal(x):
+    """The int operand of a top-level + or - (`25-partner.points.min`)."""
+    if isinstance(x, dict) and x.get("op") == "arith" and x.get("arith") in ("add", "sub"):
+        for side in ("lhs", "rhs"):
+            if x[side].get("op") == "int":
+                return x[side]["value"]
+        for side in ("lhs", "rhs"):
+            v = embedded_literal(x[side])
+            if v is not None:
+                return v
+    return None
+
+
 def literal_of(x):
     """An int literal, or -x: None when the side is not a plain number."""
     if isinstance(x, dict) and x.get("op") == "int":
@@ -268,7 +281,15 @@ def extract(mods, pack):
                         t1, _ = strength_terms(n["lhs"])
                         t2, _ = strength_terms(n["rhs"])
                         if t1 and t2:
-                            add_site(where, n, n["lhs"], n["rhs"], n["cmp"], "relative", t1 + t2, set())
+                            # `points>=25-partner.points.min`: a combined
+                            # threshold with its number on the other side
+                            lit = embedded_literal(n["lhs"]) if embedded_literal(n["lhs"]) is not None \
+                                else embedded_literal(n["rhs"])
+                            if lit is not None:
+                                add_site(where, n, n["lhs"], {"op": "int", "value": lit}, n["cmp"],
+                                         "combined", t1 + t2, {"partnership"}, term_text=expr_text(n))
+                            else:
+                                add_site(where, n, n["lhs"], n["rhs"], n["cmp"], "relative", t1 + t2, set())
                         else:
                             length_site(where, n)
                 if o == "in_range":
@@ -279,7 +300,7 @@ def extract(mods, pack):
                     elif n["expr"].get("op") == "path" and path_names(n["expr"])[-1] in SUITS:
                         length_site(where, n)
 
-        def add_site(where, node, term_side, val_side, op, form, terms, seats):
+        def add_site(where, node, term_side, val_side, op, form, terms, seats, term_text=None):
             lit = literal_of(val_side)
             if form == "relative":
                 vkind = "relative"
@@ -289,7 +310,7 @@ def extract(mods, pack):
                 vkind = "param"
             else:
                 vkind = "other"
-            term = expr_text(term_side)
+            term = term_text or expr_text(term_side)
             needles = [re.sub(r"\.(min|max)$", "", path_names(term_side)[0])
                        if term_side.get("op") == "path" else terms[0]]
             if lit is not None:

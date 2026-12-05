@@ -83,6 +83,8 @@ def measure(s):
     """The measure a literal is on: hcp, points (hcp+length), tp, suit_points..."""
     if s["form"] == "length":
         return "length"
+    if s["form"] == "combined":
+        return "combined"
     t = s["term"]
     t = re.sub(r"\b(me|shown)\.", "", t)
     t = re.sub(r"\.(min|max)\b", "", t)
@@ -734,6 +736,9 @@ def style_table(rows):
                                "fires_for", "verdict", "differs")} for r in rows]
 
 
+PC_TERM = re.compile(r"^((me|shown|partner|we|they|lho|rho)\.)?(hcp|points|suit_points|tp\([^)]*\))(\.(min|max))?$")
+
+
 def summarise(lit, prm, rel, styles, style_rows):
     C = collections.Counter
     strength = [s for s in lit if s["form"] != "length"]
@@ -755,6 +760,13 @@ def summarise(lit, prm, rel, styles, style_rows):
             "distinct_term_op_value": len({(measure(s), s["op"], s["value"]) for s in rules_only}),
         },
         "suit_length_agreement_bounds": len(lit) - len(strength),
+        # pack_complexity.py's `thr_literal` (rules/, hcp/points/tp/suit_points
+        # in any seat, a range once) and `styles` (every `style is` in rules/)
+        "pack_complexity_comparable": {
+            "thr_literal": len({(s["file"], s["line"], s["cond"]) for s in rules_only
+                                if PC_TERM.match(s["term"])}),
+            "styles_general_style": len(st_rules),
+        },
         "param_reading_comparisons": len(prm),
         "relative_comparisons": len(rel),
         "by_kind": dict(C(s["kind"] for s in lit)),
@@ -829,7 +841,7 @@ def write_fields_md(lit, style_rows, summary, fields, path):
     r = h["rules_dir_only"]
     w(f"| the same, `rules/` only: comparisons / bounds / modules / distinct | {r['comparisons']} / {r['bounds']} / {r['modules']} / {r['distinct_term_op_value']} |")
     w("")
-    w(RECONCILE.format(**h, rd=h["rules_dir_only"]))
+    w(RECONCILE.format(**h, rd=h["rules_dir_only"], pc=h["pack_complexity_comparable"]))
     w("")
     w("### By kind and PR group (bounds)")
     w("")
@@ -1014,24 +1026,29 @@ pairs inside other branches): the robot's value for the default rule's field.
 when their branch collapses onto the default rule, becoming that field's robot
 value); *absorbed* ones were matched to such a value already."""
 
-RECONCILE = """**Reconciling with the earlier estimate** (about 1,080 comparisons in 47
-modules, 144 distinct, ~110 param reads, 227 `style is` branches: base 136,
-notrump 72, slam 18; 165 bba/not-bba). Counted here from the compiled IR, every
-comparison is found: {literal_strength_comparisons} comparisons
-({literal_strength_bounds} bounds) in {modules_with_literals} modules, of which
-`rules/` holds {rd[comparisons]} in {rd[modules]} modules (the estimate's 47);
-the other modules are the conventions under `conventions/`. A regex that
-requires a non-dot after the number (so it drops every range `hcp=4..10`, every
-comparison at the end of a line, and `tp(x)`/sums it cannot parse) finds 1,065
-in 41 files of `rules/`: that is very likely where ~1,080 came from. Distinct
-(measure, op, value): {distinct_term_op_value} ({rd[distinct_term_op_value]} in
-`rules/`); the estimate's 144 left out ranges and the rarer measures. Param
-reads: {param_reading_comparisons} (the estimate ~110 agrees). Style tests: the
-estimate counted rules with a `general.style` test, and its 136 for `rules/base`
-is exactly the number of distinct rules here; this inventory counts every test
-({style_branches}: `general.style` {style_branches_rules_dir_style_axis} in `rules/`,
-the rest in convention modules and the `general.system = brill` tests, which the
-estimate did not count; `bba`/`not bba` tests in all: see "By test" below)."""
+RECONCILE = """**Reconciling with `probes/tools/pack_complexity.py`** (rusty-bidding-bot main
+8699103; docs/TOOLS.md section 5: bottom-review 2,400 literal thresholds, 170
+named, 242 style branches, `rules/` only). That tool counts by regex every
+`hcp`, `points`, `suit_points` or `tp(..)` (any seat prefix, `.min`/`.max`)
+compared to a number, a range once. The same count from the IR is
+`pack_complexity_comparable.thr_literal` in summary.json:
+{pc[thr_literal]}; adding the 83 `points>=25-partner.points.min` forms (counted
+here as *combined* thresholds, a number on the other side of a sum) gives
+2,378, within 1% of 2,400. This inventory reaches further
+({literal_strength_comparisons} comparisons, {literal_strength_bounds} bounds,
+{modules_with_literals} modules; `rules/` alone {rd[comparisons]} in
+{rd[modules]} modules): sums such as `hcp+length_points`, `losers`,
+`controls`, `quick_tricks`, `working_hcp`, BBA's `bba_*_points`, combined
+thresholds, and the modules under `conventions/` (`--scope all` there).
+Param reads: {param_reading_comparisons} (170 named there also counts names that
+are not card params, such as defines and `partner.hcp.min` arithmetic). Style:
+the 242 are every `style is` in `rules/`; {pc[styles_general_style]} of them
+test `general.style` (`styles_general_style`), 35 are minor-transfers' own
+`style` param (the minor-transfer convention's variant) and 2 read other
+params; `system is brill` tests and convention modules come on top
+({style_branches} tests in all). Progress metrics for Phase A: `thr_literal`
+and `styles_general_style` (comparable with that tool), and
+`literal_strength_comparisons` / `style_branches` for the full scope."""
 
 FIELD_KEY = """Each PR group below lists its fields: status (*new* field to add to the
 vocabulary, *existing* field the rules should read instead of the literal,

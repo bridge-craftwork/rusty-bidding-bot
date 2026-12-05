@@ -50,49 +50,54 @@ value); *absorbed* ones were matched to such a value already.
 
 | | count |
 |---|---|
-| literal strength comparisons (source comparisons; a range `a..b` is one) | 3992 |
-| literal strength bounds (a range is two; the TSV's rows) | 4526 |
-| modules with literals | 89 |
-| distinct (measure, op, value) | 317 |
+| literal strength comparisons (source comparisons; a range `a..b` is one) | 4244 |
+| literal strength bounds (a range is two; the TSV's rows) | 4778 |
+| modules with literals | 93 |
+| distinct (measure, op, value) | 338 |
 | suit-length bounds kept as agreements (6+ in a preempt's suit) | 114 |
 | strength comparisons that already read a param | 117 |
-| strength compared with strength (no literal) | 260 |
+| strength compared with strength (no literal) | 8 |
 | style/system tests (`style is`, `system is`) in rules, contexts, defines | 473 |
-| the same, `rules/` only: comparisons / bounds / modules / distinct | 3037 / 3503 / 48 / 264 |
+| the same, `rules/` only: comparisons / bounds / modules / distinct | 3122 / 3588 / 50 / 277 |
 
-**Reconciling with the earlier estimate** (about 1,080 comparisons in 47
-modules, 144 distinct, ~110 param reads, 227 `style is` branches: base 136,
-notrump 72, slam 18; 165 bba/not-bba). Counted here from the compiled IR, every
-comparison is found: 3992 comparisons
-(4526 bounds) in 89 modules, of which
-`rules/` holds 3037 in 48 modules (the estimate's 47);
-the other modules are the conventions under `conventions/`. A regex that
-requires a non-dot after the number (so it drops every range `hcp=4..10`, every
-comparison at the end of a line, and `tp(x)`/sums it cannot parse) finds 1,065
-in 41 files of `rules/`: that is very likely where ~1,080 came from. Distinct
-(measure, op, value): 317 (264 in
-`rules/`); the estimate's 144 left out ranges and the rarer measures. Param
-reads: 117 (the estimate ~110 agrees). Style tests: the
-estimate counted rules with a `general.style` test, and its 136 for `rules/base`
-is exactly the number of distinct rules here; this inventory counts every test
-(473: `general.style` 205 in `rules/`,
-the rest in convention modules and the `general.system = brill` tests, which the
-estimate did not count; `bba`/`not bba` tests in all: see "By test" below).
+**Reconciling with `probes/tools/pack_complexity.py`** (rusty-bidding-bot main
+8699103; docs/TOOLS.md section 5: bottom-review 2,400 literal thresholds, 170
+named, 242 style branches, `rules/` only). That tool counts by regex every
+`hcp`, `points`, `suit_points` or `tp(..)` (any seat prefix, `.min`/`.max`)
+compared to a number, a range once. The same count from the IR is
+`pack_complexity_comparable.thr_literal` in summary.json:
+2295; adding the 83 `points>=25-partner.points.min` forms (counted
+here as *combined* thresholds, a number on the other side of a sum) gives
+2,378, within 1% of 2,400. This inventory reaches further
+(4244 comparisons, 4778 bounds,
+93 modules; `rules/` alone 3122 in
+50 modules): sums such as `hcp+length_points`, `losers`,
+`controls`, `quick_tricks`, `working_hcp`, BBA's `bba_*_points`, combined
+thresholds, and the modules under `conventions/` (`--scope all` there).
+Param reads: 117 (170 named there also counts names that
+are not card params, such as defines and `partner.hcp.min` arithmetic). Style:
+the 242 are every `style is` in `rules/`; 205 of them
+test `general.style` (`styles_general_style`), 35 are minor-transfers' own
+`style` param (the minor-transfer convention's variant) and 2 read other
+params; `system is brill` tests and convention modules come on top
+(473 tests in all). Progress metrics for Phase A: `thr_literal`
+and `styles_general_style` (comparable with that tool), and
+`literal_strength_comparisons` / `style_branches` for the full scope.
 
 ### By kind and PR group (bounds)
 
 | group | agreement | judgment | structure | unsure | total |
 |---|---|---|---|---|---|
 | openings | 221 | 66 | 3 | 14 | 304 |
-| notrump | 165 | 152 | 162 | 3 | 482 |
+| notrump | 165 | 381 | 162 | 3 | 711 |
 | responses | 410 | 62 | 0 | 60 | 532 |
-| rebids | 553 | 308 | 27 | 29 | 917 |
+| rebids | 553 | 314 | 27 | 29 | 923 |
 | majors | 167 | 55 | 1 | 10 | 233 |
 | competitive | 1109 | 344 | 0 | 47 | 1500 |
 | doubles | 161 | 57 | 4 | 4 | 226 |
 | preempts | 287 | 73 | 0 | 12 | 372 |
-| slam | 5 | 56 | 9 | 4 | 74 |
-| **all** | **3078** | **1173** | **206** | **183** | **4640** |
+| slam | 5 | 73 | 9 | 4 | 91 |
+| **all** | **3078** | **1425** | **206** | **183** | **4892** |
 
 ### Fields by PR group
 
@@ -1505,13 +1510,13 @@ difference for Phase C. The robot cards column is where the rule fires.
 
 ## Judgment literals (left for Phase C primitives)
 
-1173 bounds. By reason:
+1425 bounds. By reason:
 
 | reason | bounds |
 |---|---|
+| combined values: a game or slam threshold | 399 |
 | a game bid on a floor: places the contract | 389 |
 | pass: declines or stops | 160 |
-| combined values: a game or slam threshold | 147 |
 | competes, accepts, declines or signs off: to play | 140 |
 | competes, accepts, declines or signs off: accepts | 60 |
 | a named judgment test (define) | 36 |
@@ -1551,14 +1556,18 @@ By module (file: lines):
 | reverse-flannery | 16 | hcp 12, hcp+partner.hcp 3, tp 1 | reverse-flannery.bid:41,43,46,52,54,66,68,70,83,90,92,93,95,97,101,112 |
 | strong-openings | 7 | hcp 4, hcp+partner.hcp 3 | strong-openings.bid:155,280,282,305,310,357 |
 | wilkosz | 1 | hcp 1 | wilkosz.bid:49 |
-| jacoby-transfers | 3 | points+partner.hcp 3 | jacoby-transfers.bid:195,198 |
+| jacoby-transfers | 35 | combined 32, points+partner.hcp 3 | jacoby-transfers.bid:93,97,105,124,142,147,165,168,171,172,173,195,198,202,205,208,209,218,266,267,276,279,280,281,282,287,288,290,291 |
+| minor-suit-stayman | 7 | combined 7 | minor-suit-stayman.bid:69,73,95,99,111,112 |
 | minor-transfers | 4 | hcp 4 | minor-transfers.bid:196,201 |
-| notrump-base | 13 | hcp 4, bba_nt_game_points 2, bba_nt_imp_game_points 2, bba_nt_points 2, bba_nt_imp_points 2, total_points 1 | one-nt.bid:207,211,244,249,254,258,287,290,342,347,354 |
+| notrump-base | 47 | combined 34, hcp 4, bba_nt_game_points 2, bba_nt_imp_game_points 2, bba_nt_points 2, bba_nt_imp_points 2, total_points 1 | one-nt.bid:141,144,170,192,203,207,211,218,222,226,231,236,244,249,254,258,287,290,301,334,342,347,354,379,381,385,387 |
 | nt-interference | 41 | hcp 29, total_points 12 | nt-interference.bid:31,68,104,106,116,119,125,151,154,155,158,159,161,162,174,176,191,192,193,196,211,214,224,226,260,287,289,311,316,360,370,373,376,394,395,397 |
-| stayman | 77 | hcp 45, tp+partner.hcp 12, bba_stay_game_points 2, bba_stay_raise_points 2, bba_stay_game_imp_points 2, bba_stay_raise_imp_points 2, bba_stay_sgame_points 2, bba_stay_sraise_points 2, bba_stay_sgame_imp_points 2, bba_stay_sraise_imp_points 2, bba_stay_nt_points 2, bba_stay_nt_imp_points 2 | stayman.bid:204,208,212,215,219,223,226,230,234,237,241,245,279,292,305,318,341,345,350,354,386,390,394,468,474,480,486,492,498,604,610,616,621,628,634,639,642,645,648,651,654,659,672,675,677,678,680,681,683,686,690,693,695,696,698,699,701,704,708,711,713,714,716,717,719,722 |
+| smolen | 3 | combined 3 | smolen.bid:40,46,71 |
+| stayman | 158 | combined 81, hcp 45, tp+partner.hcp 12, bba_stay_game_points 2, bba_stay_raise_points 2, bba_stay_game_imp_points 2, bba_stay_raise_imp_points 2, bba_stay_sgame_points 2, bba_stay_sraise_points 2, bba_stay_sgame_imp_points 2, bba_stay_sraise_imp_points 2, bba_stay_nt_points 2, bba_stay_nt_imp_points 2 | stayman.bid:33,88,122,125,128,133,142,146,150,154,158,161,165,169,173,177,180,183,204,208,212,215,219,223,226,230,234,237,241,245,248,251,260,279,292,305,318,331,336,341,345,350,354,386,390,394,468,474,480,486,492,498,509,514,536,537,542,543,544,549,550,565,604,610,616,621,628,634,639,642,645,648,651,654,659,672,675,677,678,680,681,683,686,690,693,695,696,698,699,701,704,708,711,713,714,716,717,719,722 |
 | super-accept | 2 | hcp 2 | super-accept.bid:16,18 |
 | superaccept-doubleton | 11 | hcp 11 | superaccept-doubleton.bid:16,19,23,38,41,44,48,51,54,58,62 |
-| texas-transfers | 1 | quick_tricks 1 | texas-transfers.bid:213 |
+| texas-transfers | 31 | combined 30, quick_tricks 1 | texas-transfers.bid:78,83,88,93,98,103,123,128,133,138,143,148,169,175,181,187,213,224,225,231,236,242,243 |
+| two-nt-minors | 12 | combined 12 | two-nt-minors.bid:30,39,40,41,43,66,70,81,85,86,87,88 |
+| two-nt-responses | 30 | combined 30 | two-nt-responses.bid:88,100,104,107,109,153,155,158,161,163,166,187,220,221,224,240,245,252,257,258,264,269,270,279,283,284,293,297,298 |
 | inverted-minors | 11 | hcp 11 | inverted-minors.bid:37,60,61,69,116,117,125 |
 | responses | 6 | hcp 2, controls 2, tp+M 1, tp 1 | responses.bid:92,339,344,358,431 |
 | transfer-walsh | 35 | total_points 20, points+partner.points 6, tp 5, points 2, hcp 2 | transfer-walsh.bid:45,49,93,95,104,106,111,113,118,128,131,133,136,165,169,172,176,180,182,185,188,191,196,198,199,203,206,213,219,226,240 |
@@ -1567,8 +1576,8 @@ By module (file: lines):
 | fourth-suit-forcing | 4 | total_points 4 | fourth-suit-forcing.bid:75,80,82,84 |
 | gazzilli | 3 | hcp 2, total_points 1 | gazzilli.bid:174,250,266 |
 | ingberman | 4 | total_points 4 | ingberman.bid:79,81,84,91 |
-| new-minor-forcing | 10 | points+partner.hcp 10 | new-minor-forcing.bid:56,57,58,59,60,61,63 |
-| rebids | 107 | hcp 55, suit_points 16, points 14, tp 9, points+partner.points 4, total_points 3, tp+partner.hcp 2, points+partner.hcp 2, lho.hcp 1, rho.hcp 1 | rebids.bid:114,118,225,228,248,274,321,357,360,367,373,401,404,422,426,441,469,476,481,490,494,500,502,510,511,513,514,516,520,521,527,541,545,548,573,584,684,754,756,758,760,770,774,778,779,782,789,797,809,828,832,845,846,901,906,907,970,993,998,1074,1106,1141,1170,1193,1196,1238,1264,1270,1275,1279,1289,1293,1301,1305,1307,1313,1315,1323,1337,1357,1413,1463,1624,1627,1634,1647,1649,1711,1717,1743,1749,1794,1825,1866 |
+| new-minor-forcing | 11 | points+partner.hcp 10, combined 1 | new-minor-forcing.bid:48,56,57,58,59,60,61,63 |
+| rebids | 112 | hcp 55, suit_points 16, points 14, tp 9, combined 5, points+partner.points 4, total_points 3, tp+partner.hcp 2, points+partner.hcp 2, lho.hcp 1, rho.hcp 1 | rebids.bid:114,118,225,228,248,274,321,357,360,367,373,401,404,422,426,441,469,476,481,490,494,500,502,510,511,513,514,516,520,521,527,541,545,548,573,584,684,754,756,758,760,770,774,778,779,782,789,797,809,828,832,845,846,869,871,872,880,882,901,906,907,970,993,998,1074,1106,1141,1170,1193,1196,1238,1264,1270,1275,1279,1289,1293,1301,1305,1307,1313,1315,1323,1337,1357,1413,1463,1624,1627,1634,1647,1649,1711,1717,1743,1749,1794,1825,1866 |
 | responder-rebids | 170 | total_points 69, hcp 44, we.points 15, tp 13, points+partner.hcp 8, points 7, hcp+partner.hcp 4, hcp+partner.points 4, tp+partner.hcp 3, suit_points 3 | responder-rebids.bid:43,44,45,46,65,69,98,109,111,115,119,121,143,147,151,159,162,164,176,188,196,198,207,213,215,217,219,221,224,238,242,244,246,248,267,353,359,365,390,401,403,405,407,409,438,440,443,492,503,517,532,541,544,546,584,589,591,598,606,614,618,622,635,643,645,650,658,668,690,701,707,724,728,735,745,773,775,802,851,866,875,878,890,895,899,905,925,928,939,940,942,981,982,990,991,1021,1023,1027,1039,1057,1060,1061,1078,1116,1122,1128,1168,1174,1208,1221,1234,1241,1243,1266,1295,1304,1326,1335,1342,1346,1349,1351,1355,1366,1372,1406,1408,1410,1446,1452,1462,1464,1469,1472,1492,1495,1505,1511,1513,1523,1525,1536,1537,1545,1547,1549,1571,1574,1578,1581,1584,1589,1594,1600,1604,1617,1620,1623,1626,1629,1637,1640,1643 |
 | two-way-nmf | 1 | points+partner.hcp 1 | two-way-nmf.bid:35 |
 | wolff | 1 | total_points 1 | wolff.bid:16 |
@@ -1603,8 +1612,8 @@ By module (file: lines):
 | preempts | 29 | hcp 27, tp 2 | preempts.bid:285,287,290,292,294,296,298,303,310,312,314,316,318,323,359,361,364,366,410,418,419,420 |
 | weak-two-responses | 44 | hcp 36, hcp+partner.hcp 6, points 1, tp 1 | weak-two-responses.bid:34,36,74,91,93,122,125,128,131,151,153,158,176,179,181,183,220,263,266,280,305,309,311,313,355,382,385,388,397,406,438,442,448,457,460,465,467,468,470,473,493 |
 | blackwood | 3 | hcp+partner.hcp 3 | blackwood.bid:113,119,210 |
-| gerber | 3 | points+partner.hcp 3 | gerber.bid:183,186 |
-| over-3nt | 23 | hcp+partner.hcp 12, points+partner.points 9, hcp 2 | over-3nt.bid:43,47,51,56,82,85,89,97,109,113,119,123,129,133,147,151,158,160 |
+| gerber | 16 | combined 13, points+partner.hcp 3 | gerber.bid:47,53,69,81,92,102,108,115,121,133,142,161,183,186 |
+| over-3nt | 27 | hcp+partner.hcp 12, points+partner.points 9, combined 4, hcp 2 | over-3nt.bid:35,39,43,47,51,56,82,85,89,97,109,113,119,123,129,133,147,151,158,160 |
 | pick-a-slam | 2 | points+partner.points 1, hcp+partner.hcp 1 | pick-a-slam.bid:25 |
 | rkcb-1430 | 5 | hcp+partner.hcp 4, hcp-hcp 1 | rkcb-1430.bid:80,128,134,319,356 |
 | slam-entry | 17 | hcp+partner.hcp 4, hcp-hcp 2, losers 2, points+partner.points 2, tp 1, count_long(t)+controls 1, count_long_p(t)+controls 1, count_short(t)+controls 1, count_short_l(t)+controls 1, count_equal(t)+controls 1, count_equal_p(t)+controls 1 | slam-entry.bid:77,82,202,225,237,249,325,393,397 |

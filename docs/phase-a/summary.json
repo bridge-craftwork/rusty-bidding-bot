@@ -1,22 +1,26 @@
 {
  "headline": {
-  "literal_strength_bounds": 4526,
-  "literal_strength_comparisons": 3992,
-  "modules_with_literals": 89,
-  "distinct_term_op_value": 317,
+  "literal_strength_bounds": 4778,
+  "literal_strength_comparisons": 4244,
+  "modules_with_literals": 93,
+  "distinct_term_op_value": 338,
   "rules_dir_only": {
-   "bounds": 3503,
-   "comparisons": 3037,
-   "modules": 48,
-   "distinct_term_op_value": 264
+   "bounds": 3588,
+   "comparisons": 3122,
+   "modules": 50,
+   "distinct_term_op_value": 277
   },
   "suit_length_agreement_bounds": 114,
+  "pack_complexity_comparable": {
+   "thr_literal": 2295,
+   "styles_general_style": 205
+  },
   "param_reading_comparisons": 117,
-  "relative_comparisons": 260,
+  "relative_comparisons": 8,
   "by_kind": {
    "agreement": 3078,
    "unsure": 183,
-   "judgment": 1173,
+   "judgment": 1425,
    "structure": 206
   },
   "by_pr_group_kind": {
@@ -38,8 +42,8 @@
     "structure": 1
    },
    "notrump": {
+    "judgment": 381,
     "agreement": 165,
-    "judgment": 152,
     "structure": 162,
     "unsure": 3
    },
@@ -57,7 +61,7 @@
    "rebids": {
     "agreement": 553,
     "unsure": 29,
-    "judgment": 308,
+    "judgment": 314,
     "structure": 27
    },
    "responses": {
@@ -66,7 +70,7 @@
     "unsure": 60
    },
    "slam": {
-    "judgment": 56,
+    "judgment": 73,
     "agreement": 5,
     "unsure": 4,
     "structure": 9
