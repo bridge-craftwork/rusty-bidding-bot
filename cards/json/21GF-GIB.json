@@ -1,0 +1,321 @@
+{
+  "schema_version": "3.1",
+  "format": "bridge_classroom",
+  "metadata": {
+    "name": "21GF-GIB"
+  },
+  "conventions": {
+    "bidding_conventions/benjamin_2d": {
+      "play": false
+    },
+    "bidding_conventions/blackwood": {
+      "play": false
+    },
+    "bidding_conventions/checkback": {
+      "play": false
+    },
+    "bidding_conventions/control_bids": {},
+    "bidding_conventions/depo": {
+      "play": false
+    },
+    "bidding_conventions/dopi_ropi": {
+      "dopi": true,
+      "ropi": true
+    },
+    "bidding_conventions/drury": {
+      "reverse": false
+    },
+    "bidding_conventions/exclusion_blackwood": {},
+    "bidding_conventions/flannery": {
+      "play": false
+    },
+    "bidding_conventions/four_nt_opening": {},
+    "bidding_conventions/fourth_suit_forcing": {
+      "game_force": false,
+      "one_round": true
+    },
+    "bidding_conventions/french_2d": {
+      "play": false
+    },
+    "bidding_conventions/gambling_3nt": {
+      "play": false
+    },
+    "bidding_conventions/gazzilli": {
+      "play": false
+    },
+    "bidding_conventions/gerber": {
+      "only_over_nt_openings": false
+    },
+    "bidding_conventions/impossible_2s": {
+      "play": false
+    },
+    "bidding_conventions/inverted_minors": {},
+    "bidding_conventions/jacoby_2nt": {},
+    "bidding_conventions/jacoby_transfers": {
+      "super_accept": true,
+      "super_accept_doubleton": false,
+      "vs_2c": true,
+      "vs_double": true
+    },
+    "bidding_conventions/kickback": {
+      "play": false,
+      "rkcb_0314": false,
+      "rkcb_1430": false
+    },
+    "bidding_conventions/kokish": {
+      "play": false
+    },
+    "bidding_conventions/mini_splinters": {
+      "play": false
+    },
+    "bidding_conventions/minor_suit_stayman": {
+      "play": false,
+      "over_1nt": false,
+      "over_2nt": false
+    },
+    "bidding_conventions/minor_suit_transfers": {
+      "over_1nt": true,
+      "over_2nt": true,
+      "over_2nt_3s_clubs": false,
+      "over_2nt_4c_diamonds": false,
+      "style": "bba",
+      "three_c_diamonds": true,
+      "two_nt_clubs": false,
+      "two_nt_diamonds": false,
+      "two_s_clubs": true
+    },
+    "bidding_conventions/multi_2d": {
+      "play": false
+    },
+    "bidding_conventions/namyats": {},
+    "bidding_conventions/new_minor_forcing": {
+      "after_1nt_rebid": true,
+      "after_2nt_rebid": true,
+      "by_passed_hand": false
+    },
+    "bidding_conventions/ogust": {
+      "play": false
+    },
+    "bidding_conventions/pick_a_slam_5nt": {},
+    "bidding_conventions/polish_two_suiters": {
+      "play": false
+    },
+    "bidding_conventions/precision_2d": {
+      "play": false
+    },
+    "bidding_conventions/puppet_stayman": {
+      "play": false,
+      "over_1nt": false,
+      "over_2nt": false
+    },
+    "bidding_conventions/quantitative_4nt": {},
+    "bidding_conventions/reverse_flannery": {
+      "play": false,
+      "two_h": false,
+      "two_s": false
+    },
+    "bidding_conventions/roman_keycard": {
+      "style": "0314"
+    },
+    "bidding_conventions/roudi": {
+      "play": false
+    },
+    "bidding_conventions/smolen": {},
+    "bidding_conventions/soloway": {
+      "play": false,
+      "extended": false
+    },
+    "bidding_conventions/splinters": {},
+    "bidding_conventions/stayman": {
+      "garbage": false,
+      "over_2nt_both_majors": false
+    },
+    "bidding_conventions/strong_jump_shifts": {
+      "invitational": true,
+      "three_level": false,
+      "two_level": true
+    },
+    "bidding_conventions/texas": {
+      "over_1nt": true,
+      "over_2nt": false
+    },
+    "bidding_conventions/two_over_one": {},
+    "bidding_conventions/two_way_game_tries": {},
+    "bidding_conventions/two_way_nmf": {
+      "play": false,
+      "by_passed_hand": false
+    },
+    "bidding_conventions/walsh": {},
+    "bidding_conventions/weak_2s": {},
+    "bidding_conventions/weak_jump_shifts": {
+      "play": false,
+      "three_level": false,
+      "two_level": false
+    },
+    "bidding_conventions/wilkosz": {
+      "play": false
+    },
+    "competitive_bidding/bromad": {
+      "play": false
+    },
+    "competitive_bidding/cappelletti": {
+      "for": [
+        "defence_to_1nt.strong"
+      ]
+    },
+    "competitive_bidding/fit_showing_jumps": {},
+    "competitive_bidding/ghestem": {
+      "play": false
+    },
+    "competitive_bidding/jordan_2nt": {
+      "over_major": true,
+      "over_minor": false
+    },
+    "competitive_bidding/leaping_michaels": {
+      "play": false
+    },
+    "competitive_bidding/lebensohl": {
+      "after_weak_two_double": true,
+      "over_1nt_interference": true
+    },
+    "competitive_bidding/maximal_doubles": {
+      "play": false
+    },
+    "competitive_bidding/michaels": {
+      "over_major": true,
+      "over_minor": true
+    },
+    "competitive_bidding/mixed_raise": {},
+    "competitive_bidding/non_leaping_michaels": {
+      "play": false
+    },
+    "competitive_bidding/raptor": {
+      "play": false
+    },
+    "competitive_bidding/responsive_doubles": {},
+    "competitive_bidding/rubensohl": {
+      "play": false,
+      "after_double": false,
+      "over_1nt_interference": false
+    },
+    "competitive_bidding/scrambling_2nt": {
+      "play": false
+    },
+    "competitive_bidding/snapdragon": {
+      "play": false
+    },
+    "competitive_bidding/support_doubles": {
+      "rdbl": true
+    },
+    "competitive_bidding/unusual_notrump": {
+      "at_1nt": true,
+      "at_2nt": true,
+      "at_3nt": false,
+      "at_4nt": true
+    },
+    "competitive_bidding/unusual_vs_unusual": {
+      "play": false
+    },
+    "defense/smith_echo": {
+      "play": false
+    },
+    "defense/upside_down_signals": {
+      "play": false,
+      "count": false
+    }
+  },
+  "settings": {
+    "carding": {
+      "lavinthal": {
+        "from_void": true,
+        "on_ace": true,
+        "on_trump": false,
+        "to_void": true
+      }
+    },
+    "competitive": {
+      "jump_shift_after_overcall": "weak",
+      "new_suit_after_overcall_forcing": true
+    },
+    "general": {
+      "forcing_opening_1c": false,
+      "forcing_opening_2c": true,
+      "system_category": "two_over_one"
+    },
+    "major_openings": {
+      "five_card_majors": true,
+      "jump_raise": {
+        "inv": true,
+        "weak": false
+      },
+      "min_length_1st_2nd": "5",
+      "one_nt_response": {
+        "forcing": false,
+        "semi_forcing": false
+      }
+    },
+    "minor_openings": {
+      "may_hold_5_card_major": true,
+      "one_club": {
+        "art_forcing": false
+      }
+    },
+    "notrump": {
+      "one_nt": {
+        "allow_4441": false,
+        "allow_5422": true,
+        "allow_6_minor": false,
+        "allow_one_less": false,
+        "five_card_major": "sometimes",
+        "range_max": 17,
+        "range_min": 15
+      },
+      "three_d_response": "splinter",
+      "three_major_splinter": true,
+      "two_nt": {
+        "minor_slam_try": false
+      }
+    },
+    "overcalls": {
+      "responses": {
+        "natural_in_responders_suit": false
+      }
+    },
+    "preempts": {
+      "vul_one_honour": true
+    },
+    "slam": {
+      "king_ask": {
+        "style": "five_nt"
+      }
+    }
+  },
+  "bba_passthrough": {
+    "1NT opening NT style": 1,
+    "1NT opening natural": 0,
+    "5431 after 1NT": 0,
+    "Blackwood without K and Q": 0,
+    "Collante": 0,
+    "Crosswood 0123": 0,
+    "Crosswood 0314": 0,
+    "Crosswood 1430": 0,
+    "Extended Stayman": 0,
+    "Fitted 2NT": 0,
+    "Jordan Truscott 2NT defence": 0,
+    "Kickback 0123": 0,
+    "King ask by 5NT inviting": 0,
+    "Lebensohl after 1m": 1,
+    "Mark on king": 1,
+    "Mark on queen": 1,
+    "Natural 3N entering style": 0,
+    "Niemeijer": 0,
+    "Opponent type": 0,
+    "Rodrigue": 0,
+    "Rubensohl after 1m": 0,
+    "Shape Bergen structure": 0,
+    "Strength Lawrence structure": 1,
+    "Support 1NT": 0,
+    "Surplus pass": 0,
+    "Two suit takeout double": 1
+  }
+}

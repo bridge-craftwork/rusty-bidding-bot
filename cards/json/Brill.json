@@ -238,7 +238,8 @@
   "preempts": {
     "namyats": {
       "play": false
-    }
+    },
+    "vul_one_honour": true
   },
   "slam": {
     "blackwood": {
