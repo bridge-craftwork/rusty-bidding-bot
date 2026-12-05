@@ -252,6 +252,15 @@ in the dailies (15 s a board) and for a person.
     worsens it: `average` of indicator expressions such as
     `tricks(...) < needed`.
 
+**The tip-off, measured (2026-12-05):** in expert team games, the same
+deal, declarer and contract, doubled at one table and undoubled at the
+other (7,023 pairs), shows no trick given away. Declarer's
+actual-minus-DD tricks differ by −0.013 ± 0.021 overall, and by
++0.056 ± 0.069 for 2-3 level majors (659 pairs). So the default is **no
+adjustment**; the +1 trick is a sensitivity check only. Rick: if a robot
+doesn't use the double in its card play, we don't adjust for it.
+Whether BEN does is being measured (docs/reviews/2026-12-05-ben-play-doubled.md).
+
 ### Rollouts for early calls
 
 They need one thing the late decisions don't: a **rollout**. "1S or

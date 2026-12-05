@@ -117,6 +117,15 @@ so the timeline is planned around it:
 
 The CPU ledger (TOOLS 6.1) shows where the time went.
 
+## 6a. The supervisor session (Rick, 2026-12-05)
+
+The session Rick talks to is a supervisor. It runs nothing that may take
+more than about 10 seconds in the foreground, including anything that
+waits on the CPU gate. Matches, compares, data scans, builds and studies
+go to background agents or background commands, with a scheduled
+check-in, and results are reported when they land. The conversation
+never blocks on a job.
+
 ## 7. Long jobs and stalls (Rick, 2026-12-05)
 
 Several times this week a session waited on a report from an agent that
