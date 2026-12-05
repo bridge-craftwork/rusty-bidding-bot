@@ -50,8 +50,10 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 cd "$SCRIPT_DIR"
 
-# CPU budget (Rick, 2026-10-05): every run takes the machine-wide gate in
-# cpu-gate.sh, one heavy job at a time on every core but two. The workbench
+# CPU budget (Rick, 2026-10-05 and 2026-12-05): every run takes the
+# machine-wide gate in cpu-gate.sh, as a build: all of the core tokens
+# (every core but two), so it waits for running checks and has the machine
+# to itself. The workbench
 # stays open for hours, so it only gets the thread budget, not the gate.
 if [[ " $* " == *" rbb-workbench "* ]]; then
     export RBB_CPU_GATE_HELD=${RBB_CPU_GATE_HELD:-workbench}

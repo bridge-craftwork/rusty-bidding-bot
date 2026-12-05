@@ -32,13 +32,14 @@
 </noscript>
 
 <main class="status brill">
+  <p class="panel stale" id="stale" role="status" hidden></p>
   <section class="panel summary" aria-label="Summary" id="summary"></section>
 
   <section class="panel" aria-label="Options">
     <div class="tools">
       <label class="narrow">Events
         <select id="events">
-          <option value="both">both (the day's mean)</option>
+          <option value="both">both (a marker each; means over both)</option>
           <option value="normal">Daily IMP / Daily MP</option>
           <option value="strongest">strongest hand only</option>
         </select>

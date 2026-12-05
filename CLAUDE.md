@@ -55,11 +55,19 @@ regression.
 - **Do not stall on Rick.** Decide what you can probably get right,
   record the decision and why in the notes, and collect questions for
   his next check-in; he would rather redo a wrong turn than wait.
-- **CPU:** every `dev-build.sh` run goes through `cpu-gate.sh`: one
-  heavy job at a time across all checkouts, on every core but two
-  (`RBB_CPUS`), niced. Run Python probes and bba-cli batches through
-  `./cpu-gate.sh <command>` too. A waiting job prints who holds the
-  gate. A new worktree seeds `target/` from the main checkout's
+- **CPU:** heavy work goes through `cpu-gate.sh [-c N] <command>`,
+  across all checkouts. The budget is every core but two, as 10 core
+  tokens (Rick, 2026-12-05). A job waits in arrival order until its N
+  are free, then runs with `RBB_CPUS=N`, niced. Grants:
+  - builds (`dev-build.sh`, cargo): all 10, by default;
+  - checks (BEN check, 100k compare, `bid test`, probes): 4, the
+    default;
+  - studies and simulations: `-c 6`.
+
+  Run Python probes and bba-cli batches through it too. A waiting job
+  prints what is running; `~/.cache/rbb/holders/` lists the holders and
+  `~/.cache/rbb/ledger.tsv` logs every job. Give `match.py` `--workers`
+  no more than its grant. A new worktree seeds `target/` from the main checkout's
   (copy-on-write), so it builds in seconds, not minutes.
 
 ## Related repos (sibling checkouts, `../<repo>`)

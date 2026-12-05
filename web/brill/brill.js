@@ -26,6 +26,14 @@ function fmt(v, scoring, signed = scoring === 'IMP') {
   const s = v.toFixed(1)
   return (signed && v > 0 ? '+' : '') + s + (scoring === 'MP' && !signed ? '%' : '')
 }
+const strongest = (r) => r.event.endsWith('-strongest')
+// A session's marker: a circle for the regular event, a diamond for the
+// strongest-hand one, so both show on a day instead of their mean.
+function marker(svg, cls, x, y, strong) {
+  if (!strong) return el('circle', { class: cls, cx: x, cy: y, r: 4 }, svg)
+  const r = 5
+  return el('path', { class: cls, d: `M${x},${y - r}L${x + r},${y}L${x},${y + r}L${x - r},${y}Z` }, svg)
+}
 const fmtDelta = (v) => (v == null ? '–' : (v > 0 ? '+' : '') + v.toFixed(1))
 
 // The versions in force on `date` (each deployment's `in_force`, from
@@ -45,8 +53,8 @@ function bensOver(data, start, end) {
   return [...new Set(out.filter(Boolean))]
 }
 
-// The sessions of one scoring type, one point per day (the mean of the
-// day's chosen events).
+// The sessions of one scoring type by day: each day's chosen sessions (`rows`,
+// a marker each) and their mean (the rolling and period means).
 function daily(data, scoring) {
   const keep = (r) => r.scoring === scoring && r.dd != null &&
     (state.events === 'both' || (state.events === 'strongest') === r.event.endsWith('-strongest'))
@@ -105,7 +113,8 @@ function draw(box, data, scoring, kind, range, ps) {
   const X = (d) => m.l + ((t(d) - x0) / (x1 - x0)) * (W - m.l - m.r)
   const base = scoring === 'MP' && kind === 'score' ? 50 : 0
   const keys = kind === 'score' ? (state.actual ? ['dd', 'actual'] : ['dd']) : ['cardplay']
-  let vals = days.flatMap((d) => keys.map((k) => d[k]))
+  let vals = kind === 'score' ? days.flatMap((d) => d.rows.flatMap((r) => keys.map((k) => r[k])))
+    : days.flatMap((d) => keys.map((k) => d[k]))
   if (!state.points && kind === 'score') vals = keys.flatMap((k) => rolling(days, k, state.window))
   let lo = Math.min(base, ...vals), hi = Math.max(base, ...vals)
   const pad = (hi - lo) * 0.06 || 1
@@ -162,7 +171,7 @@ function draw(box, data, scoring, kind, range, ps) {
       }
     }
     if (state.points) {
-      for (const k of keys) for (const d of days) el('circle', { class: 'pt ' + k, cx: X(d.date), cy: Y(d[k]), r: 4 }, svg)
+      for (const k of keys) for (const d of days) for (const r of d.rows) marker(svg, 'pt ' + k, X(d.date), Y(r[k]), strongest(r))
     }
     if (state.window > 1 || !state.points) {
       for (const k of keys) {
@@ -200,10 +209,16 @@ function draw(box, data, scoring, kind, range, ps) {
     const v = inForce(data, d.date)
     tip.innerHTML = `<b>${d.date}</b> <span class="muted">${esc(p?.label ?? '')}</span><br>` +
       `<span class="muted">${esc(rustyName(v))}; ${esc(benName(v))}</span><br>` +
-      d.rows.map((r) => `${esc(name(r.event))}: <span class="sw" style="background:var(--series-dd)"></span>DD ${fmt(r.dd, scoring)} · ` +
-        `<span class="sw" style="background:var(--series-actual)"></span>actual ${fmt(r.actual, scoring)} ` +
-        `<span class="muted">(cardplay ${fmtDelta(r.cardplay)}; ${r.rank} of ${r.field}${r.dd_source === 'field' ? '; DD from the field PBN' : ''})</span>`).join('<br>') +
-      (state.window > 1 ? `<br><span class="muted">${state.window}-day mean: DD ${fmt(rolls.dd[best], scoring)}, actual ${fmt(rolls.actual[best], scoring)}, cardplay ${fmtDelta(rolls.cardplay[best])}</span>` : '') +
+      d.rows.map((r) => {
+        const sw = (k) => `<span class="sw${strongest(r) ? ' diamond' : ''}" style="background:var(--series-${k})"></span>`
+        const off = (k) => (!state.points || (k === 'actual' && !state.actual) ? ' <span class="muted">(not plotted)</span>' : '')
+        return `<div class="sess"><b>${esc(name(r.event))}</b> <span class="muted">${r.rank} of ${r.field}</span>` +
+          `<br>${sw('dd')}DD ${fmt(r.dd, scoring)}${off('dd')}` +
+          `<br>${sw('actual')}actual ${fmt(r.actual, scoring)}${off('actual')}` +
+          `<br><span class="muted">cardplay ${fmtDelta(r.cardplay)}${r.dd_source === 'field' ? '; DD from the field PBN' : ''}</span></div>`
+      }).join('') +
+      (state.window > 1 ? `<span class="muted">${state.window}-day mean${d.rows.length > 1 ? ' (both events)' : ''}: DD ${fmt(rolls.dd[best], scoring)}, ` +
+        `actual ${fmt(rolls.actual[best], scoring)}${state.actual ? '' : ' (not plotted)'}, cardplay ${fmtDelta(rolls.cardplay[best])}</span>` : '') +
       deps.map((x) => `<br>Deployed: <b>${esc(x.label)}</b> — ${esc(x.what)}`).join('')
     tip.hidden = false
     const tw = tip.offsetWidth, th = tip.offsetHeight
@@ -220,8 +235,12 @@ function legend(box) {
     (line === 'dash' ? `<line x1="1" x2="21" y1="5" y2="5" stroke="var(${cls})" stroke-width="2" stroke-dasharray="6 4"/>`
       : line ? `<line x1="1" x2="21" y1="5" y2="5" stroke="var(${cls})" stroke-width="2"/>`
         : `<circle cx="11" cy="5" r="4" fill="var(${cls})"/>`) + `</svg>${text}</span>`
+  const shape = (diamond, text) => `<span class="key"><svg width="22" height="10" aria-hidden="true">` +
+    (diamond ? `<path d="M11,0L16,5L11,10L6,5Z" fill="var(--color-text-secondary)"/>` : `<circle cx="11" cy="5" r="4" fill="var(--color-text-secondary)"/>`) + `</svg>${text}</span>`
   const parts = [key('--series-dd', 'double dummy (bidding)'), key('--series-dd', `${state.window}-day mean`, true), key('--series-dd', 'period mean', 'dash')]
   if (state.actual) parts.push(key('--series-actual', 'actual'), key('--series-actual', `${state.window}-day mean`, true))
+  if (state.points && state.events !== 'strongest') parts.push(shape(false, 'regular event'))
+  if (state.points && state.events !== 'normal') parts.push(shape(true, 'strongest hand'))
   parts.push(`<span class="key"><svg width="22" height="10" aria-hidden="true"><line x1="11" x2="11" y1="0" y2="10" stroke="var(--deploy)"/></svg>bidding deployment</span>`,
     `<span class="key"><svg width="22" height="10" aria-hidden="true"><line x1="11" x2="11" y1="0" y2="10" stroke="var(--deploy)" stroke-dasharray="2 3"/></svg>BEN (card play)</span>`)
   box.innerHTML = parts.join('')
@@ -382,6 +401,18 @@ async function times() {
   window.brillTimes = t
 }
 
+// A warning when the data is more than two days behind today: the nightly
+// job (~/bin/brill-daily) adds each day's events the same evening, so an
+// older `through` means the job has been failing.
+function stale(through) {
+  const el = $('stale')
+  if (!through) return
+  const days = Math.floor((Date.now() - Date.parse(through + 'T00:00:00')) / 86400000)
+  if (days <= 2) return
+  el.textContent = `The data stops at ${through}, ${days} days ago: the nightly update has not run since then.`
+  el.hidden = false
+}
+
 async function main() {
   field()
   times()
@@ -393,6 +424,7 @@ async function main() {
     $('summary').textContent = 'Could not load brill/brill-dd.json: ' + e.message
     return
   }
+  stale(data.through)
   const ps = periods(data)
   const dates = data.rows.map((r) => r.date).sort()
   const range = [dates[0], data.through]
