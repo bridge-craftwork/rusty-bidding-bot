@@ -62,10 +62,11 @@ start)
     ;;
 stop)
     docker rm -f "$NAME" >/dev/null 2>&1 && echo "stopped $NAME" >&2 || echo "not running" >&2
-    # Colima too, unless something else (a buildx builder, another
-    # container) still runs in it.
+    # Colima too, unless another container still runs in it.
     if command -v colima >/dev/null 2>&1 && colima status >/dev/null 2>&1; then
-        if [ -z "$(docker ps -q 2>/dev/null)" ]; then
+        # The idle buildx builder (buildx_buildkit_*) starts with Colima; it
+        # doesn't count.
+        if [ -z "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -v '^buildx_buildkit_')" ]; then
             colima stop >/dev/null 2>&1 && echo "stopped Colima" >&2
         else
             echo "Colima left running: other containers are up" >&2
