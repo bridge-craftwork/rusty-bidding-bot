@@ -334,14 +334,14 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
    crates, seeded by position, with a cap on samples and time. A rule
    marks a decision point (a language addition, CONTRACT.md and the
    language version).
-4. **One family end to end: penalty doubles first (Rick, 2026-12-05).**
-   Experts double 18% of failing contracts above par and the robots far less,
-   though experts face the same risks (running, doubling a make), so there is
-   room for Rusty to double more often, and better than the field. The
-   candidates are final contracts (their contract undoubled or doubled, with
-   their escape modelled), so no rollout is needed. Then the game decision
-   after an invitation or a raise, and contested game and sacrifice decisions.
-   Its thresholds and priorities go; one decision point replaces them.
+4. **One family end to end: competing with a known fit first, then the
+   game decision (Rick, 2026-12-06).** The B2 offline check (review
+   2026-12-06-sim-offline-check) found the gains there: competitive +0.86
+   IMPs a decision, game +0.62, halves agreeing; penalty doubles +0.47 not
+   proven, so doubles stay on their DD-tuned static rules for now (the
+   sacrifice and part-score studies). The family's thresholds become band
+   edges (5.7a, "Bands"): outside the band the rule decides, inside it the
+   decision point does.
    It's judged by the adoption rule (WORKFLOW 5), with the BEN check (3 minutes) and a fall in the
    family's clause and priority counts.
 
@@ -405,8 +405,13 @@ first passes; it continues after the foundation.
 **The referee.** The best call is the one with the best expected score
 given what is known. Simulation estimates it: deal hands consistent
 with the auction (the shown conditions, the opponents' explanations,
-likely ranges), score each candidate at double dummy, p-weighted for
-doubles (TOOLS 2.2, 4). Early calls need rollouts: our engine bids the
+likely ranges), score each candidate at double dummy plus the real-play
+spread (actual − DD drawn from the expert table by level, DD margin and
+strain, the same draw for every candidate; review
+2026-12-06-declarer-vs-defence-dd, `probes/declarer-dd/ab_rescore.py`),
+p-weighted for doubles (TOOLS 2.2, 4). Pure DD would undo decisions real
+play supports: vulnerable games at 24 gain +2,355 per 100k at real play
+and are neutral at DD (review 2026-12-06-game-thresholds-ab). Early calls need rollouts: our engine bids the
 rest of the auction, the opponents by their card and explanations or
 their field data. Double dummy is corrected where expert data shows it
 misleads (the tip-off when doubled measured as none, 2026-12-05). The
@@ -436,15 +441,38 @@ competition, strain, game, slam; 61% of the big swings start in calls
 4. **Fit the primitive**, and the trigger for live simulation (2c).
 5. **Integrate at one decision point** (Phase B step 3): the rules
    propose the candidate calls and their meanings; the decision point
-   picks. The thresholds and priorities it replaces are deleted.
+   picks, inside the threshold's band (below). The priorities it
+   replaces are deleted; the threshold stays as the band's centre.
 6. **Adopt** by the adoption rule (WORKFLOW 5), plus a fall in the
    family's clause and priority counts. Register the calibration
    (TOOLS 6.3) so it goes stale when its inputs change.
 
+**Bands (Rick, 2026-12-06).** A threshold is not deleted; it becomes the
+centre of a band. Hands clearly outside the band follow the static rule
+(fast, explainable, the fallback when time runs out); hands inside it go
+to live simulation. The close calls that used to come to Rick as
+questions (invite with 6 or not, double with a void or not, 3NT or 4M)
+are the hands inside a band, so his rulings set the band and the scoring
+policy, not the threshold. Rules:
+- **Only calls whose meaning admits the hand.** Simulation chooses among
+  the candidates the rules offer for this hand; partner reads the call by
+  the same rule, so no reader/bidder mismatch (review
+  2026-12-06-readings-competitive).
+- **Meanings stay rulings.** What a call shows (an opening, a convention)
+  is system, decided by Rick and the card, never by simulation.
+- **Band width is measured, not guessed.** From the offline referee runs
+  (steps 2-4): widen while the hands at the edge still gain from
+  simulation at IMPs per CPU second (2c), stop where the rule and the
+  referee agree on nearly every hand.
+- **Only where simulation wins.** A family gets a band only after its
+  decision point beats the static rule by the adoption rule; until then
+  the threshold decides alone.
+- **Seeded by position,** so the same hand and auction give the same call.
+
 The DD feature studies of doubles (TOOLS 4, "Setting a condition on a
 double"; the sacrifice double 2026-12-05) are this loop in small. B2
-is steps 1-3 across five late-decision types. B4 (penalty doubles) is
-the first type to complete it.
+is steps 1-3 across five late-decision types. B4 (competing with a known
+fit, then the game decision) is the first type to complete it.
 
 **Finding the features: not a fixed list (Rick, 2026-12-05).** A
 hand-made menu (HCP, controls, losers, fit, shortness) will miss
