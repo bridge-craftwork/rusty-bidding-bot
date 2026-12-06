@@ -739,6 +739,24 @@ above.
 **p:** not needed; none of these doubles turns on how likely the
 opponents are to double.
 
+### 3.18 Game at 24 vulnerable at IMPs (Rick, 2026-12-06)
+
+**Decided (Rick, 2026-12-06):** "yes 24 HCP is enough for a vul game at
+imps. some of our NT decisions are based on 5- and 6-card suits. the
+live sims may be the final answer here". The pack plays the study's g24
+variant (docs/reviews/2026-12-06-game-thresholds-ab.md): tuning
+`valuation.game_points.imps_vul` = 24; `invite_points`, matchpoints and
+non-vulnerable stay at 25. The errors verdict was neutral (-47, halves
+differ); real play with the expert spread +2,355 (halves agree), the BEN
+check +42 at DD. Rick took real play as the referee here, with the live
+sims to confirm.
+
+The threshold is in total points, not HCP: the strength bands compare
+`points` (HCP, ½ a ten, 1 a card beyond four; no length on the BBA
+profile) against partner's shown range, and the notrump rebid counts are
+`points + partner.hcp.min`. The bidder's own five- and six-card suits
+count, partner's do not.
+
 ## 4. Checking ranges against GIB's bidding tree
 
 **Decided (Rick, 2026-11-25):** use GIB's bidding tree to check our

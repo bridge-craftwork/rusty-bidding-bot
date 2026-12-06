@@ -747,6 +747,8 @@ Bare or with `me.`. Public, so fine in a context's `when`, except the judgment h
 | `bids` | how many bids I have made, not counting passes and doubles (`me.bids`) |
 | `has_bid` | I have made a bid, not only passes or doubles (`me.has_bid`) |
 | `seat` | my seat from the dealer, 1 to 4 |
+| `game_points` | the combined total points of game at this scoring and my side's vulnerability (tuning `valuation.game_points.*`, 25 unless a profile moves it); the strength bands use it |
+| `invite_points` | the combined total points from which a hand invites game rather than signing off, at this scoring and my side's vulnerability (tuning `valuation.invite_points.*`, 25 unless a profile moves it) |
 | `vul` | my side is vulnerable |
 | `game_reached` | our side's last bid is game or higher and it is our contract |
 | `artificial_contract` | our side made the auction's last bid, a rule marks it artificial, and it answered no question of partner's (relay completions and keycard answers are left out): passing it out plays a contract nobody chose |
