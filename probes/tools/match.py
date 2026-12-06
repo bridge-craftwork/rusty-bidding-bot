@@ -7,6 +7,8 @@ swapped, scored at double dummy.
         [--workers 4] [--limit N] [--resume] [--scoring IMP]
     probes/tools/match.py --run DIR --summary          # the summary again
     probes/tools/match.py --run DIR --bench B [--bench-workers 1] [--bench-positions 300]
+    probes/tools/match.py --run DIR --bench-diff A [--bench-robot SPEC] [--rbb BIN]
+        [--bench-ref FILE] [--bench-out FILE] [--bench-workers 4]
 
 Table 1 seats robot A North-South and B East-West; table 2 seats B
 North-South and A East-West. Every call is asked of the robot at that
@@ -24,7 +26,8 @@ a board is table 1's North-South score minus table 2's.
   else BEN's tree) or a path (default 21GF-GIB), `rules=` a rules path.
   Rusty reads both sides by that card, unless `their=CARD` names the
   opponents'. `meanings` passes the opponents' explanations as announced
-  meanings.
+  meanings. `tuning=P` plays tuning profile P (`--tuning`; the card's own
+  `metadata.tuning` otherwise), `their_tuning=Q` the opponents'.
 - `ben`: BEN through `ben_bid.py --worker` answering single positions,
   `config=` (default GIB-BBO), `fast` (no search), `set=section.key=value`
   (repeatable, `;`-separated).
@@ -101,6 +104,16 @@ median, p90, max and calls a second; `--bench` replays a robot's recorded
 positions at a chosen worker count for latency at one worker (interactive
 play) and throughput at several (batch matches), and checks the calls
 come out the same.
+
+**Identity check** (`--bench-diff A`, WORKFLOW 5a): replay every
+recorded position of a robot (usually Rusty) with another binary
+(`--rbb`), rules or options (`--bench-robot`, a full spec; default the
+run's own), and list each position whose call, alert, explanation or
+reading of the call before differs from the run, or from an earlier
+replay's answers (`--bench-ref`: replay once with the base rules, then
+compare the change against that). Exit 1 on any difference. BEN is
+never asked: when every Rusty answer is the same, so is the match.
+Run it under `./cpu-gate.sh -c N` with `--bench-workers N`.
 """
 
 import argparse
@@ -358,6 +371,7 @@ class Rusty(Robot):
     @property
     def name(self):
         return (f"Rusty {self.opts.get('card', '21GF-GIB')}"
+                + (f" tuning {self.opts['tuning']}" if self.opts.get("tuning") else "")
                 + (f" vs {self.opts['their']}" if self.opts.get("their") else "")
                 + (" +meanings" if self.opts.get("meanings") else ""))
 
@@ -368,13 +382,21 @@ class Rusty(Robot):
             if c and not os.path.exists(c):
                 raise RuntimeError(f"no card {c}")
 
-        def argv(ns, ew):
+        def argv(ns, ew, ns_tuning=None, ew_tuning=None):
             a = [self.args.rbb, "call", "--batch", "-c", ns]
             if ew:
                 a += ["--ew-card", ew]
             if self.opts.get("rules"):
                 a += ["--rules", self.opts["rules"]]
+            if ns_tuning:
+                a += ["--ns-tuning", ns_tuning]
+            if ew_tuning:
+                a += ["--ew-tuning", ew_tuning]
             return a
+
+        ours, theirs = self.opts.get("tuning"), self.opts.get("their_tuning")
+        if not their:  # one card for both sides: one profile too
+            theirs = ours
 
         def hello(p):  # the rules load at start; one position proves it is up
             p.stdin.write(json.dumps({"hand": "AKQ2.KJ3.Q42.A32", "id": "hello"}) + "\n")
@@ -383,11 +405,11 @@ class Rusty(Robot):
                 raise RuntimeError("rbb call --batch did not answer")
         # `-c` is North-South's card and `--ew-card` East-West's: reading
         # the opponents by their own card takes a pool for each side.
-        self.pool = Pool("rusty", argv(mine, their), workers, log_dir, hello)
+        self.pool = Pool("rusty", argv(mine, their, ours, theirs), workers, log_dir, hello)
         self.pool.start()
         self.pool_ew = None
         if their:
-            self.pool_ew = Pool("rusty-ew", argv(their, mine), workers, log_dir, hello)
+            self.pool_ew = Pool("rusty-ew", argv(their, mine, theirs, ours), workers, log_dir, hello)
             self.pool_ew.start()
 
     def stop(self):
@@ -1315,9 +1337,10 @@ def bench(a, run, settings):
                     pos.append(({"hand": hands[(dealer + i) % 4], "calls": tb["calls"][:i], "dealer": b["dealer"],
                                  "vul": b["vul"], "scoring": settings["scoring"],
                                  "texts": [x.get("expl") for x in tb["meta"][:i]]}, tb["calls"][i]))
-    if a.bench_positions and len(pos) > a.bench_positions:
+    n = a.bench_positions or 300
+    if len(pos) > n:
         random.Random(1).shuffle(pos)
-        pos = pos[:a.bench_positions]
+        pos = pos[:n]
     w = a.bench_workers
     logs = os.path.join(run, "logs")
     t = time.time()
@@ -1360,6 +1383,108 @@ def bench(a, run, settings):
     print(json.dumps(out, indent=1))
 
 
+def bench_diff(a, run, settings):
+    """Replay a slot's recorded positions with another binary, rules or
+    robot options (`--bench-robot`), and report every position whose call,
+    alert, explanation (or how it heard the call before) differs from the
+    reference: the run itself, or `--bench-ref`, an earlier bench-diff's
+    answers. Every position, not a sample. Writes the answers to
+    `--bench-out` (default RUN/bench-diff-SLOT.jsonl); exit 1 on a
+    difference. The identity check of a refactor (WORKFLOW 5a)."""
+    boards = load_boards(run)
+    slot = a.bench_diff
+    spec = a.bench_robot or settings["robots"][slot]
+    robot = make_robot(spec, a)
+    pos = []  # (key, position, recorded answer)
+    for b in sorted(boards.values(), key=lambda b: b["board"]):
+        hands = hands_nesw(b["deal"])
+        dealer = SEATS.index(b["dealer"])
+        for t, tb in enumerate(b["tables"]):
+            for i, m in enumerate(tb["meta"]):
+                if m["by"] != slot:
+                    continue
+                rec = {"call": tb["calls"][i], "alert": bool(m.get("alert")), "explanation": m.get("expl")}
+                if "heard_prev" in m:
+                    rec["heard"] = m["heard_prev"]
+                pos.append((f"{b['board']}:{t}:{i}",
+                            {"hand": hands[(dealer + i) % 4], "calls": tb["calls"][:i], "dealer": b["dealer"],
+                             "vul": b["vul"], "scoring": settings["scoring"], "deal": b["deal"],
+                             "texts": [x.get("expl") for x in tb["meta"][:i]]}, rec))
+    if a.bench_positions and len(pos) > a.bench_positions:
+        pos = pos[:a.bench_positions]
+    ref = None
+    if a.bench_ref:
+        ref = {}
+        with open(a.bench_ref) as f:
+            for line in f:
+                d = json.loads(line)
+                ref[d["key"]] = d["answer"]
+    w = a.bench_workers
+    logs = os.path.join(run, "logs")
+    log(f"bench-diff {slot}: {len(pos)} positions, {robot.name} ({spec}), {w} workers, "
+        f"against {a.bench_ref or 'the run'}")
+    robot.start(w, logs)
+    todo = queue.Queue()
+    for p in pos:
+        todo.put(p)
+    answers, errs = {}, []
+    lock = threading.Lock()
+
+    def run_one():
+        while True:
+            try:
+                key, p, rec = todo.get_nowait()
+            except queue.Empty:
+                return
+            r = robot.call(p)
+            with lock:
+                if r.get("error"):
+                    errs.append(f"{key}: {r['error']}")
+                    continue
+                ans = {"call": r["call"], "alert": bool(r.get("alert")), "explanation": r.get("explanation")}
+                if "heard" in r:
+                    ans["heard"] = r["heard"]
+                answers[key] = ans
+                if len(answers) % 5000 == 0:
+                    log(f"  {len(answers)}/{len(pos)}")
+    t = time.time()
+    ts = [threading.Thread(target=run_one) for _ in range(w)]
+    for th in ts:
+        th.start()
+    for th in ts:
+        th.join()
+    wall = time.time() - t
+    robot.stop()
+    out = a.bench_out or os.path.join(run, f"bench-diff-{slot}.jsonl")
+    counts = {"call": 0, "alert": 0, "explanation": 0, "heard": 0}
+    diffs, missing = [], 0
+    with open(out, "w") as f:
+        for key, p, rec in pos:
+            if key not in answers:
+                continue
+            ans = answers[key]
+            f.write(json.dumps({"key": key, "answer": ans}) + "\n")
+            want = rec if ref is None else ref.get(key)
+            if want is None:
+                missing += 1
+                continue
+            fields = [k for k in counts if (k != "heard" or "heard" in want or "heard" in ans)
+                      and want.get(k) != ans.get(k)]
+            for k in fields:
+                counts[k] += 1
+            if fields:
+                diffs.append({"key": key, "auction": " ".join(p["calls"]) or "-", "dealer": p["dealer"],
+                              "vul": p["vul"], "hand": p["hand"], "fields": fields,
+                              "reference": {k: want.get(k) for k in fields}, "now": {k: ans.get(k) for k in fields}})
+    summary = {"robot": robot.name, "spec": spec, "rbb": a.rbb, "reference": a.bench_ref or "run",
+               "positions": len(pos), "answered": len(answers), "errors": len(errs), "error_examples": errs[:5],
+               "not_in_reference": missing, "differing_positions": len(diffs), "differing": counts,
+               "wall_s": round(wall, 1), "answers": out, "first_differences": diffs[:20]}
+    print(json.dumps(summary, indent=1))
+    print("IDENTICAL" if not diffs and not errs and not missing else "DIFFERENT")
+    return 1 if diffs or errs or missing else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1382,7 +1507,18 @@ def main():
     ap.add_argument("--paired", metavar="RUN2",
                     help="RUN2's A against this run's A on the deals both played (same B)")
     ap.add_argument("--bench-workers", type=int, default=1)
-    ap.add_argument("--bench-positions", type=int, default=300)
+    ap.add_argument("--bench-positions", type=int,
+                    help="positions to replay (--bench: a random 300 by default; --bench-diff: all)")
+    ap.add_argument("--bench-diff", choices=["A", "B"],
+                    help="replay every recorded position of this robot and report any call, alert or "
+                         "explanation that differs (an identity check)")
+    ap.add_argument("--bench-robot", metavar="SPEC",
+                    help="--bench-diff: the robot spec to replay with (default: the run's), e.g. "
+                         "rusty:card=21GF-GIB,meanings,rules=PACK,tuning=gib")
+    ap.add_argument("--bench-ref", metavar="FILE",
+                    help="--bench-diff: compare with an earlier --bench-diff's answers instead of the run")
+    ap.add_argument("--bench-out", metavar="FILE",
+                    help="--bench-diff: where to write the answers (default RUN/bench-diff-SLOT.jsonl)")
     ap.add_argument("--rbb", default=next(p for p in (os.path.join(ROOT, "target", "release", "rbb"),
                                                       os.path.join(MAIN, "target", "release", "rbb"))
                                           if os.path.exists(p) or p == os.path.join(MAIN, "target", "release", "rbb")),
@@ -1415,9 +1551,11 @@ def main():
             if a.verify_cache:
                 bad += verify_cache(r, a.verify_cache, a.workers, os.path.join(run, "logs"))
         sys.exit(1 if bad else 0)
-    if a.summary or a.bench or a.heard:
+    if a.summary or a.bench or a.heard or a.bench_diff:
         if not old:
             sys.exit(f"{run}: no match.json")
+        if a.bench_diff:
+            sys.exit(bench_diff(a, run, old))
         if a.bench:
             return bench(a, run, old)
         if a.heard:
