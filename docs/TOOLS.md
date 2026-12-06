@@ -256,6 +256,19 @@ samples × 2 candidate contracts is about 100 solves, roughly 0.1 s over
 the cores. Limited to one or two decision points a board, that's fine
 in the dailies (15 s a board) and for a person.
 
+**The offline check** (`probes/tools/sim_offline_check.py collect | sim |
+report`; docs/reviews/2026-12-06-sim-offline-check.md) finds the late
+decision points in match.py runs and `bid-pbn --json` self-play, deals 700
+hands a decision with `printrpt` of each candidate's DD tricks, and scores
+today's rule, the range estimate and the simulation at N = 20/50/100 on
+the actual deal (the deciding side's p-weighted errors), with BEN's choice,
+the sampler's acceptance and the 2d curve (N-deal samples against a
+500-deal reference). First result: competitive passes +0.86 and game
+decisions +0.62 IMPs a decision; doubles of games +0.47 (not proven);
+strain and slam nothing; N = 20 agrees with 500 deals 92-95% of the
+time. Measured: about 10 ms a strain solved per deal with dealer3 under
+load. B2b and B2c extend it.
+
 **Limits, and how they're handled:**
 1. **Samples are only as good as our ranges.** Where Rusty reads an
    auction too wide or wrong, simulation picks from the wrong hands.
