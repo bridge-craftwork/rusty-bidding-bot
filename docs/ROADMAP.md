@@ -418,6 +418,27 @@ misleads (the tip-off when doubled measured as none, 2026-12-05). The
 BEN check, local Brill and the Brill dailies check that the referee is
 not fooling us.
 
+**Concealment, a later referee term (Rick, 2026-12-06).** The opening
+lead is the defence's biggest DD loss (0.23 tricks a board, 19% of expert
+leads; review 2026-12-06-declarer-vs-defence-dd), and some methods aim at
+it: our modified Jacoby 2NT (opener's 3C shows a minimum with shape;
+responder usually signs off in 4M, the leader learns only 5332 or not,
+and a responder interested in slam asks with 3D, so nothing is given up)
+against standard Jacoby, where opener shows a singleton whatever the
+strength; Walsh 1D-1H-1NT, which does not deny four spades. Two
+measurements, not yet scheduled:
+1. **Expert data:** lead error rate and actual − DD by what the auction
+   revealed (e.g. 1M-2NT-3x shortness against 1M-2NT-4M), at the same
+   contract and DD margin. Indicative only: no system labels, and the
+   hands differ between auction groups.
+2. **Controlled test** once CardBot runs locally: the same deal, two
+   auctions differing only in what they show, the robot's lead cost
+   compared.
+If either shows a real effect, the real-play spread gains an
+information term (what the auction showed the leader), so the referee
+can weigh a revealing call against a concealing one, and system choices
+like these get a number.
+
 **Roles.**
 - Simulation is the referee and, where it is fast and stable enough
   (TOOLS 4, deals against quality), the live decision.
