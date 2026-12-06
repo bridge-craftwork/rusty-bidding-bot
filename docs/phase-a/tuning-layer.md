@@ -38,9 +38,10 @@ thresholds wait for Phase C; 6. `priority` may read a tuning value;
   them before it bumps (and stranding older engines is impossible).
 - The legacy selectors pick a profile only when the rules have one of
   that name, `general.system = brill` before `general.style` (Brill.json
-  leaves the style at its default `standard`, which the selector reads
-  like any card that leaves it unset: they all read `style is standard`
-  today, so a `standard` profile will apply to them); an explicit `--tuning` or `metadata.tuning` naming a
+  leaves the style unset; a card that leaves it unset selects no profile
+  and plays `common.toml`, which holds the no-style defaults, so
+  `standard.toml` carries only the textbook values a card asks for by
+  setting `style = standard`); an explicit `--tuning` or `metadata.tuning` naming a
   missing profile is an error. `none` names "common.toml alone".
 - Without a declared `valuation.nt_length_points` the engine keeps its
   built-in rule (4; 0 under `general.style = bba`), so today's pack
