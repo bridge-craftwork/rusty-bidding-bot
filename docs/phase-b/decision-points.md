@@ -21,7 +21,7 @@ It builds on two branches that are not on main yet:
   that make the decision carry `decide <family>`, one rule at a time or
   on a whole `when` block.
 - **The width is tuning, default 0.** `tuning.band.<family>.below` /
-  `.above` (and `.min_margin`, `.deals`) in the pack's
+  `.above` (and `.min_margin`, `.k`, `.deals`) in the pack's
   `tuning/common.toml`, overridden per profile. Width 0 is "no band".
 - **Inside the band is found by sweeping the centre.** The engine
   ranks the hand with the centre at every value in
@@ -78,7 +78,8 @@ band <family> = <param-or-tuning-path>
 "compete_fit.below"      = { value = 0, min = 0, max = 3, kind = "judgment", desc = "Centre values below the Law the decision point may try (lott_shift)" }
 "compete_fit.above"      = { value = 0, min = 0, max = 3, kind = "judgment", desc = "Centre values above the Law the decision point may try" }
 "compete_fit.min_margin" = { value = 200, min = 0, max = 1000, kind = "judgment", desc = "Centi-IMPs a decision the simulation must beat the static call by" }
-"compete_fit.deals"      = { value = 20, min = 10, max = 200, kind = "judgment", desc = "Deals per batch; a second batch when the margin is under 1 IMP" }
+"compete_fit.deals"      = { value = 20, min = 10, max = 200, kind = "judgment", desc = "Deals per batch; a second batch when the result is within k SE of min_margin" }
+"compete_fit.k"          = { value = 100, min = 0, max = 300, kind = "judgment", desc = "Hundredths of a paired standard error: the confidence the switch needs" }
 ```
 
   `below` and `above` are in the centre's own units (whole points for
@@ -283,21 +284,48 @@ pub enum DecisionOutcome {
   in-process dealer3 script generation from the `Review` (the Rust port
   of `sim_script.py`'s `shown` mode, with its relaxation by polarity),
   dealer3's crates to deal, bridge-solver for the DD tricks, and the
-  referee: DD plus the expert spread of actual − DD by level, strain
-  class and DD margin, the same quantile for every candidate
-  (`ab_rescore.py`; review 2026-12-06-declarer-vs-defence-dd §3), a
-  failing undoubled contract p-weighted by the doubling model
-  (TOOLS 2.2), at the board's scoring. The expert table and the p model
-  are data files the crate embeds, each a registered result (TOOLS 6.3).
+  referee: DD plus a spread of actual − DD by level, strain class and DD
+  margin, the same quantile for every candidate (`ab_rescore.py`; review
+  2026-12-06-declarer-vs-defence-dd §3), failing undoubled contracts
+  p-weighted by the doubling model (TOOLS 2.2), at the board's scoring.
+  The p model is a data file the crate embeds (a registered result,
+  TOOLS 6.3).
+- **The order of spread and p** (so `crates/sim` and
+  `probes/declarer-dd/ab_rescore.py` agree): the spread first. For each
+  quantile, the contract's tricks are DD plus the drawn delta; if the
+  contract fails on that draw, it scores p × doubled + (1 − p) ×
+  undoubled, with p from the doubling model at the **drawn** down
+  count; if it makes, it scores as bid. The expectation is over the
+  quantiles. p is never taken from the DD result and then spread.
+  (`ab_rescore.py` today applies no p at all: it scores each draw as the
+  auction left the contract, doubled or not. It needs this step before
+  it can serve as the parity reference for a p-weighted referee.)
+- **The spread table and its licence (open question 6).** The expert
+  table comes from bridge_deals_db, which has no licence and is for
+  internal measurement only. So nothing derived from it is embedded in
+  `crates/sim`, committed to the repo, or shipped in the seat-service
+  binary. A decider used for measurement reads it at run time from
+  `.rbb-cache/` (path in the decider's config; no table, no spread:
+  the decider abstains rather than fall back silently to pure DD). The
+  proposed product source is a licence-clean table of our own: actual −
+  DD from robot play (CardBot or BEN self-play on the 100k deals, plus
+  the played tables of the Brill dailies), built by the same
+  `expert_delta.py` cells. bridge_deals_db stays as the internal check
+  that the two tables agree, cell by cell.
 - **Final candidates first.** A candidate is final when it is a pass,
   or sets `ask=signoff`, or the decider is told the auction ends after
   it as B2 assumed (the opponents bidding on is not modelled, as in
   B2). The first decider abstains on a non-final candidate. Rollouts
   come later through `Rollout`, which bids the remaining calls with the
   same engine **without a decider** (no recursion).
-- **The choice:** the candidate with the best mean, but the static
-  choice stays unless another beats it by `min_margin` (B2: competitive
-  gains only at margins of 2-3 IMPs; game gains at 1-3).
+- **The choice:** the best candidate against the static one, measured
+  against the switch threshold, not against zero. With `diff` its mean
+  IMP gain over the static call and `SE` the standard error of that
+  difference **paired over the same deals**: switch when `diff −
+  min_margin > k·SE`; keep the static call when `diff − min_margin <
+  −k·SE`; in between, deal the second batch and decide on both batches
+  by the same rule (still undecided: the static call). `k` is fitted
+  with `min_margin` (§3).
 - **WASM:** not in the first version. One thread at ~10 ms a strain
   gives 210-420 ms for N = 20, over the 100 ms budget, and a WASM engine
   without a decider reads and bids exactly as today, consistently for
@@ -313,8 +341,11 @@ pub enum DecisionOutcome {
   `std::hash` (randomly keyed).
 - The rules number and the card are left out on purpose: two variants
   of the rules see the same deals at the same position (common random
-  numbers), which makes A/B runs less noisy. The `/1` is bumped when
-  the sampler changes its stream.
+  numbers), which makes A/B runs less noisy. Leaving the card out does
+  the same for runs with different cards (a self A/B with a card field
+  off and on, `--ns-set`): where they reach the same position they
+  share deals, which is wanted. The `/1` is bumped when the sampler
+  changes its stream.
 - dealer3 gives the same deals for the same script and seed on every
   platform (`rbb deal run`'s promise).
 - Solving runs on `RBB_CPUS` threads, but results are folded in deal
@@ -325,7 +356,7 @@ pub enum DecisionOutcome {
 ### 2.5 Time budget and fallback
 
 - **The budget is in deals,** per family: a batch of `deals` (20),
-  a second batch when the margin is under 1 IMP, then stop
+  a second batch when `|diff − min_margin| < k·SE` (§2.3), then stop
   (sim-offline-check: N = 20 picks the 500-deal choice 92-95% of the
   time). A cap on generated deals (thin sample) makes it abstain. All
   deterministic.
@@ -417,12 +448,18 @@ changes nothing.
 4. **The curve.** Gain against the static call and CPU, by distance
    (1, 2, 3) and by side of the centre. The band ends where the hands
    at its edge no longer pay their CPU (IMPs per CPU second, 2c), or
-   where rule and referee agree on nearly every hand. Chosen on the even
-   half, checked on the odd. The same run fits `min_margin` and
-   `deals`.
+   where rule and referee agree on nearly every hand.
+5. **One joint fit.** Width (`below`, `above`), `min_margin` and `k`
+   are fitted together on the even half over a small grid (widths 0-3
+   each side, margins 0-3 IMPs in halves, k in {0, 1, 1.5, 2}), each
+   cell scored by replaying the decision rule of §2.3 at the live N
+   (20, then 40) against the referee; checked on the odd half. Not
+   separately: B2's "2-3 IMPs" is the margin seen at 500 deals, and at
+   N = 20 the right margin is probably lower, with the SE term doing
+   the rest. `deals` stays 20 unless the grid says otherwise.
 
 **Where it is stored:**
-- **The width** (`below`, `above`, `min_margin`, `deals`): the pack's
+- **The width** (`below`, `above`, `min_margin`, `k`, `deals`): the pack's
   `tuning/common.toml` `[band]` section, default 0; a profile may
   override (BEN's card may want wider bands than the textbook card). It
   belongs with the rules because it changes what calls show, and
@@ -432,8 +469,18 @@ changes nothing.
   an rbb registered result, `probes/results/band-<family>.toml`
   (TOOLS 6.3), with the module's `.notes.md` citing it. It goes stale
   when the family's rules, the card values they read, the opponents'
-  explanation sources, the script generator, the expert table or the p
+  explanation sources, the script generator, the spread table or the p
   model change.
+
+**The offline fit freezes the opponents.** B2 scored each candidate as
+a final contract; in a competitive auction they bid on, so the fit is
+too generous for `compete_fit` (and for any family where the
+opponents still have a call). Before the width PR, the fitted width,
+margin and k are checked in the 100k replay itself (the engine with the
+decider, the opponents bidding on as they do), the family's acting side
+by its errors. Only if that check fails does the decider get a
+one-round rollout: their next call from the engine on their card and
+explanations, then ours, before scoring.
 
 **Switching a band on** is a pack PR that sets the family's width in
 `[band]` from 0, made only after:
@@ -459,7 +506,7 @@ Until then the threshold decides alone, everywhere.
   pack bumps in the first PR that declares a band (still width 0), as
   for tuning.
 - **`tuning/common.toml`:** `[band]` keys, checked like any tuning key;
-  a `band` declaration without its four keys refuses the load.
+  a `band` declaration without its five keys refuses the load.
 - **CONTRACT.md (rbb):**
   - "The language, and its version": 4 = 3 plus `band` / `decide`.
   - "How a call is chosen": step 3b, the sweep and the decider; the
@@ -508,12 +555,16 @@ Every stage is an rbb or pack PR; identity per WORKFLOW 5a.
    `Review`, dealing, solving, the referee, seeding, budget. Parity with
    the offline tools: on 200 positions from the B2 pool, the same choice
    as `sim_script.py` at the same N and seed source in at least 95%,
-   and the referee's per-deal scores equal to `ab_rescore.py`'s.
+   and the referee's per-deal scores equal to `ab_rescore.py`'s once
+   that has the p step of §2.3 (on the internal table, from
+   `.rbb-cache/`).
    Determinism: 1,000 decisions twice, and at `RBB_CPUS` 1 and 4,
    identical. Timing per decision reported (the 100 ms question).
 3. **First family: `compete_fit`** (B4). Pack PR declaring and marking
    it (width 0, language bump); calibration (§3, about 5 core-hours at
-   `cpu-gate -c 6`); the width PR judged by the adoption rule; then the
+   `cpu-gate -c 6`); the 100k replay check of the fitted width and
+   margin with the opponents bidding on (§3), and the one-round rollout
+   only if it fails; the width PR judged by the adoption rule; then the
    hedge-deletion PR, measured on its own. The 100k with a decider costs
    roughly a decision every few boards at ~0.2-0.4 s on one thread: a
    few core-hours per run, so it runs in the periodic batch.
@@ -536,18 +587,29 @@ Every stage is an rbb or pack PR; identity per WORKFLOW 5a.
 3. **What the live referee and the adoption verdict score.** The game
    review found the p-weighted errors and real play disagree in sign
    for game decisions. *Recommended: the live referee scores as 5.7a
-   says (DD plus the expert spread by level, strain and margin, failing
-   contracts p-weighted); the adoption verdict stays WORKFLOW 5's
+   says (DD plus the real-play spread by level, strain and margin, then
+   failing contracts p-weighted per draw, §2.3; the table per question
+   6); the adoption verdict stays WORKFLOW 5's
    errors line, with real play printed beside it, until you rule on the
    game review's question 1.*
 4. **The switch margin.** Simulation changes the static call only when
-   it wins by `min_margin`. *Recommended: fitted per family on the even
-   half, starting at 2 IMPs for `compete_fit` and 1 for `game_accept`
-   (B2: competitive gains only at margins of 2-3 IMPs, game at 1-3).*
+   it beats it by `min_margin` plus `k` paired standard errors.
+   *Recommended: `min_margin` and `k` fitted jointly with the band
+   width per family on the even half (a small grid, §3), checked on the
+   odd. B2's 2-3 IMPs is the margin at 500 deals; at N = 20 expect a
+   lower margin plus the SE term.*
 5. **WASM without simulation.** *Recommended: the web build has no
    decider in the first version and bids and reads exactly as today;
    revisit once a family is adopted and a worker pool can meet the
    budget.*
+6. **The source of the real-play spread** (§2.3). The expert table is
+   from bridge_deals_db, unlicensed, internal only. *Recommended: the
+   product uses a licence-clean table of our own, actual − DD from
+   robot play (CardBot or BEN self-play on the 100k deals, plus the
+   Brill dailies' played tables); measurement deciders may read the
+   expert table from `.rbb-cache/` at run time; nothing derived from
+   bridge_deals_db is committed or shipped, and it stays the internal
+   check that the two tables agree.*
 
 ## Sources
 
