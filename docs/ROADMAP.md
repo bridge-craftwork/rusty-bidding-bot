@@ -394,6 +394,96 @@ basics and they draw their own inferences. It feeds Phase A (reading
 gaps, card-dependent inferences) and the Brill seat's explanations. It's
 cheap: seconds per auction.
 
+### 5.7a The judgment pipeline (Rick, 2026-12-05)
+
+**Why.** Conventions have a specification (a book, Brill's explanation,
+BBA's behaviour), so closing them is finite work. Judgment has none,
+only outcomes, and it is most of the remaining work (Rick's estimate:
+about 80%). This is the standing method for it. Phases B and C are its
+first passes; it continues after the foundation.
+
+**The referee.** The best call is the one with the best expected score
+given what is known. Simulation estimates it: deal hands consistent
+with the auction (the shown conditions, the opponents' explanations,
+likely ranges), score each candidate at double dummy, p-weighted for
+doubles (TOOLS 2.2, 4). Early calls need rollouts: our engine bids the
+rest of the auction, the opponents by their card and explanations or
+their field data. Double dummy is corrected where expert data shows it
+misleads (the tip-off when doubled measured as none, 2026-12-05). The
+BEN check, local Brill and the Brill dailies check that the referee is
+not fooling us.
+
+**Roles.**
+- Simulation is the referee and, where it is fast and stable enough
+  (TOOLS 4, deals against quality), the live decision.
+- Primitives are fast approximations of the referee, distilled offline,
+  for decisions where live simulation is too slow or too noisy (mostly
+  early calls).
+- Primitives are small, transparent fitted models (like the doubling p
+  model, `probes/doubling-p-model.json`) or tables. Not neural networks
+  (5.3).
+- Bot and expert comparisons are checks, not targets.
+
+**The loop, one decision type at a time,** in order of IMP loss (today:
+competition, strain, game, slam; 61% of the big swings start in calls
+1-4):
+1. **Collect** thousands of real instances: the 100k random deals, the
+   BEN-match boards, local Brill matches, expert deals (internal only).
+2. **Referee** each: simulation, or rollouts for early calls, scored
+   on the actual deal and over samples.
+3. **Mine features** (below): which features predict the referee's best
+   answer. Thresholds are chosen on one half and checked on the other.
+4. **Fit the primitive**, and the trigger for live simulation (2c).
+5. **Integrate at one decision point** (Phase B step 3): the rules
+   propose the candidate calls and their meanings; the decision point
+   picks. The thresholds and priorities it replaces are deleted.
+6. **Adopt** by the adoption rule (WORKFLOW 5), plus a fall in the
+   family's clause and priority counts. Register the calibration
+   (TOOLS 6.3) so it goes stale when its inputs change.
+
+The DD feature studies of doubles (TOOLS 4, "Setting a condition on a
+double"; the sacrifice double 2026-12-05) are this loop in small. B2
+is steps 1-3 across five late-decision types. B4 (penalty doubles) is
+the first type to complete it.
+
+**Finding the features: not a fixed list (Rick, 2026-12-05).** A
+hand-made menu (HCP, controls, losers, fit, shortness) will miss
+things, and Brill's list helps but may not be complete either. So
+features are discovered, and the gaps are measured:
+- **Generated, not listed.** Features are built from parts: per suit
+  (length, each honour A K Q J T, the 9), per location (trumps,
+  partner's suits, the opponents' suits, unbid suits), per relation
+  (fit length, honours in partner's long suit, values opposite known
+  shortness, wasted values in their suit, misfit), and per auction
+  (known ranges, likely ranges, who is limited, vulnerability,
+  scoring). Thousands of combinations are generated automatically, and
+  a sparse fit keeps the few that carry weight. Classic counts
+  (controls, quick tricks, losers) come out as special cases.
+- **A ceiling.** The referee sees whole hands, so the most any feature
+  set can reach is known. For each decision type, report the fitted
+  model's agreement with the referee and the IMPs it loses to it. The
+  gap is the value of the features still missing. When it is small,
+  stop looking.
+- **Residuals.** The decisions where the model and the referee
+  disagree most are grouped and looked at, by Rick where judgment
+  helps. A shared trait among them is a candidate feature.
+- **Single-card probes.** `rbb grid` surveys and morphs (every
+  single-card exchange) run against the referee show what it responds
+  to: a queen moved into partner's suit, a ten in trumps. Against BBA
+  the same probes show what BBA responds to, through its outputs only
+  (clean room).
+- **Sources for candidates:** Brill's list; Edward's public BBA GitHub
+  issues (stated valuation fixes); published evaluation studies
+  (Kaplan-Rubens, Zar, losing-trick variants, double-dummy studies of
+  honour values); GIB's tree; Rick. Each is a candidate, kept only if
+  it closes part of the ceiling gap.
+
+**Where it can fail.** Double dummy misjudges real play in some
+decision types; rollouts are only as good as our continuations; some
+choices (tempo, matchpoint psychology) resist modelling. The BEN and
+Brill matches and the expert data are how we notice. A decision type
+whose ceiling gap stays large is reported, not forced.
+
 ### 5.8 Phase D: robot cards by settings alone
 
 Tune the Brill card and the BEN card (aggression, light openings and
