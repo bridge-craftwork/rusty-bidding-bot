@@ -142,3 +142,16 @@ recorded_id = 3
 rbb = "v0.19.0"
 seat = "v0.4.1-5-gaf78331"
 card = "Brill"
+
+[[deployment]]
+date = "2026-12-06"
+kind = "bidding"
+label = "seat v0.6.0 / rbb v0.20.0"
+what = "Recorded: pack_id 33-2a5c3bc603498a6d -> 37-cef08300a541e511; rbb_tag v0.19.0 -> v0.20.0; git_describe v0.4.1-5-gaf78331 -> v0.6.0"
+evidence = "rusty-seat-service deployments row 4, started 2026-12-05T21:31:24Z: seat v0.6.0 (image :main), rbb v0.20.0 (67b4556), convention-card v0.47.0, pack 37-cef08300a541e511, card Brill, BEN 0.9.0.5"
+confidence = "recorded"
+started_at = "2026-12-05T21:31:24Z"
+recorded_id = 4
+rbb = "v0.20.0"
+seat = "v0.6.0"
+card = "Brill"
