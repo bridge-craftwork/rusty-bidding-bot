@@ -30,6 +30,11 @@ pub struct Valuation {
     pub ten: i32,
     pub length: i32,
     pub nt_length: i32,
+    /// The combined total points of game for the strength bands:
+    /// matchpoints, IMPs not vulnerable, IMPs vulnerable.
+    pub game: [i32; 3],
+    /// Where invitations start (see `tuning::INVITE_MP`), same order.
+    pub invite: [i32; 3],
 }
 
 impl Default for Valuation {
@@ -38,6 +43,8 @@ impl Default for Valuation {
             ten: 2,
             length: 2,
             nt_length: 4,
+            game: [25; 3],
+            invite: [25; 3],
         }
     }
 }
@@ -60,12 +67,43 @@ impl Valuation {
     /// `valuation.nt_length_points` when the rules declare it, else what
     /// its card asks for ([`Valuation::for_card`]).
     pub fn for_side(card: &bridge_card::Card, tuning: &crate::tuning::SideTuning) -> Valuation {
-        match tuning.get(crate::tuning::NT_LENGTH_POINTS) {
+        let mut v = match tuning.get(crate::tuning::NT_LENGTH_POINTS) {
             Some(bridge_card::Value::Int(n)) => Valuation {
                 nt_length: *n as i32,
                 ..Valuation::default()
             },
             _ => Valuation::for_card(card),
+        };
+        use crate::tuning::{GAME_IMPS_NONVUL, GAME_IMPS_VUL, GAME_MP};
+        for (i, key) in [GAME_MP, GAME_IMPS_NONVUL, GAME_IMPS_VUL].iter().enumerate() {
+            if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
+                v.game[i] = *n as i32;
+            }
+        }
+        use crate::tuning::{INVITE_IMPS_NONVUL, INVITE_IMPS_VUL, INVITE_MP};
+        for (i, key) in [INVITE_MP, INVITE_IMPS_NONVUL, INVITE_IMPS_VUL].iter().enumerate() {
+            if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
+                v.invite[i] = *n as i32;
+            }
+        }
+        v
+    }
+
+    /// The game total for a scoring and vulnerability.
+    pub fn game_points(&self, imps: bool, vul: bool) -> i32 {
+        match (imps, vul) {
+            (false, _) => self.game[0],
+            (true, false) => self.game[1],
+            (true, true) => self.game[2],
+        }
+    }
+
+    /// The invitation floor for a scoring and vulnerability.
+    pub fn invite_points(&self, imps: bool, vul: bool) -> i32 {
+        match (imps, vul) {
+            (false, _) => self.invite[0],
+            (true, false) => self.invite[1],
+            (true, true) => self.invite[2],
         }
     }
 }
