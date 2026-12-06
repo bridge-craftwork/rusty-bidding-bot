@@ -130,7 +130,7 @@
       "mixed": false,
       "weak": false
     },
-    "min_length_1st_2nd": "4",
+    "min_length_1st_2nd": 4,
     "mini_splinters": {
       "play": false
     },
@@ -147,7 +147,7 @@
     "three_nt_raise": {
       "play": false
     },
-    "min_length_3rd_4th": "4",
+    "min_length_3rd_4th": 4,
     "two_nt_response_inv": true,
     "two_nt_response_forcing": false,
     "two_nt_response_range_min": 11,
@@ -160,7 +160,7 @@
     "may_hold_5_card_major": true,
     "one_club": {
       "art_forcing": false,
-      "min_length": "3",
+      "min_length": 3,
       "single_raise": {
         "nf": true
       },
@@ -172,7 +172,7 @@
       "play": false
     },
     "one_diamond": {
-      "min_length": "3",
+      "min_length": 3,
       "single_raise": {
         "nf": true
       },
