@@ -1,0 +1,150 @@
+# The sacrifice double: their bid over our game, passed round to the
+# game bidder (penalty-doubles.bid, `sacrifice_round`; pack 98b6228).
+# probes/tools/double_features.py run probes/double-features-sacrifice.toml --out DIR
+# Review: docs/reviews/2026-12-05-sacrifice-double-features.md
+name = "Sacrifice double: their bid over our game"
+
+# Every position after their bid at the four level or higher, in a suit,
+# once our side has bid a game; the groups below narrow it.
+select = "we_game and lv >= 4 and strain != 'N'"
+
+[sources.rusty100k]
+# 100,000 Pavlicek deals bid by Rusty at all four seats, the rules before
+# the three-trump branch (7e86657); NS 21GF-DEFAULT, EW 21GF-GIB.
+kind = "compare"
+path = "{github}/bcc-worktrees/sacdbl-runs/base.json"
+auction = "ours"
+
+[sources.rusty200k]
+# 200,000 more Pavlicek deals (rpdd_sample.py --count 100000, offsets 30
+# and 60: none shared with the 100k), bid by Rusty at 98b6228:
+# rbb bid-pbn --json --ns-card 21GF-DEFAULT --ew-card 21GF-GIB.
+# Scratch files, regenerate them with the commands in the review.
+kind = "rbbjson"
+pairs = [["{scratch}/rusty-o30.jsonl", "{scratch}/rpdd-o30.pbn"],
+         ["{scratch}/rusty-o60.jsonl", "{scratch}/rpdd-o60.pbn"]]
+
+[pools]
+rusty300k = ["rusty100k", "rusty200k"]
+
+[sources.bba100k]
+# The same deals bid by BBA (the reference auctions of the same run).
+kind = "compare"
+path = "{github}/bcc-worktrees/sacdbl-runs/base.json"
+auction = "reference"
+
+[sources.expert]
+# bridge_deals_db team games (internal measurement only; never commit).
+kind = "bddb"
+path = "{github}/bridge_deals_db/releases/current"
+
+[sources.brill]
+# The Brill dailies' field PBNs (every entrant and the Brills around it).
+kind = "brill"
+
+[know]
+card = "21GF-DEFAULT"
+ew_card = "21GF-GIB"
+rules = "{github}/bridge-common-conventions"
+rules_at = "98b6228"
+
+# Features from the rule, then the rule itself as an expression.
+[derived]
+sac_defence = "((tlen >= 2 and t_hon >= 1) or two_aces) and (hcp >= 12 or (known_min or 0) >= 20)"
+old = "not offence_hand and (hcp >= 18 or (sac_defence and qt >= 2))"
+sac = "tlen >= 3 and qt >= 1 and not ten_major and not their_artificial"
+current = "not offence_hand and (old or sac)"
+
+[groups]
+rule = "passed_round and my_last_game and lv >= 5"
+rule_old_passes = "passed_round and my_last_game and lv >= 5 and not old"
+five_other_seats = "lv >= 5 and not (passed_round and my_last_game)"
+four_passed_round = "passed_round and my_last_game and lv == 4"
+
+[features]
+tlen = [1, 2, 3, 4]
+t_hon = [1, 2]
+t_tricks = [1, 2]
+qt = [1, 2, 3]
+qt_h = [0.5, 1, 1.5, 2, 3]
+def_tricks = [1, 2, 3, 4]
+hcp = [6, 9, 12, 15, 18]
+aces = [1, 2]
+my_len_ours = [2, 3, 4, 5, 6]
+our_major = []
+our_fit_shown = [8, 9, 10, 11]
+our_fit_actual = [8, 9, 10, 11]
+ten_major = []
+their_fit_shown = [7, 8, 9]
+their_fit_actual = [8, 9, 10, 11]
+their_artificial = []
+vul_rel = []
+lv = []
+level_jump = [0, 1, 2]
+partner_bid = []
+p_lo = [6, 10, 13]
+known_min = [12, 16, 20]
+we_hcp_actual = [17, 20, 23, 26]
+scoring = []
+
+[variants]
+never = "False"
+old = "old"
+current = "current"
+engine = "rusty_dbl"
+new_branch_only = "current and not old"
+drop_trumps = "not offence_hand and (old or (qt >= 1 and not ten_major and not their_artificial))"
+drop_quick_trick = "not offence_hand and (old or (tlen >= 3 and not ten_major and not their_artificial))"
+drop_ten_major = "not offence_hand and (old or (tlen >= 3 and qt >= 1 and not their_artificial))"
+drop_artificial = "not offence_hand and (old or (tlen >= 3 and qt >= 1 and not ten_major))"
+trumps_2 = "not offence_hand and (old or (tlen >= 2 and qt >= 1 and not ten_major and not their_artificial))"
+trumps_4 = "not offence_hand and (old or (tlen >= 4 and qt >= 1 and not ten_major and not their_artificial))"
+qt_2 = "not offence_hand and (old or (tlen >= 3 and qt >= 2 and not ten_major and not their_artificial))"
+qt_half = "not offence_hand and (old or (tlen >= 3 and qt_h >= 0.5 and not ten_major and not their_artificial))"
+ten_any_suit = "not offence_hand and (old or (tlen >= 3 and qt >= 1 and not ten_any and not their_artificial))"
+nine_major = "not offence_hand and (old or (tlen >= 3 and qt >= 1 and not (our_major and our_fit_shown >= 9) and not their_artificial))"
+def_tricks_2 = "not offence_hand and (old or (tlen >= 3 and def_tricks >= 2 and not ten_major and not their_artificial))"
+plus_hcp_8 = "not offence_hand and (old or (sac and hcp >= 8))"
+# Candidates from the feature tables (trump tricks, not length; their
+# vulnerability; partner's shown values)
+trump_trick = "not offence_hand and (old or (t_tricks >= 1 and qt >= 1 and not ten_major and not their_artificial))"
+four_or_trick = "not offence_hand and (old or ((tlen >= 4 or t_tricks >= 1) and qt >= 1 and not ten_major and not their_artificial))"
+three_or_trick = "not offence_hand and (old or ((tlen >= 3 or t_tricks >= 1) and qt >= 1 and not ten_major and not their_artificial))"
+current_not_they_vul = "not offence_hand and (old or (sac and vul_rel != 'they_vul'))"
+four_or_trick_not_they_vul = "not offence_hand and (old or ((tlen >= 4 or t_tricks >= 1) and qt >= 1 and not ten_major and not their_artificial and vul_rel != 'they_vul'))"
+def2_no_trumps = "not offence_hand and (old or (def_tricks >= 2 and not ten_major and not their_artificial))"
+known16 = "not offence_hand and (old or ((known_min or 0) >= 16 and qt >= 1 and not ten_major and not their_artificial))"
+sac_or_known14 = "not offence_hand and (old or sac or ((known_min or 0) >= 14 and qt >= 1 and not ten_major and not their_artificial))"
+trick_or_known16 = "not offence_hand and (old or ((tlen >= 4 or t_tricks >= 1 or (known_min or 0) >= 16) and qt >= 1 and not ten_major and not their_artificial))"
+sac_or_known16_not_they_vul = "not offence_hand and (old or ((sac or ((known_min or 0) >= 16 and qt >= 1 and not ten_major and not their_artificial)) and vul_rel != 'they_vul'))"
+sac_or_known16 ="not offence_hand and (old or sac or ((known_min or 0) >= 16 and qt >= 1 and not ten_major and not their_artificial))"
+
+[[sweeps]]
+name = "trumps >= t (with a quick trick, not ten in a major, not artificial)"
+template = "not offence_hand and (old or (tlen >= {t} and qt >= 1 and not ten_major and not their_artificial))"
+values = [0, 1, 2, 3, 4, 5]
+
+[[sweeps]]
+name = "quick tricks (halves) >= t (with three trumps, not ten in a major)"
+template = "not offence_hand and (old or (tlen >= 3 and qt_h >= {t} and not ten_major and not their_artificial))"
+values = [0, 0.5, 1, 1.5, 2, 2.5]
+
+[[sweeps]]
+name = "our shown fit in a major < t (three trumps, a quick trick)"
+template = "not offence_hand and (old or (tlen >= 3 and qt >= 1 and not (our_major and (our_fit_shown or 0) >= {t}) and not their_artificial))"
+values = [8, 9, 10, 11, 99]
+
+[[sweeps]]
+name = "defensive tricks >= t (three trumps, not ten in a major)"
+template = "not offence_hand and (old or (tlen >= 3 and def_tricks >= {t} and not ten_major and not their_artificial))"
+values = [0, 1, 1.5, 2, 2.5, 3]
+
+[[sweeps]]
+name = "HCP >= t on top of the current branch"
+template = "not offence_hand and (old or (sac and hcp >= {t}))"
+values = [0, 4, 6, 8, 10, 12]
+
+[[sweeps]]
+name = "partner's shown floor plus mine (known_min) >= t, a quick trick, not ten in a major"
+template = "not offence_hand and (old or ((known_min or 0) >= {t} and qt >= 1 and not ten_major and not their_artificial))"
+values = [10, 12, 14, 16, 18, 20]

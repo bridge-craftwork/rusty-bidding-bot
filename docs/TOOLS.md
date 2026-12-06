@@ -300,6 +300,52 @@ adjustment**; the +1 trick is a sensitivity check only. Rick: if a robot
 doesn't use the double in its card play, we don't adjust for it.
 Whether BEN does is being measured (docs/reviews/2026-12-05-ben-play-doubled.md).
 
+### Setting a condition on a double (Rick, 2026-12-05)
+
+A condition on a double (trumps held, quick or defensive tricks, HCP,
+our fit, what partner showed) is set by a **double-dummy feature
+study**, not by eye: does the feature predict a set at DD, and does a
+rule built on it gain against passing? `probes/tools/double_features.py`
+does it from one TOML config, so the next family (competitive part-score
+doubles) is a new config, not a new script:
+
+```
+probes/tools/double_features.py run probes/double-features-sacrifice.toml --out DIR
+```
+
+1. **Positions.** Every call right after the opponents' bid (a double is
+   legal) in tables that carry a DD table, where the config's `select`
+   holds: Rusty self-play (`compare` JSON or `bid-pbn --json`), BBA's
+   auctions of the same deals, expert team games (bridge_deals_db,
+   internal only), the Brill field. Named `groups` narrow it, such as
+   the rule's exact position and its neighbours for context.
+2. **Reading.** `rbb call --batch --knowledge` at the config's rules
+   (`--rules-at`) gives what the auction showed (partner's floor, our
+   shown fit, their artificial calls) and the engine's own call there.
+3. **Feature tables.** For each feature value: positions, P(set) at DD
+   with a 95% Wilson interval, mean undertricks, the expected IMPs of
+   doubling against passing with a 95% interval, and the MP figure
+   P(better) − P(worse). Hidden features (`*_actual`: partner's HCP,
+   the real fits) explain; only visible ones can go in a rule.
+4. **Variants.** Each candidate rule is an expression over the
+   features: the current rule, each condition dropped, thresholds moved.
+   It is scored by doubles, sets, IMPs with an interval, and MP net,
+   on the even and odd boards separately. A **sweep** moves one
+   threshold; the value chosen on one half is scored on the other, and
+   a threshold is kept only when that held-out figure still gains.
+
+The rescore is static: their contract doubled against undoubled at its
+DD result, no redouble, runout or trick given away (the tip-off above).
+p (2.2) does not enter: it is the chance they double *our* failing
+contract. Bidding on is shown as context. Self-play overstates a double
+where Rusty's opponents are lighter than real ones (the sacrifice
+double: doubling every one of Rusty's sacrifices gains in self-play),
+so a verdict needs the expert and BBA populations to agree in sign,
+then the 100k and the BEN check as for any doubling change (WORKFLOW 4).
+Features read from other bidders' auctions (partner's shown floor) go
+through our engine's reading of their calls. First use:
+docs/reviews/2026-12-05-sacrifice-double-features.md.
+
 ### Rollouts for early calls
 
 They need one thing the late decisions don't: a **rollout**. "1S or

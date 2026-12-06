@@ -58,7 +58,7 @@ Each kind of change has its own path. All of them start with the cheapest test (
 | **New primitive** (judgment term) | Engine, `rbb bid terms`, CONTRACT.md, language version if loading changes | Offline first: how it predicts the DD result at its decision points (TOOLS 4); then rules use it, 100k and the BEN check | Register its fitted parameters (TOOLS 6.3) |
 | **A simulation decision point** | The rule marks the decision; the engine simulates when the trigger fires | 100k and the BEN check, plus CPU a board | Register the trigger calibration |
 | **Tuning a sequence** | A card value or a simulation trigger, not a new threshold | 100k (acting side) and the BEN check | Complexity must not grow |
-| **A doubling change** | Rules, scored with p (TOOLS 2.2) | Doubling errors of the acting side; BEN check (BEN runs and redoubles) | |
+| **A doubling change** | Rules, scored with p (TOOLS 2.2) | Doubling errors of the acting side; BEN check (BEN runs and redoubles) | Each condition on the double (trumps, tricks, fit, values) is set by a DD feature study first (`double_features.py`, TOOLS 4), held-out half included |
 | **A refactor** | Anywhere | Everything identical: `bid test`, the scenario compare, the 100k, the BEN check | Complexity should fall |
 | **A question about a robot** | — | A single position first: `rbb call`, BEN or Brill one position, `rbb grid` (seconds); a match only if needed | |
 
