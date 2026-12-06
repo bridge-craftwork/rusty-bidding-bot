@@ -248,7 +248,7 @@
         "inv": true,
         "weak": false
       },
-      "min_length_1st_2nd": "5",
+      "min_length_1st_2nd": 5,
       "one_nt_response": {
         "forcing": false,
         "semi_forcing": false
