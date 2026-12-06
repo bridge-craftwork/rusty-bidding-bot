@@ -59,7 +59,7 @@ Each kind of change has its own path. All of them start with the cheapest test (
 | **A simulation decision point** | The rule marks the decision; the engine simulates when the trigger fires | 100k and the BEN check, plus CPU a board | Register the trigger calibration |
 | **Tuning a sequence** | A card value or a simulation trigger, not a new threshold | 100k (acting side) and the BEN check | Complexity must not grow |
 | **A doubling change** | Rules, scored with p (TOOLS 2.2) | Doubling errors of the acting side; BEN check (BEN runs and redoubles) | Each condition on the double (trumps, tricks, fit, values) is set by a DD feature study first (`double_features.py`, TOOLS 4), held-out half included |
-| **A refactor** | Anywhere | Everything identical: `bid test`, the scenario compare, the 100k, the BEN check | Complexity should fall |
+| **A refactor** | Anywhere | Everything identical: `bid test`, the scenario compare, the 100k, the BEN positions. Batched refactors (a series of PRs): light check per PR, full set once on the stack, bisect on a difference (section 5a) | Complexity should fall |
 | **A question about a robot** | — | A single position first: `rbb call`, BEN or Brill one position, `rbb grid` (seconds); a match only if needed | |
 
 ## 5. The adoption rule
@@ -83,6 +83,34 @@ the open list. A **refactor** (ROADMAP 5.5; section 4) has a stricter rule: ever
 must come out identical. Rick decides only changes that alter what the card
 promises a human partner (a convention's meaning, a range printed on
 the card) and genuinely new system.
+
+## 5a. Identity checks for batched refactors (Rick, 2026-12-05)
+
+For a series of refactor PRs (the tuning-layer conversions, Phase A
+card fields), every PR need not run the full set. Identity means identical
+auctions, so no DD, no IMP scoring and no halves at any stage.
+
+1. **Per PR (light, about 10 CPU minutes):** `bid test`, and the
+   342-scenario compare with every robot profile and the default card
+   (about 45 s each in release), auctions identical call by call. This
+   catches the common mistakes.
+2. **On the stack (full set):** every 4-5 PRs, or at the switch PRs,
+   against the pre-conversion baseline:
+   - the 100,000 random deals, auctions identical;
+   - the BEN-match positions for every profile, replayed through
+     `rbb call --batch` from the cached match (about 70,000 Rusty
+     positions for 10,000 boards, a few minutes). If every Rusty call is
+     identical, BEN's side is too: BEN is deterministic and cached, so
+     no BEN run is needed for a refactor.
+3. **On a difference:** attribute it first (the rule behind the first
+   differing call usually names the module, and so the group PR); if
+   not, bisect over the PR commits with `--rules-at` (about 4 full runs
+   for 11 PRs). Fix that PR, and rerun only the profiles involved.
+
+**When to stop batching:** if two or more PRs in a row fail at step 2,
+the light check is missing the common errors; go back to the full set
+per PR for the remaining groups. The trade-off pays when most PRs are
+clean (about 3-4 CPU hours for the tuning conversions, against 13-18).
 
 ## 6. CPU is the budget (Rick, 2026-12-05)
 
