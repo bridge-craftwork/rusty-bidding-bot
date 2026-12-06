@@ -5,6 +5,7 @@ members = [
     "crates/engine",
     "crates/assets",
     "crates/compare",
+    "crates/sim",
     "crates/cli",
     "crates/workbench",
     "crates/wasm",
@@ -23,4 +24,5 @@ bridge-card = { git = "https://github.com/bridge-craftwork/convention-card", tag
 bidspec = { path = "crates/bidspec" }
 rbb-engine = { path = "crates/engine" }
 rbb-compare = { path = "crates/compare" }
+rbb-sim = { path = "crates/sim" }
 rbb-assets = { path = "crates/assets" }

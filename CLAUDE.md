@@ -338,6 +338,16 @@ local checkouts").
   reports a problem as `file:line`, as `bid check` does; `run` writes the
   deals as PBN, the same deals dealer3 deals for that script and seed, for
   `bid-pbn` to bid.
+- `./dev-build.sh run -q --release -p rbb-cli -- sim <S.H.D.C> -a "1S P 2S P 3H P" -d N -c <card> --calls Pass --contracts 4S [-n 20] [--referee real|dd] [--p band|model|const:P|none] [--per-deal]`:
+  the simulator (`crates/sim`, docs/SIM.md): deals from the engine's
+  knowledge as a dealer3 script (sim_script.py's conditions, in process),
+  bridge-solver DD on `--threads`, the referee (DD plus the real-play
+  spread from `.rbb-cache/declarer-dd/expert.json` or `--spread`, read at
+  run time, never committed; our failing contracts p-weighted). JSON: per
+  candidate mean, IMPs/MP against the static choice (`--static`, paired
+  SE), acceptance rate, ms. Seeded by position; no decider. `--batch`
+  takes JSON lines as `call --batch`. Parity with the offline tools:
+  `probes/tools/sim_parity.py --check <sim_offline_check run>`.
 - `target/release/rbb dd FILE.pbn...`: double-dummy table and par of every
   distinct deal in PBN files, one JSON line each (tricks by declarer N E S
   W and strain C D H S NT, `par_ns`, `par`, `par_rank`), cached with

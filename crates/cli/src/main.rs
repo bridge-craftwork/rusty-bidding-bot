@@ -14,6 +14,7 @@ use bid_rules::{bid_rules, BidRulesArgs};
 mod coverage;
 mod dd;
 mod deal;
+mod sim;
 
 #[derive(Parser)]
 #[command(name = "rbb", about = "rusty-bidding-bot command-line tools", version = version())]
@@ -308,6 +309,125 @@ enum Command {
         /// Double-dummy cache file (shared with compare).
         #[arg(long, default_value = ".rbb-cache/dd.jsonl")]
         dd_cache: PathBuf,
+    },
+    /// Simulate a decision (docs/SIM.md): deal hands consistent with what
+    /// the auction has shown (the engine's knowledge, as a dealer3 script),
+    /// solve them double dummy, and score each candidate final contract by
+    /// the referee (DD plus the real-play spread, our failing undoubled
+    /// contracts p-weighted). JSON out: per candidate the mean score, IMPs
+    /// and matchpoints against the static choice with paired standard
+    /// errors, the sampler's acceptance rate, and timings. No decision is
+    /// made: it scores the candidates it is given.
+    ///
+    /// Example: rbb sim AKJ32.5.AQ4.K932 -a "1S P 2S P 3H P" -d N -c 21GF-GIB
+    /// --calls Pass --contracts 4S -s IMP
+    Sim {
+        /// Our hand, S.H.D.C.
+        #[arg(required_unless_present = "batch")]
+        hand: Option<String>,
+        /// Calls so far, e.g. "1S P 2S P".
+        #[arg(short, long, default_value = "")]
+        auction: String,
+        /// Dealer: N, E, S or W.
+        #[arg(short, long, default_value = "N")]
+        dealer: char,
+        /// Vulnerability: None, NS, EW or All.
+        #[arg(short, long, default_value = "None")]
+        vul: String,
+        /// Scoring: IMP or MP (which measure picks `best`).
+        #[arg(short, long, default_value = "IMP")]
+        scoring: String,
+        /// Our seat (default: the seat whose turn it is).
+        #[arg(long)]
+        seat: Option<char>,
+        /// Card for both sides: a .bbsa or card JSON file, or a stock card.
+        #[arg(short, long, default_value = "21GF-DEFAULT")]
+        card: String,
+        /// A different card for East-West.
+        #[arg(long)]
+        ew_card: Option<String>,
+        /// A card change for both sides, `path=value` (repeatable).
+        #[arg(long = "set")]
+        card_changes: Vec<String>,
+        /// Directory of .bid modules.
+        #[arg(long, default_value_os_t = default_rules())]
+        rules: PathBuf,
+        /// The rules directory as it was at this git commit.
+        #[arg(long, value_name = "GIT_REF")]
+        rules_at: Option<String>,
+        /// Candidate final contracts, comma-separated, as sim_script.py
+        /// reads them: 4S, 3NTx, 4H:E (declarer; default the first of our
+        /// side to name the strain, else us).
+        #[arg(long)]
+        contracts: Option<String>,
+        /// Candidate calls, comma-separated (Pass, X, XX, 4S), each taken as
+        /// ending the auction; after --contracts in the candidate order.
+        #[arg(long)]
+        calls: Option<String>,
+        /// The candidate the others are measured against (0-based).
+        #[arg(long = "static", default_value_t = 0)]
+        static_choice: usize,
+        /// Deals to score (the budget).
+        #[arg(short = 'n', long, default_value_t = 20)]
+        deals: usize,
+        /// Deals the sampler may look at (dealer3's -g).
+        #[arg(long, default_value_t = 1_500_000)]
+        generate: usize,
+        /// Threads to deal and solve on (0: RBB_CPUS, else every core).
+        /// The answer does not depend on it.
+        #[arg(long, default_value_t = 0)]
+        threads: usize,
+        /// Replace the position's seed.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// dealer3's seed for the deals, exactly (sim_script.py --seed).
+        #[arg(long)]
+        dealer_seed: Option<u32>,
+        /// Condition each seat on its `shown` lines and ranges (shown) or
+        /// on the ranges alone (ranges).
+        #[arg(long, default_value = "shown")]
+        conditions: String,
+        /// real: DD plus the real-play spread (needs the table); dd: double
+        /// dummy only.
+        #[arg(long, default_value = "real")]
+        referee: String,
+        /// The real-play spread table (expert_delta.py's JSON). Default
+        /// $RBB_SPREAD_TABLE, else .rbb-cache/declarer-dd/expert.json here
+        /// or in the main checkout.
+        #[arg(long)]
+        spread: Option<PathBuf>,
+        /// Our failing undoubled contract's doubling chance: none, band
+        /// (errors_p.py's table), const:P, or model[:PROFILE] (the fitted
+        /// model, probes/doubling-p-model.json; solves whole tables for par).
+        #[arg(long, default_value = "band")]
+        p: String,
+        /// The fitted p model's file.
+        #[arg(long)]
+        p_model_file: Option<PathBuf>,
+        /// What the opponents announced (JSON array aligned with the auction).
+        #[arg(long)]
+        meanings: Option<String>,
+        /// One call's announced meaning, `N=text` (repeatable).
+        #[arg(long = "meaning", value_name = "N=TEXT")]
+        meaning: Vec<String>,
+        /// The four seats' knowledge as explain-auction --json prints a
+        /// row's `seats` (N E S W), instead of asking the engine.
+        #[arg(long)]
+        knowledge: Option<PathBuf>,
+        /// Every deal's tricks and scores in the output.
+        #[arg(long)]
+        per_deal: bool,
+        /// Print the dealer3 script and stop.
+        #[arg(long)]
+        print_script: bool,
+        /// Positions from stdin, one JSON object a line: `{"hand", "auction",
+        /// "dealer", "vul", "scoring", "seat", "candidates": ["Pass", "4S",
+        /// {"call": "3S"}, "4H:E"], "static", "deals", "seed",
+        /// "dealer_seed", "per_deal", "meanings", "knowledge", "id"}` (all
+        /// but `hand` optional; missing ones take the command line's). One
+        /// result line each, in order, or `{"id", "error"}`.
+        #[arg(long)]
+        batch: bool,
     },
     /// Choose a call for a hand and show why. With --batch, many
     /// positions with one engine: JSON lines in, JSON lines out.
@@ -1123,6 +1243,86 @@ fn run(cli: Cli) -> Result<()> {
                 return Err("no auctions generated".into());
             }
             Ok(())
+        }
+        Command::Sim {
+            hand,
+            auction,
+            dealer,
+            vul,
+            scoring,
+            seat,
+            card,
+            ew_card,
+            card_changes,
+            rules,
+            rules_at,
+            contracts,
+            calls,
+            static_choice,
+            deals,
+            generate,
+            threads,
+            seed,
+            dealer_seed,
+            conditions,
+            referee,
+            spread,
+            p,
+            p_model_file,
+            meanings,
+            meaning,
+            knowledge,
+            per_deal,
+            print_script,
+            batch,
+        } => {
+            let ruleset = rule_set(&rules, rules_at.as_deref())?;
+            let mut cards = [
+                card_or_stock(&ruleset.vocab, &card)?,
+                card_or_stock(&ruleset.vocab, ew_card.as_deref().unwrap_or(&card))?,
+            ];
+            for c in &mut cards {
+                for change in &card_changes {
+                    c.apply_change(change)?;
+                }
+            }
+            let engine = rbb_engine::Engine::new(&cards[0], &cards[1], &ruleset);
+            let args = sim::SimArgs {
+                contracts,
+                calls,
+                static_choice,
+                deals,
+                generate,
+                threads,
+                seed,
+                dealer_seed,
+                conditions,
+                referee,
+                spread,
+                p,
+                p_model_file,
+                per_deal,
+                print_script,
+            };
+            let d = dealer.to_string();
+            if batch {
+                return sim::batch(&engine, [&d, &vul, &scoring, &auction], &args);
+            }
+            let pos = rbb_sim::Position::parse(
+                hand.as_deref().unwrap_or(""),
+                &auction,
+                &d,
+                &vul,
+                &scoring,
+                seat.map(|c| c.to_string()).as_deref(),
+            )?;
+            sim::one(
+                &engine,
+                pos,
+                &args,
+                &meaning_texts(meanings.as_deref(), &meaning)?,
+                knowledge.as_deref(),
+            )
         }
         Command::Call {
             hand,

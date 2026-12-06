@@ -15,6 +15,7 @@ bridge-card.workspace = true
 bidspec.workspace = true
 rbb-engine.workspace = true
 rbb-compare.workspace = true
+rbb-sim.workspace = true
 rbb-assets.workspace = true
 bridge-types.workspace = true
 clap = { version = "4", features = ["derive"] }

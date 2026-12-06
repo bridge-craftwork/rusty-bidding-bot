@@ -1,0 +1,264 @@
+# The simulator (`crates/sim`, `rbb sim`)
+
+Status: **built, not yet characterized or qualified** (2026-12-06).
+ROADMAP 5.6 step 3 (Rick, 2026-12-06): the simulator is built first, then
+characterized and qualified, before any design that uses it is finalized.
+The decision-point and band design (rbb PR #110,
+docs/phase-b/decision-points.md on `b3-design`) stays a draft until then.
+Nothing here changes bidding: the engine does not depend on this crate,
+and no rule calls it.
+
+## What it does
+
+Given a **position** (our hand and seat, the auction so far, dealer,
+vulnerability, scoring) and a set of **candidates** (final contracts, or
+our calls taken to end the auction), it
+
+1. **samples** deals consistent with our hand and what the auction has
+   shown about the other three seats;
+2. **solves** them double dummy;
+3. **scores** each candidate on each deal with the **referee**;
+
+and returns per candidate the mean score, the mean IMPs and matchpoints
+against the **static choice** (the candidate the rules would make; index 0
+unless told) with standard errors paired over the same deals, and,
+when asked, every deal's tricks and scores. It makes no choice: `best`
+is the candidate with the highest mean by the position's scoring, for
+information. A decider (switch rules, margins, bands) is a later layer.
+
+### Sampler
+
+The engine's knowledge after the auction (`Engine::review_with`, the
+opponents' announced meanings heard by our seat; the same rows
+`explain-auction --json` prints) becomes a **dealer3 script**: `predeal`
+our hand, then one condition per other seat. This is a Rust port of
+`probes/tools/sim_script.py`'s conditions and writes the same text:
+
+- the seat's HCP and suit-length ranges, and balanced when known (always,
+  as a cheap pre-filter);
+- in `shown` mode (the default), every line of the seat's `shown` list
+  (each call's `shows`, and `!(...)` for each alternative it passed over)
+  parsed and written as dealer3. A term dealer3 cannot say (`wasted_hcp`,
+  `quick_tricks`, `maybe`, a partner's term...) is relaxed by its
+  polarity, so the dealt condition is always implied by the real one; the
+  result records per seat how many lines were translated, partly
+  translated or fell back, and which terms (`translation`);
+- `ranges` mode uses the ranges alone.
+
+The script is dealt **in process by dealer3's own engine**
+(`dealer_run::deal_script`, the crate `rbb deal run` uses), so a script
+and seed deal here exactly what the `dealer` binary deals. Sampling is
+rejection: dealer3 deals at random and keeps the deals that meet the
+condition, up to a budget of deals looked at (`--generate`, default
+1,500,000 as in the offline check). The result reports `requested`,
+`accepted`, `generated`, the **acceptance rate** (accepted / generated)
+and `thin` when the budget ran out first. No weighting by how well a
+hand fits the calls: sim_script.py does not weight either.
+
+Extra dealer3 text (PBS fragments) and extra per-seat conditions can be
+passed through the library (`Options::extra`, `seat_extra`), as
+sim_script.py's `--fragment` / `--fragment-cond`.
+
+### Solver
+
+bridge-solver, one (deal, strain) a work item, the declarers a candidate
+needs in that strain solved together on that thread's caches (each seeds
+the next, as bridge-solver's own table solve does). A rayon pool of
+`--threads` threads (0: `RBB_CPUS`, else every core). Results are
+gathered in deal order, so **the thread count never changes the answer**.
+The fitted p model needs par, so with `--p model` every deal's whole DD
+table is solved (about 2-5 times the work).
+
+### Referee
+
+Our score for a candidate on one deal:
+
+- **`--referee dd`**: at double dummy.
+- **`--referee real`** (default): DD plus the real-play spread. For each
+  of K = 200 quantiles, declarer's tricks are DD plus a delta (actual −
+  DD) read from a table by level, strain class (NT, major, minor) and DD
+  margin (clamped −4..3); a strain cell under 200 boards falls back to
+  level and margin alone. Every candidate is read at the same quantile.
+  The score is the expectation over the quantiles
+  (`probes/declarer-dd/ab_rescore.py`, which this matches).
+- **p** (TOOLS 2.2), applied per draw after the spread: when **our** side
+  declares an undoubled contract that fails on that draw, it scores
+  p × doubled + (1 − p) × undoubled, p at the drawn down count. The
+  opponents' contract stands as the auction leaves it (doubling it is a
+  candidate of its own), as in the offline check. `--p` is `band`
+  (default: errors_p.py's band table, what the offline check used),
+  `model[:PROFILE]` (doubling_model.py's fitted model, `default` the
+  mean of brill and bba), `const:P`, or `none`.
+- IMPs per deal are the mean over the quantiles of IMPs(candidate −
+  static); matchpoints the mean of 1 / 0.5 / 0 for better / equal /
+  worse. The candidate's own score is the mean of its points.
+
+**The spread table is read at run time and never shipped** (Rick,
+2026-12-06). Default: `--spread FILE`, else `$RBB_SPREAD_TABLE`, else
+`.rbb-cache/declarer-dd/expert.json` in this directory, an ancestor, or
+the main checkout (expert_delta.py's output from bridge_deals_db, which
+has no licence: internal measurement only). Without a table `--referee
+real` refuses and says so; it never falls back to DD silently. The
+shipping table will come from our own robot play (ROADMAP 5.6 step 3).
+The fitted p model is read from `probes/doubling-p-model.json` at run
+time too (its expert profiles come from bridge_deals_db); the band table
+is from robot data and is built in.
+
+### Seeding and budget
+
+- **Seed** = FNV-1a 64 of `rbb-sim/1|seat|hand|dealer|vul|scoring|auction`
+  (canonical text: hand as PBN, calls as `1S P 2S P`). The rules and the
+  cards are left out on purpose: variants of the rules or cards reaching
+  the same position see the same deals (common random numbers). The
+  candidates are left out too, so every candidate set at a position sees
+  the same deals. `rbb-sim/1` is bumped when the sampler's stream
+  changes. `--seed` replaces it; `--dealer-seed` gives dealer3's 32-bit
+  seed exactly (for parity with `sim_script.py --seed`).
+- **Budget in deals**: one batch of `--deals` (default 20; the offline
+  check's 2d curve: N = 20 picks the 500-deal choice 92-95% of the time).
+  The library's `Simulation::run_batch(n)` adds a further batch with a
+  seed derived from the position's (`seed|batch b`), so batches never
+  repeat deals and the whole run stays deterministic. No wall-clock
+  deadline: that belongs to the seat service's decider.
+
+## Interface
+
+### Library
+
+```rust
+let pos = rbb_sim::Position::parse(hand, auction, dealer, vul, scoring, None)?;
+let know = rbb_sim::knowledge(&engine, &pos, &meanings);   // or SeatInfo rows
+let cands = vec![Candidate::parse("Pass", &pos)?, Candidate::contract("4S", &pos)?];
+let r = rbb_sim::simulate(pos, &know, cands, Options { deals: 20, ..Default::default() })?;
+// or: let mut s = Simulation::new(...)?; s.run_batch(20)?; s.run_batch(30)?; s.result()
+```
+
+`SimResult`: `candidates[]` (`name`, `call`, `contract`, `score`, `imps`,
+`mp`, each `{mean, se}`), `best`, `static_choice`, `samples`
+(`requested`, `accepted`, `generated`, `acceptance`, `thin`, `batches`,
+`dealer_seeds`), `seed`, `referee`, `spread_table`, `p`, `conditions`
+and `translation` per seat, `threads`, `ms` (`script`, `deal`, `solve`,
+`score`, `total`), and with `per_deal` every deal: `deal` (PBN),
+`tricks`, `score`, `imps`, `mp` per candidate (`par_ns` with the fitted
+p).
+
+### CLI
+
+```sh
+rbb sim AKJ32.5.AQ4.K932 -a "1S P 2S P 3H P" -d N -c 21GF-GIB -s IMP \
+    --calls Pass --contracts 4S -n 20 [--referee dd] [--p band] [--per-deal]
+rbb sim ... --print-script            # the dealer3 script, and stop
+rbb sim --batch -c 21GF-DEFAULT --ew-card 21GF-GIB < positions.jsonl
+```
+
+Candidates: `--contracts` as sim_script.py reads them (`4S`, `3NTx`,
+`4H:E`; without a declarer, the first of our side to name the strain,
+else us: name the declarer of an opponents' contract), then `--calls`
+(`Pass`, `X`, `XX`, `4S`, each taken as ending the auction).
+`--static N` picks the static choice. `--knowledge FILE` gives the four
+seat rows (N E S W, as `explain-auction --json` prints a row's `seats`)
+instead of asking the engine.
+
+`--batch` reads JSON lines: `{"hand", "auction", "dealer", "vul",
+"scoring", "seat", "candidates": ["Pass", "4S", {"call": "3S"},
+{"contract": "4H:E"}, "call:4S"], "static", "deals", "seed",
+"dealer_seed", "per_deal", "meanings", "knowledge", "id"}`, all but
+`hand` optional (missing ones take the command line's), and writes one
+result line each, in order, or `{"id", "error"}`. The engine, the spread
+table and the p model load once.
+
+### Hooks for qualification
+
+- **No decider**: it only scores the candidates given; nothing in the
+  engine calls it.
+- **Threads**: `--threads` / `Options::threads`; determinism is tested
+  at 1, 3 and 4 threads (`crates/sim/src/tests.rs`).
+- **Deal budget**: `--deals`, `--generate`, `run_batch`.
+- **Per-deal scores**: `--per-deal`.
+
+## Parity with the offline tools
+
+`probes/tools/sim_parity.py --check RUN_DIR` (a sim_offline_check.py run)
+compares two layers:
+
+1. **Recorded**: the knowledge rows the offline check recorded, given to
+   `rbb sim --batch`, with the check's dealer3 seed and condition mode:
+   each seat's condition text against sim_script.py's, and the first N
+   deals' DD tricks against the rows dealer3 printed then.
+2. **Live**: sim_script.py run now (explain-auction with the same rbb,
+   the `dealer` binary dealing and scoring) against `rbb sim` on the same
+   position and seed: mean scores (undoubled, and doubled if down against
+   `--p const:1`), the IMP difference against the first candidate and its
+   standard error, the deals accepted.
+
+Results: see "Measurements" below.
+
+## Measurements (2026-12-06)
+
+First runs, on this Mac (12 cores, loaded: other jobs held 4 of the
+gate's 10 tokens). These are early characterization numbers, not the
+qualification: that needs pass marks set first (ROADMAP 5.6 step 3).
+
+**Parity** (`sim_parity.py --per-type 2 --deals 100 --live 10`, the
+offline check's run of 2026-12-05):
+
+- **Recorded**, 20 decisions (2 per source and type; 18 in `shown` mode,
+  2 rerun on `ranges` as the check did): every seat's condition text
+  identical to sim_script.py's (20/20); the deals' DD tricks per
+  candidate identical to what dealer3 printed then on all 1,957 deals
+  compared (100 per decision, fewer where the check's own sample was
+  thin). Same script and seed give the same deals in process as the
+  `dealer` binary did, and bridge-solver agrees with dealer3's DD.
+- **Live**, 10 random-source decisions at N = 50: sim_script.py and `rbb
+  sim` accept the same deals (same counts, same acceptance), and the mean
+  scores (undoubled, and doubled if down) and the IMP differences with
+  their standard errors agree to sim_script's printed precision. One
+  difference that is not a bug here: **dealer3's `imps()` is not the WBF
+  scale** (its thresholds are 10, 40, 80, ..., 1190, ..., 3990: 40 points
+  is 2 IMPs there, 410-420 is 10, 1190 is 16), so sim_script.py's IMP
+  figures are slightly off; on 3 of the 10 positions this moves the mean
+  by 0.02-0.34 IMPs. `rbb sim` uses the WBF table (`ddstats.imps`), as
+  sim_offline_check.py and ab_rescore.py do; the parity script compares
+  sim_script against our per-deal scores converted with dealer3's table.
+- **Real play**, the same 10 positions at `--referee real --p none`:
+  every deal's score and IMPs equal ab_rescore.py's reading of the same
+  table (sac_rescore.quantiles, ddstats) exactly.
+- **Translator**: the 160 `shown` lines in
+  `crates/sim/tests/fixtures/shown.json` (sim_script.py's output on the
+  check's knowledge rows) translate identically.
+
+**Determinism**: the same position gives byte-identical per-deal results
+and means at 1, 3 and 4 threads (unit test); a second batch draws new
+deals. Not yet run on the droplet.
+
+**Acceptance** (median over 6 recorded decisions a type, `shown`):
+competitive 0.06%, double 0.09%, slam 0.45%, strain 0.8%, game 2.6%
+(the offline check: 0.05%, 0.04%, 0.52%, 0.63%, 0.95%).
+
+**Speed** (6 decisions a type, N = 100, real-play referee, ms a decision
+and deals a second per thread):
+
+| type | strain-declarer pairs | 1 thread | 6 threads | deals/s/thread (1 / 6) |
+|---|---:|---:|---:|---:|
+| slam | 1.0 | 484 | 129 | 207 / 130 |
+| double | 1.0 | 884 | 229 | 113 / 73 |
+| game | 1.2 | 1,413 | 330 | 71 / 51 |
+| competitive | 2.0 | 1,664 | 412 | 60 / 41 |
+| strain | 2.0 | 2,243 | 544 | 45 / 31 |
+
+Solving is 4-14 ms a deal on one thread with one pair (about the offline
+check's 10 ms a strain), and most of the time except where acceptance is
+under 0.1%, where dealing reaches 0.3-0.4 s at 1 thread for 100 deals.
+At N = 20 a decision is about a fifth of these: roughly 25-110 ms on 6
+threads, which is within the 100 ms budget for most types; the
+two-strain types and the hardest samplers are not. The single-thread
+rate falls from 1 to 6 threads because the machine was shared.
+
+## Not yet
+
+- Rollouts for non-final candidates (B2b): the engine bidding the rest.
+- The opponents bidding on after our call, as a cost and as a gain.
+- The decider: switch rule, margins, adaptive second batch, bands (PR
+  #110, a draft until the characterization and qualification).
+- WASM: not built for wasm32 (dealer3's `parallel` feature, threads).
+- A licence-clean spread table from our own robot play.
