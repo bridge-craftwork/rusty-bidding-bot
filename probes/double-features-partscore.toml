@@ -6,13 +6,21 @@
 # doubles 5.5% of the failing above-par competitive part scores, experts
 # 13.8%.
 # probes/tools/double_features.py run probes/double-features-partscore.toml --out DIR
-# Review: docs/reviews/2026-12-06-partscore-double-features.md
+# Review: docs/reviews/2026-12-06-partscore-double-features.md; restudy
+# against the call actually made: docs/reviews/2026-12-06-partscore-double-restudy.md
 name = "Competitive part-score penalty doubles"
 
 # Both sides bid, our side has not bid game, their bid a suit at the two
 # or three level, direct or balancing; not a runout from our redouble or
 # from a double of ours partner left in (the runout rules answer those).
 select = "we_bid and not we_game and 2 <= lv <= 3 and strain != 'N' and (direct or passed_round) and not pen_run"
+
+# The double against the call actually made at the position (TOOLS 4; the
+# restudy, docs/reviews/2026-12-06-partscore-double-restudy.md); the pass
+# baseline stays a column. Each variant is also paired against the
+# engine's current doubles.
+baseline = "actual"
+compare_to = ["current"]
 
 [sources.rusty100k]
 # 100,000 Pavlicek deals bid by Rusty at all four seats (7e86657); NS
@@ -106,6 +114,12 @@ rule = "spot and settled"
 rule_free = "spot and settled and free"
 # ... and the engine's penalty doubles (what a narrowing removes)
 rule_engine_doubles = "spot and settled and rusty_pen"
+# ... where the call at the table is the engine's call today (self-play
+# run by older rules: the auction continues from the call the double
+# would replace)
+rule_same = "spot and settled and actual_is_rusty"
+# ... where the engine passes: a double here displaces only the pass
+rule_pass = "spot and settled and free and rusty_call == 'Pass'"
 # Context: the negative-double seat (penalty only by a trap pass).
 responder_first = "natural and responder_first and not partner_nt"
 
@@ -143,6 +157,7 @@ rusty_x_kind = []
 rusty_pen = []
 final_here = []
 scoring = []
+act_kind = []
 
 [variants]
 never = "False"
@@ -172,6 +187,27 @@ add_km22_2v = "free and km >= 22 and v2"
 drop_3v_weak = "current and v3 and not strong"
 drop_3_weak = "current and lv == 3 and not strong"
 drop_2v_weak = "current and v2 and not strong"
+# What the main session replayed (pack branch partscore-double 4ea9d63,
+# notes 80a6beb): the first block's double over every bid (priority 10),
+# the same except raises and advances (the study's step 1), over the
+# passes that say nothing only (-6 -> -5; approximated by the engine's
+# pass), and at IMPs the vulnerable three-level narrowing on top.
+replay_a_all = "current or (free and b1)"
+replay_a_step1 = "current or (free and not rival_fit and b1)"
+replay_a_pass = "current or (free and b1 and rusty_call == 'Pass')"
+replay_b = "(current or (free and b1 and rusty_call == 'Pass')) and not (v3 and not strong)"
+# Restudy (2026-12-06): additions where the engine passes only, on top
+# of the engine's doubles (a double over a bid loses against the bid).
+P_b1 = "current or (free and rusty_call == 'Pass' and b1)"
+P_b1_not_v = "current or (free and rusty_call == 'Pass' and b1 and not their_vul)"
+P_good14_not2v = "current or (free and rusty_call == 'Pass' and good_trumps and km >= 14 and not v2)"
+P_good17 = "current or (free and rusty_call == 'Pass' and good_trumps and km >= 17)"
+P_t5 = "current or (free and rusty_call == 'Pass' and tlen >= 5)"
+P_t5_km14 = "current or (free and rusty_call == 'Pass' and tlen >= 5 and km >= 14)"
+P_km22 = "current or (free and rusty_call == 'Pass' and km >= 22)"
+P_km22_2v = "current or (free and rusty_call == 'Pass' and km >= 22 and v2)"
+P_km20_t3 = "current or (free and rusty_call == 'Pass' and km >= 20 and tlen >= 3)"
+P_tt2_km17 = "current or (free and rusty_call == 'Pass' and t_tricks >= 2 and km >= 17)"
 # Looser additions that lose (for the record)
 add_tt2 = "free and t_tricks >= 2"
 add_t5 = "free and tlen >= 5"
@@ -203,3 +239,13 @@ values = [10, 12, 14, 16, 17, 99]
 name = "known balance (km) >= t with three trumps, on top of the MP rule"
 template = "rusty_pen or (free and not rival_fit and (b1 or (tlen >= 3 and km >= {t})))"
 values = [16, 18, 20, 21, 22, 99]
+
+[[sweeps]]
+name = "engine passes: trumps >= t (restudy)"
+template = "current or (free and rusty_call == 'Pass' and tlen >= {t})"
+values = [4, 5, 6, 99]
+
+[[sweeps]]
+name = "engine passes: five trumps with known balance >= t (restudy)"
+template = "current or (free and rusty_call == 'Pass' and tlen >= 5 and km >= {t})"
+values = [0, 10, 12, 14, 16, 18]

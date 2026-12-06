@@ -335,7 +335,7 @@ Whether BEN does is being measured (docs/reviews/2026-12-05-ben-play-doubled.md)
 A condition on a double (trumps held, quick or defensive tricks, HCP,
 our fit, what partner showed) is set by a **double-dummy feature
 study**, not by eye: does the feature predict a set at DD, and does a
-rule built on it gain against passing? `probes/tools/double_features.py`
+rule built on it gain against the call made instead? `probes/tools/double_features.py`
 does it from one TOML config, so the next family (competitive part-score
 doubles) is a new config, not a new script:
 
@@ -354,7 +354,8 @@ probes/tools/double_features.py run probes/double-features-sacrifice.toml --out 
    shown fit, their artificial calls) and the engine's own call there.
 3. **Feature tables.** For each feature value: positions, P(set) at DD
    with a 95% Wilson interval, mean undertricks, the expected IMPs of
-   doubling against passing with a 95% interval, and the MP figure
+   doubling against the call actually made (below) with a 95% interval,
+   and the MP figure
    P(better) − P(worse). Hidden features (`*_actual`: partner's HCP,
    the real fits) explain; only visible ones can go in a rule.
 4. **Variants.** Each candidate rule is an expression over the
@@ -374,10 +375,33 @@ probes/tools/double_features.py run probes/double-features-sacrifice.toml --out 
    prints what the opponents' bids were (their HCP, trumps, level,
    vulnerability, how often our contract made).
 
-The rescore is static: their contract doubled against undoubled at its
-DD result, no redouble, runout or trick given away (the tip-off above).
-p (2.2) does not enter: it is the chance they double *our* failing
-contract. Bidding on is shown as context. Self-play overstates a double
+**The baseline is the call actually made** (2026-12-06, the default;
+`baseline = "pass"` in the config or `--baseline pass` for the old
+one). The double's outcome is their contract doubled at its DD result;
+the alternative is the auction's real final contract at DD, scored for
+the doubling side with its doubling as at the table. Where that is our
+contract going down undoubled above par, it is p-weighted as the
+contract errors are (p × doubled + (1 − p) × undoubled, the fitted
+model, `--p-model`). Where the call at the table was itself a double,
+the alternative is not seen and passing stands in. The pass figures stay
+beside it in every variant and pairing, and each pairing splits the
+positions changed by the call actually made (`act_kind`: pass,
+double_left, double_pulled, game, raise, cue, rebid). Why: the
+part-score study scored doubles against passing and recommended letting
+the double beat natural rebids; in play the double displaced our own
+game, raise or rebid, and the replay lost 3,111 doubling errors
+(docs/reviews/2026-12-06-partscore-double-restudy.md). Positions from
+self-play bid by older rules carry `actual_is_rusty` (the table's call is
+the engine's call today); only there does the auction after the
+position continue from the call the double would replace, so retro-check
+a rule change on that group too. Where the engine's own double was the
+call at the table its alternative is the stand-in pass, so judge a rule
+by its pairing against the current one, not by its total across
+populations.
+
+The rescore is otherwise static: their contract doubled at its DD
+result, no redouble, runout or trick given away (the tip-off above).
+Bidding on is shown as context. Self-play overstates a double
 where Rusty's opponents are lighter than real ones (the sacrifice
 double: doubling every one of Rusty's sacrifices gains in self-play),
 so a verdict needs the expert and BBA populations to agree in sign,
@@ -391,6 +415,9 @@ against a par field (`mp_par`) beside the pairwise one: the pairwise
 figure is P(set) − P(make) and blind to vulnerability, so judge MP
 conditions on `mp_par`. The current rule is the engine's own double
 for the hand (`rusty_pen`, from the knowledge step), not a replica.
+Its two recommended steps failed the replay. The restudy against the
+call actually made (docs/reviews/2026-12-06-partscore-double-restudy.md)
+predicts the replay's signs, and is the default since.
 
 ### Rollouts for early calls
 

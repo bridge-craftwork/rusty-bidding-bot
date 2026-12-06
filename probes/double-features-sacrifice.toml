@@ -7,6 +7,10 @@ name = "Sacrifice double: their bid over our game"
 # Every position after their bid at the four level or higher, in a suit,
 # once our side has bid a game; the groups below narrow it.
 select = "we_game and lv >= 4 and strain != 'N'"
+# Scored against the call actually made (TOOLS 4; restudy 2026-12-06),
+# each variant also paired against the rule before sac_or_known16.
+baseline = "actual"
+compare_to = ["current"]
 
 [sources.rusty100k]
 # 100,000 Pavlicek deals bid by Rusty at all four seats, the rules before
@@ -86,6 +90,7 @@ p_lo = [6, 10, 13]
 known_min = [12, 16, 20]
 we_hcp_actual = [17, 20, 23, 26]
 scoring = []
+act_kind = []
 
 [variants]
 never = "False"

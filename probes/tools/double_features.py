@@ -46,11 +46,20 @@ is a config change:
   even/odd board halves. `[[sweeps]]` move one threshold (`{t}` in a
   template): the value chosen on one half is scored on the other.
 
-The rescore is static: their bid doubled against undoubled at its DD
-result, no redouble, no runout, no trick given away by the double
-(TOOLS 4, "The tip-off, measured": none in expert play, none by BEN).
-The opponents' doubling chance p (TOOLS 2.2) does not enter: it is the
-chance they double *our* failing contract. "Bid on" (our strain one
+The baseline (2026-12-06, default `actual`; `baseline = "pass"` or
+--baseline pass for the old one): the double, their bid doubled at its
+DD result, against the call actually made, scored as the auction's real
+final contract at DD for the doubling side (`actual_alternative`); our
+own failing contract above par undoubled is p-weighted as the contract
+errors are (p from errors_p's fitted model, --p-model). Where the call
+at the table was a double the alternative is unseen and passing stands
+in. The pass figures stay a column; pairings split by the call actually
+made (`act_kind`). Scoring against passing alone recommended doubles
+that displaced our own games and rebids, and lost in the replay
+(docs/reviews/2026-12-06-partscore-double-restudy.md).
+
+The rescore is otherwise static: no redouble, no runout, no trick given
+away by the double (TOOLS 4, "The tip-off, measured"). "Bid on" (our strain one
 level up, DD, undoubled when it makes, doubled when it fails) is
 context only.
 """
@@ -348,6 +357,7 @@ def outcome(t, p):
             return 1.0 if x > pm else 0.5 if x == pm else 0.0
         o["par"] = pm
         o["mp_par"] = mpv(d) - mpv(u)
+    o.update(actual_alternative(t, p, d))
     os_ = p.get("our_strain")
     if os_:
         ol = lv + (1 if STRAINS.index(os_) <= STRAINS.index(st) else 0)
@@ -360,6 +370,118 @@ def outcome(t, p):
     return o
 
 
+def final_contract(calls, dealer):
+    """(level, strain, dbl, declarer) of a whole auction; None if passed out."""
+    bids = [k for k, c in enumerate(calls) if c[:1].isdigit()]
+    if not bids:
+        return None
+    L = bids[-1]
+    c = calls[L]
+    st = strain_of(c)
+    sd = side(seat_at(dealer, L))
+    decl = next(seat_at(dealer, k) for k in bids
+                if side(seat_at(dealer, k)) == sd and strain_of(calls[k]) == st)
+    after = calls[L + 1:]
+    return int(c[0]), st, 2 if "XX" in after else 1 if "X" in after else 0, decl
+
+
+def act_kind(t, p, fc):
+    """What the call actually made at the position was: pass; double_left
+    (their bid doubled became the final contract), double_pulled (a
+    double taken out: takeout, negative, responsive...), redouble; game
+    (a game or slam bid), raise (a strain partner bid), cue (their
+    strain), rebid (any other bid: own suit, new suit, notrump)."""
+    c = p["call"]
+    if c == "Pass":
+        return "pass"
+    if c == "X":
+        return "double_left" if p.get("final_here_x") else "double_pulled"
+    if c == "XX":
+        return "redouble"
+    if is_game(c):
+        return "game"
+    st = strain_of(c)
+    seats = [seat_at(t["dealer"], k) for k in range(p["i"])]
+    if any(seats[k] == p["partner"] and p["calls"][k][:1].isdigit() and strain_of(p["calls"][k]) == st
+           for k in range(p["i"])):
+        return "raise"
+    if st == p["strain"]:
+        return "cue"
+    return "rebid"
+
+
+P_MODEL = {"profile": "default", "fn": None}
+
+
+def p_double(fc, tricks, vul, par_ns, ctx):
+    """The chance the opponents double our failing contract (TOOLS 2.2,
+    errors_p's fitted model, profile --p-model; 'one': 1, 'none': 0)."""
+    import errors_p as ep
+    prof = P_MODEL["profile"]
+    if prof == "one":
+        return 1.0
+    if prof == "none":
+        return 0.0
+    if P_MODEL["fn"] is None:
+        P_MODEL["fn"] = ep.load_model(prof)
+        ep.MODEL = P_MODEL["fn"]
+    return ep.p_for(fc, tricks, vul, par_ns, ctx, ep.P)
+
+
+def actual_alternative(t, p, d):
+    """The double against the call actually made at the position (TOOLS 4,
+    "the actual-call baseline"): the double's outcome is their bid doubled
+    at DD (static, as `score_dbl`); the alternative is the auction's real
+    final contract at DD, scored for the doubling side, its doubling as at
+    the table. Where our side declares and goes down undoubled above par
+    the alternative is p-weighted as the contract errors are (p * doubled
+    + (1 - p) * undoubled, p from the fitted model). Where the actual call
+    was itself a double (left in or taken out) the alternative is not
+    observed and falls back to passing (`alt_observed` false)."""
+    me = p["me"]
+    sign = 1 if side(me) == "NS" else -1
+    fc = final_contract(t["calls"], t["dealer"])
+    lv, st = p["lv"], p["strain"]
+    p["final_here_x"] = bool(fc) and fc[0] == lv and fc[1] == st and fc[2] >= 1 and side(fc[3]) != side(me) \
+        and p.get("final_here")
+    kind = act_kind(t, p, fc)
+    u = sign * br.ns_score((lv, st, 0, p["declarer"]), t["tricks"][p["declarer"]][STRAINS.index(st)], t["vul"])
+    out = {"act_kind": kind, "final": None, "alt_observed": False, "p_alt": 0.0}
+    if kind in ("double_left", "double_pulled") or fc is None:
+        a_u = a_d = u
+        pw = 0.0
+    else:
+        flv, fst, fdbl, fdecl = fc
+        tr = t["tricks"][fdecl][STRAINS.index(fst)]
+        raw = sign * br.ns_score(fc, tr, t["vul"])
+        a_u = a_d = raw
+        pw = 0.0
+        out["final"] = f"{flv}{'NT' if fst == 'N' else fst}{['', 'X', 'XX'][fdbl]} {fdecl}"
+        out["alt_observed"] = True
+        ours = side(fdecl) == side(me)
+        if ours and fdbl == 0 and tr < flv + 6:
+            par_ns, par_rank = t.get("par_ns"), t.get("par_rank")
+            if par_ns is not None and par_rank is not None and (
+                    br.rank(flv, fst) > par_rank or raw > sign * par_ns):
+                ctx = {"deal": "N:" + " ".join(t["hands"][s] for s in SEATS), "dealer": t["dealer"],
+                       "calls": t["calls"]}
+                pw = p_double(fc, tr, t["vul"], par_ns, ctx)
+                a_d = sign * br.ns_score((flv, fst, 1, fdecl), tr, t["vul"])
+    out["p_alt"] = pw
+    out["score_alt"] = pw * a_d + (1 - pw) * a_u
+    out["score_alt_raw"] = a_u
+    out["imp_act"] = pw * imps(d - a_d) + (1 - pw) * imps(d - a_u)
+    out["imp_act_raw"] = imps(d - a_u)
+    out["mp_act"] = pw * ((d > a_d) - (d < a_d)) + (1 - pw) * ((d > a_u) - (d < a_u))
+    if t.get("par_ns") is not None:
+        pm = sign * t["par_ns"]
+
+        def mpv(x):
+            return 1.0 if x > pm else 0.5 if x == pm else 0.0
+        out["mp_par_act"] = mpv(d) - (pw * mpv(a_d) + (1 - pw) * mpv(a_u))
+    return out
+
+
 def extract(cfg, out, only=None):
     os.makedirs(out, exist_ok=True)
     sel = compile(cfg["select"], "select", "eval")
@@ -370,9 +492,12 @@ def extract(cfg, out, only=None):
         with open(os.path.join(out, f"positions-{name}.jsonl"), "w") as f:
             def emit(t, name=name, f=f):
                 n[name + " tables"] += 1
-                if t.get("par_ns") is None:
+                if t.get("par_ns") is None or t.get("par_rank") is None:
                     import brill_field as bf
-                    t["par_ns"] = bf.par(t["tricks"], t["vul"])[0]
+                    pn, pr = bf.par(t["tricks"], t["vul"])
+                    if t.get("par_ns") is None:
+                        t["par_ns"] = pn
+                    t["par_rank"] = pr
                 for p in positions_of(t):
                     if t.get("only_side") and side(p["me"]) != t["only_side"]:
                         continue
@@ -615,6 +740,11 @@ def features(p, kn):
     f["actual_call"] = p["call"]
     f["actual_dbl"] = p["call"] == "X"
     f["actual_bid"] = p["call"][0].isdigit()
+    # the call actually made, by kind (act_kind), whether the alternative to
+    # the double was observed, and whether the table's call is the engine's
+    f["act_kind"] = p.get("act_kind")
+    f["alt_observed"] = p.get("alt_observed")
+    f["actual_is_rusty"] = f["rusty_call"] is not None and f["rusty_call"] == p["call"]
     return f
 
 
@@ -683,7 +813,8 @@ def table_rows(recs, key, spec=None):
 
 def score_variant(recs, expr):
     code = compile(expr, expr, "eval")
-    res = {"n": 0, "sets": 0, "imp": 0, "mp": 0, "mp_par": 0.0, "halves": [[0, 0, 0, 0.0], [0, 0, 0, 0.0]]}
+    res = {"n": 0, "sets": 0, "imp": 0, "mp": 0, "mp_par": 0.0, "imp_pass": 0, "mp_par_pass": 0.0,
+           "halves": [[0, 0, 0, 0.0], [0, 0, 0, 0.0]]}
     xs, ms, mps = [], [], []
     for r in recs:
         try:
@@ -697,6 +828,8 @@ def score_variant(recs, expr):
         res["imp"] += r["imp"]
         res["mp"] += r["mp"]
         res["mp_par"] += r.get("mp_par", 0)
+        res["imp_pass"] += r.get("imp_pass", r["imp"])
+        res["mp_par_pass"] += r.get("mp_par_pass", r.get("mp_par", 0))
         hh = res["halves"][r["half"]]
         hh[0] += 1
         hh[1] += r["imp"]
@@ -741,7 +874,8 @@ def score_diff(recs, expr, base):
     """The variant against a base rule, paired on the same positions:
     IMPs and MP gained, with the deal-clustered interval, and by half."""
     a, b = compile(expr, expr, "eval"), compile(base, base, "eval")
-    res = {"changed": 0, "imp": 0, "mp": 0, "halves": [0, 0]}
+    res = {"changed": 0, "imp": 0, "mp": 0, "mp_par": 0.0, "imp_pass": 0, "mp_par_pass": 0.0,
+           "halves": [0, 0], "halves_pass": [0, 0], "by_kind": {}}
     d = {}
     for r in recs:
         x = doubles(a, r) - doubles(b, r)
@@ -750,7 +884,18 @@ def score_diff(recs, expr, base):
             res["changed"] += 1
             res["imp"] += x * r["imp"]
             res["mp"] += x * r["mp"]
+            res["mp_par"] += x * r.get("mp_par", 0)
+            res["imp_pass"] += x * r["imp_pass"]
+            res["mp_par_pass"] += x * r["mp_par_pass"]
             res["halves"][r["half"]] += x * r["imp"]
+            res["halves_pass"][r["half"]] += x * r["imp_pass"]
+            k = res["by_kind"].setdefault(r.get("act_kind") or "?", {"n": 0, "imp": 0, "imp_pass": 0,
+                                                                      "mp_par": 0.0, "halves": [0, 0]})
+            k["n"] += x
+            k["imp"] += x * r["imp"]
+            k["imp_pass"] += x * r["imp_pass"]
+            k["mp_par"] += x * r.get("mp_par", 0)
+            k["halves"][r["half"]] += x * r["imp"]
     res["ci"] = cluster_ci(recs, lambda r: d[id(r)] * r["imp"])
     return res
 
@@ -799,8 +944,20 @@ def load_recs(out, cfg):
                 f[k] = None
         p["f"] = f
         p["cluster"] = " ".join(p["hands"][s] for s in SEATS)
+        # The baseline (TOOLS 4): `imp`, `mp`, `mp_par` are the double
+        # against the call actually made (default) or against passing;
+        # the pass figures stay in `imp_pass` (a column of their own).
+        p["imp_pass"], p["mp_pass"], p["mp_par_pass"] = p["imp"], p["mp"], p.get("mp_par", 0)
+        if BASELINE == "actual":
+            if "imp_act" not in p:
+                raise SystemExit("positions extracted before the actual-call baseline: "
+                                 "extract again, or --baseline pass")
+            p["imp"], p["mp"], p["mp_par"] = p["imp_act"], p["mp_act"], p.get("mp_par_act", 0)
         recs.append(p)
     return recs
+
+
+BASELINE = "actual"
 
 
 def fmt_rows(rows):
@@ -816,10 +973,11 @@ def fmt_var(name, expr, v):
     h = v["halves"]
     agree = (h[0][1] > 0) == (h[1][1] > 0)
     agree_mp = (h[0][3] > 0) == (h[1][3] > 0)
-    return (f"| {name} | {v['n']} | {v['sets']} | **{v['imp']:+d}** ± {v['imp_ci_sum']:.0f} (deals ± {v['imp_ci_deal']:.0f}) | {v['imp_per']:+.2f} | "
-            f"{h[0][0]}: {h[0][1]:+d} / {h[1][0]}: {h[1][1]:+d} ({'agree' if agree else 'differ'}) | "
-            f"{v['mp']:+d} ± {v['mp_ci_sum']:.0f} | **{v['mp_par']:+.0f}** ± {v['mp_par_ci_sum']:.0f} | "
-            f"{h[0][3]:+.0f} / {h[1][3]:+.0f} ({'agree' if agree_mp else 'differ'}) | `{expr}` |")
+    return (f"| {name} | {v['n']} | {v['sets']} | **{v['imp']:+.0f}** ± {v['imp_ci_sum']:.0f} (deals ± {v['imp_ci_deal']:.0f}) | {v['imp_per']:+.2f} | "
+            f"{h[0][0]}: {h[0][1]:+.0f} / {h[1][0]}: {h[1][1]:+.0f} ({'agree' if agree else 'differ'}) | "
+            f"{v['mp']:+.0f} ± {v['mp_ci_sum']:.0f} | **{v['mp_par']:+.0f}** ± {v['mp_par_ci_sum']:.0f} | "
+            f"{h[0][3]:+.0f} / {h[1][3]:+.0f} ({'agree' if agree_mp else 'differ'}) | "
+            f"{v['imp_pass']:+.0f}; {v['mp_par_pass']:+.0f} | `{expr}` |")
 
 
 def report(cfg, out, md_path=None, json_path=None):
@@ -857,12 +1015,12 @@ def report(cfg, out, md_path=None, json_path=None):
             lines += [f"## {tag}: {n} positions, {g['deals']} distinct deals", "",
                       f"Set at DD: {s} ({ph:.0%}, {lo:.0%}-{hi:.0%}); doubled at the table "
                       f"{sum(r['f']['actual_dbl'] for r in recs)}, bid on {sum(r['f']['actual_bid'] for r in recs)}; "
-                      f"doubling all: {sum(r['imp'] for r in recs):+d} IMPs, MP net {sum(r['mp'] for r in recs):+d}.", ""]
+                      f"doubling all: {sum(r['imp'] for r in recs):+.0f} IMPs, MP net {sum(r['mp'] for r in recs):+.0f}.", ""]
             bo = [r for r in recs if "bidon_vs_best" in r]
             if bo:
                 lines.append(f"Bid on (context): makes {sum(r['bidon_makes'] for r in bo)} of {len(bo)}; "
                              f"beats the better of pass and double on {sum(r['bidon_vs_best'] > 0 for r in bo)}, "
-                             f"{sum(r['bidon_vs_best'] for r in bo):+d} IMPs against it.")
+                             f"{sum(r['bidon_vs_best'] for r in bo):+.0f} IMPs against it.")
                 lines.append("")
             g["features"] = {}
             for fname, spec in feats.items():
@@ -870,9 +1028,10 @@ def report(cfg, out, md_path=None, json_path=None):
                 g["features"][fname] = rows
                 lines += [f"### {fname}", ""] + fmt_rows(rows) + [""]
             g["variants"] = {}
-            lines += ["### Variants (double where the expression holds; IMPs and MP against passing)", "",
-                      "| variant | doubles | sets | IMPs ± 95% | a double | IMP halves even / odd (n: IMPs) | MP net ± 95% | MP vs par field ± 95% | MP-par halves | expression |",
-                      "|---|---|---|---|---|---|---|---|---|---|"]
+            against = "the call actually made" if BASELINE == "actual" else "passing"
+            lines += [f"### Variants (double where the expression holds; IMPs and MP against {against})", "",
+                      "| variant | doubles | sets | IMPs ± 95% | a double | IMP halves even / odd (n: IMPs) | MP net ± 95% | MP vs par field ± 95% | MP-par halves | against passing: IMPs; MP vs par | expression |",
+                      "|---|---|---|---|---|---|---|---|---|---|---|"]
             for vname, expr in (cfg.get("variants") or {}).items():
                 v = score_variant(recs, expr)
                 g["variants"][vname] = v
@@ -881,16 +1040,21 @@ def report(cfg, out, md_path=None, json_path=None):
             variants = cfg.get("variants") or {}
             for base in cfg.get("compare_to") or []:
                 lines += [f"### Against `{base}` (paired on the same positions; ± the deal-clustered 95% interval)", "",
-                          "| variant | positions changed | IMPs gained | MP gained | halves even / odd |",
-                          "|---|---|---|---|---|"]
+                          "| variant | positions changed | IMPs gained | MP gained | MP vs par gained | halves even / odd | against passing: IMPs (halves); MP vs par | by the call actually made: n, IMPs (halves) [IMPs against passing] |",
+                          "|---|---|---|---|---|---|---|---|"]
                 g.setdefault("diffs", {})[base] = {}
                 for vname, expr in variants.items():
                     if vname == base:
                         continue
                     dv = score_diff(recs, expr, variants[base])
                     g["diffs"][base][vname] = dv
-                    lines.append(f"| {vname} | {dv['changed']} | **{dv['imp']:+d}** ± {dv['ci']:.0f} | {dv['mp']:+d} | "
-                                 f"{dv['halves'][0]:+d} / {dv['halves'][1]:+d} |")
+                    kinds = "; ".join(f"{k} {x['n']:+d}: {x['imp']:+.0f} ({x['halves'][0]:+.0f} / {x['halves'][1]:+.0f})"
+                                      f" [{x['imp_pass']:+.0f}]"
+                                      for k, x in sorted(dv["by_kind"].items(), key=lambda kv: -abs(kv[1]["n"])))
+                    lines.append(f"| {vname} | {dv['changed']} | **{dv['imp']:+.0f}** ± {dv['ci']:.0f} | {dv['mp']:+.0f} | "
+                                 f"{dv['mp_par']:+.0f} | {dv['halves'][0]:+.0f} / {dv['halves'][1]:+.0f} | "
+                                 f"{dv['imp_pass']:+.0f} ({dv['halves_pass'][0]:+.0f} / {dv['halves_pass'][1]:+.0f}); "
+                                 f"{dv['mp_par_pass']:+.0f} | {kinds} |")
                 lines.append("")
             if gname in (cfg.get("profile_groups") or []):
                 pr = profile(recs)
@@ -912,8 +1076,8 @@ def report(cfg, out, md_path=None, json_path=None):
                     v = score_variant(recs, sw["template"].format(t=t))
                     res[t] = v
                     h = v["halves"]
-                    lines.append(f"| {t} | {v['n']} | {v['sets']} | {v['imp']:+d} | {v['mp']:+d} | {v['mp_par']:+.0f} | "
-                                 f"{h[0][1]:+d} / {h[0][2]:+d} / {h[0][3]:+.0f} | {h[1][1]:+d} / {h[1][2]:+d} / {h[1][3]:+.0f} |")
+                    lines.append(f"| {t} | {v['n']} | {v['sets']} | {v['imp']:+.0f} | {v['mp']:+.0f} | {v['mp_par']:+.0f} | "
+                                 f"{h[0][1]:+.0f} / {h[0][2]:+.0f} / {h[0][3]:+.0f} | {h[1][1]:+.0f} / {h[1][2]:+.0f} / {h[1][3]:+.0f} |")
                 pick = []
                 for hi_, name in ((0, "even"), (1, "odd")):
                     for m, mn in ((1, "IMPs"), (2, "MP"), (3, "MP-par")):
@@ -939,12 +1103,20 @@ def main():
     ap.add_argument("--only", help="sources to extract, comma-separated")
     ap.add_argument("--workers", type=int, default=int(os.environ.get("RBB_CPUS", "4")))
     ap.add_argument("--scratch", help="what {scratch} in the config's paths means (default: the parent of --out)")
+    ap.add_argument("--baseline", choices=["actual", "pass"],
+                    help="score the double against the call actually made (default; config `baseline`) or against passing")
+    ap.add_argument("--p-model", default="default",
+                    help="the doubling model weighting our failing contracts in the actual-call baseline "
+                         "(errors_p profiles; 'one': p = 1, 'none': the table result)")
     ap.add_argument("--md")
     ap.add_argument("--json")
     a = ap.parse_args()
     global SCRATCH
     SCRATCH = a.scratch or os.path.dirname(os.path.abspath(a.out))
     cfg = tomllib.load(open(a.config, "rb"))
+    global BASELINE
+    BASELINE = a.baseline or cfg.get("baseline", "actual")
+    P_MODEL["profile"] = a.p_model
     only = set(a.only.split(",")) if a.only else None
     if a.cmd in ("run", "extract"):
         extract(cfg, a.out, only)
