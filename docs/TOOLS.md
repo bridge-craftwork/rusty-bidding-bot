@@ -367,7 +367,13 @@ so a verdict needs the expert and BBA populations to agree in sign,
 then the 100k and the BEN check as for any doubling change (WORKFLOW 4).
 Features read from other bidders' auctions (partner's shown floor) go
 through our engine's reading of their calls. First use:
-docs/reviews/2026-12-05-sacrifice-double-features.md.
+docs/reviews/2026-12-05-sacrifice-double-features.md. Second:
+docs/reviews/2026-12-06-partscore-double-features.md
+(`probes/double-features-partscore.toml`). It added an MP figure
+against a par field (`mp_par`) beside the pairwise one: the pairwise
+figure is P(set) − P(make) and blind to vulnerability, so judge MP
+conditions on `mp_par`. The current rule is the engine's own double
+for the hand (`rusty_pen`, from the knowledge step), not a replica.
 
 ### Rollouts for early calls
 
