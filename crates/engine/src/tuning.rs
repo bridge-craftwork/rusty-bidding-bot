@@ -1,0 +1,305 @@
+//! Which tuning profile a side plays, and the values it reads
+//! (docs/CONTRACT.md, "Tuning").
+//!
+//! The files are parsed and checked by `bidspec::tuning`; a rule set
+//! carries them as `RuleSet::tuning`. Per side:
+//!
+//! - **the profile**, first match wins: an explicit choice (`--tuning P`,
+//!   `--set tuning=P`, a `.test` card line's `tuning=P`, WASM's
+//!   `cards.tuning`); the card's own `metadata.tuning`; during the
+//!   migration, `general.system = brill`, else `general.style = bba | gib |
+//!   standard` as the card sets it (a card that leaves the style unset
+//!   selects no profile and plays `common.toml`, as it reads no style
+//!   branch today), when the rules have a profile of that name; else none (`common.toml` alone);
+//! - **a value**: `common.toml`, then the profile's `[tuning]`, then
+//!   `--set tuning.<key>=v`;
+//! - **a card field**: its default, then the profile's `[card]` (only where
+//!   the card leaves the field unset), then the card's own value, then
+//!   `--set <path>=v`.
+
+use std::collections::BTreeMap;
+
+use bridge_card::{Card, Value};
+
+pub use bidspec::tuning::{Key, Kind, Profile, TuningSet, NONE, PREFIX};
+
+/// The tuning names the engine reads itself (not through a rule's `param`),
+/// without the `tuning.` prefix. Where the rules' `common.toml` does not
+/// declare one, the engine's built-in behaviour applies.
+pub const ENGINE_TUNING: &[&str] = &[NT_LENGTH_POINTS];
+
+/// Total points in notrump count length from this length (0: none).
+/// Without the key, the built-in rule: 4, or 0 under `general.style = bba`.
+pub const NT_LENGTH_POINTS: &str = "valuation.nt_length_points";
+
+/// A side's explicit tuning choice: the profile it names, and values set
+/// over it (`--set tuning.<key>=v`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct TuningChoice {
+    /// `None`: the card chooses (`metadata.tuning`, then the old
+    /// selectors). `Some("none")`: `common.toml` alone.
+    pub profile: Option<String>,
+    /// `(key without the prefix, value as written)`, in order; a later one
+    /// wins.
+    pub overrides: Vec<(String, String)>,
+}
+
+impl TuningChoice {
+    /// A choice naming `profile`.
+    pub fn profile(profile: impl Into<String>) -> TuningChoice {
+        TuningChoice {
+            profile: Some(profile.into()),
+            overrides: Vec::new(),
+        }
+    }
+
+    /// Take `change` when it is a tuning change (`tuning=P`,
+    /// `tuning.<key>=v`): true when taken, false for a card change.
+    pub fn take(&mut self, change: &str) -> bool {
+        let Some((path, value)) = change.split_once('=') else {
+            return false;
+        };
+        let path = path.trim();
+        if path == "tuning" {
+            self.profile = Some(value.trim().to_string());
+            true
+        } else if let Some(key) = path.strip_prefix(PREFIX) {
+            self.overrides
+                .push((key.to_string(), value.trim().to_string()));
+            true
+        } else {
+            false
+        }
+    }
+
+    /// No explicit profile and no values set.
+    pub fn is_empty(&self) -> bool {
+        self.profile.is_none() && self.overrides.is_empty()
+    }
+}
+
+/// Split `changes` (`--set` and the like) into the tuning choice they make
+/// (`tuning=P`, `tuning.<key>=v`) and the card changes (everything else),
+/// in order.
+pub fn split_changes<S: AsRef<str>>(changes: &[S]) -> (TuningChoice, Vec<String>) {
+    let mut choice = TuningChoice::default();
+    let mut card = Vec::new();
+    for c in changes {
+        let c = c.as_ref();
+        if !choice.take(c) {
+            card.push(c.to_string());
+        }
+    }
+    (choice, card)
+}
+
+/// Make `changes` (`--set` words): the tuning ones to `choice`, the rest to
+/// `card` (`Card::apply_change`).
+pub fn apply_changes<S: AsRef<str>>(
+    card: &mut Card,
+    choice: &mut TuningChoice,
+    changes: &[S],
+) -> Result<(), String> {
+    for c in changes {
+        let c = c.as_ref();
+        if !choice.take(c) {
+            card.apply_change(c).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// How a side's profile was chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChosenBy {
+    /// `--tuning`, `--set tuning=`, a `.test` word, WASM `cards.tuning`.
+    Explicit,
+    /// The card's `metadata.tuning`.
+    Card,
+    /// The old selector: `general.style` or `general.system`.
+    Legacy,
+    /// Nothing chose one.
+    Default,
+}
+
+/// Where a value came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    Common,
+    Profile,
+    Set,
+}
+
+/// What one side plays: the profile, and every value, resolved.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SideTuning {
+    /// The profile, `None` for `common.toml` alone.
+    pub profile: Option<String>,
+    pub chosen_by: Option<ChosenBy>,
+    /// Every declared (not graduated) key's value, by name without the
+    /// prefix, with where it came from.
+    pub values: BTreeMap<String, (Value, Origin)>,
+    /// The card fields the profile's `[card]` filled in.
+    pub card_filled: Vec<String>,
+}
+
+impl SideTuning {
+    /// The value of `name` (with or without the `tuning.` prefix).
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.values
+            .get(name.strip_prefix(PREFIX).unwrap_or(name))
+            .map(|(v, _)| v)
+    }
+
+    /// The profile's name, `none` for none.
+    pub fn profile_name(&self) -> &str {
+        self.profile.as_deref().unwrap_or(NONE)
+    }
+}
+
+fn unknown_profile(set: &TuningSet, name: &str, by: &str) -> String {
+    let names = set.profile_names();
+    format!(
+        "tuning: no profile {name:?} ({by}; {})",
+        if names.is_empty() {
+            "these rules have none".to_string()
+        } else {
+            format!("profiles: {}", names.join(", "))
+        }
+    )
+}
+
+/// The profile `card` and `choice` select in `set`, and how.
+pub fn select_profile(
+    set: &TuningSet,
+    card: &Card,
+    choice: &TuningChoice,
+) -> Result<(Option<String>, ChosenBy), String> {
+    let named = |name: &str, by: &str, how: ChosenBy| {
+        if name == NONE {
+            Ok((None, how))
+        } else if set.profiles.contains_key(name) {
+            Ok((Some(name.to_string()), how))
+        } else {
+            Err(unknown_profile(set, name, by))
+        }
+    };
+    if let Some(p) = &choice.profile {
+        return named(p, "chosen", ChosenBy::Explicit);
+    }
+    match card.metadata.other.get("tuning") {
+        Some(serde_json::Value::String(p)) => {
+            return named(p, "the card's metadata.tuning", ChosenBy::Card)
+        }
+        Some(v) => {
+            return Err(format!(
+                "tuning: the card's metadata.tuning is {v}, expected a profile name"
+            ))
+        }
+        None => {}
+    }
+    // The old selectors, while the rules still read them (migration): a
+    // profile of that name when the rules have one.
+    let text = |path: &str| match card.effective(path) {
+        Some(Value::Text(s)) => Some(s.as_str()),
+        _ => None,
+    };
+    // `general.system = brill` first: the Brill card leaves `general.style`
+    // at its default, `standard`, which every card reads as today.
+    let legacy = match (text("general.system"), text("general.style")) {
+        (Some("brill"), _) => Some("brill"),
+        (_, Some(s @ ("bba" | "gib" | "standard"))) => Some(s),
+        _ => None,
+    };
+    if let Some(p) = legacy.filter(|p| set.profiles.contains_key(*p)) {
+        return Ok((Some(p.to_string()), ChosenBy::Legacy));
+    }
+    Ok((None, ChosenBy::Default))
+}
+
+/// Resolve one side: its profile, its values (common < profile < set), and
+/// its card with the profile's `[card]` filled in where the card is silent.
+pub fn resolve(
+    set: &TuningSet,
+    card: &Card,
+    choice: &TuningChoice,
+) -> Result<(Card, SideTuning), String> {
+    let (profile, chosen_by) = select_profile(set, card, choice)?;
+    let mut values = BTreeMap::new();
+    for (name, key) in &set.keys {
+        if let Some(v) = &key.value {
+            values.insert(name.clone(), (v.clone(), Origin::Common));
+        }
+    }
+    let prof = profile.as_ref().and_then(|p| set.profiles.get(p));
+    if let Some(p) = prof {
+        for (k, v) in &p.tuning {
+            values.insert(k.clone(), (v.clone(), Origin::Profile));
+        }
+    }
+    for (k, text) in &choice.overrides {
+        let key = set.keys.get(k).ok_or_else(|| {
+            format!(
+                "tuning.{k}: no such tuning value{}",
+                if set.present {
+                    ""
+                } else {
+                    " (these rules have no tuning/common.toml)"
+                }
+            )
+        })?;
+        let v = key
+            .parse_text(text)
+            .map_err(|e| format!("tuning.{k}: {e}"))?;
+        values.insert(k.clone(), (v, Origin::Set));
+    }
+    let mut card = card.clone();
+    let mut card_filled = Vec::new();
+    if let Some(p) = prof {
+        for (path, v) in &p.card {
+            if card.get(path).is_none() {
+                card.set(path, v.clone())
+                    .map_err(|e| format!("tuning profile {}: [card] {path}: {e}", p.name))?;
+                card_filled.push(path.clone());
+            }
+        }
+    }
+    Ok((
+        card,
+        SideTuning {
+            profile,
+            chosen_by: Some(chosen_by),
+            values,
+            card_filled,
+        },
+    ))
+}
+
+/// Check the engine's own tuning names in `set`: each one declared must be
+/// of the kind the engine reads. (A missing one is not an error: the
+/// built-in behaviour applies.)
+pub fn check_engine_names(set: &TuningSet) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in ENGINE_TUNING {
+        if let Some(k) = set.keys.get(*name) {
+            if k.graduated.is_none() && k.kind != Kind::Int {
+                out.push(format!(
+                    "tuning/common.toml: tuning.{name} is read by the engine as a whole number, not {}",
+                    k.kind.as_str()
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// The engine names `set` does not declare (`rbb bid check` warns).
+pub fn missing_engine_names(set: &TuningSet) -> Vec<&'static str> {
+    ENGINE_TUNING
+        .iter()
+        .copied()
+        .filter(|n| !set.keys.contains_key(*n))
+        .collect()
+}

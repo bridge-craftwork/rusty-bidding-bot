@@ -7,7 +7,7 @@ use std::path::Path;
 fn card_references_are_valid() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let rules = rbb_engine::load_rules(&root.join("pack/pack.json")).unwrap();
-    let errors = rbb_engine::check_card_refs(&rules.modules, rules.vocab.registry());
+    let errors = rbb_engine::check_card_refs(&rules.modules, rules.vocab.registry(), &rules.tuning);
     assert!(errors.is_empty(), "\n{}", errors.join("\n"));
 }
 
