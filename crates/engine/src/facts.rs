@@ -55,6 +55,19 @@ impl Valuation {
             ..Valuation::default()
         }
     }
+
+    /// The valuation a side plays: its tuning's
+    /// `valuation.nt_length_points` when the rules declare it, else what
+    /// its card asks for ([`Valuation::for_card`]).
+    pub fn for_side(card: &bridge_card::Card, tuning: &crate::tuning::SideTuning) -> Valuation {
+        match tuning.get(crate::tuning::NT_LENGTH_POINTS) {
+            Some(bridge_card::Value::Int(n)) => Valuation {
+                nt_length: *n as i32,
+                ..Valuation::default()
+            },
+            _ => Valuation::for_card(card),
+        }
+    }
 }
 
 pub const ACE: u8 = 14;

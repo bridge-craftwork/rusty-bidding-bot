@@ -189,6 +189,7 @@ when opening
         modules: vec![module],
         announced: Default::default(),
         alerts: Default::default(),
+        tuning: Default::default(),
     };
     let engine = Engine::new(&card, &card, &rules);
     let i = engine.interpret(

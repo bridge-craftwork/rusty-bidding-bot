@@ -93,6 +93,17 @@ impl System {
     /// condition holds and every module it `needs` is active. Modules are
     /// ranked by module name, whatever order they are given in.
     pub fn new(card: &Card, modules: &[Module]) -> System {
+        System::new_tuned(card, modules, &crate::tuning::SideTuning::default())
+    }
+
+    /// [`System::new`] for a side that plays `tuning`: a `tuning.*` param
+    /// reads its value there, and a `priority <name>` takes the value of
+    /// the module's param `name`.
+    pub fn new_tuned(
+        card: &Card,
+        modules: &[Module],
+        tuning: &crate::tuning::SideTuning,
+    ) -> System {
         let mut sys = System::default();
         let mut active: HashSet<&str> = HashSet::new();
         for m in modules {
@@ -127,11 +138,17 @@ impl System {
                 break;
             }
         }
+        let raw_value = |p: &bidspec::ast::Param| -> Option<Value> {
+            if p.path.starts_with(crate::tuning::PREFIX) {
+                // Checked when loaded: the key exists and has a value.
+                return tuning.get(&p.path).cloned();
+            }
+            card.effective(&p.path)
+                .cloned()
+                .or_else(|| p.default.as_ref().map(literal_value))
+        };
         let param_value = |p: &bidspec::ast::Param| {
-            let v = card
-                .effective(&p.path)
-                .map(to_val)
-                .or_else(|| p.default.as_ref().map(|d| to_val(&literal_value(d))));
+            let v = raw_value(p).as_ref().map(to_val);
             // A param the card leaves unset, with no default, is Nothing:
             // `style is bba` is then simply false.
             v.unwrap_or(Val::Nothing)
@@ -162,8 +179,12 @@ impl System {
             let idx = sys.modules.len();
             sys.modules.push(m.name.clone());
             let mut params = defined.clone();
+            let mut ints: HashMap<&str, i64> = HashMap::new();
             for p in &m.params {
                 params.insert(p.name.clone(), param_value(p));
+                if let Some(Value::Int(n)) = raw_value(p) {
+                    ints.insert(p.name.as_str(), n);
+                }
             }
             sys.params.push(params);
             for s in &m.systems {
@@ -200,6 +221,7 @@ impl System {
                     idx,
                     m,
                     (&defines, &auctions),
+                    &ints,
                 );
             }
         }
@@ -214,6 +236,7 @@ impl System {
         module: usize,
         m: &Module,
         (defines, auctions): (&Defines, &Auctions),
+        ints: &HashMap<&str, i64>,
     ) {
         // Problems expanding are reported when the rules are loaded
         // (`check_terms`); here the term is left as written.
@@ -228,6 +251,11 @@ impl System {
         for rule in &ctx.rules {
             let written = (rule.shows.clone(), rule.when.clone());
             let mut rule = rule.clone();
+            // `priority <name>`: this side's value of the param (a param
+            // left unset ranks as no priority, 0).
+            if let Some(name) = &rule.priority_param {
+                rule.priority = Some(ints.get(name.as_str()).copied().unwrap_or(0));
+            }
             for e in [
                 &mut rule.shows,
                 &mut rule.when,
@@ -260,7 +288,15 @@ impl System {
             });
         }
         for child in &ctx.contexts {
-            self.flatten(child, patterns, conditions, module, m, (defines, auctions));
+            self.flatten(
+                child,
+                patterns,
+                conditions,
+                module,
+                m,
+                (defines, auctions),
+                ints,
+            );
         }
         patterns.truncate(np);
         conditions.truncate(nc);
@@ -272,7 +308,11 @@ impl System {
 /// `card` and `param` path is a field, values fit it, and an enum parameter
 /// is only compared with its options (`style is relay`). A misspelled option
 /// would otherwise never match, silently.
-pub fn check_card_refs(modules: &[Module], registry: &bridge_card::Registry) -> Vec<String> {
+pub fn check_card_refs(
+    modules: &[Module],
+    registry: &bridge_card::Registry,
+    tuning: &crate::tuning::TuningSet,
+) -> Vec<String> {
     let reg = registry;
     let mut errors = Vec::new();
     for m in modules {
@@ -291,6 +331,22 @@ pub fn check_card_refs(modules: &[Module], registry: &bridge_card::Registry) -> 
         }
         let mut options: HashMap<&str, &[String]> = HashMap::new();
         for p in &m.params {
+            if p.path.starts_with(crate::tuning::PREFIX) {
+                match tuning.key(&p.path) {
+                    None => errors.push(format!(
+                        "{}: param {}: no tuning value {}",
+                        at(p.line),
+                        p.name,
+                        p.path
+                    )),
+                    Some(k) => {
+                        if !k.options.is_empty() {
+                            options.insert(p.name.as_str(), &k.options);
+                        }
+                    }
+                }
+                continue;
+            }
             match reg.get(&p.path) {
                 None => errors.push(format!(
                     "{}: param {}: no field {}",

@@ -24,7 +24,8 @@ a board is table 1's North-South score minus table 2's.
   else BEN's tree) or a path (default 21GF-GIB), `rules=` a rules path.
   Rusty reads both sides by that card, unless `their=CARD` names the
   opponents'. `meanings` passes the opponents' explanations as announced
-  meanings.
+  meanings. `tuning=P` plays tuning profile P (`--tuning`; the card's own
+  `metadata.tuning` otherwise), `their_tuning=Q` the opponents'.
 - `ben`: BEN through `ben_bid.py --worker` answering single positions,
   `config=` (default GIB-BBO), `fast` (no search), `set=section.key=value`
   (repeatable, `;`-separated).
@@ -340,6 +341,7 @@ class Rusty(Robot):
     @property
     def name(self):
         return (f"Rusty {self.opts.get('card', '21GF-GIB')}"
+                + (f" tuning {self.opts['tuning']}" if self.opts.get("tuning") else "")
                 + (f" vs {self.opts['their']}" if self.opts.get("their") else "")
                 + (" +meanings" if self.opts.get("meanings") else ""))
 
@@ -350,13 +352,21 @@ class Rusty(Robot):
             if c and not os.path.exists(c):
                 raise RuntimeError(f"no card {c}")
 
-        def argv(ns, ew):
+        def argv(ns, ew, ns_tuning=None, ew_tuning=None):
             a = [self.args.rbb, "call", "--batch", "-c", ns]
             if ew:
                 a += ["--ew-card", ew]
             if self.opts.get("rules"):
                 a += ["--rules", self.opts["rules"]]
+            if ns_tuning:
+                a += ["--ns-tuning", ns_tuning]
+            if ew_tuning:
+                a += ["--ew-tuning", ew_tuning]
             return a
+
+        ours, theirs = self.opts.get("tuning"), self.opts.get("their_tuning")
+        if not their:  # one card for both sides: one profile too
+            theirs = ours
 
         def hello(p):  # the rules load at start; one position proves it is up
             p.stdin.write(json.dumps({"hand": "AKQ2.KJ3.Q42.A32", "id": "hello"}) + "\n")
@@ -365,11 +375,11 @@ class Rusty(Robot):
                 raise RuntimeError("rbb call --batch did not answer")
         # `-c` is North-South's card and `--ew-card` East-West's: reading
         # the opponents by their own card takes a pool for each side.
-        self.pool = Pool("rusty", argv(mine, their), workers, log_dir, hello)
+        self.pool = Pool("rusty", argv(mine, their, ours, theirs), workers, log_dir, hello)
         self.pool.start()
         self.pool_ew = None
         if their:
-            self.pool_ew = Pool("rusty-ew", argv(their, mine), workers, log_dir, hello)
+            self.pool_ew = Pool("rusty-ew", argv(their, mine, theirs, ours), workers, log_dir, hello)
             self.pool_ew.start()
 
     def stop(self):

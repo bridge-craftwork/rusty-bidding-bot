@@ -127,14 +127,25 @@ through.
 
 ```json
 {"ns": <card spec>, "ew": <card spec>, "set": ["general.style=bba"],
- "ns_set": ["notrump.stayman.play=false"], "ew_set": []}
+ "ns_set": ["notrump.stayman.play=false"], "ew_set": [],
+ "tuning": "bba"}
 ```
 
 - `ns` is required; `ew` defaults to the same card.
 - `set` changes apply to both sides, then `ns_set` / `ew_set` to one:
   `path=value` with `true`/`false`, integers, or text. Paths are card fields
   of the rule set's vocabulary (for the embedded rules `rbb card schema`).
-  An unknown path is an error.
+  An unknown path is an error. Two words are not card fields:
+  `tuning=P` chooses the side's tuning profile, and `tuning.<key>=v` sets
+  one tuning value over it (docs/CONTRACT.md, "Tuning"; a key the rules'
+  `tuning/common.toml` does not declare, or a value outside its bounds, is
+  an error).
+- `tuning` (optional, API 1): the tuning profile both sides play, or
+  `{"ns": "bba", "ew": "gib"}`, over the card's own choice
+  (`metadata.tuning` in card JSON) and over `set`'s `tuning=`. `"none"`
+  plays `tuning/common.toml` alone. A profile the rules do not have is an
+  error (`cards: North-South: tuning: no profile "brl" (...; profiles:
+  bba, ...)`); `info().tuning_profiles` lists the embedded rules'.
 
 Every card, however given, is read in the card vocabulary of the rules it
 is used with: the embedded one, or the `fields` and `bbsa_map` of a rule
@@ -169,8 +180,12 @@ No argument.
 ```json
 {"ok": true, "api": 1, "version": "0.1.0", "rules_id": "d737c980a4bbdb8c",
  "rule_files": 34, "modules": 34, "rules": 1658, "language": 1,
- "stock_cards": ["21GF-DEFAULT", "21GF-GIB", "..."], "diagnostics": []}
+ "stock_cards": ["21GF-DEFAULT", "21GF-GIB", "..."],
+ "tuning_profiles": ["bba", "brill"], "diagnostics": []}
 ```
+
+`tuning_profiles` (with rule language 3) names the embedded rules' tuning
+profiles (empty for rules without `tuning/`).
 
 `rules_id` identifies the rule set. For the embedded one it is the pack's
 rules number and a hash of the compiled-in snapshot (`21-b9d92729d48b6f97`);
@@ -252,6 +267,7 @@ Or the texts one by one:
 | `fields` | the text of the rule set's `card/fields.toml` | an error when `rules` is given |
 | `bbsa_map` | the text of its `card/bbsa-map.toml` (`""` maps no key: every `.bbsa` key is kept as passthrough) | the embedded one |
 | `manifest` | the text of its `conventions.toml` | none (an `info` says the rules are read as the current language, as `rbb` reads a directory without one) |
+| `tuning` | its tuning files (rule language 3): an object from file name to TOML text, `common.toml` and one `<profile>.toml` per profile (`{"common.toml": "...", "bba.toml": "..."}`; a `tuning/` prefix on the name is allowed). Checked as `rbb` checks a rules directory's `tuning/` | none: no rule may read `tuning.*` |
 
 The rule set is compiled as `rbb` loads a rules directory: the manifest
 must ask for a rule language this engine reads (`info().language`), the

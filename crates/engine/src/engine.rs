@@ -230,8 +230,11 @@ fn consistent_key(pos: &Position, actor: Direction) -> String {
 pub struct Engine {
     /// By side: 0 = North-South, 1 = East-West.
     systems: [System; 2],
-    /// By side: how each side counts points (its card's `general.style`).
+    /// By side: how each side counts points (its tuning's
+    /// `valuation.nt_length_points`, else its card's `general.style`).
     valuation: [Valuation; 2],
+    /// By side: the tuning profile it plays and the values it reads.
+    tuning: [Arc<crate::tuning::SideTuning>; 2],
     /// By side: the cards the systems were made from, and the rules, for
     /// the variants an announced convention name asks for (`variant`).
     cards: [Card; 2],
@@ -267,7 +270,26 @@ impl Engine {
     /// `rules.vocab`): a card read through another vocabulary could resolve
     /// a field, an alias or a default differently from the one the rules
     /// were checked against, so this panics rather than bid with it.
+    ///
+    /// Each side plays the tuning profile its card chooses
+    /// (`metadata.tuning`, or during the migration `general.style` /
+    /// `general.system`); a card naming a profile the rules do not have
+    /// panics too: use [`Engine::new_tuned`] for cards from outside.
     pub fn new(ns: &Card, ew: &Card, rules: &crate::RuleSet) -> Engine {
+        Engine::new_tuned(ns, ew, rules, &Default::default()).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// An engine where North-South play `ns` and East-West `ew`, each side
+    /// with its tuning `choices` (explicit profile and values set; by side,
+    /// 0 = North-South): an error for a profile the rules do not have or a
+    /// value they refuse. Panics as [`Engine::new`] for a card in another
+    /// vocabulary.
+    pub fn new_tuned(
+        ns: &Card,
+        ew: &Card,
+        rules: &crate::RuleSet,
+        choices: &[crate::tuning::TuningChoice; 2],
+    ) -> Result<Engine, String> {
         for (side, card) in [("North-South", ns), ("East-West", ew)] {
             assert!(
                 *card.vocabulary() == rules.vocab,
@@ -278,10 +300,22 @@ impl Engine {
             );
         }
         let modules = &rules.modules;
-        Engine {
-            systems: [System::new(ns, modules), System::new(ew, modules)],
-            valuation: [Valuation::for_card(ns), Valuation::for_card(ew)],
-            cards: [ns.clone(), ew.clone()],
+        let side = |card: &Card, choice, name: &str| {
+            crate::tuning::resolve(&rules.tuning, card, choice).map_err(|e| format!("{name}: {e}"))
+        };
+        let (ns, ns_tuning) = side(ns, &choices[0], "North-South")?;
+        let (ew, ew_tuning) = side(ew, &choices[1], "East-West")?;
+        Ok(Engine {
+            systems: [
+                System::new_tuned(&ns, modules, &ns_tuning),
+                System::new_tuned(&ew, modules, &ew_tuning),
+            ],
+            valuation: [
+                Valuation::for_side(&ns, &ns_tuning),
+                Valuation::for_side(&ew, &ew_tuning),
+            ],
+            tuning: [Arc::new(ns_tuning), Arc::new(ew_tuning)],
+            cards: [ns, ew],
             rules: Arc::new(rules.clone()),
             variants: Mutex::default(),
             pool: Arc::new(sample::pool()),
@@ -291,7 +325,12 @@ impl Engine {
             cands: Mutex::default(),
             audience: Default::default(),
             regulator: Default::default(),
-        }
+        })
+    }
+
+    /// The tuning `seat`'s side plays: its profile and every value.
+    pub fn tuning(&self, seat: Direction) -> &crate::tuning::SideTuning {
+        &self.tuning[side(seat)]
     }
 
     /// Alert and announce calls as `regulator` asks (`Regulator::Acbl` by

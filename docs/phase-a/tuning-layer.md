@@ -1,10 +1,59 @@
 # The tuning layer (design)
 
-Status: **design, not built** (2026-12-05). Rick asked for it on
-2026-12-05. It changes Phase A step 2 (ROADMAP 5.5): the "new" values in
-the Phase A inventory become **tuning values**, not card fields. Most of
-them are named in `docs/phase-a/fields.md` on branch `phase-a-inventory`.
-Nothing here has been converted yet.
+Status: **approved; step 1 (the engine) built** (2026-12-05). Rick asked
+for it on 2026-12-05 and approved the design and all seven
+recommendations of section 11 the same day (answers below). It changes
+Phase A step 2 (ROADMAP 5.5): the "new" values in the Phase A inventory
+become **tuning values**, not card fields. Most of them are named in
+`docs/phase-a/fields.md` on branch `phase-a-inventory`.
+
+Progress against section 7:
+
+1. **Engine PR (rbb): built** (branch `tuning-engine`). Rule language 3
+   readable; `tuning/` loaded from a pack checkout, a plain directory,
+   a snapshot's `tuning` key and WASM's runtime `tuning`; `param x =
+   tuning.*` and `priority <name>`; profile selection and precedence;
+   the `--set` split; `.test` words; WASM `cards.tuning`; `rbb tuning
+   show` / `diff`; `Valuation` reads `valuation.nt_length_points` where
+   declared. Identity with today's pack checked (the PR lists the runs).
+   Departures from the text below are listed under "As built".
+2. Pack PR "tuning skeleton": not started.
+3. rbb PR "cards pick profiles": not started.
+4. to 6.: not started.
+
+Rick's answers to section 11 (2026-12-05): 1. profile files live in the
+pack (`tuning/`); 2. a profile's `[card]` fills card fields a card leaves
+unset; 3. profiles are flat, no `extends`; 4. `standard` is a sixth
+profile; 5. only agreement values become tuning values now, judgment
+thresholds wait for Phase C; 6. `priority` may read a tuning value;
+7. `general.style` goes once nothing reads it, with a card migration
+(step 6, later).
+
+**As built (step 1).**
+- `priority <name>` is stored beside the literal (`Rule::priority_param`)
+  so the JSON IR of existing rules is unchanged; the system fills in
+  `priority` per side. A param the card leaves unset ranks as 0.
+- A rule set whose manifest says language 1 or 2 may not use `tuning.*`
+  params or `priority <name>`: the load is refused, so a pack cannot use
+  them before it bumps (and stranding older engines is impossible).
+- The legacy selectors pick a profile only when the rules have one of
+  that name, `general.system = brill` before `general.style` (Brill.json
+  leaves the style at its default `standard`, which the selector reads
+  like any card that leaves it unset: they all read `style is standard`
+  today, so a `standard` profile will apply to them); an explicit `--tuning` or `metadata.tuning` naming a
+  missing profile is an error. `none` names "common.toml alone".
+- Without a declared `valuation.nt_length_points` the engine keeps its
+  built-in rule (4; 0 under `general.style = bba`), so today's pack
+  bids exactly as before.
+- `rbb tuning show` takes `--set tuning.k=v` too, and `rbb tuning diff`
+  came with it. `bid rules` does not yet print a tuning param's value
+  and profile (`js_minor = 18 (bba)`), and `explain-auction` /
+  `call --json` / the compare JSON do not yet name the profile: small
+  follow-ups, left out to keep outputs identical for the identity check.
+- The probe tools' `--set` words reach the split unchanged (grid specs'
+  `our`, `probe --our-set`, `self_ab.py`, `conv_ab.py`); `match.py`'s
+  Rusty robot gained `tuning=P` and `their_tuning=Q` options (it bids
+  through `call --batch`, which has no `--set`).
 
 ## 0. Summary and recommendation
 
