@@ -13,7 +13,7 @@ What we measure with, what each tool costs, and the infrastructure that keeps lo
 | **BEN** v0.9.0.5 | The strongest open-source bidder; our head-to-head opponent | Native, local (`ben_bid.py`, `.rbb-cache/ben`); also on the droplet for card play |
 | **Brill** | Our partner and opponents in the dailies | Public `/bid` and `/explain` (one request a second); daily field PBNs by mail; **local Brill** (below) at full speed |
 | **GIB** | Ranges of the GIB/BBO system | BBO's `gibrest` bidding tree (`gib_tree.py`), archived |
-| **WBridge5** | Judgment probes | Parallels VM (`wbridge5_bid.py`) |
+| **WBridge5** | Judgment probes; optional, by hand, Colima off | Parallels VM (`wbridge5_bid.py`) |
 | **Expert humans** | Doubling rates, auctions | `../bridge_deals_db` (968K boards of expert team games; internal use only) |
 | **Pavlicek's 10M deals** | Solved deals in a fixed order | Positions by record number (`--pavlicek START`) |
 | **The Brill field** | 25 robots and some humans on the same boards daily | Field PBNs, `brill_field.py`, our Brill page; Bob Salita's Elo site |

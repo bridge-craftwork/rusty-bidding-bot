@@ -3,7 +3,7 @@
 # only (never redistribute, push or publish it; docs/TOOLS.md §1).
 #
 #   scripts/brill-local.sh start    # Colima up, run the container, wait until GET / answers
-#   scripts/brill-local.sh stop     # stop and remove the container (Colima stays up)
+#   scripts/brill-local.sh stop     # stop and remove the container; Colima too if nothing else runs
 #   scripts/brill-local.sh status   # running?, image digest, /version
 #   scripts/brill-local.sh pull     # pull :latest again (a new digest gets a new cache)
 #
@@ -62,6 +62,15 @@ start)
     ;;
 stop)
     docker rm -f "$NAME" >/dev/null 2>&1 && echo "stopped $NAME" >&2 || echo "not running" >&2
+    # Colima too, unless something else (a buildx builder, another
+    # container) still runs in it.
+    if command -v colima >/dev/null 2>&1 && colima status >/dev/null 2>&1; then
+        if [ -z "$(docker ps -q 2>/dev/null)" ]; then
+            colima stop >/dev/null 2>&1 && echo "stopped Colima" >&2
+        else
+            echo "Colima left running: other containers are up" >&2
+        fi
+    fi
     ;;
 status)
     if colima status >/dev/null 2>&1 && running; then
