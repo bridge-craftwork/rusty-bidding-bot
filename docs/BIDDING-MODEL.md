@@ -388,6 +388,15 @@ the seat again without the double's meaning (what the double denied
 stays). After 1♦ X P 1♥ P 1♠ the doubler reads ♠5+, 18+ declarer points,
 no heart length; after 1♦ X P 1♥ P 1NT, 19-21 balanced.
 
+**Weak twos (Rick, 2026-12-06).** A weak two with a side void or a
+five-card side suit is off-normal: allowed as a least lie or a
+strategic call, but partner and the opponents read the normal shapes,
+and the description does not widen to cover it. The readings check
+(docs/reviews/2026-12-06-readings-competitive.md, family 4) counts these
+as "read as a higher rule"; that mismatch is by design. A reading
+change that removed the narrower readers (pack 1d048f6) was reverted
+(bottom-review d0d237e).
+
 **The least lie (Rick, 2026-11-26).** Sometimes no call fits the hand,
 and the bidder chooses the least lie: a takeout double with four cards in
 opener's suit, or 1♣–P–1♠–P–1NT with a singleton spade. Descriptions
