@@ -2,8 +2,11 @@
 """Score a self A/B (two `rbb compare --json` runs on the same deals) at
 real play: each table's contract makes DD tricks plus a delta drawn from
 the expert distribution of actual minus DD tricks for the same level and
-DD margin (expert_delta.py's `dist_margin`, doubled and undoubled boards
-pooled, as sac_rescore.py does by default). Both tables of a board take
+DD margin, and by default strain class (NT / major / minor: the largest
+split of actual - DD), from expert_delta.py's `dist_margin_strain`; a
+cell of fewer than --min-cell boards falls back to the level and margin
+alone (`dist_margin`). Doubled and undoubled boards are pooled, as
+sac_rescore.py does by default. `--no-strain` pools strain too. Both tables of a board take
 the same quantile u, and each board's score is the expectation over 200
 quantiles, so there is no sampling noise beyond the deals.
 
@@ -65,18 +68,33 @@ def main():
     ap.add_argument("variant")
     ap.add_argument("--expert", required=True, help="expert_delta.py's JSON (dist_margin)")
     ap.add_argument("--json", help="write the per-board rows here")
+    ap.add_argument("--no-strain", action="store_true", help="pool strain (level and margin only)")
+    ap.add_argument("--min-cell", type=int, default=200,
+                    help="a level|strain|margin cell smaller than this falls back to level|margin (default 200)")
     a = ap.parse_args()
-    dm = json.load(open(a.expert))["dist_margin"]
+    ex = json.load(open(a.expert))
+    dm, dms = ex["dist_margin"], ex.get("dist_margin_strain")
+    if dms is None and not a.no_strain:
+        sys.exit("no dist_margin_strain in the expert JSON: rerun expert_delta.py, or pass --no-strain")
     qcache = {}
+    fallback = collections.Counter()
 
-    def q(lv, margin):
+    def q(lv, margin, strain):
         m = max(-4, min(3, margin))
-        key = (min(lv, 7), m)
+        sc = None if a.no_strain else S.sclass(strain)
+        key = (min(lv, 7), m, sc)
         if key not in qcache:
             c = collections.Counter()
-            for x in (0, 1):
-                for k, v in dm.get(f"{key[0]}|{x}|{m}", {}).items():
+            if sc is not None:
+                for k, v in dms.get(f"{key[0]}|{sc}|{m}", {}).items():
                     c[k] += v
+                if sum(c.values()) < a.min_cell:
+                    fallback[f"{key[0]}|{sc}|{m}"] += 1
+                    c = collections.Counter()
+            if not c:
+                for x in (0, 1):
+                    for k, v in dm.get(f"{key[0]}|{x}|{m}", {}).items():
+                        c[k] += v
             qcache[key] = quantiles(c)
         return qcache[key]
 
@@ -89,7 +107,7 @@ def main():
         vul = vulnerable(b["vul"], decl)
         sg = 1 if decl in "NS" else -1
         dd = sg * S.score(lv, st, dbl, tr, vul)
-        draws = [sg * S.score(lv, st, dbl, max(0, min(13, tr + d)), vul) for d in q(lv, tr - lv - 6)]
+        draws = [sg * S.score(lv, st, dbl, max(0, min(13, tr + d)), vul) for d in q(lv, tr - lv - 6, st)]
         return dd, draws
 
     base = {(x["scenario"], x["board"]): x for x in json.load(open(a.base))["boards"]}
@@ -138,6 +156,8 @@ def main():
         g[r["kinds"]].append(r)
     for k, rs in sorted(g.items(), key=lambda kv: -len(kv[1]))[:12]:
         print(f"  {k:28} {len(rs):6}  DD {tot(rs, 'dd'):+8.1f}  real {tot(rs, 'real'):+9.1f}")
+    if fallback:
+        print(f"cells under {a.min_cell} boards, read as level|margin: {', '.join(sorted(fallback))}")
     if a.json:
         json.dump(rows, open(a.json, "w"))
 

@@ -69,6 +69,7 @@ def main():
     value = collections.defaultdict(lambda: collections.defaultdict(list))  # (ct, vul, margin) -> imps/mp
     margin_res = collections.defaultdict(collections.Counter)  # (ct, margin) -> made/failed
     dist_m = collections.defaultdict(collections.Counter)  # (level, dbl, DD margin) -> delta -> count
+    dist_ms = collections.defaultdict(collections.Counter)  # (level, strain class, DD margin) -> delta -> count
     skipped = collections.Counter()
     for r in csv.DictReader(open(DB + "FullBoards.csv", encoding="utf-8", errors="replace")):
         if r["ContractType"] == "AllPass" or not r["_DDTricks"] or not r["Level"]:
@@ -120,6 +121,7 @@ def main():
             gimps[k].append(dimp)
         (dist_x if dbl else dist)[ct][d] += 1
         dist_m[(level, 1 if dbl else 0, max(-4, min(3, dd - level - 6)))][d] += 1
+        dist_ms[(level, S.sclass(strain), max(-4, min(3, dd - level - 6)))][d] += 1
         if dbl == 0:
             margin = dd - need
             if margin in (-2, -1, 0):
@@ -150,6 +152,10 @@ def main():
     for (ct, vul, m), v in value.items():
         out["value"][f"{ct}|{vul}|{m}"] = {k: S.stats(xs) for k, xs in v.items()}
     out["dist_margin"] = {f"{lv}|{x}|{m}": {str(k): n for k, n in sorted(c.items())} for (lv, x, m), c in dist_m.items()}
+    # By strain class too (NT, major, minor), doubled and undoubled pooled:
+    # strain is the largest split of actual - DD (ab_rescore.py --strain).
+    out["dist_margin_strain"] = {f"{lv}|{sc}|{m}": {str(k): n for k, n in sorted(c.items())}
+                                 for (lv, sc, m), c in dist_ms.items()}
     for (ct, m), c in margin_res.items():
         out["margin"][f"{ct}|{m}"] = dict(c)
 

@@ -18,9 +18,16 @@ points, with the invitation floor left where it is (variant **g24**):
 | contract errors, p-weighted (the verdict) | **−47** | −103 / +56 (differ: neutral) |
 | contract errors, taken as doubled (p = 1) | −1,532 | −806 / −726 |
 | DD IMPs | −494 | −388 / −106 |
-| **real-play IMPs** (DD + expert spread) | **+1,776** | **+732 / +1,043** |
+| **real-play IMPs** (DD + expert spread by level, strain, margin) | **+2,355** | **+1,014 / +1,340** |
+| real-play IMPs, strain pooled (first version) | +1,776 | +732 / +1,043 |
 | BEN check, 10k boards, DD IMPs to Rusty | **+42** (149 boards changed) | −31 / +73 |
-| BEN check, real-play IMPs to Rusty | **+217** | +78 / +140 |
+| BEN check, real-play IMPs to Rusty | **+275** (pooled +217) | +107 / +168 |
+
+**The real-play figures are an upper bound.** The expert table is
+conditioned on contracts experts chose to bid: a game DD says is one
+short made a third of the time in their hands, but Rusty's extra games
+at 24 points may be thinner at the same DD margin (worse placed, easier
+to defend), so they may make less often than the experts' did.
 
 By the adoption rule this does **not merge**: the 100k errors verdict is
 neutral (halves differ), not a gain, and DD and real-play scoring
@@ -80,19 +87,32 @@ sides the variant), every board whose auction changed, the side that made
 the first differing call. Errors by errors_diff.py (p-weighted, `default`
 model); real play by `probes/declarer-dd/ab_rescore.py`: each table's
 contract at DD plus a delta drawn from the expert distribution of actual
-minus DD tricks for its level and DD margin (expert_delta.py's
-`dist_margin`, doubled and undoubled pooled), the same quantile for both
-tables, the expectation over 200 quantiles (the review's recommended
-referee, as sac_rescore.py scores the sacrifice doubles).
+minus DD tricks for its level, strain class (NT / major / minor) and DD
+margin (expert_delta.py's `dist_margin_strain`; a cell under 200 boards
+falls back to level and margin, `dist_margin`; doubled and undoubled
+pooled), the same quantile for both tables, the expectation over 200
+quantiles (the review's recommended referee, as sac_rescore.py scores
+the sacrifice doubles). The first version of this review pooled strain;
+the measurement session pointed out that strain is the largest split
+(NT +0.178, majors +0.050, minors +0.070). The variants that move
+invitations too were scored pooled only (their compare files were not
+regenerated); their sign does not depend on it.
 
-| variant | boards | errors, p-weighted (halves) | p = 1 | DD IMPs | **real-play IMPs (halves)** |
-|---|---|---|---|---|---|
-| v24: game and invite 24, vul | 2,573 | −1,264 (−702 / −562) | −4,043 | −2,030 | +972 (+436 / +536) |
-| v23: game and invite 23, vul | 4,835 | −4,337 (−2,430 / −1,906) | −10,897 | −6,187 | +276 (+22 / +254) |
-| n24: game and invite 24, not vul | 2,610 | −1,399 (−879 / −520) | −3,734 | −2,354 | −9 (−130 / +121) |
-| **g24: game 24, vul** | 1,580 | **−47 (−103 / +56)** | −1,532 | −494 | **+1,776 (+732 / +1,043)** |
-| g23: game 23, vul | 3,050 | −1,067 (−824 / −244) | −4,200 | −1,879 | +2,324 (+934 / +1,391) |
-| gn24: game 24, not vul | 1,624 | −838 (−545 / −294) | −2,207 | −1,371 | +532 (+177 / +355) |
+| variant | boards | errors, p-weighted (halves) | p = 1 | DD IMPs | **real-play IMPs, by strain (halves)** | real play, strain pooled |
+|---|---|---|---|---|---|---|
+| v24: game and invite 24, vul | 2,573 | −1,264 (−702 / −562) | −4,043 | −2,030 | not rescored | +972 (+436 / +536) |
+| v23: game and invite 23, vul | 4,835 | −4,337 (−2,430 / −1,906) | −10,897 | −6,187 | not rescored | +276 (+22 / +254) |
+| n24: game and invite 24, not vul | 2,610 | −1,399 (−879 / −520) | −3,734 | −2,354 | not rescored | −9 (−130 / +121) |
+| **g24: game 24, vul** | 1,580 | **−47 (−103 / +56)** | −1,532 | −494 | **+2,355 (+1,014 / +1,340)** | +1,776 (+732 / +1,043) |
+| g23: game 23, vul | 3,050 | −1,067 (−824 / −244) | −4,200 | −1,879 | +3,328 (+1,451 / +1,877) | +2,324 (+934 / +1,391) |
+| gn24: game 24, not vul | 1,624 | −838 (−545 / −294) | −2,207 | −1,371 | +1,065 (+440 / +625) | +532 (+177 / +355) |
+
+**By strain, g24's 1,059 new games:** 758 in 3NT, +1,721 real-play IMPs
+by strain (+1,152 pooled); 301 in four of a major, +654 (+638 pooled).
+Splitting strain raises the notrump games, as expected, and leaves the
+major games where they were: the pooled table did not overstate them.
+
+Real-play IMPs (strain pooled) by what the contract became (base → variant):
 
 Real-play IMPs by what the contract became (base → variant):
 
@@ -106,9 +126,9 @@ Real-play IMPs by what the contract became (base → variant):
 | gn24 | 1,076: +505 | 4: +0 | 535: +31 |
 
 - **The gain is the new games.** Where the auction ends in game
-  instead of a part score, real play gains +1.7 IMPs a board vulnerable
-  (g24), +1.2 at 23, +0.5 not vulnerable; DD charges the same boards
-  −0.5, −1.0 and −1.3. The difference is the spread: a vulnerable game
+  instead of a part score, real play gains +2.2 IMPs a board vulnerable
+  (g24, by strain; +1.7 pooled), +1.7 at 23, +1.0 not vulnerable; DD
+  charges the same boards −0.5, −1.0 and −1.3. The difference is the spread: a vulnerable game
   DD says is one short costs little against the partscore (the review:
   −0.20 IMPs) and makes a third of the time.
 - **Where the game total moves the most.** g24's largest positions:
@@ -116,13 +136,13 @@ Real-play IMPs by what the contract became (base → variant):
   responder's 3NT over 1NT on 9 (181), and 3NT for 2NT / a transfer /
   Stayman on the same hands; the major raises (1M-2M, 1M-3M) follow
   further down.
-- **g23 gains more at real play than g24** (+2,324 against +1,776) and
+- **g23 gains more at real play than g24** (+3,328 against +2,355) and
   loses clearly on errors; the review's 3% break-even says a vulnerable
   game should be bid even lower. The errors yardstick charges a failing
   contract above par as partly doubled, which real play (the auction as
   bid, no double added) does not.
-- **Not vulnerable** (break-even 18%): game alone at 24 is +532 at real
-  play, −838 on errors; moving invitations too loses at both.
+- **Not vulnerable** (break-even 18%): game alone at 24 is +1,065 at
+  real play (+532 pooled), −838 on errors; moving invitations too loses at both.
 - **"Calls outside the change"**: every changed board of a vul variant
   has the acting side vulnerable, of gn24 not vulnerable; none of the
   changes is at MP. The tripwire is the vulnerability split itself plus
@@ -133,7 +153,7 @@ Real-play IMPs by what the contract became (base → variant):
 meanings, `--workers 4`, the same engine for both runs: base −11,722
 IMPs, g24 −11,680 (+42 on the 149 boards that changed, halves −31 / +73,
 standard error ±77): no worse. Rescored at real play the same way,
-+217 (+78 / +140).
++275 (+107 / +168) by strain, +217 (+78 / +140) pooled.
 
 **bid test**: the base pack and gn24 pass 3,900 / 3,900. g24 and g23 fail
 one case, by design: one-nt.test:124, 982.K74.A632.Q82 over 1NT (9
@@ -144,15 +164,17 @@ make that case scoring-dependent.
 
 1. **Which yardstick decides a game-threshold change?** The p-weighted
    contract errors (neutral to −1,067 for the game-only variants) and
-   real play with the expert spread (+532 to +2,324) disagree in sign for
+   real play with the expert spread (+1,065 to +3,328 by strain, an upper
+   bound: the expert table is conditioned on games experts chose to bid)
+   disagree in sign for
    every variant, as the review predicts: the errors charge a failing
    game against par, real play scores it against the partscore it
    replaced. By the adoption rule nothing merged. If real play is the
    referee for game bidding (ROADMAP 5.7a), g24 passes everything else
-   (BEN no worse at DD, +217 at real play), g23 gains more at real play.
+   (BEN no worse at DD, +275 at real play), g23 gains more at real play.
 2. **Invitations should not move with game.** Moving both loses the
    part-score boards (declined invitations go down); move game only.
-3. **Not vulnerable:** game at 24 gains at real play (+532, halves
+3. **Not vulnerable:** game at 24 gains at real play (+1,065, halves
    agree) and loses on errors (−838). Same question as 1.
 4. **MP** untouched: the review's MP break-even (34% against 50%) also
    argues for a lower game total; measure at MP if game moves at IMPs.
@@ -169,15 +191,17 @@ make that case scoring-dependent.
   auctions are unused, our two runs pair deal by deal).
 - `probes/tools/errors_diff.py BASE VARIANT` (default p model).
 - `probes/declarer-dd/ab_rescore.py BASE VARIANT --expert expert.json`
-  (new: the A/B form of sac_rescore.py's rescore; expert.json from
-  `expert_delta.py`).
+  (the A/B form of sac_rescore.py's rescore, by level, strain class and
+  margin; `--no-strain` pools strain, `--min-cell` sets the fallback;
+  expert.json from `expert_delta.py`, which now also writes
+  `dist_margin_strain`).
 - BEN: `probes/tools/match.py --a rusty:card=21GF-GIB,meanings,rules=<pack>
   --b ben:config=GIB-BBO --pbn <the 10k deals> --workers 4 --rbb <engine>`;
   the real-play rescore of its tables with the same quantile draw.
 
 ## CPU and time
 
-Eight 100k compares (base, two default tripwires, six variants) at
+Twelve 100k compares (base, two default tripwires, six variants; then base, g24, g23 and gn24 again for the strain rescore) at
 `cpu-gate -c 4`, about 9 minutes each when running; two BEN matches of
 10,000 boards (~10 minutes each, BEN answered from the cache); three
 release builds; bid test ×6. About 40 minutes of active work and two
