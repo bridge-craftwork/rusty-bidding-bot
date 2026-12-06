@@ -269,6 +269,23 @@ strain and slam nothing; N = 20 agrees with 500 deals 92-95% of the
 time. Measured: about 10 ms a strain solved per deal with dealer3 under
 load. B2b and B2c extend it.
 
+**The readings check** (`probes/tools/readings_check.py run | bidder |
+report`; docs/reviews/2026-12-06-readings-competitive.md) answers limit 1
+below for the offline check's positions. For every position (not only
+the simulated ones), it asks `call --batch --knowledge` with every step
+kept, checks each hidden seat's range ends in Python and its `shown`
+clauses in dealer3 on the real hand, and names each **culprit**: the
+call at which a failure appears that's still there at the end. It records
+the reading rule (file:line), the failing clauses and, for range ends,
+by how much the hand misses. `bidder` asks which rule Rusty bid by with
+the real hand there, to separate read-as mismatches. `report` groups the
+culprits by reading rule and judges each against BEN's own explanation
+and the GIB-tree and Brill /explain archives (nothing fetched). It also
+estimates the share passing if the top N fixes were made. First result:
+68.6% of competitive and double positions pass. In self-play, 96% of
+failures are calls read by a different rule than chose them; against
+BEN, 70% are BEN's hands outside BEN's own explanation.
+
 **Limits, and how they're handled:**
 1. **Samples are only as good as our ranges.** Where Rusty reads an
    auction too wide or wrong, simulation picks from the wrong hands.
