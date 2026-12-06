@@ -26,11 +26,34 @@ pub use bidspec::tuning::{Key, Kind, Profile, TuningSet, NONE, PREFIX};
 /// The tuning names the engine reads itself (not through a rule's `param`),
 /// without the `tuning.` prefix. Where the rules' `common.toml` does not
 /// declare one, the engine's built-in behaviour applies.
-pub const ENGINE_TUNING: &[&str] = &[NT_LENGTH_POINTS];
+pub const ENGINE_TUNING: &[&str] = &[
+    NT_LENGTH_POINTS,
+    GAME_MP,
+    GAME_IMPS_NONVUL,
+    GAME_IMPS_VUL,
+    INVITE_MP,
+    INVITE_IMPS_NONVUL,
+    INVITE_IMPS_VUL,
+];
 
 /// Total points in notrump count length from this length (0: none).
 /// Without the key, the built-in rule: 4, or 0 under `general.style = bba`.
 pub const NT_LENGTH_POINTS: &str = "valuation.nt_length_points";
+
+/// The combined total points the strength bands put game at
+/// (`strength=game`; slam stays at 33), by scoring and the bidder's
+/// vulnerability. Without the keys, 25 for all three.
+pub const GAME_MP: &str = "valuation.game_points.mp";
+pub const GAME_IMPS_NONVUL: &str = "valuation.game_points.imps_nonvul";
+pub const GAME_IMPS_VUL: &str = "valuation.game_points.imps_vul";
+
+/// The combined total points from which a hand invites game rather than
+/// signing off (the bottom of `strength=invite`), by scoring and the
+/// bidder's vulnerability. Without the keys, 25 for all three: the top
+/// of the sign-off band is one below it.
+pub const INVITE_MP: &str = "valuation.invite_points.mp";
+pub const INVITE_IMPS_NONVUL: &str = "valuation.invite_points.imps_nonvul";
+pub const INVITE_IMPS_VUL: &str = "valuation.invite_points.imps_vul";
 
 /// A side's explicit tuning choice: the profile it names, and values set
 /// over it (`--set tuning.<key>=v`).
