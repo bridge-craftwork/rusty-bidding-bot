@@ -130,6 +130,34 @@ def load_compare(path, auction):
                "tricks": {s: dd[i] for i, s in enumerate(SEATS)}}
 
 
+def load_match(run, robot, cards):
+    """A `match.py` run (boards.jsonl, dd.jsonl): both tables of each
+    board, each kept to the positions where `robot` (A or B) is in the
+    deciding seat (`only_side`), and read by the engine with the card
+    each robot's seats play (`cards = {A = .., B = ..}`, as `know_cards`:
+    North-South's, East-West's)."""
+    dd = {}
+    for line in open(os.path.join(run, "dd.jsonl")):
+        r = json.loads(line)
+        dd[br.deal_north(br.deal_hands(r["deal"]))] = r["tricks"]
+    tag = os.path.basename(run.rstrip("/"))
+    for line in open(os.path.join(run, "boards.jsonl")):
+        b = json.loads(line)
+        hands = br.deal_hands(b["deal"])
+        tricks = dd.get(br.deal_north(hands)) if hands else None
+        if not tricks:
+            continue
+        for k, tb in enumerate(b["tables"], 1):
+            if not tb.get("calls"):
+                continue
+            yield {"key": f"{tag}|{b['board']}|t{k}", "half": int(b["board"]) % 2, "hands": hands,
+                   "dealer": b["dealer"], "vul": b["vul"], "scoring": b.get("scoring") or "MP",
+                   "calls": [ds.norm_any(x) for x in tb["calls"]],
+                   "rules": [m.get("rule") for m in tb.get("meta") or []] or None,
+                   "tricks": tricks, "only_side": "NS" if tb["ns"] == robot else "EW",
+                   "know_cards": [cards.get(tb["ns"]), cards.get(tb["ew"])] if cards else None}
+
+
 def from_ds_table(t):
     hands = br.deal_hands(t["deal"])
     if not hands or not t.get("tricks"):
@@ -177,6 +205,9 @@ def iter_source(name, spec, emit):
                 x = from_ds_table(t)
                 if x:
                     emit(x)
+    elif kind == "match":
+        for t in load_match(expand(spec["path"]), spec.get("robot", "A"), spec.get("cards") or {}):
+            emit(t)
     elif kind == "pbn":
         for t in ds.load_pbn(spec["paths"], name):
             x = from_ds_table(t)
@@ -275,6 +306,8 @@ def extract(cfg, out, only=None):
             def emit(t, name=name, f=f):
                 n[name + " tables"] += 1
                 for p in positions_of(t):
+                    if t.get("only_side") and side(p["me"]) != t["only_side"]:
+                        continue
                     if not eval(sel, {"math": math}, p):
                         continue
                     o = outcome(t, p)
@@ -283,6 +316,8 @@ def extract(cfg, out, only=None):
                            "hands": t["hands"], "rule": (t["rules"] or [None] * len(t["calls"]))[p["i"]]
                            if t.get("rules") else None, **p, **o}
                     rec["calls"] = p["calls"]
+                    if t.get("know_cards"):
+                        rec["know_cards"] = t["know_cards"]
                     f.write(json.dumps(rec) + "\n")
                     n[name] += 1
             iter_source(name, spec, emit)
@@ -320,27 +355,34 @@ def know(cfg, out, workers):
     rbb = expand(kc.get("rbb") or os.path.join(ds.br.__file__.rsplit("/probes/", 1)[0], "target", "release", "rbb"))
     if not os.path.exists(rbb):
         rbb = expand("{main}/target/release/rbb")
-    args = [rbb, "call", "--batch", "--knowledge", "-c", kc.get("card", "21GF-DEFAULT")]
-    if kc.get("ew_card"):
-        args += ["--ew-card", kc["ew_card"]]
+    common = []
     if kc.get("rules"):
-        args += ["--rules", expand(kc["rules"])]
+        common += ["--rules", expand(kc["rules"])]
     if kc.get("rules_at"):
-        args += ["--rules-at", kc["rules_at"]]
-    qs = {}
+        common += ["--rules-at", kc["rules_at"]]
+    default_cards = (kc.get("card", "21GF-DEFAULT"), kc.get("ew_card"))
+    # A position may name its own cards (a match source: each robot's seats read by its card).
+    qs = collections.defaultdict(dict)
     for line in position_lines(out):
         p = json.loads(line)
         qid = f"{p['key']}|{' '.join(p['calls'])}|{p['dealer']}|{p['vul']}"
-        qs[qid] = {"id": qid, "hand": p["hands"][p["me"]], "auction": " ".join(p["calls"]),
-                   "dealer": p["dealer"], "vul": p["vul"], "scoring": p["scoring"]}
+        cards = tuple(p.get("know_cards") or default_cards)
+        qs[cards][qid] = {"id": qid, "hand": p["hands"][p["me"]], "auction": " ".join(p["calls"]),
+                          "dealer": p["dealer"], "vul": p["vul"], "scoring": p["scoring"]}
     path = os.path.join(out, "know.jsonl")
     done = set()
     if os.path.exists(path):
         done = {json.loads(x)["id"] for x in open(path) if x.strip()}
-    todo = [q for k, q in qs.items() if k not in done]
-    print(f"know: {len(todo)} positions to ask ({len(done)} cached): {' '.join(args[1:])}", file=sys.stderr)
-    if not todo:
-        return
+    for (ns_card, ew_card), group in qs.items():
+        args = [rbb, "call", "--batch", "--knowledge", "-c", ns_card] + (["--ew-card", ew_card] if ew_card else []) + common
+        todo = [q for k, q in group.items() if k not in done]
+        print(f"know: {len(todo)} positions to ask ({len(group) - len(todo)} cached): {' '.join(args[1:])}",
+              file=sys.stderr)
+        if todo:
+            ask_know(args, todo, path, workers)
+
+
+def ask_know(args, todo, path, workers):
     lock = threading.Lock()
     outf = open(path, "a")
 
@@ -439,6 +481,10 @@ def features(p, kn):
         "p_hcp_actual": hcp(H[part]), "we_hcp_actual": hcp(h) + hcp(H[part]),
         "our_fit_actual": (len(S[os_]) + len(suits(H[part])[os_])) if os_ and os_ != "N" else None,
         "their_fit_actual": (len(suits(H[lho])[st]) + len(suits(H[rho])[st])) if st != "N" else None,
+        "their_hcp_actual": hcp(H[lho]) + hcp(H[rho]),
+        # our side's last bid (the game they bid over) at DD
+        "our_makes_actual": (p["bidon_tricks"] >= int(p["our_last"][0]) + 6)
+        if p.get("bidon_tricks") is not None and p.get("our_last") else None,
     }
     # whose vulnerability: they_vul = they vulnerable, we not (their
     # sacrifice at unfavourable); we_vul = we vulnerable, they not
@@ -555,7 +601,68 @@ def score_variant(recs, expr):
     m, ci = mean_ci(xs) if xs else (0, 0)
     res["imp_per"] = m
     res["imp_ci_sum"] = ci * len(xs) if xs and not math.isnan(ci) else float("nan")
+    res["imp_ci_deal"] = cluster_ci(recs, lambda r, c=code: r["imp"] if doubles(c, r) else 0)
     return res
+
+
+def doubles(code, r):
+    try:
+        return bool(eval(code, {"math": math}, dict(r["f"])))
+    except TypeError:
+        return False
+
+
+def cluster_ci(recs, value):
+    """95% half-width of the sum of value(r) over recs, the deals as the
+    sampling unit (one deal at many tables, or both tables of a match
+    board, counts once): sqrt(C/(C-1) * sum over deals (S_d - mean)^2)."""
+    sums = collections.defaultdict(float)
+    for r in recs:
+        sums[r["cluster"]] += value(r)
+    c = len(sums)
+    if c < 2:
+        return float("nan")
+    mean = sum(sums.values()) / c
+    return 1.96 * math.sqrt(c / (c - 1) * sum((s - mean) ** 2 for s in sums.values()))
+
+
+def score_diff(recs, expr, base):
+    """The variant against a base rule, paired on the same positions:
+    IMPs and MP gained, with the deal-clustered interval, and by half."""
+    a, b = compile(expr, expr, "eval"), compile(base, base, "eval")
+    res = {"changed": 0, "imp": 0, "mp": 0, "halves": [0, 0]}
+    d = {}
+    for r in recs:
+        x = doubles(a, r) - doubles(b, r)
+        d[id(r)] = x
+        if x:
+            res["changed"] += 1
+            res["imp"] += x * r["imp"]
+            res["mp"] += x * r["mp"]
+            res["halves"][r["half"]] += x * r["imp"]
+    res["ci"] = cluster_ci(recs, lambda r: d[id(r)] * r["imp"])
+    return res
+
+
+def profile(recs):
+    """The sacrifices themselves: the sacrificing side's HCP and trumps
+    (actual), their level, the vulnerability, and how often our contract
+    (our side's last bid) made at DD."""
+    def dist(vals, cuts=None):
+        c = collections.Counter(bucket(v, cuts) if cuts else v for v in vals)
+        n = sum(c.values())
+        return ", ".join(f"{k}: {v / n:.0%}" for k, v in sorted(c.items(), key=lambda kv: str(kv[0])))
+    their_hcp = [r["f"]["their_hcp_actual"] for r in recs]
+    tf = [r["f"]["their_fit_actual"] for r in recs if r["f"]["their_fit_actual"] is not None]
+    mk = [r["f"]["our_makes_actual"] for r in recs if r["f"]["our_makes_actual"] is not None]
+    n = len(recs)
+    return {"n": n, "deals": len({r["cluster"] for r in recs}),
+            "their_hcp_mean": sum(their_hcp) / n, "their_hcp": dist(their_hcp, [14, 17, 20]),
+            "their_trumps_mean": sum(tf) / len(tf) if tf else None, "their_trumps": dist(tf, [8, 9, 10, 11]),
+            "level": dist([r["lv"] for r in recs]), "vul": dist([r["f"]["vul_rel"] for r in recs]),
+            "our_makes": (sum(mk) / len(mk), *wilson(sum(mk), len(mk))[1:]) if mk else None,
+            "set": sum(r["set"] for r in recs) / n,
+            "down_mean": sum(r["down"] for r in recs) / n}
 
 
 # ------------------------------------------------------------- report
@@ -580,6 +687,7 @@ def load_recs(out, cfg):
             except TypeError:
                 f[k] = None
         p["f"] = f
+        p["cluster"] = " ".join(p["hands"][s] for s in SEATS)
         recs.append(p)
     return recs
 
@@ -596,7 +704,7 @@ def fmt_rows(rows):
 def fmt_var(name, expr, v):
     h = v["halves"]
     agree = (h[0][1] > 0) == (h[1][1] > 0)
-    return (f"| {name} | {v['n']} | {v['sets']} | **{v['imp']:+d}** ± {v['imp_ci_sum']:.0f} | {v['imp_per']:+.2f} | "
+    return (f"| {name} | {v['n']} | {v['sets']} | **{v['imp']:+d}** ± {v['imp_ci_sum']:.0f} (deals ± {v['imp_ci_deal']:.0f}) | {v['imp_per']:+.2f} | "
             f"{v['mp']:+d} | {h[0][0]}: {h[0][1]:+d} / {h[1][0]}: {h[1][1]:+d} ({'agree' if agree else 'differ'}) | "
             f"`{expr}` |")
 
@@ -632,7 +740,8 @@ def report(cfg, out, md_path=None, json_path=None):
             n = len(recs)
             s = sum(r["set"] for r in recs)
             ph, lo, hi = wilson(s, n)
-            lines += [f"## {tag}: {n} positions", "",
+            g["deals"] = len({r["cluster"] for r in recs})
+            lines += [f"## {tag}: {n} positions, {g['deals']} distinct deals", "",
                       f"Set at DD: {s} ({ph:.0%}, {lo:.0%}-{hi:.0%}); doubled at the table "
                       f"{sum(r['f']['actual_dbl'] for r in recs)}, bid on {sum(r['f']['actual_bid'] for r in recs)}; "
                       f"doubling all: {sum(r['imp'] for r in recs):+d} IMPs, MP net {sum(r['mp'] for r in recs):+d}.", ""]
@@ -656,6 +765,31 @@ def report(cfg, out, md_path=None, json_path=None):
                 g["variants"][vname] = v
                 lines.append(fmt_var(vname, expr, v))
             lines.append("")
+            variants = cfg.get("variants") or {}
+            for base in cfg.get("compare_to") or []:
+                lines += [f"### Against `{base}` (paired on the same positions; ± the deal-clustered 95% interval)", "",
+                          "| variant | positions changed | IMPs gained | MP gained | halves even / odd |",
+                          "|---|---|---|---|---|"]
+                g.setdefault("diffs", {})[base] = {}
+                for vname, expr in variants.items():
+                    if vname == base:
+                        continue
+                    dv = score_diff(recs, expr, variants[base])
+                    g["diffs"][base][vname] = dv
+                    lines.append(f"| {vname} | {dv['changed']} | **{dv['imp']:+d}** ± {dv['ci']:.0f} | {dv['mp']:+d} | "
+                                 f"{dv['halves'][0]:+d} / {dv['halves'][1]:+d} |")
+                lines.append("")
+            if gname in (cfg.get("profile_groups") or []):
+                pr = profile(recs)
+                g["profile"] = pr
+                mk = pr["our_makes"]
+                lines += ["### The sacrifices", "",
+                          f"{pr['n']} positions on {pr['deals']} deals. Sacrificing side's HCP: mean "
+                          f"{pr['their_hcp_mean']:.1f} ({pr['their_hcp']}); their trumps: mean "
+                          f"{pr['their_trumps_mean']:.1f} ({pr['their_trumps']}); level: {pr['level']}; "
+                          f"vulnerability: {pr['vul']}; our contract made at DD: "
+                          + (f"{mk[0]:.0%} [{mk[1]:.0%}-{mk[2]:.0%}]" if mk else "n/a")
+                          + f"; their bid set: {pr['set']:.0%}, mean {pr['down_mean']:.2f} down.", ""]
             for sw in cfg.get("sweeps") or []:
                 lines += [f"### Sweep: {sw['name']}", "",
                           "| t | doubles | sets | IMPs | MP net | even IMPs / MP | odd IMPs / MP |", "|---|---|---|---|---|---|---|"]

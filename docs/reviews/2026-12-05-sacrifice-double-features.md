@@ -62,6 +62,11 @@ doubling verdict (100k, halves) and the BEN check:
 (doubles: IMPs against passing, DD, static; halves agree in every cell
 but the one marked.)
 
+**Settled 2026-12-06** (docs/reviews/2026-12-06-sacrifice-double-brill.md):
+keep three trumps as the alternative to 16 known; the robot losses
+below were noise, but with the balance branch built, dropping the trump
+condition loses in the experts and BBA beyond noise.
+
 **What Rick must decide.** The trump-length condition is where the
 populations disagree: in the expert games the best held-out choice is
 *no trump condition at all* (any trumps, a quick trick, no ten-card

@@ -32,7 +32,11 @@ a board is table 1's North-South score minus table 2's.
   `url=URL`: the local container of Thorvald's private image (test use
   only; `scripts/brill-local.sh start`), `--workers` requests at once and
   no rate limit; the container's CPU is the grant's, so run under
-  `./cpu-gate.sh -c N` with `--workers N`. Without `url`, the public
+  `./cpu-gate.sh -c N` with `--workers N`. The container's memory grows
+  until Colima's 4 GiB VM OOM-kills it (about 4,100 boards at 4 workers,
+  2026-12-05): for long runs, restart it every 3,000 boards (`--limit N
+  --resume` in steps; failed boards are not recorded, so a resume replays
+  them). Without `url`, the public
   service, one request a second whatever `--workers` says. `system=`
   (ourSystem: Brill-21GF, GIB-BBO), `their=` (theirSystem), `meanings`
   (the opponents' explanations as `meanings`). Its answers are cached
@@ -1381,7 +1385,7 @@ def main():
     ap.add_argument("--bench-positions", type=int, default=300)
     ap.add_argument("--rbb", default=next(p for p in (os.path.join(ROOT, "target", "release", "rbb"),
                                                       os.path.join(MAIN, "target", "release", "rbb"))
-                                          if os.path.exists(p) or p.startswith(MAIN)),
+                                          if os.path.exists(p) or p == os.path.join(MAIN, "target", "release", "rbb")),
                     help="rbb binary (default: this checkout's release build, else the main checkout's); "
                          "it must flush each `call --batch` answer (since 2026-11-28)")
     ap.add_argument("--dd-cache", default=os.path.join(MAIN, ".rbb-cache", "dd.jsonl"))

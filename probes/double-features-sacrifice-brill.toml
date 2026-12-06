@@ -1,0 +1,104 @@
+# The sacrifice double's trump condition, settled on a large Brill sample
+# (follow-up to probes/double-features-sacrifice.toml).
+# probes/tools/double_features.py run probes/double-features-sacrifice-brill.toml --out DIR
+# Review: docs/reviews/2026-12-06-sacrifice-double-brill.md
+#
+# The other sources are the first study's; a run reuses their positions
+# and readings when DIR holds that study's positions-*.jsonl and
+# know.jsonl (copy them in, then `run --only brill_local`).
+name = "Sacrifice double: the trump condition, with local Brill"
+
+select = "we_game and lv >= 4 and strain != 'N'"
+
+# Sacrifice profile for these groups; paired differences against these variants.
+profile_groups = ["rule"]
+compare_to = ["current", "known16", "sac_or_known16"]
+
+[sources.brill_local]
+# Rusty (A, 21GF-GIB, reading Brill's calls by the Brill card) against
+# local Brill (B, its default system), seats swapped, the 100,000
+# Random_Pavlicek_21GF deals (.rbb-cache/random/rpdd-100k-offset1.pbn;
+# DD tables from the library). Positions: Rusty's seats only.
+# ./cpu-gate.sh -c 6 probes/tools/match.py --run {main}/.rbb-cache/match/rusty-vs-brill-local-rpdd100k
+#   --a rusty:card=21GF-GIB,their=Brill --b brill:url=local --pbn <that PBN> --scoring MP --workers 4
+kind = "match"
+path = "{main}/.rbb-cache/match/rusty-vs-brill-local-rpdd100k"
+robot = "A"
+cards = { A = "21GF-GIB", B = "Brill" }
+
+[sources.rusty100k]
+kind = "compare"
+path = "{github}/bcc-worktrees/sacdbl-runs/base.json"
+auction = "ours"
+
+[sources.rusty200k]
+kind = "rbbjson"
+pairs = [["{scratch}/rusty-o30.jsonl", "{scratch}/rpdd-o30.pbn"],
+         ["{scratch}/rusty-o60.jsonl", "{scratch}/rpdd-o60.pbn"]]
+
+[pools]
+rusty300k = ["rusty100k", "rusty200k"]
+# the robot opponents on the same 100k deals (clustered by deal across both)
+robots = ["bba100k", "brill_local"]
+
+[sources.bba100k]
+kind = "compare"
+path = "{github}/bcc-worktrees/sacdbl-runs/base.json"
+auction = "reference"
+
+[sources.expert]
+# bridge_deals_db team games (internal measurement only; never commit).
+kind = "bddb"
+path = "{github}/bridge_deals_db/releases/current"
+
+[sources.brill]
+# The Brill dailies' field PBNs.
+kind = "brill"
+
+[know]
+card = "21GF-DEFAULT"
+ew_card = "21GF-GIB"
+rules = "{github}/bridge-common-conventions"
+rules_at = "98b6228"
+
+[derived]
+sac_defence = "((tlen >= 2 and t_hon >= 1) or two_aces) and (hcp >= 12 or (known_min or 0) >= 20)"
+old = "not offence_hand and (hcp >= 18 or (sac_defence and qt >= 2))"
+sac = "tlen >= 3 and qt >= 1 and not ten_major and not their_artificial"
+current = "not offence_hand and (old or sac)"
+
+[groups]
+rule = "passed_round and my_last_game and lv >= 5"
+rule_old_passes = "passed_round and my_last_game and lv >= 5 and not old"
+
+[features]
+tlen = [1, 2, 3, 4]
+t_tricks = [1, 2]
+qt_h = [0.5, 1, 1.5, 2, 3]
+hcp = [6, 9, 12, 15, 18]
+known_min = [12, 16, 20]
+vul_rel = []
+their_hcp_actual = [14, 17, 20]
+their_fit_actual = [8, 9, 10, 11]
+our_makes_actual = []
+
+[variants]
+never = "False"
+old = "old"
+current = "current"
+drop_trumps = "not offence_hand and (old or (qt >= 1 and not ten_major and not their_artificial))"
+trumps_4 = "not offence_hand and (old or (tlen >= 4 and qt >= 1 and not ten_major and not their_artificial))"
+four_or_trick = "not offence_hand and (old or ((tlen >= 4 or t_tricks >= 1) and qt >= 1 and not ten_major and not their_artificial))"
+known16 = "not offence_hand and (old or ((known_min or 0) >= 16 and qt >= 1 and not ten_major and not their_artificial))"
+sac_or_known16 = "not offence_hand and (old or sac or ((known_min or 0) >= 16 and qt >= 1 and not ten_major and not their_artificial))"
+trick_or_known16 = "not offence_hand and (old or ((tlen >= 4 or t_tricks >= 1 or (known_min or 0) >= 16) and qt >= 1 and not ten_major and not their_artificial))"
+
+[[sweeps]]
+name = "trumps >= t (with a quick trick, not ten in a major, not artificial)"
+template = "not offence_hand and (old or (tlen >= {t} and qt >= 1 and not ten_major and not their_artificial))"
+values = [0, 1, 2, 3, 4, 5]
+
+[[sweeps]]
+name = "trumps >= t, or 16 known (a quick trick, not ten in a major, not artificial)"
+template = "not offence_hand and (old or ((tlen >= {t} or (known_min or 0) >= 16) and qt >= 1 and not ten_major and not their_artificial))"
+values = [0, 1, 2, 3, 4, 5]

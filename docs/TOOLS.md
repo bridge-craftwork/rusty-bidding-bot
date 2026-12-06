@@ -333,6 +333,16 @@ probes/tools/double_features.py run probes/double-features-sacrifice.toml --out 
    on the even and odd boards separately. A **sweep** moves one
    threshold; the value chosen on one half is scored on the other, and
    a threshold is kept only when that held-out figure still gains.
+   `compare_to` adds each variant against a base rule, paired on the
+   same positions; every interval counts a deal once (the Brill field
+   has many tables a deal), so a difference is noise unless it clears
+   that interval.
+5. **Robots as opponents.** A `match` source reads a `match.py` run
+   (Rusty against local Brill, BEN, ...): only the positions where
+   robot A decides, each table read with the cards its seats play
+   (probes/double-features-sacrifice-brill.toml). `profile_groups`
+   prints what the opponents' bids were (their HCP, trumps, level,
+   vulnerability, how often our contract made).
 
 The rescore is static: their contract doubled against undoubled at its
 DD result, no redouble, runout or trick given away (the tip-off above).
