@@ -330,10 +330,42 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
    with BEN's choice where BEN was in the same spot, the sampler's
    acceptance rate, and ms per decision. This sizes the gain before any
    rule changes.
-3. **In the engine.** rbb builds the script in-process with dealer3's
-   crates, seeded by position, with a cap on samples and time. A rule
-   marks a decision point (a language addition, CONTRACT.md and the
-   language version).
+3. **In the engine, engine first (Rick, 2026-12-06).** Build the
+   simulator (`crates/sim`: the script from the review, dealer3's crates,
+   bridge-solver, the referee, seeding by position, a budget in deals)
+   and characterize and qualify it **before** finalizing any design that
+   uses it: the decision-point and band design (rbb PR #110) stays a
+   draft until then, and the families in step 4 wait for it.
+   - **Characterization** (measured, reported, no pass mark): ms per
+     decision by type, deals and threads, on the Mac and on the droplet
+     the seat service runs on; acceptance rate and how often the real
+     hidden hands fit the sampler's conditions, by type; the sampled
+     hands' HCP and length distributions against the real hands at the
+     same positions; choice stability against a 500-deal reference by N
+     (2d); the referee's predicted scores against real results where
+     play is recorded (the Brill dailies, BEN tables): is it calibrated,
+     by contract type?; behaviour at the edges (thin samples, contested
+     auctions with conventional calls, opponents' explanations missing).
+   - **Qualification** (pass marks set before the runs): determinism
+     (same position, same answer, at 1 and N threads, on both machines);
+     parity with the offline tools (`sim_script.py`, `ab_rescore.py`)
+     on the B2 positions; identity with no decider attached; the
+     time budget met on the droplet at the chosen N; the referee's
+     calibration within a stated error by contract type; sampler fit
+     per decision type at or above a stated floor, or the type is not
+     simulated live.
+   - Only then is the design finalized (where to fire, bands, margins,
+     rollouts), from what the characterization shows.
+   - **The referee's real-play table** (Rick, 2026-12-06) ships built
+     from our own robot play (CardBot or BEN self-play on the 100k
+     deals, the Brill dailies' played tables), not from bridge_deals_db,
+     for now; bridge_deals_db stays the internal check that the two
+     agree. Integrating it later is low-risk (free open-source tool,
+     scraped deals) and the table is replaceable, so this is caution, not
+     a bar.
+   - **Opponents bidding on** after our competitive call is not only a
+     bias to correct: it often pushes them too high, where we double.
+     Rollouts should model it as a gain as well as a cost.
 4. **One family end to end: competing with a known fit first, then the
    game decision (Rick, 2026-12-06).** The B2 offline check (review
    2026-12-06-sim-offline-check) found the gains there: competitive +0.86
