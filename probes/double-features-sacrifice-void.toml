@@ -1,0 +1,90 @@
+# The sacrifice double as merged (pack 67b524a: `sac_trumps | sac_balance`,
+# the study's sac_or_known16): should it exclude a void, or 0-1 cards, in
+# their suit? (Rick, 2026-12-06: the balance branch now doubles his
+# 2026-11-30 pass hand KQ854.A85..KQJ94.)
+# probes/tools/double_features.py run probes/double-features-sacrifice-void.toml --out DIR
+# Review: docs/reviews/2026-12-06-sacrifice-double-void.md
+#
+# The sources are the earlier studies'; a run reuses their positions and
+# readings when DIR holds positions-*.jsonl and know.jsonl (copy them in,
+# then `run --only brill_local` to extract the match positions again
+# with the actual-call baseline).
+name = "Sacrifice double: a void in their suit"
+
+select = "we_game and lv >= 4 and strain != 'N'"
+baseline = "actual"
+profile_groups = []
+compare_to = ["merged"]
+
+[sources.rusty100k]
+kind = "compare"
+path = "{github}/bcc-worktrees/sacdbl-runs/base.json"
+auction = "ours"
+
+[sources.rusty200k]
+kind = "rbbjson"
+pairs = [["{scratch}/rusty-o30.jsonl", "{scratch}/rpdd-o30.pbn"],
+         ["{scratch}/rusty-o60.jsonl", "{scratch}/rpdd-o60.pbn"]]
+
+[sources.bba100k]
+kind = "compare"
+path = "{github}/bcc-worktrees/sacdbl-runs/base.json"
+auction = "reference"
+
+[sources.brill_local]
+# Rusty (A) against local Brill (B) on the 100k Random_Pavlicek_21GF
+# deals: probes/double-features-sacrifice-brill.toml.
+kind = "match"
+path = "{main}/.rbb-cache/match/rusty-vs-brill-local-rpdd100k"
+robot = "A"
+cards = { A = "21GF-GIB", B = "Brill" }
+
+[sources.expert]
+# bridge_deals_db team games (internal measurement only; never commit).
+kind = "bddb"
+path = "{github}/bridge_deals_db/releases/current"
+
+[sources.brill]
+kind = "brill"
+
+[pools]
+rusty300k = ["rusty100k", "rusty200k"]
+robots = ["bba100k", "brill_local"]
+
+[know]
+card = "21GF-DEFAULT"
+ew_card = "21GF-GIB"
+rules = "{github}/bridge-common-conventions"
+rules_at = "98b6228"
+
+[derived]
+sac_defence = "((tlen >= 2 and t_hon >= 1) or two_aces) and (hcp >= 12 or (known_min or 0) >= 20)"
+old = "not offence_hand and (hcp >= 18 or (sac_defence and qt >= 2))"
+sound = "qt >= 1 and not ten_major and not their_artificial"
+sac = "tlen >= 3 and sound"
+balance = "(known_min or 0) >= 16 and sound"
+# The merged rule: (hcp>=18 | sac_defence, qt>=2) | sac_trumps | sac_balance
+merged = "not offence_hand and (old or sac or balance)"
+# The positions where only the balance branch doubles
+balance_only = "merged and not old and not sac"
+
+[groups]
+rule = "passed_round and my_last_game and lv >= 5"
+balance_branch = "passed_round and my_last_game and lv >= 5 and balance and not offence_hand"
+balance_only = "passed_round and my_last_game and lv >= 5 and balance_only"
+
+[features]
+tlen = [1, 2, 3]
+qt_h = [1, 1.5, 2, 3]
+known_min = [16, 18, 20]
+vul_rel = []
+act_kind = []
+
+[variants]
+never = "False"
+pre_merge = "not offence_hand and (old or sac)"
+merged = "merged"
+balance_no_void = "not offence_hand and (old or sac or (balance and tlen >= 1))"
+balance_two_plus = "not offence_hand and (old or sac or (balance and tlen >= 2))"
+merged_no_void = "merged and tlen >= 1"
+merged_two_plus = "merged and tlen >= 2"
