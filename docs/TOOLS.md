@@ -96,7 +96,11 @@ par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
   makes it the verdict again, exactly as before (for notes written
   before 2026-12-05; the ovc1m pair's +54 is +48 with p). `--judge
   doubling` is unchanged. `errors_p.py` still rescores any compare JSON
-  with either yardstick. **p is not in the engine yet.** The design is one setting read by the valuation, plus a
+  with either yardstick. The real-play rescorer
+  `probes/declarer-dd/ab_rescore.py` (compare pairs and, with `--match`,
+  BEN match runs) applies p after the trick spread, the undertricks
+  from the drawn tricks (same `--p-model`, plus `none` for no p).
+  **p is not in the engine yet.** The design is one setting read by the valuation, plus a
   rule term `they.double_rate` (BIDDING-MODEL 3.15). It was not needed
   by any rebalance decision.
 

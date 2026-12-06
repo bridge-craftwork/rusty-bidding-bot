@@ -9,6 +9,9 @@ not vulnerable once the expert spread of actual minus DD tricks is in
 
 ## Answer
 
+(Addendum below: with the doubling chance p the real-play gain is
++2,319 on the 100k and +273 on BEN, halves agreeing on both.)
+
 **At real play, game at 24 vulnerable pays; the errors yardstick does
 not see it.** Moving the vulnerable-IMP game total from 25 to 24 combined
 points, with the invitation floor left where it is (variant **g24**):
@@ -159,6 +162,47 @@ standard error ±77): no worse. Rescored at real play the same way,
 one case, by design: one-nt.test:124, 982.K74.A632.Q82 over 1NT (9
 points) "invite", now 3NT vulnerable at IMPs. An adopted variant would
 make that case scoring-dependent.
+
+## Addendum: real play with the doubling chance p (2026-12-06)
+
+**g24 still gains with p, halves agreeing, on the 100k and on BEN.**
+`ab_rescore.py` now applies p after the spread: on each quantile draw a
+contract left undoubled that fails on the drawn tricks is doubled with
+probability p from the fitted model (`default`, the mean of BBA and
+Brill; TOOLS 2.2), its undertricks from the drawn tricks, the two tables
+doubling independently. p takes about 1.5% off the 100k gain and 1% off
+BEN: the new games are vulnerable 3NT and 4M bid in mostly uncontested
+auctions, which the model rarely doubles.
+
+| g24, vulnerable at IMPs | boards | DD | real play, no p | **real play, p default** | p = 1 (always doubled) |
+|---|---|---|---|---|---|
+| 100k, IMPs to the actor | 1,580 | −494 | +2,355 (+1,014 / +1,340) | **+2,319 (+1,000 / +1,319)** | +899 (+312 / +587) |
+| partscore → game | 1,059 | −480 | +2,375 (+1,045 / +1,330) | +2,339 (+1,029 / +1,310) | +882 (+335 / +548) |
+| game → game | 507 | −8 | +10 (−7 / +17) | +10 (−6 / +16) | +36 (+1 / +35) |
+| game → partscore | 9 | −16 | −36 (−19 / −17) | −35 (−19 / −17) | −26 (−17 / −10) |
+| BEN 10k, IMPs to Rusty | 149 | +42 (−31 / +73) | +275 (+107 / +168) | **+273 (+107 / +166)** | +137 (+45 / +92) |
+| partscore → game | 110 | +42 | +275 (+107 / +168) | +272 (+106 / +166) | +137 (+45 / +92) |
+| game → game | 39 | 0 | 0 | +1 | 0 |
+
+- Every changed board has the actor vulnerable (the variant only moves the
+  vulnerable game total), so the vulnerability split is all in one row.
+- Even always doubled (p = 1), the real-play gain stays positive with
+  halves agreeing, on both. The upper-bound caveat above (the expert
+  spread is conditioned on games experts chose to bid) is unchanged.
+- Restricting p to results above DD par (`--p-scope above-par`, the
+  model's training sample) changes the 100k figure by under 1 IMP
+  (+2,318).
+- Profiles on BEN: brill +273, bba +273.
+- Inputs: the model reads the auction, deal, contract, vulnerability and
+  par; all are in the compare JSON except par on boards where our
+  contract matched BBA's, so par is computed from the DD table
+  (brill_field.par, the port of the engine's), which agreed with
+  compare's on every board that carries one. Nothing substituted; no
+  board fell back to the band table. BEN tables carry par themselves.
+- Reproduction: the compare JSONs regenerated with the study's binary
+  (`rbb-gp2`) and pack commits (base fc25448, g24 516afe2) on the same
+  IMP copy of the 100k; `--p-model none` reproduces the study's +2,355
+  and BEN +275 byte for byte, and errors_diff.py its −47.
 
 ## For Rick
 
