@@ -1,0 +1,15 @@
+{
+  "doc": "Tolerance on the opponents' explanations for rbb sim (--their-tolerance PROFILE, batch key their_tolerance; docs/SIM.md). Each profile widens every HCP bound an opponent's text states by `hcp` and every suit-length bound by `length` before dealing (an open end stays open); total points, balance and our own readings are untouched. Rick, 2026-12-07.",
+  "profiles": {
+    "ben": {
+      "hcp": 2,
+      "length": 1,
+      "source": "Rick 2026-12-07: BEN's explanations, +/-2 HCP and +/-1 card, from the s8 misfit study; not yet fitted"
+    },
+    "brill": {
+      "hcp": 0,
+      "length": 0,
+      "source": "Rick 2026-12-07: 0 until measured"
+    }
+  }
+}

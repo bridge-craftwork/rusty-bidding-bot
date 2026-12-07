@@ -446,12 +446,21 @@ enum Command {
         /// as the text, every other call as our reading of it).
         #[arg(long, default_value = "off")]
         their_explanations: String,
+        /// Widen the bounds the opponents' texts state before dealing, by a
+        /// named profile of the tolerance table (e.g. ben: 2 HCP, 1 card);
+        /// only with --their-explanations ignored, all or calls. Default: none.
+        #[arg(long)]
+        their_tolerance: Option<String>,
+        /// The tolerance table (default probes/their-tolerance.json here or
+        /// in the main checkout).
+        #[arg(long)]
+        their_tolerance_file: Option<PathBuf>,
         /// Positions from stdin, one JSON object a line: `{"hand", "auction",
         /// "dealer", "vul", "scoring", "seat", "candidates": ["Pass", "4S",
         /// {"call": "3S"}, "4H:E"], "static", "deals", "seed",
         /// "dealer_seed", "per_deal", "meanings", "knowledge", "extra",
         /// "seat_extra": ["W=..."], "deal_chunk", "fallback_below",
-        /// "their_explanations", "id"}` (all
+        /// "their_explanations", "their_tolerance", "id"}` (all
         /// but `hand` optional; missing ones take the command line's). One
         /// result line each, in order, or `{"id", "error"}`.
         #[arg(long)]
@@ -1307,6 +1316,8 @@ fn run(cli: Cli) -> Result<()> {
             deal_chunk,
             fallback_below,
             their_explanations,
+            their_tolerance,
+            their_tolerance_file,
             batch,
         } => {
             let ruleset = rule_set(&rules, rules_at.as_deref())?;
@@ -1341,6 +1352,8 @@ fn run(cli: Cli) -> Result<()> {
                 extra: sim::extra_text(extra.as_deref())?,
                 seat_extra,
                 their_explanations,
+                their_tolerance,
+                their_tolerance_file,
             };
             let d = dealer.to_string();
             if batch {

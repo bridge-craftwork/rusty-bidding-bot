@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rbb_sim::{
     Candidate, ConditionMode, FittedModel, HeardReport, Options, PModel, Play, Position, SeatInfo,
-    TheirExplanations,
+    TheirExplanations, Tolerance,
 };
 
 use crate::Result;
@@ -39,6 +39,10 @@ pub struct SimArgs {
     /// Extra conditions by seat, `N=hcp(north) >= 12`.
     pub seat_extra: Vec<String>,
     pub their_explanations: String,
+    /// The tolerance profile for the opponents' texts (None: off).
+    pub their_tolerance: Option<String>,
+    /// The tolerance table (default probes/their-tolerance.json).
+    pub their_tolerance_file: Option<PathBuf>,
 }
 
 /// `--extra`: dealer3 text, or `@FILE` for a file's.
@@ -150,6 +154,20 @@ pub fn p_model(a: &SimArgs) -> Result<PModel> {
     Err(format!("--p must be none, band, const:P or model[:PROFILE], not {p:?}").into())
 }
 
+/// The tolerance profile `name` from `--their-tolerance-file`, else
+/// probes/their-tolerance.json here or in the main checkout.
+fn tolerance(a: &SimArgs, name: Option<&str>) -> std::result::Result<Option<Tolerance>, String> {
+    let Some(name) = name.filter(|n| !n.is_empty() && *n != "off") else {
+        return Ok(None);
+    };
+    let path = match &a.their_tolerance_file {
+        Some(f) => f.clone(),
+        None => find_up("probes/their-tolerance.json")
+            .ok_or("no probes/their-tolerance.json here: give --their-tolerance-file")?,
+    };
+    Tolerance::load(&path, name).map(Some)
+}
+
 fn split(list: &Option<String>) -> Vec<String> {
     list.as_deref()
         .map(|s| {
@@ -238,11 +256,12 @@ fn know(
     given: Option<&serde_json::Value>,
     meanings: &[String],
     theirs: TheirExplanations,
+    tol: Option<&Tolerance>,
 ) -> std::result::Result<([SeatInfo; 4], Option<HeardReport>), String> {
     let heard_only = |k| {
         let some = meanings.iter().any(|t| !t.trim().is_empty());
         let report = if some {
-            rbb_sim::knowledge_heard(engine, pos, meanings).1
+            rbb_sim::knowledge_heard_with(engine, pos, meanings, tol).1
         } else {
             None
         };
@@ -261,7 +280,7 @@ fn know(
                 SeatInfo::from_review_json(&rows[3])?,
             ])
         }
-        None => rbb_sim::knowledge_heard(engine, pos, meanings),
+        None => rbb_sim::knowledge_heard_with(engine, pos, meanings, tol),
     };
     if let Some(r) = report.as_mut() {
         rbb_sim::apply_their_explanations(&mut k, r, pos.seat, theirs);
@@ -331,7 +350,8 @@ pub fn one(
         None => None,
     };
     let theirs = TheirExplanations::parse(&a.their_explanations)?;
-    let k = know(engine, &pos, given.as_ref(), meanings, theirs)?;
+    let tol = tolerance(a, a.their_tolerance.as_deref())?;
+    let k = know(engine, &pos, given.as_ref(), meanings, theirs, tol.as_ref())?;
     let know_ms = t.elapsed().as_secs_f64() * 1000.0;
     let cands = candidates(a, &pos)?;
     let opts = options(a, &play, &p)?;
@@ -355,6 +375,8 @@ pub fn batch(engine: &rbb_engine::Engine, defaults: [&str; 4], a: &SimArgs) -> R
     let play = play(a)?;
     let p = p_model(a)?;
     let theirs0 = TheirExplanations::parse(&a.their_explanations)?;
+    let tol0 = tolerance(a, a.their_tolerance.as_deref())?;
+    let mut tols: std::collections::HashMap<String, Option<Tolerance>> = Default::default();
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     for line in std::io::stdin().lock().lines() {
@@ -392,7 +414,28 @@ pub fn batch(engine: &rbb_engine::Engine, defaults: [&str; 4], a: &SimArgs) -> R
                 Some(t) => TheirExplanations::parse(t)?,
                 None => theirs0,
             };
-            let k = know(engine, &pos, v.get("knowledge"), &meanings, theirs)?;
+            let tol = match v.get("their_tolerance") {
+                None | Some(serde_json::Value::Null) => tol0.clone(),
+                Some(t) => {
+                    let name = t.as_str().ok_or("\"their_tolerance\": a profile name")?;
+                    match tols.get(name) {
+                        Some(x) => x.clone(),
+                        None => {
+                            let x = tolerance(a, Some(name))?;
+                            tols.insert(name.to_string(), x.clone());
+                            x
+                        }
+                    }
+                }
+            };
+            let k = know(
+                engine,
+                &pos,
+                v.get("knowledge"),
+                &meanings,
+                theirs,
+                tol.as_ref(),
+            )?;
             let cands = match v.get("candidates") {
                 Some(c) => json_candidates(c, &pos)?,
                 None => candidates(a, &pos).map_err(|e| e.to_string())?,

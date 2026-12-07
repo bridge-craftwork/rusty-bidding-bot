@@ -23,6 +23,75 @@ use serde::Serialize;
 
 use crate::script::SeatInfo;
 
+/// How far the simulator widens the HCP and suit-length bounds an
+/// opponent's explanation states before dealing (Rick, 2026-12-07): a
+/// named profile per opponent (`ben`, `brill`, ...) from a table read at
+/// run time (`probes/their-tolerance.json`, docs/SIM.md). Only the
+/// conditions that come from an opponent's text are widened; our
+/// partnership's readings and our reading of their unexplained calls never.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Tolerance {
+    pub profile: String,
+    /// HCP added below a stated floor and above a stated top.
+    pub hcp: i32,
+    /// Cards added below and above each stated suit-length bound.
+    pub length: i32,
+}
+
+impl Tolerance {
+    /// The profile `name` from the tolerance table (JSON: `{"profiles":
+    /// {"ben": {"hcp": 2, "length": 1}, ...}}`).
+    pub fn load(path: &std::path::Path, name: &str) -> Result<Tolerance, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let v: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let profiles = v
+            .get("profiles")
+            .and_then(|x| x.as_object())
+            .ok_or_else(|| format!("{}: no `profiles`", path.display()))?;
+        let p = profiles.get(name).ok_or_else(|| {
+            let known: Vec<&str> = profiles.keys().map(String::as_str).collect();
+            format!(
+                "no tolerance profile {name:?} in {} (known: {})",
+                path.display(),
+                known.join(", ")
+            )
+        })?;
+        let int = |k: &str| -> Result<i32, String> {
+            p.get(k)
+                .and_then(|x| x.as_i64())
+                .filter(|&n| (0..=13).contains(&n))
+                .map(|n| n as i32)
+                .ok_or_else(|| format!("tolerance profile {name:?}: `{k}`, a whole number 0-13"))
+        };
+        Ok(Tolerance {
+            profile: name.to_string(),
+            hcp: int("hcp")?,
+            length: int("length")?,
+        })
+    }
+
+    /// The text's reading with each stated HCP and suit-length bound moved
+    /// out by the tolerance (an open end stays open; HCP within 0-37,
+    /// lengths within 0-13). Total points, balance and the flags stay.
+    pub fn widen(&self, p: &Parsed) -> Parsed {
+        let out = |r: rbb_engine::Range, by: i32, max: i32| rbb_engine::Range {
+            lo: if r.lo > 0 { (r.lo - by).max(0) } else { r.lo },
+            hi: if r.hi < max {
+                (r.hi + by).min(max)
+            } else {
+                r.hi
+            },
+        };
+        let mut w = p.clone();
+        w.hcp = p.hcp.map(|r| out(r, self.hcp, 37));
+        for s in 0..4 {
+            w.len[s] = p.len[s].map(|r| out(r, self.length, 13));
+        }
+        w
+    }
+}
+
 /// When a seat is conditioned on its own explanations instead of our
 /// reading of its calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -74,8 +143,17 @@ pub struct HeardCall {
     /// What the text says, as conditions.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub says: Vec<String>,
+    /// With a tolerance: what the simulator deals for the text, its
+    /// bounds widened (`Tolerance::widen`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tolerated: Vec<String>,
     #[serde(skip)]
     parsed: Parsed,
+    /// The reading the simulator deals: `parsed`, widened by a tolerance.
+    #[serde(skip)]
+    dealt: Parsed,
+    #[serde(skip)]
+    dealt_says: Vec<String>,
 }
 
 /// How the engine read the opponents' announced texts at a position.
@@ -104,10 +182,46 @@ pub struct HeardReport {
     /// because they contradict what it held by then (`index:clause`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dropped: Vec<String>,
+    /// The tolerance applied to the texts of the seats in `theirs`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tolerance: Option<Tolerance>,
+    #[serde(skip)]
+    tol: Option<Tolerance>,
     /// Each seat read call by call with its texts in place of our reading
     /// of those calls (`by_calls`), and the clauses that did not fit.
     #[serde(skip)]
     by_calls: [Option<(SeatInfo, Vec<String>)>; 4],
+}
+
+impl HeardCall {
+    fn new(
+        index: usize,
+        seat: String,
+        call: String,
+        text: String,
+        read: &'static str,
+        parsed: Parsed,
+        tol: Option<&Tolerance>,
+    ) -> HeardCall {
+        let says = parsed.conditions();
+        let dealt = tol.map_or_else(|| parsed.clone(), |t| t.widen(&parsed));
+        let dealt_says = dealt.conditions();
+        HeardCall {
+            index,
+            seat,
+            call,
+            text,
+            read,
+            tolerated: match tol {
+                Some(_) if dealt_says != says => dealt_says.clone(),
+                _ => Vec::new(),
+            },
+            says,
+            parsed,
+            dealt,
+            dealt_says,
+        }
+    }
 }
 
 fn read_name(r: HeardRead) -> &'static str {
@@ -136,7 +250,16 @@ fn wider(p: &Parsed, before: &SeatKnowledge, ours: &SeatKnowledge) -> bool {
 
 impl HeardReport {
     pub fn from_rows(rows: &[ReviewRow]) -> HeardReport {
-        let mut r = HeardReport::default();
+        HeardReport::from_rows_with(rows, None)
+    }
+
+    /// `from_rows`, the texts dealt widened by `tol` when a seat is
+    /// conditioned on them (`apply_their_explanations`).
+    pub fn from_rows_with(rows: &[ReviewRow], tol: Option<&Tolerance>) -> HeardReport {
+        let mut r = HeardReport {
+            tol: tol.cloned(),
+            ..Default::default()
+        };
         for (i, row) in rows.iter().enumerate() {
             let Some(h) = &row.step.heard else { continue };
             let call: &Call = &row.step.call;
@@ -163,15 +286,15 @@ impl HeardReport {
                 HeardRead::Contradicts => r.ignored += 1,
                 HeardRead::Replaced => r.replaced += 1,
             }
-            r.calls.push(HeardCall {
-                index: row.index,
-                seat: row.step.caller.to_char().to_string(),
-                call: crate::call_text(call),
-                text: h.text.clone(),
+            r.calls.push(HeardCall::new(
+                row.index,
+                row.step.caller.to_char().to_string(),
+                crate::call_text(call),
+                h.text.clone(),
                 read,
-                says: parsed.conditions(),
                 parsed,
-            });
+                tol,
+            ));
         }
         for seat in crate::SEATS {
             let x = seat.to_index();
@@ -232,7 +355,7 @@ fn by_calls(rows: &[ReviewRow], texts: &[HeardCall], seat: Direction) -> (SeatIn
     // Their texts first: where one contradicts our reading of another of
     // their calls (a passed hand's 12-16 HCP double), their word stands.
     for row in rows {
-        for line in text_of(row.index).map_or(&[][..], |c| &c.says[..]) {
+        for line in text_of(row.index).map_or(&[][..], |c| &c.dealt_says[..]) {
             if !rbb_engine::heard_condition(line).is_some_and(|e| k.add(e)) {
                 dropped.push(format!("{}:{line}", row.index));
             }
@@ -249,7 +372,8 @@ fn by_calls(rows: &[ReviewRow], texts: &[HeardCall], seat: Direction) -> (SeatIn
 }
 
 /// What a seat's explanations say together: the ranges they give
-/// (intersected) and each of their conditions as a `shown` line.
+/// (intersected) and each of their conditions as a `shown` line (as
+/// dealt: widened by the report's tolerance, if any).
 fn from_texts(calls: &[&HeardCall]) -> SeatInfo {
     let mut k = SeatInfo {
         hcp: (0, 37),
@@ -259,7 +383,7 @@ fn from_texts(calls: &[&HeardCall]) -> SeatInfo {
     };
     let meet = |a: (i32, i32), lo: i32, hi: i32| (a.0.max(lo), a.1.min(hi));
     for c in calls {
-        let p = &c.parsed;
+        let p = &c.dealt;
         if let Some(r) = p.hcp {
             k.hcp = meet(k.hcp, r.lo, r.hi);
         }
@@ -271,7 +395,7 @@ fn from_texts(calls: &[&HeardCall]) -> SeatInfo {
         if p.balanced.is_some() {
             k.balanced = p.balanced;
         }
-        for line in &c.says {
+        for line in &c.dealt_says {
             if !k.shown.contains(line) {
                 k.shown.push(line.clone());
             }
@@ -320,6 +444,9 @@ pub fn apply_their_explanations(
         }
         report.theirs.push(tag);
     }
+    if !report.theirs.is_empty() {
+        report.tolerance = report.tol.clone();
+    }
 }
 
 #[cfg(test)]
@@ -332,19 +459,31 @@ impl HeardReport {
         text: &str,
         read: &'static str,
     ) -> HeardReport {
+        HeardReport::test_one_with(index, seat, call, text, read, None)
+    }
+
+    pub(crate) fn test_one_with(
+        index: usize,
+        seat: char,
+        call: &str,
+        text: &str,
+        read: &'static str,
+        tol: Option<&Tolerance>,
+    ) -> HeardReport {
         let c = Call::from_pbn(call).unwrap();
         let parsed = meanings::parse(text, Some(&c));
         HeardReport {
             ignored: (read == "ignored") as usize,
-            calls: vec![HeardCall {
+            calls: vec![HeardCall::new(
                 index,
-                seat: seat.to_string(),
-                call: call.to_string(),
-                text: text.to_string(),
+                seat.to_string(),
+                call.to_string(),
+                text.to_string(),
                 read,
-                says: parsed.conditions(),
                 parsed,
-            }],
+                tol,
+            )],
+            tol: tol.cloned(),
             ..Default::default()
         }
     }

@@ -26,7 +26,7 @@ use std::time::Instant;
 use bridge_types::{Call, Deal, Direction, Hand, Strain, Vulnerability};
 use serde::Serialize;
 
-pub use heard::{apply_their_explanations, HeardCall, HeardReport, TheirExplanations};
+pub use heard::{apply_their_explanations, HeardCall, HeardReport, TheirExplanations, Tolerance};
 pub use referee::{Contract, FittedModel, PModel, Play, Spread};
 pub use script::{ConditionMode, SeatInfo, Translation};
 
@@ -228,6 +228,17 @@ pub fn knowledge_heard(
     pos: &Position,
     meanings: &[String],
 ) -> ([SeatInfo; 4], Option<HeardReport>) {
+    knowledge_heard_with(engine, pos, meanings, None)
+}
+
+/// `knowledge_heard`, the opponents' texts dealt widened by `tol` when a
+/// seat is conditioned on them (`apply_their_explanations`).
+pub fn knowledge_heard_with(
+    engine: &rbb_engine::Engine,
+    pos: &Position,
+    meanings: &[String],
+    tol: Option<&Tolerance>,
+) -> ([SeatInfo; 4], Option<HeardReport>) {
     let rbb_scoring = match pos.scoring {
         Scoring::Imp => bridge_types::ScoringMethod::IMP,
         Scoring::Mp => bridge_types::ScoringMethod::Matchpoints,
@@ -239,7 +250,7 @@ pub fn knowledge_heard(
         Some(r) => std::array::from_fn(|i| SeatInfo::from(&r.seats[i])),
         None => Default::default(),
     };
-    let report = (!heard.is_empty()).then(|| HeardReport::from_rows(&rows));
+    let report = (!heard.is_empty()).then(|| HeardReport::from_rows_with(&rows, tol));
     (know, report)
 }
 

@@ -122,6 +122,34 @@ given knowledge the per-call reading is still the engine's.
 `heard.theirs` lists the seats. Default `off`. It changes the sample
 only, never the engine's bidding.
 
+**Tolerance on their explanations** (Rick, 2026-12-07). A robot's
+explanation is a description, and its hands stray past the bounds it
+states; `--their-tolerance PROFILE` (batch key `their_tolerance`,
+`knowledge_heard_with` / `Tolerance` in the library) widens the bounds
+before dealing, per opponent profile, as the doubling p has profiles.
+The table is read at run time from `probes/their-tolerance.json` (here,
+an ancestor or the main checkout; `--their-tolerance-file FILE`
+replaces it):
+
+```json
+{"profiles": {"ben":   {"hcp": 2, "length": 1, "source": "..."},
+              "brill": {"hcp": 0, "length": 0, "source": "0 until measured"}}}
+```
+
+`hcp` moves every HCP bound a text states out by that many points
+(within 0-37), `length` every suit-length bound by that many cards
+(within 0-13); an open end stays open ("5+ hearts" becomes 4+, "13-17
+HCP" 11-19 under `ben`). Total points, balance and the flags are kept as
+the text says them: a total-points bound is rare in the texts, and its
+spread is not the HCP one. Only the texts are widened: the conditions a
+`--their-explanations` mode (`ignored`, `all`, `calls`) takes from an
+opponent's text; in `calls` the seat's unexplained calls keep our
+reading as it is, and our partnership's readings are never touched. With
+no profile (the default), or `--their-explanations off`, nothing
+changes and the output is byte-identical to before. When applied,
+`heard.tolerance` gives the profile and each widened text its
+`tolerated` conditions beside `says` (what the text says).
+
 ### Solver
 
 bridge-solver, one (deal, strain) a work item, the declarers a candidate
@@ -228,7 +256,7 @@ instead of asking the engine.
 {"contract": "4H:E"}, "call:4S"], "static", "deals", "seed",
 "dealer_seed", "per_deal", "meanings", "knowledge", "extra",
 "seat_extra", "deal_chunk", "fallback_below", "their_explanations",
-"id"}`, all but
+"their_tolerance", "id"}`, all but
 `hand` optional (missing ones take the command line's), and writes one
 result line each, in order, or `{"id", "error"}`. The engine, the spread
 table and the p model load once.
@@ -356,6 +384,25 @@ with other gated jobs):
   the same. With the option off the output is byte-identical on the 300
   characterization positions (no meanings) and on these 600 apart from
   the split, `ms` and `threads`.
+- **Tolerance on their texts** (2026-12-07, the same 600 decisions;
+  fit: the real hands meet every hidden seat's condition; acceptance:
+  accepted / generated dealing 20 without the real hands, median of the
+  positions, with the positions that stayed empty):
+
+  | mode | fit comp. | fit double | acceptance comp. | acceptance double | empty |
+  |---|---:|---:|---:|---:|---:|
+  | off | 47.3% | 33.7% | 0.045% | 0.024% | 13 / 22 |
+  | all | 58.0% | 43.7% | 0.083% | 0.042% | 14 / 25 |
+  | calls | 58.7% | 44.0% | 0.083% | 0.043% | 11 / 17 |
+  | calls + ben | 85.0% | 84.7% | 0.754% | 0.929% | 3 / 1 |
+  | all + ben | 85.0% | 85.3% | 0.754% | 0.929% | 3 / 1 |
+
+  The `ben` profile (2 HCP, 1 card) reaches about the 89 / 85% the
+  measurement study projected, and widening also raises acceptance about
+  ten-fold, so the hardest samplers mostly stop coming back empty. With
+  no profile the output is identical to 5d89cae's on the 600 (off, all
+  and calls) and on the 300 characterization positions, apart from `ms`
+  and `threads`; `sim_parity.py` still prints PARITY OK.
 
 ## Not yet
 

@@ -310,3 +310,64 @@ fn their_explanations_replace_an_ignored_reading() {
     assert!(rep.theirs.is_empty());
     let _ = p;
 }
+
+#[test]
+fn tolerance_widens_only_their_stated_bounds() {
+    use crate::heard::{HeardReport, Tolerance};
+    let ben = Tolerance {
+        profile: "ben".into(),
+        hcp: 2,
+        length: 1,
+    };
+    let text = "Bidable suit -- 4-6!C; 6-!D; 5+!H; 3-!S; 13-17 HCP";
+    let fresh = || -> [SeatInfo; 4] { Default::default() };
+    // no tolerance: the text's own bounds
+    let mut rep = HeardReport::test_one(1, 'E', "2H", text, "replaced");
+    let mut k = fresh();
+    apply_their_explanations(&mut k, &mut rep, Direction::North, TheirExplanations::All);
+    assert_eq!(k[1].hcp, (13, 17));
+    assert_eq!(k[1].len, [(4, 6), (0, 6), (5, 13), (0, 3)]);
+    assert!(rep.tolerance.is_none() && rep.calls[0].tolerated.is_empty());
+    // ben: 2 HCP and a card out on each stated bound; open ends stay open
+    let mut rep = HeardReport::test_one_with(1, 'E', "2H", text, "replaced", Some(&ben));
+    let mut k = fresh();
+    apply_their_explanations(&mut k, &mut rep, Direction::North, TheirExplanations::All);
+    assert_eq!(k[1].hcp, (11, 19));
+    assert_eq!(k[1].len, [(3, 7), (0, 7), (4, 13), (0, 4)]);
+    assert!(
+        k[1].shown.contains(&"hcp=11..19".to_string()),
+        "{:?}",
+        k[1].shown
+    );
+    assert!(!k[1].shown.contains(&"hcp=13..17".to_string()));
+    assert_eq!(rep.tolerance.as_ref(), Some(&ben));
+    assert!(!rep.calls[0].tolerated.is_empty());
+    assert!(
+        rep.calls[0].says.contains(&"hcp=13..17".to_string()),
+        "says stays the text's"
+    );
+    // mode off: nothing changes, nothing recorded
+    let mut rep = HeardReport::test_one_with(1, 'E', "2H", text, "replaced", Some(&ben));
+    let mut k = fresh();
+    apply_their_explanations(&mut k, &mut rep, Direction::North, TheirExplanations::Off);
+    assert_eq!(k[1].hcp, (0, 37));
+    assert!(rep.tolerance.is_none());
+    // our partnership's texts are never read, so never widened
+    let mut rep = HeardReport::test_one_with(0, 'S', "1H", text, "replaced", Some(&ben));
+    let mut k = fresh();
+    apply_their_explanations(&mut k, &mut rep, Direction::North, TheirExplanations::All);
+    assert_eq!(k[2].hcp, (0, 37));
+    assert!(rep.theirs.is_empty() && rep.tolerance.is_none());
+}
+
+#[test]
+fn tolerance_table_loads() {
+    use crate::heard::Tolerance;
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../probes/their-tolerance.json");
+    let ben = Tolerance::load(&path, "ben").unwrap();
+    assert_eq!((ben.hcp, ben.length), (2, 1));
+    let brill = Tolerance::load(&path, "brill").unwrap();
+    assert_eq!((brill.hcp, brill.length), (0, 0));
+    assert!(Tolerance::load(&path, "gib").is_err());
+}
