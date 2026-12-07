@@ -28,7 +28,6 @@
       "play": true
     },
     "jump_shift_after_overcall": "strong",
-    "jump_raise_after_overcall_four_trumps": true,
     "leaping_michaels": {
       "play": false
     },
