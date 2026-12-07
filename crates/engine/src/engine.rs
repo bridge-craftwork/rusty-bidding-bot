@@ -333,6 +333,11 @@ impl Engine {
         &self.tuning[side(seat)]
     }
 
+    /// The card `seat`'s side plays (its profile's `[card]` filled in).
+    pub fn card(&self, seat: Direction) -> &Card {
+        &self.cards[side(seat)]
+    }
+
     /// Alert and announce calls as `regulator` asks (`Regulator::Acbl` by
     /// default): where an entry of the rules' `alerts.toml` is written for
     /// the call, the rule that makes it and the card, its kind for the

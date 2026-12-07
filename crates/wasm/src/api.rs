@@ -1918,15 +1918,52 @@ pub fn meaning(request: &str) -> String {
     )
 }
 
-fn active_sets(req: &Json, d: &mut Diags) -> Option<[Vec<String>; 2]> {
+/// Which modules each side plays, with `engine` or `cards`; and the
+/// meanings' `{param}` values for side `side` (0 NS, 1 EW): its card and
+/// tuning, or without `engine` or `cards` the field defaults and
+/// `common.toml` alone.
+fn active_sets(
+    req: &Json,
+    rules: &RuleSet,
+    side: usize,
+    d: &mut Diags,
+) -> (
+    Option<[Vec<String>; 2]>,
+    (Card, rbb_engine::tuning::SideTuning),
+) {
+    let plain = || {
+        let card = Card::new(&rules.vocab);
+        rbb_engine::tuning::resolve(&rules.tuning, &card, &TuningChoice::default())
+            .unwrap_or_else(|_| (card, Default::default()))
+    };
     if req.get("engine").is_none() && req.get("cards").is_none() {
-        return None;
+        return (None, plain());
     }
-    let engine = engine_for(req, d)?.engine;
-    Some([
-        engine.system(Direction::North).modules.clone(),
-        engine.system(Direction::East).modules.clone(),
-    ])
+    let Some(engine) = engine_for(req, d).map(|e| e.engine) else {
+        return (None, plain());
+    };
+    let seat = if side == 1 {
+        Direction::East
+    } else {
+        Direction::North
+    };
+    (
+        Some([
+            engine.system(Direction::North).modules.clone(),
+            engine.system(Direction::East).modules.clone(),
+        ]),
+        (engine.card(seat).clone(), engine.tuning(seat).clone()),
+    )
+}
+
+/// `bidspec::reference::entries` with the meanings' `{param}` values
+/// filled from a side's card and tuning.
+fn filled_entries(
+    set: &RuleSet,
+    (card, tuning): &(Card, rbb_engine::tuning::SideTuning),
+) -> Vec<bidspec::reference::ModuleRef> {
+    let value = |p: &bidspec::ast::Param| rbb_engine::tuning::param_text(p, card, tuning);
+    bidspec::reference::entries_filled(&set.modules, Some(&value))
 }
 
 /// The embedded conventions as data: modules, their card conditions, and
@@ -1938,10 +1975,10 @@ pub fn conventions(request: &str) -> String {
     let Some(rules) = rules_of(&req, &mut d) else {
         return respond(json!({"modules": []}), d);
     };
-    let active = active_sets(&req, &mut d);
+    let (active, values) = active_sets(&req, &rules.set, 0, &mut d);
     let mut body = json!({
         "rules_id": rules.id,
-        "modules": bidspec::reference::entries(&rules.set.modules),
+        "modules": filled_entries(&rules.set, &values),
     });
     if let Some([ns, ew]) = active {
         body["active"] = json!({"ns": ns, "ew": ew});
@@ -1963,7 +2000,6 @@ pub fn reference(request: &str) -> String {
             .map(|x| format!("# error: {}\n", x.message))
             .collect();
     };
-    let active = active_sets(&req, &mut d);
     let side = match req.get("side").and_then(Json::as_str) {
         None | Some("ns") | Some("NS") => 0,
         Some("ew") | Some("EW") => 1,
@@ -1972,12 +2008,13 @@ pub fn reference(request: &str) -> String {
             0
         }
     };
+    let (active, values) = active_sets(&req, &rules.set, side, &mut d);
     let header = format!(
         "rusty-bidding-bot conventions reference\nrbb {} rules {}",
         env!("CARGO_PKG_VERSION"),
         rules.id
     );
-    let entries = bidspec::reference::entries(&rules.set.modules);
+    let entries = filled_entries(&rules.set, &values);
     let on = active.as_ref().map(|a| a[side].clone());
     let marker = on
         .as_ref()
@@ -2755,6 +2792,11 @@ mod tests {
         assert_eq!(c["ok"], true);
         let n = c["modules"].as_array().unwrap().len();
         assert_eq!(t.matches("\n== ").count(), n);
+        // The meanings' tuning values are filled, as the engine's
+        // explanations print them (pack PR #159 wrote them as `{t_...}`).
+        assert!(!t.contains("{t_"), "a tuning placeholder left unfilled");
+        assert!(!reference("{}").contains("{t_"));
+        assert!(!conventions("{}").contains("{t_"));
     }
 
     /// A rule set of its own: one field, one module, one rule.

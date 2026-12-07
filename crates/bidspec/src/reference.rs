@@ -5,7 +5,11 @@
 
 use serde::Serialize;
 
-use crate::ast::{Alert, Context, Expr, Module, PatternCall};
+use crate::ast::{Alert, Context, Expr, Module, Param, PatternCall};
+
+/// A module param's value as an explanation prints it (`param x =
+/// tuning.<key>` or `= <card field>`); `None` leaves the `{x}` placeholder.
+pub type ParamText<'a> = &'a dyn Fn(&Param) -> Option<String>;
 
 /// One module, flattened for reading.
 #[derive(Debug, Clone, Serialize)]
@@ -64,15 +68,44 @@ fn pattern(calls: &[PatternCall]) -> String {
         .join(" ")
 }
 
-fn alert_text(a: &Alert) -> String {
+fn alert_text(a: &Alert, fill: &dyn Fn(&str) -> String) -> String {
     match a {
-        Alert::Alert { text: Some(t), .. } => format!("alert: {t}"),
+        Alert::Alert { text: Some(t), .. } => format!("alert: {}", fill(t)),
         Alert::Alert { text: None, .. } => "alert".into(),
-        Alert::Announce { text } => format!("announce: {text}"),
+        Alert::Announce { text } => format!("announce: {}", fill(text)),
     }
 }
 
-fn walk(c: &Context, after: &[String], when: &[String], out: &mut Vec<RuleRef>) {
+/// `text` with each `{name}` that names one of `params` replaced by
+/// `value` of it, as the engine's explanations print it. Every other
+/// `{...}` (pattern variables, strength bands) is left as written: those
+/// depend on the auction.
+pub fn fill_params(text: &str, params: &[Param], value: ParamText) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let Some(close) = rest[open..].find('}') else {
+            break;
+        };
+        let name = &rest[open + 1..open + close];
+        match params.iter().find(|p| p.name == name).and_then(value) {
+            Some(v) => out.push_str(&v),
+            None => out.push_str(&rest[open..=open + close]),
+        }
+        rest = &rest[open + close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn walk(
+    c: &Context,
+    after: &[String],
+    when: &[String],
+    fill: &dyn Fn(&str) -> String,
+    out: &mut Vec<RuleRef>,
+) {
     // A nested `after` continues the enclosing one.
     let after: Vec<String> = match &c.after {
         None => after.to_vec(),
@@ -97,8 +130,8 @@ fn walk(c: &Context, after: &[String], when: &[String], out: &mut Vec<RuleRef>) 
             after: after.clone(),
             context: when.clone(),
             call: r.call.to_string(),
-            explanation: r.explanation.clone(),
-            alert: r.alert.as_ref().map(alert_text),
+            explanation: fill(&r.explanation),
+            alert: r.alert.as_ref().map(|a| alert_text(a, fill)),
             shows: r.shows.as_ref().map(Expr::to_string),
             when: r.when.as_ref().map(Expr::to_string),
             artificial: r.artificial,
@@ -106,18 +139,30 @@ fn walk(c: &Context, after: &[String], when: &[String], out: &mut Vec<RuleRef>) 
         });
     }
     for sub in &c.contexts {
-        walk(sub, &after, &when, out);
+        walk(sub, &after, &when, fill, out);
     }
 }
 
-/// Every module, flattened: one entry per rule.
+/// Every module, flattened: one entry per rule. Explanations as written:
+/// a param's value shows as `{param}` (`entries_filled` fills them).
 pub fn entries(modules: &[Module]) -> Vec<ModuleRef> {
+    entries_filled(modules, None)
+}
+
+/// `entries`, with each explanation's and alert's `{param}` placeholders
+/// filled by `value` (`fill_params`): a tuning value from a profile, a
+/// card field from a card or its default.
+pub fn entries_filled(modules: &[Module], value: Option<ParamText>) -> Vec<ModuleRef> {
     modules
         .iter()
         .map(|m| {
+            let fill = |t: &str| match value {
+                Some(v) if t.contains('{') => fill_params(t, &m.params, v),
+                _ => t.to_string(),
+            };
             let mut rules = Vec::new();
             for c in &m.contexts {
-                walk(c, &[], &[], &mut rules);
+                walk(c, &[], &[], &fill, &mut rules);
             }
             ModuleRef {
                 name: m.name.clone(),
@@ -283,6 +328,20 @@ mod tests {
         assert!(t.contains("after 1N (P)"), "{t}");
         assert!(t.contains("2C     Stayman  [alert]"), "{t}");
         assert!(t.contains("shows hcp>=8"), "{t}");
+    }
+
+    #[test]
+    fn param_placeholders_are_filled() {
+        let src = "module demo \"Demo\"\n  param floor = tuning.demo.floor\n  param top = notrump.range\n\n\
+                   after 1N (P)\n  2C \"{floor}+ HCP, {top}, {x}\"\n      shows hcp>=floor\n";
+        let m = crate::parse(src, "demo.bid").unwrap();
+        let raw = entries(std::slice::from_ref(&m));
+        assert_eq!(raw[0].rules[0].explanation, "{floor}+ HCP, {top}, {x}");
+        let value = |p: &Param| (p.path == "tuning.demo.floor").then(|| "8".to_string());
+        let e = entries_filled(&[m], Some(&value));
+        // A pattern variable is left: it depends on the auction. So is a
+        // param `value` does not know.
+        assert_eq!(e[0].rules[0].explanation, "8+ HCP, {top}, {x}");
     }
 
     #[test]

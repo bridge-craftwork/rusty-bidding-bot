@@ -559,6 +559,11 @@ enum BidCommand {
         json: Option<PathBuf>,
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// The tuning profile whose values fill the meanings' `{param}`
+        /// placeholders (card fields read their defaults); default none
+        /// (`common.toml` alone).
+        #[arg(long)]
+        tuning: Option<String>,
     },
     /// Print every name a rule condition may use, with its meaning: the
     /// term vocabulary of this engine's rule language (Markdown).
@@ -2517,9 +2522,22 @@ fn bid(cmd: BidCommand) -> Result<()> {
             rules,
             json,
             output,
+            tuning,
         } => {
             let rule_set = rules_from(rules.as_deref())?;
-            let entries = bidspec::reference::entries(&rule_set.modules);
+            // The meanings' `{param}` values: the profile's tuning (none:
+            // `common.toml` alone) and the card fields' defaults.
+            let choice = match tuning.as_deref() {
+                Some(p) => rbb_engine::tuning::TuningChoice::profile(p),
+                None => rbb_engine::tuning::TuningChoice::default(),
+            };
+            let (card, side) = rbb_engine::tuning::resolve(
+                &rule_set.tuning,
+                &bridge_card::Card::new(&rule_set.vocab),
+                &choice,
+            )?;
+            let value = |p: &bidspec::ast::Param| rbb_engine::tuning::param_text(p, &card, &side);
+            let entries = bidspec::reference::entries_filled(&rule_set.modules, Some(&value));
             let rules_id = if rules.is_some() {
                 "from files".to_string()
             } else {

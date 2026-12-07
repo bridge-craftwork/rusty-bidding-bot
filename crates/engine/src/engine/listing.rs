@@ -197,7 +197,11 @@ impl Engine {
                     spec: entry.rule.call.to_string(),
                     call: x.call.map(|c| c.to_pbn()),
                     rule: entry.source.clone(),
-                    explanation: entry.rule.explanation.clone(),
+                    // Its params filled (tuning values, card fields); a
+                    // pattern variable it never bound stays `{x}`.
+                    explanation: self
+                        .ctx(pos, actor, None, entry)
+                        .interpolate(&entry.rule.explanation, &mut Default::default()),
                     priority: entry.rule.priority.unwrap_or(0),
                     stage: x.stage.to_string(),
                     reason: x.reason,

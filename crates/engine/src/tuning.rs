@@ -300,6 +300,27 @@ pub fn resolve(
     ))
 }
 
+/// A module param's value as an explanation prints it (`Eval::interpolate`
+/// prints numbers only): a tuning value from `tuning`, a card field from
+/// `card`, else the param's `default`. For texts read without an auction,
+/// such as the conventions reference (`bidspec::reference::entries_filled`).
+pub fn param_text(p: &bidspec::ast::Param, card: &Card, tuning: &SideTuning) -> Option<String> {
+    let v = if p.path.starts_with(PREFIX) {
+        tuning.get(&p.path).cloned()
+    } else {
+        card.effective(&p.path)
+            .cloned()
+            .or_else(|| match &p.default {
+                Some(bidspec::ast::Literal::Int(n)) => Some(Value::Int(*n)),
+                _ => None,
+            })
+    };
+    match v {
+        Some(Value::Int(n)) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
 /// Check the engine's own tuning names in `set`: each one declared must be
 /// of the kind the engine reads. (A missing one is not an error: the
 /// built-in behaviour applies.)

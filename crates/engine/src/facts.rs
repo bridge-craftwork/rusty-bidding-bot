@@ -75,13 +75,19 @@ impl Valuation {
             _ => Valuation::for_card(card),
         };
         use crate::tuning::{GAME_IMPS_NONVUL, GAME_IMPS_VUL, GAME_MP};
-        for (i, key) in [GAME_MP, GAME_IMPS_NONVUL, GAME_IMPS_VUL].iter().enumerate() {
+        for (i, key) in [GAME_MP, GAME_IMPS_NONVUL, GAME_IMPS_VUL]
+            .iter()
+            .enumerate()
+        {
             if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
                 v.game[i] = *n as i32;
             }
         }
         use crate::tuning::{INVITE_IMPS_NONVUL, INVITE_IMPS_VUL, INVITE_MP};
-        for (i, key) in [INVITE_MP, INVITE_IMPS_NONVUL, INVITE_IMPS_VUL].iter().enumerate() {
+        for (i, key) in [INVITE_MP, INVITE_IMPS_NONVUL, INVITE_IMPS_VUL]
+            .iter()
+            .enumerate()
+        {
             if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
                 v.invite[i] = *n as i32;
             }
