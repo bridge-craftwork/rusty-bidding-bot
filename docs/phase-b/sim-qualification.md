@@ -640,6 +640,241 @@ would be fix (1) without the loss.
 plus one release build (10 × 29 s): about 1,320 token-seconds, **0.37
 core-hours**.
 
+### Pre-solved deals (Pavlicek library), 2026-12-07
+
+Rick (2026-12-07): "For the sim we could use the pavlicek 10m pre solved
+deals." Richard Pavlicek's library (10,485,760 random deals with their
+20-cell DD tables, (c) 2007 rpbridge.net, noncommercial use, unmodified,
+credited; nothing of it committed) would remove the two costs found above:
+DD solving, and dealing at 0.04% acceptance. The catch is that a live
+decision fixes our 13 cards, which the library essentially never holds, so
+our hand can only be matched by **class**. This measures what that costs.
+
+**Setup.** The 300 characterization positions (B2's knowledge rows,
+`shown` conditions). Conditions from `rbb sim --batch --generate 1
+--fallback-below 0` at origin/sim-engine **`5d89cae`**: identical, all 300,
+to those of `e696312` that the 700-deal run dealt on. A per-seat feature index of the
+library (HCP, suit lengths, A K Q J T per suit; numpy, 6 s to build). Each
+position, each class and each of the 4 rotations (any library seat can be
+ours): the index prefilters on our class and the other seats' HCP and
+length ranges, then dealer3 evaluates the exact conditions (the sim's
+script without our `predeal`) on the rotated deals (`--input-deals`;
+check: 1,175 of 1,175 deals the sim had accepted pass). Up to 500 passing
+deals a class, in a seeded random order, are scored with the library's DD
+tables by a numpy port of the sim's referee (`referee.rs`), equal to
+`rbb sim`'s per-deal score, IMPs and MP on all 174,927 deals of the
+700-deal run (largest difference 0). Classes of our hand:
+
+- **a**: same shape (lengths by suit), same HCP;
+- **b**: same shape, HCP ± 1;
+- **c**: HCP ± 1, and in each candidate strain's suit the same length and
+  the same A K Q J; the other suits' lengths the same as a set (NT-only
+  candidates: the sorted pattern);
+- **d**: a, plus the same A K Q J in the candidate suits and the same
+  number of aces (NT-only: and kings);
+- **R** (Rick's, added mid-study): A K Q J and length exact in every suit,
+  spot cards free; **R′**: A K Q exact, the J a spot card. Both with **suit
+  relabeling**: a library deal is also read under each of the 24
+  relabelings of the suits, the conditions and the DD table relabeled with
+  it (NT unchanged), so a record gives up to 4 × 24 = 96 views; one view a
+  record is kept (Rick's ruling), the others counted.
+
+**Leakage (question 4).** Every one of the 300 positions is itself a library
+deal: the 150 random self-play positions are boards of
+`rpdd-100k-offset1.pbn` (record ⌊(board − 1) × 10,485,760 / 100,000⌋ + 1),
+the 150 s8 BEN positions are records 5,000,000 + board − 1 (all 300
+checked by deal). The real deal meets every seat's condition in 248 of 300
+positions, so without an exclusion it sits in its own sample, one deal of a
+median 25 in class a. **Excluded, and every figure here is with them
+out:** the four `rpdd_sample.py` sets in use (count 10,000 offset 0;
+count 100,000 offsets 1, 30, 60: the 100k corpus and the 200k of the
+doubling and sacrifice studies) and records 5,000,000-5,009,999 (every BEN
+match so far; `.rbb-cache/match/` has no other start). 310,000 records,
+3.0% of the library. Any later test set drawn from the library adds its
+range to this list.
+
+**1. Supply** (deals per position, 4 rotations, after the exact conditions;
+estimated where a class had more than 300,000 candidates to evaluate):
+median, and the share of positions under 20 and under 100 deals.
+
+| type | a | b | c | d | R (96 views) | R′ (96 views) |
+|---|---|---|---|---|---|---|
+| competitive | 12; 65% / 92% | 38; 40% / 80% | 2; 85% / 90% | 0; 95% / 100% | 1; 90% / 95% | 9; 63% / 88% |
+| double | 8; 70% / 98% | 24; 47% / 87% | 14; 55% / 75% | 0; 97% / 100% | 0; 93% / 100% | 3; 77% / 92% |
+| game | 140; 18% / 42% | 413; 10% / 28% | 162; 20% / 37% | 5; 72% / 88% | 5; 73% / 93% | 52; 33% / 65% |
+| strain | 40; 30% / 68% | 124; 17% / 43% | 42; 33% / 68% | 1; 83% / 98% | 2; 87% / 98% | 16; 55% / 82% |
+| slam | 32; 38% / 70% | 94; 18% / 53% | 112; 25% / 50% | 2; 83% / 100% | 2; 83% / 98% | 10; 63% / 87% |
+| all 300 | 25; 44% / 74% | 74; 26% / 58% | 32; 44% / 64% | 1; 86% / 97% | 2; 85% / 97% | 13; 58% / 83% |
+
+The s8 BEN positions have more supply than self-play in game spots (b:
+635 against 221) and about the same elsewhere. Zero deals: 10% of
+positions in class a, 5% in b; 15% / 23% of competitive / double
+positions in a.
+
+**Rick's arithmetic for R.** For AKQxxx Kxx xx Qx (spots 432/32/3/2),
+the views of the library where our seat matches, before the other seats:
+**1,550 (R) and 3,773 (R′)**, as he estimated (1,500 and 3,900); 66 and
+161 with rotations only, 14 and 36 as stored. Over the 300 positions the
+median is 1,322 (R) and 7,234 (R′). **The other three seats' conditions
+then keep about 1 view in 500-700:** a median of 2 deals (R) and 13 (R′)
+per position, 52 for R′ in game spots. So "enough for game, strain and
+slam" is refuted for R: 73-87% of game, strain and slam positions get
+fewer than 20 deals; R′ reaches 20 deals in two thirds of game spots and
+under half of the others. Competitive and double spots are too thin under
+every class, as he expected.
+
+**Rotations and relabelings (Rick's follow-up).** The deal as stored (1
+rotation) against 4 rotations: the supply ratio (sum over positions) is
+**3.9-4.3** in every type and class (3.7-5.9 in class d, a few deals). The
+gain is the full 4: two rotations of one deal both passing is **≤ 0.1%** of
+passing deals (classes enumerated to the end: 182-250 positions). With
+rotations only, the median supply as stored is a quarter of the table's
+(a: 6, b: 19). Under R / R′ the 24 relabelings multiply the hand views by
+20-24 (1,550 against 66 for Rick's hand). Among records with a passing view,
+1.5-11% have more than one (game the most: 1.44 / 1.34 views a record);
+keeping one a record loses that little and the question of weighting by
+matches hardly arises (≤ 11% of records). Relabeling was run for R and R′
+only; for a and b the library is exchangeable over suits, so the expected
+supply with relabeling is the table's times the number of orderings of our
+shape (12 for 5-4-3-1, 24 for 6-4-2-1, 4 for 4-3-3-3). **Projected, not
+run:** b would then have a median of 434 / 188 / 5,606 / 1,686 / 1,452
+(competitive / double / game / strain / slam) and under 20 deals in 13% /
+20% / 2% / 3% / 3% of positions.
+
+**2. Accuracy.** The reference is the exact-hand `rbb sim` run of 700
+deals: the choice (best mean IMPs against candidate 0, as item 5) on deals
+200-699, on the positions with at least 500 accepted (37 competitive, 31
+double, 58 game, 57 strain, 55 slam). The exact-hand rows are item 5's
+blocks of N within deals 0-199, scored here with both referees (the real
+row reproduces item 5, e.g. competitive N = 20 93.3% / 0.040). A library
+row is the choice from up to 500 library deals of that class, judged on
+the positions where the class gave at least 20 (the share in brackets);
+"casc" takes the finest class with at least 20 (d, a, b, c in that
+order). Agreement / IMPs lost a decision over those positions,
+pool-weighted:
+
+| referee | rows | competitive | double | game | strain | slam |
+|---|---|---|---|---|---|---|
+| dd | exact N = 20 | 94.8% / 0.031 | 93.4% / 0.071 | 92.6% / 0.090 | 95.8% / 0.036 | 93.9% / 0.124 |
+| dd | exact N = 100 | 98.1% / 0.005 | 97.8% / 0.018 | 98.7% / 0.006 | 99.1% / 0.002 | 97.6% / 0.018 |
+| dd | a, ≤ 500 deals | 87.9% / 0.144 (48%) | 92.4% / 0.063 (58%) | 86.1% / 0.174 (80%) | 96.7% / 0.017 (69%) | 89.8% / 0.233 (60%) |
+| dd | b | 98.1% / 0.017 (85%) | 94.9% / 0.042 (78%) | 84.9% / 0.184 (91%) | 97.0% / 0.016 (87%) | 92.5% / 0.144 (88%) |
+| dd | c | 100% / 0 (22%) | 87.8% / 0.087 (69%) | 88.1% / 0.183 (79%) | 97.4% / 0.008 (71%) | 95.8% / 0.067 (75%) |
+| dd | d | 100% / 0 (7%) | 100% / 0 (5%) | 84.2% / 0.195 (27%) | 91.2% / 0.025 (21%) | 93.1% / 0.016 (21%) |
+| dd | casc | 93.6% / 0.073 (85%) | 94.9% / 0.042 (82%) | 85.3% / 0.175 (94%) | 97.1% / 0.015 (88%) | 92.9% / 0.165 (93%) |
+| dd | R | 100% / 0 (11%) | 100% / 0 (11%) | 96.8% / 0.011 (28%) | 100% / 0 (14%) | 93.1% / 0.144 (21%) |
+| dd | R′ | 100% / 0 (46%) | 100% / 0 (44%) | 83.9% / 0.249 (69%) | 92.7% / 0.065 (49%) | 95.4% / 0.126 (39%) |
+| real | exact N = 20 | 93.3% / 0.040 | 96.9% / 0.022 | 95.2% / 0.031 | 95.5% / 0.019 | 89.8% / 0.085 |
+| real | exact N = 100 | 98.1% / 0.007 | 100% / 0 | 97.8% / 0.006 | 96.9% / 0.003 | 93.9% / 0.035 |
+| real | a | 100% / 0 | 100% / 0 | 91.3% / 0.117 | 96.7% / 0.010 | 87.3% / 0.252 |
+| real | b | 89.1% / 0.034 | 100% / 0 | 94.4% / 0.099 | 93.9% / 0.010 | 83.9% / 0.209 |
+| real | c | 100% / 0 | 100% / 0 | 94.6% / 0.103 | 98.7% / 0.001 | 95.8% / 0.071 |
+| real | casc | 93.6% / 0.018 | 100% / 0 | 94.5% / 0.102 | 94.0% / 0.009 | 84.8% / 0.196 |
+| real | R | 100% / 0 | 100% / 0 | 100% / 0 | 100% / 0 | 100% / 0 |
+| real | R′ | 88.7% / 0.088 | 91.3% / 0.011 | 95.0% / 0.078 | 92.7% / 0.035 | 85.9% / 0.121 |
+
+(The real rows cover the same positions as the dd rows of the same class.)
+
+**The price of the class.** With up to 500 library deals the sampling
+noise is below exact N = 100's, so what remains is the class's bias, and
+it is large where it matters: in **game** spots every class except R loses
+0.08-0.25 IMPs a decision (exact N = 20: 0.03-0.09; N = 100: 0.006), and in
+**slam** spots a and b lose 0.14-0.25 (exact N = 100: 0.02-0.04). Shape and
+HCP leave out where the honours are, which decides games and slams. On the
+same positions at N = 20, class b agrees 88.4% / 86.0% (game / slam, dd)
+against the exact hand's 93.3% / 93.1%, losing 0.17 / 0.53 against 0.10 /
+0.14. **Strain** spots (3NT against 4M) are the exception: a, b, c are
+within 0.02 IMPs of exact. Competitive and double rows look perfect but
+cover only the easier positions (a quarter to a half of 37 and 31, those
+that also had a library sample) and say little. **R** (honours exact)
+matches the exact hand wherever it has 20 deals, but that is 11-28% of
+positions; R′ already gives up most of the gain (game 0.25 dd, 0.08 real).
+
+**3. Speed and memory.** A live index: every (record, seat) hand outside
+the test ranges, sorted by (ordered shape, HCP), 41.9M u32 entries (record
+× 4 + seat, **163 MB**) and a 0.9 MB offset table; for the prefilter a u32
+per hand of HCP and three lengths (**168 MB**); the hands and DD tables
+from the 241 MB `.zrd`. A decision in class b (3 buckets), measured in
+numpy on one thread on this Mac: bucket median 52,000 hands (p95
+198,000), gather and range prefilter **8.6 ms median, 72 ms p95, 149 ms
+max**, leaving a median of 222 deals to evaluate exactly. dealer3 reads
+library deals with a simple condition at 0.57 µs a deal, so the exact
+pass is well under 1 ms in process (the study ran dealer3 as a subprocess
+per chunk, 250 µs a deal with its start-up and files, not a live
+figure). Scoring is a table lookup. A Rust port would plausibly be a few
+ms on the Mac and 10-30 ms on the droplet (2.5-4 times slower), within
+100 ms. **Memory does not fit:** entries, features and the `.zrd` are
+~570 MB, ~400 MB without the feature table (decoding the bucket's records
+instead); the droplet has ~600 MB free with the seat service and BEN
+resident, and the N = 50 sim run already pushed it into swap. A quarter of
+the library (~100-140 MB) fits, at a quarter of the supply above.
+
+**4. Leakage**: above. The excluded ranges must stay out of any library
+index used by the sim, and a test set drawn from the library later adds
+its range.
+
+**5. Offline use.** Without a fixed hand the library has none of these
+limits: a study conditions all four seats by class and has thousands of
+deals in every cell, solved, for free.
+
+- **Band-width tuning** suits it well: a band edge (an HCP or length
+  threshold) is a question about hands across a range, and the library
+  answers it by class directly at the cost of the prefilter (seconds),
+  with deal-clustered halves for the verdict. It is still DD (the
+  real-play spread can be applied as in `referee.py`).
+- **Decision tables keyed by hand class.** Example, built here in 1.6 s:
+  1NT (15-17) - 2NT (8-9, no 4-card major, no shortness), opener accepts
+  or passes, keyed by opener's ordered balanced shape (28: 4333, 4432,
+  5332 in each suit order) × HCP (15-17) = **84 cells**; 80,135 deals in
+  all, at least 335 a cell (median 894), the mean IMPs of 3NT over 2NT at
+  DD, vulnerable and not. Result: at 15 decline in all 28 cells non-vul
+  (vul, accept in 9 of 28: the flattest 4333s and 5332s), at 16 accept in
+  22/28 non-vul and 28/28 vul, at 17 accept always. The table is 84 ×
+  (two signed bytes) under 1 KB, looked up live in nanoseconds. The
+  opponents were left unconditioned and the cell is shape and HCP only:
+  per (2) above, a real table for game decisions would need a finer key
+  (honours in the long suit, tens and nines), which costs supply.
+
+**Curated sets (Rick's suggestion).** A bundled set of our own, rotations
+off, would be built from what limits supply here: the other three seats'
+conditions keep one view in 500-700 of those matching our hand, so a set
+pre-filtered by kind of auction (the opponents' and partner's shown
+ranges for a family of positions, e.g. "they overcalled at the 2-level,
+partner raised") stores only deals that can pass for that family; it
+raises density, not the count, which still scales with the source
+library.
+
+**Recommendation: offline, plus a cheap live pre-check; not live via
+hand-class lookup.** Where the library has supply (game, strain, slam)
+the class costs 0.1-0.5 IMPs a decision in game and slam, several times
+the exact N = 20 loss, and the class that avoids it (R) has 20 deals in
+under a third of positions; where the sim is too slow (competitive,
+double, 0.04% acceptance) the library is too thin under every class
+(median 2-38 deals; with suit relabeling projected to ~200-400 for b, but
+b's bias is untested there). A hybrid that uses the library for the
+other seats cannot keep our cards. What the library can do live, at ~10
+ms: tell from the class-b count whether the conditions are satisfiable
+at all and roughly how often (the 4 positions with no deal in 1.5M, and
+the thin ones), so the decider relaxes, waits or abstains before
+dealing; and serve strain decisions (3NT vs 4M), where class b is as good
+as the exact hand. The main use is offline: band tuning and decision
+tables by class, which put the judgment into primitives (5.7) instead of
+solving at the table.
+
+Run directory (not committed; licensed data, this machine only):
+`.rbb-cache/simchar/rpdd-2026-12-07/` in the main checkout: the feature
+index (`index/`, 377 MB), `gen1.jsonl` (conditions), `supply.jsonl` and
+`supply_r.jsonl` (counts and the library records used, by index),
+`report.txt`, `report_r.txt`, `bench.json`, `nt_table.json`, and the
+scripts (`scripts/`: `build_index.py`, `gen1.sh`, `supply.py`,
+`supply_r.py`, `referee.py`, `check_referee.py`, `report.py`,
+`report_r.py`, `bench.py`, `nt_table.py`). Python with numpy:
+`~/venvs/pss`.
+
+**CPU** (ledger): index 1 × 6 s, build 4 × ~50 s, supply 6 × 38 s, R / R′
+6 × 20 s, table and bench 1 × 15 s: about 570 token-seconds, **0.16
+core-hours**, plus single-position tests outside the gate.
+
 ## Sources
 
 - ROADMAP 5.6 step 3 and 5.7a (Bands); docs/SIM.md (PR #111).
