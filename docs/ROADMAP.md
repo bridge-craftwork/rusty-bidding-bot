@@ -482,6 +482,22 @@ like these get a number.
   (5.3).
 - Bot and expert comparisons are checks, not targets.
 
+**Primitives first, simulation where they fall short (Rick, 2026-12-07).**
+Engines that don't simulate have developed primitives as proxies for
+it. Ours are tested offline against the referee in two ways:
+1. **Random deals, solved by us,** each tried in all 4 rotations
+   (one match per deal). The referee is exact here; this measures the
+   primitive.
+2. **Hand approximations on pre-solved deals:** our hand as a pattern
+   (honours and suit lengths exact, spot cards free, suit-agnostic
+   through relabeling), matched in the Pavlicek library (rehosting
+   approved 2026-09-21, rpdd-library) or in curated sets of our own,
+   with rotations off for curated sets. No solving, so it can run on
+   the droplet; its cost against the exact-hand referee is measured
+   first (sim-qualification.md §3, "Pre-solved deals").
+The comparison shows how far primitives get, and which decisions really
+need live simulation; only those get bands.
+
 **The loop, one decision type at a time,** in order of IMP loss (today:
 competition, strain, game, slam; 61% of the big swings start in calls
 1-4):
