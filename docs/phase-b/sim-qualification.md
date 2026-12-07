@@ -458,6 +458,188 @@ That's about 3,800 token-seconds (**1.05 core-hours**), plus one
 incremental build and a few single-position probes. The readings and
 the item 3 fit reuse earlier runs.
 
+### Misfit attribution (s8 BEN), 2026-12-06
+
+Why the real opponents' hands on BEN's tables fit the samples so poorly
+(item 3, and item 7's correction). `rbb sim` at origin/sim-engine
+**`9104799`**, compiled-in rules, s8 on 21GF-GIB with BEN's texts as
+meanings (as the 600-decision run of item 7), random self-play on
+21GF-DEFAULT / 21GF-GIB. Positions: B2's pool (the same
+`decisions.jsonl` as items 1-5 and readings_check.py), drawn with seed
+20261206: 1,000 s8 and 600 random positions a type. Each position was
+run through `rbb sim --batch` with one deal (`--generate 1
+--fallback-below 0`) in both explanation modes, which gives the exact
+condition parts it deals on and the `heard` report, and through `rbb
+call --batch --knowledge` for the per-call knowledge. The truth is every
+condition part evaluated on the real hand by dealer3. The attribution
+is readings_check.py's (8eb7d88) for a seat on the engine's knowledge:
+the call at which each finally failing clause first appeared. For a seat
+conditioned on its own texts (`all`), it is each text's `says` lines
+evaluated alone. The attribution agrees with the truth on every seat of
+all 5,000 position-modes. Run directory (not committed):
+`.rbb-cache/simchar/misfit-2026-12-06/` in the worktree that ran it
+(`scripts/`: `prep.py`, `run.sh`, `attr.py`, `rep*.py`).
+
+**Fit by seat** (share of positions whose real hand at that seat meets
+its condition; "all" changes only the opponents):
+
+| source | type | mode | n | fit | LHO | partner | RHO |
+|---|---|---|---:|---:|---:|---:|---:|
+| s8 BEN | competitive | off | 1,000 | 47.3% | 73.6% | 92.7% | 69.3% |
+| s8 BEN | competitive | all | 1,000 | 61.2% | 82.5% | 92.7% | 78.9% |
+| s8 BEN | double | off | 1,000 | 38.7% | 64.7% | 95.1% | 63.1% |
+| s8 BEN | double | all | 1,000 | 47.5% | 71.6% | 95.1% | 70.1% |
+| random | competitive | off (= all) | 600 | 78.8% | 93.0% | 91.3% | 91.5% |
+| random | double | off (= all) | 600 | 83.2% | 93.2% | 95.3% | 93.2% |
+
+These reproduce item 7's 47.3 / 33.7% (off) and 58.0 / 43.7% (all)
+within sampling. **The misfit is BEN's two seats, and nothing else.**
+Partner is a Rusty seat on both sources and fits the same on both (92.7
+against 91.3%, 95.1 against 95.3%). LHO and RHO fail about equally
+often, 26-37% of positions in the off mode against 7% in self-play.
+
+**By cause.** Positions with a misfit from each cause, and in brackets
+the points of fit recovered if that cause alone admitted the real hand
+(it was the position's only cause):
+
+| cause | comp. off | comp. all | double off | double all | random comp. / double |
+|---|---|---|---|---|---|
+| BEN's call, the hand outside its own text (all: every opponent misfit) | see the next rows | 34.8% (+31.5) | see the next rows | 50.3% (+47.6) | - |
+| BEN's call, text `narrowed` our reading | 19.1% (+11.2) | | 23.5% (+11.4) | | - |
+| BEN's call, text `replaced` our reading | 18.5% (+11.0) | | 22.1% (+11.3) | | - |
+| BEN's call, text `unread` (no rule reads the call) | 8.5% (+3.4) | | 20.1% (+8.6) | | - |
+| BEN's call, our `!(alternative)` clauses beside the text (`narrowed` / `agrees`, summed) | about 13.5% (+7.7) | (gone) | about 12.3% (+4.9) | (gone) | - |
+| BEN's call, text `agrees` | 2.6% (+1.2) | | 3.9% (+1.2) | | - |
+| BEN's text `ignored` | 1.0% | 1.2% | 0.3% | 2.2% | - |
+| partner (Rusty) own call | 7.3% | 7.3% | 4.9% | 4.9% | 8.7% / 4.7% |
+| opponents (Rusty) own call | - | - | - | - | 14.2% (+12.0) / 12.5% (+11.5) |
+
+**By clause** (opponent seats in the `all` mode: the clause of BEN's
+own text the hand fails; per 1,000 positions, competitive / double):
+
+| failing clause | competitive | double | miss size |
+|---|---:|---:|---|
+| HCP below the text's floor | 391 | 661 | 1 HCP 253 / 376, 2 HCP 98 / 160, 3+ 40 / 125 |
+| HCP above the text's ceiling | 56 | 73 | mostly 1-2 |
+| suit length below | 87 | 179 | 1 card in 85-90% |
+| suit length above | 47 | 71 | 1 card in 76-87% |
+| `balanced` | 0 | 9 | |
+
+By kind of call (seat-calls, competitive / double): an HCP floor missed
+on a suit bid explained "Bidable suit -- ..." 125 / 146 and on a
+natural raise or response ("Nat. -- 3+!H; 7-9 HCP") 116 / 231, on a pass
+(EPBot's pass texts give the hand's cumulative range) 57 / 91, on an
+opening 21 / 35; takeout and reopening doubles miss a 3-card floor in an
+unbid suit 35 / 57. In the off mode the same failures show up under
+`narrowed`, `replaced` and `unread`, since those carry the text's ranges.
+
+What the off mode adds on top (opponent seats that fit their texts but
+fail our reading: 187 of 2,000 competitive, 156 of 2,000 double) is our
+own system laid on BEN's calls: the `!(...)` clauses for the calls our
+rules would have made instead (100 / 75 seats), our total-point and
+suit-quality clauses on a call whose text we narrowed (`hcp+length_points`,
+`tp(S)`, `suit_points`; 101 / 83), and our tighter suit-length ends
+(47 / 52). Two seats in competitive and 17 in double go the other way
+(they fit our reading but not their text).
+
+**Examples** (auction to the decision, BEN's call and text, the clause,
+the real hand as HCP and S-H-D-C):
+
+1. *BEN's hand below its text's HCP floor.*
+   - `1H P 2H 2N P 3C P P` (decide 3H): 2H "Nat. -- 3+!H; 7-9 HCP",
+     `hcp=7..9`, real 6 HCP, 6-3-2-2.
+   - Openings: 1H "5+ !H -- 5+!H; 11-20 HCP",
+     `hcp=11..20`, real 10 HCP, 4-5-3-1 (s8|2323); 1C "3+ !C -- 11-21
+     HCP", real 10 HCP, 0-5-2-6 (s8|1458).
+   - `P 1C 1S X 2S 3H 3S P 4S`: 4S "Nat. -- 3+!S; 8-10 HCP", real 7 HCP,
+     4-4-3-2.
+   - `P P 1S 2C ...`: 2C "Bidable suit -- 5+!C; 6-!D; 12-17 HCP", real
+     11 HCP, 4-0-3-6.
+   - `1D X 1S 2H 2S 3H P P`: the X "Takeout double -- 3+!C; 3+!H; 3+!S;
+     12+ HCP", `S>=3`, real 17 HCP, 1-3-3-6.
+
+   An independent parse of the same texts (readings_check.py's
+   `parse_gib`) excludes the same hands on 549 of 551 (competitive) and
+   907 of 919 (double) failing seat-calls. So meanings::parse reads the
+   texts right; BEN's hands are outside BEN's own explanations. **BEN's
+   explanation is too narrow** for the hands BEN's network actually bids:
+   the texts are EPBot's descriptions of the call in its system, and BEN
+   bids lighter. Of the HCP-floor misses, 65% (comp.) / 57% (double) are
+   1 HCP, 71% / 67% are made up by length points (HCP + 1 a card over 4)
+   and 88% / 85% by shortness points, so it may be that EPBot's "HCP"
+   counts some distribution. That can't be settled from the outside here.
+2. *Our system laid on BEN's calls.*
+   - s8|9221: BEN passes in first seat, "-- ; 11- HCP" (`agrees`). Our
+     base.bid:80 pass adds `hcp+length_points<=11` and
+     `!(open 1C: 10+ HCP, 12+ total points ...)`. Real 11 HCP,
+     2-4-2-5: in the text, out of our reading.
+   - s8|1403: `P 1H 2C X` then BEN's Pass, "-- ; 9- HCP" (`narrowed`).
+     advances.bid:201 adds `!(C>=4, hcp+length_points=7..10)` (we would
+     have raised). Real 8 HCP, 3-3-3-4.
+   - s8|472: 2S over 2H, "Bidable suit -- 5+!S; 12-17 HCP" (`narrowed`).
+     vs-preempts.bid:81 adds `!(S>=6, hcp=15..16)` (our 3S). Real 15
+     HCP, 6-2-3-2.
+
+   **Our reading is wrong for BEN**: the negative inferences assume BEN
+   would have bid what our card bids.
+3. *Partner (Rusty): our reading against our own bidding.* Mostly
+   takeout-double.bid:65 "Takeout: the unbid suits and 12+" (16 of 73
+   competitive partner misfits; 19 in random self-play, where it also
+   leads the opponents' misfits). Examples: X of 1S with 19 HCP 4-4-2-3
+   (`S<=2`, `D>=3`); X of 1C with 12 HCP 3-4-3-3 (`C<=2`). This is the
+   readings review's fix 2 (wide takeout doubles read as the narrow
+   sibling). It is not BEN-specific.
+4. *Not a cause:* texts meanings::parse cannot read (1 unparsed of
+   2,555 in item 7; `unread` texts are read, as the call's only
+   meaning), ignored texts (1% of positions), and the sim's condition
+   builder (the attribution, which uses sim_script.py's translator on
+   the engine's rows and the texts' `says` lines, matches `rbb sim`'s
+   own condition parts on every seat; fallen-back terms are rare in
+   these spots, item 7).
+
+**What fixes would recover** (s8, from the `all` mode's 61.2 / 47.5%;
+the same positions, a fixed rule rather than a fitted one; partner's
+92.7 / 95.1% is the ceiling):
+
+| fix (opponent seats conditioned on BEN's texts, `all`, then) | competitive | double |
+|---|---:|---:|
+| none | 61.2% | 47.5% |
+| HCP floors − 1 | 74.0% | 65.0% |
+| HCP floors − 2 | 79.2% | 72.0% |
+| HCP floors as HCP + length points | 74.6% | 66.1% |
+| HCP ± 1, lengths ± 1 | 82.2% | 74.5% |
+| HCP floors − 1, lengths ± 1 | 79.8% | 72.5% |
+| HCP ± 2, lengths ± 1 | **88.9%** | **84.6%** |
+| HCP ± 3, lengths ± 1 | 90.7% | 89.1% |
+
+So: (1) **condition BEN's seats on BEN's own texts** (`all`, or keeping
+our reading only where the text is silent) recovers +13.9 / +8.8 points
+by dropping our system's inferences on their calls; (2) **a tolerance on
+BEN's texts** of ±2 HCP and ±1 card recovers a further +27.7 / +37.1.
+With both, s8 is at 88.9 / 84.6% against self-play's 78.8 / 83.2%, and
+the pool-weighted fit (with this sample's self-play figures) would be
+about 82% (competitive) and 84% (double). The rest of the way to mark
+5's 85% is then in self-play: our own reader/bidder mismatches
+(takeout-double.bid:65 first), as in the readings review. A tolerance
+loosens the sample for every hand, not only the ones BEN misdescribes.
+It should be judged on acceptance and stability (items 2 and 5) as well
+as fit, and on the other half of the pool, before anyone adopts it.
+
+**rbb sim observations (sim-engine 9104799, not fixed here):** no
+errors on 5,000 position-modes; `--generate 1 --fallback-below 0`
+works as a cheap way to get the conditions and `heard`. Two design
+points for the sim owner, not bugs. In `all` mode, `from_texts` replaces
+the whole seat with the texts, so what our reading knew from calls
+without a text (BEN's silent passes) is dropped too. And `agrees` covers
+a text wider than our reading (the 11-HCP pass above), so `ignored|all`
+can't tell "theirs is wider" from "same". A mode that keeps our reading
+only for calls without a text, and treats a wider text as replacing ours,
+would be fix (1) without the loss.
+
+**CPU** (ledger): the batch runs 6 × 122 s, the attribution 2 × 150 s,
+plus one release build (10 × 29 s): about 1,320 token-seconds, **0.37
+core-hours**.
+
 ## Sources
 
 - ROADMAP 5.6 step 3 and 5.7a (Bands); docs/SIM.md (PR #111).
