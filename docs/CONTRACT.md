@@ -251,8 +251,8 @@ docs/phase-a/tuning-layer.md.
   (`--tuning P`, `--ns-tuning P`, `--ew-tuning P`, `--set tuning=P`, a
   `.test` card line's `tuning=P`, WASM `cards.tuning`); the card's
   `metadata.tuning` (card JSON); during the migration `general.system =
-  brill`, else `general.style = bba | gib | standard` (its default
-  `standard` included: such a card reads `style is standard` today), when
+  brill`, else `general.style = bba | gib | standard` as the card sets
+  it (a card that leaves the style unset selects no profile), when
   the rules have a profile of that name; else none, `common.toml` alone (`none` names that
   explicitly). Naming a profile the rules do not have is an error
   (`Engine::new_tuned`; `Engine::new` panics, as for a card in another

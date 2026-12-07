@@ -8,9 +8,9 @@
 //!   `--set tuning=P`, a `.test` card line's `tuning=P`, WASM's
 //!   `cards.tuning`); the card's own `metadata.tuning`; during the
 //!   migration, `general.system = brill`, else `general.style = bba | gib |
-//!   standard` (its default, `standard`, included: a card that leaves it
-//!   unset reads `style is standard` today), when the rules have a profile
-//!   of that name; else none (`common.toml` alone);
+//!   standard` as the card sets it (a card that leaves the style unset
+//!   selects no profile and plays `common.toml`, as it reads no style
+//!   branch today), when the rules have a profile of that name; else none (`common.toml` alone);
 //! - **a value**: `common.toml`, then the profile's `[tuning]`, then
 //!   `--set tuning.<key>=v`;
 //! - **a card field**: its default, then the profile's `[card]` (only where
