@@ -74,6 +74,15 @@ used offline (distilled into primitives, 5.7); the engine-level marks
    the DD referee's. Classes with fewer than 300 boards are reported,
    not judged.
 
+   **Reading (Rick, 2026-12-07; set after the characterization run, so
+   recorded as such).** This is a bias test:
+   - The mean must lie within ±0.15 **and** its 95% interval must
+     contain 0. The whole interval need not fit inside ±0.15.
+   - "No worse than DD" compares the bias and the RMS error. Mean
+     absolute error is reported, not judged: the real-play prediction
+     is an expectation, never itself an attainable score, so MAE
+     penalises it for that alone.
+
 ## 3. Results
 
 (Filled in by the characterization and qualification runs, with
