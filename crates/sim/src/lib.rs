@@ -15,6 +15,8 @@
 //! knowledge (`Engine::review_with`) and nothing else of it. There is no
 //! decider here: the caller chooses what to do with the scores.
 
+pub mod deal;
+mod heard;
 pub mod referee;
 pub mod script;
 mod solve;
@@ -24,6 +26,7 @@ use std::time::Instant;
 use bridge_types::{Call, Deal, Direction, Hand, Strain, Vulnerability};
 use serde::Serialize;
 
+pub use heard::{apply_their_explanations, HeardCall, HeardReport, TheirExplanations};
 pub use referee::{Contract, FittedModel, PModel, Play, Spread};
 pub use script::{ConditionMode, SeatInfo, Translation};
 
@@ -215,6 +218,16 @@ pub fn knowledge(
     pos: &Position,
     meanings: &[String],
 ) -> [SeatInfo; 4] {
+    knowledge_heard(engine, pos, meanings).0
+}
+
+/// `knowledge`, and how the engine read each of the opponents' announced
+/// texts (`None` when nothing was announced).
+pub fn knowledge_heard(
+    engine: &rbb_engine::Engine,
+    pos: &Position,
+    meanings: &[String],
+) -> ([SeatInfo; 4], Option<HeardReport>) {
     let rbb_scoring = match pos.scoring {
         Scoring::Imp => bridge_types::ScoringMethod::IMP,
         Scoring::Mp => bridge_types::ScoringMethod::Matchpoints,
@@ -222,10 +235,12 @@ pub fn knowledge(
     let hands: [Option<Hand>; 4] = Default::default();
     let heard = rbb_engine::Meanings::heard_by(pos.seat, meanings.to_vec());
     let rows = engine.review_with(pos.dealer, pos.vul, rbb_scoring, &pos.calls, &hands, &heard);
-    match rows.last() {
+    let know = match rows.last() {
         Some(r) => std::array::from_fn(|i| SeatInfo::from(&r.seats[i])),
         None => Default::default(),
-    }
+    };
+    let report = (!heard.is_empty()).then(|| HeardReport::from_rows(&rows));
+    (know, report)
 }
 
 // ------------------------------------------------------------ candidates
@@ -399,6 +414,13 @@ pub struct Options {
     /// ANDed with a seat's knowledge, by seat N E S W.
     pub extra: String,
     pub seat_extra: [Vec<String>; 4],
+    /// Deals in a chunk of the stream, the unit the threads deal (`deal`);
+    /// 0: dealer3's own threads. The deals are the same either way.
+    pub deal_chunk: usize,
+    /// In `shown` mode, with fewer accepted deals than this, deal again on
+    /// the ranges alone (`fallback` in the result). `None`: the deals
+    /// asked for (only a thin sample falls back); `Some(0)`: never.
+    pub fallback_below: Option<usize>,
 }
 
 impl Default for Options {
@@ -416,6 +438,8 @@ impl Default for Options {
             per_deal: false,
             extra: String::new(),
             seat_extra: Default::default(),
+            deal_chunk: deal::DEFAULT_CHUNK,
+            fallback_below: None,
         }
     }
 }
@@ -525,8 +549,16 @@ pub struct SimResult {
     pub condition_mode: ConditionMode,
     pub static_choice: usize,
     /// The best candidate by the position's scoring (ties to the static
-    /// choice, then the first). Information, not a decision.
-    pub best: usize,
+    /// choice, then the first). Information, not a decision. `null` when
+    /// no deal was accepted (`empty`).
+    pub best: Option<usize>,
+    /// No deal met the conditions within the budget: the means are not
+    /// an answer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub empty: bool,
+    /// The `shown` sample was too small and the result is the ranges'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Fallback>,
     pub candidates: Vec<CandidateResult>,
     pub samples: Samples,
     pub threads: usize,
@@ -538,6 +570,21 @@ pub struct SimResult {
     pub script: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_deal: Option<Vec<DealRow>>,
+    /// How the engine read the opponents' announced texts, when there
+    /// were any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heard: Option<HeardReport>,
+}
+
+/// The first sample, on the `shown` conditions, that fell short.
+#[derive(Debug, Clone, Serialize)]
+pub struct Fallback {
+    pub from: ConditionMode,
+    /// The fewest accepted deals that would have stood.
+    pub below: usize,
+    pub accepted: usize,
+    pub generated: usize,
+    pub dealer_seeds: Vec<u32>,
 }
 
 // ------------------------------------------------------------ simulation
@@ -640,32 +687,45 @@ impl Simulation {
 
     /// Deal, solve and score one more batch of `n` deals.
     pub fn run_batch(&mut self, n: usize) -> Result<(), String> {
+        let deals = self.deal_batch(n)?;
+        self.score_batch(&deals);
+        Ok(())
+    }
+
+    /// Deal one more batch of `n` deals (counted in the samples), not yet
+    /// solved or scored.
+    pub fn deal_batch(&mut self, n: usize) -> Result<Vec<Deal>, String> {
         let b = self.dealer_seeds.len();
         let dseed = self.dealer_seed(b);
         self.dealer_seeds.push(dseed);
         self.requested += n;
         let t = Instant::now();
-        let script = self.script.clone();
         let (max_generate, threads) = (self.opts.max_generate, self.threads);
-        let dealt = self.pool.install(|| {
-            dealer_run::deal_script(
-                &script,
-                dealer_run::ScriptOptions {
-                    seed: dseed,
-                    produce: Some(n),
-                    max_generate: Some(max_generate),
-                    threads,
-                    ..Default::default()
-                },
-            )
-        })?;
+        let dealt = if self.opts.deal_chunk == 0 {
+            let script = &self.script;
+            self.pool
+                .install(|| deal::one_stream(script, dseed, n, max_generate, threads))?
+        } else {
+            deal::chunked(
+                &self.script,
+                dseed,
+                n,
+                max_generate,
+                self.opts.deal_chunk,
+                &self.pool,
+                threads,
+            )?
+        };
         self.ms.deal += ms_since(t);
-        self.generated += dealt.report.generated;
+        self.generated += dealt.generated;
         if dealt.deals.len() < n {
             self.thin = true;
         }
-        let deals: Vec<Deal> = dealt.deals.iter().map(|(d, _)| Deal::from(d)).collect();
+        Ok(dealt.deals.iter().map(Deal::from).collect())
+    }
 
+    /// Solve and score deals from `deal_batch`.
+    pub fn score_batch(&mut self, deals: &[Deal]) {
         let t = Instant::now();
         let mut pairs: Vec<(Direction, Strain)> = Vec::new();
         for c in self.cands.iter().filter_map(|c| c.contract) {
@@ -675,7 +735,7 @@ impl Simulation {
         }
         let (tricks, pars): (Vec<Vec<u8>>, Vec<Option<i32>>) = if self.opts.p.needs_par() {
             let vul = self.pos.vul;
-            let tables = self.pool.install(|| solve::tables(&deals, vul));
+            let tables = self.pool.install(|| solve::tables(deals, vul));
             tables
                 .into_iter()
                 .map(|(t, par)| {
@@ -686,7 +746,7 @@ impl Simulation {
                 })
                 .unzip()
         } else {
-            let t = self.pool.install(|| solve::tricks(&deals, &pairs));
+            let t = self.pool.install(|| solve::tricks(deals, &pairs));
             let n = t.len();
             (t, vec![None; n])
         };
@@ -711,7 +771,6 @@ impl Simulation {
             self.rows.push(row);
         }
         self.ms.score += ms_since(t);
-        Ok(())
     }
 
     /// Our value of every candidate on one deal, at every quantile.
@@ -856,6 +915,7 @@ impl Simulation {
             }
         }
         let accepted = self.rows.len();
+        let empty = accepted == 0;
         let mut ms = self.ms.clone();
         ms.total = ms.script + ms.deal + ms.solve + ms.score;
         SimResult {
@@ -876,7 +936,9 @@ impl Simulation {
             p: self.opts.p.label(),
             condition_mode: self.opts.mode,
             static_choice: s,
-            best,
+            best: (!empty).then_some(best),
+            empty,
+            fallback: None,
             candidates,
             samples: Samples {
                 requested: self.requested,
@@ -897,6 +959,7 @@ impl Simulation {
             translation: self.translation.clone(),
             script: None,
             per_deal: self.opts.per_deal.then(|| self.rows.clone()),
+            heard: None,
         }
     }
 }
@@ -927,7 +990,10 @@ fn ms_since(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
-/// Simulate one batch of `opts.deals` deals and score the candidates.
+/// Simulate one batch of `opts.deals` deals and score the candidates; in
+/// `shown` mode, when fewer than `opts.fallback_below` deals are accepted,
+/// deal again on the ranges alone (same seed) and report that
+/// (`fallback`). The result carries the script dealt.
 pub fn simulate(
     pos: Position,
     know: &[SeatInfo; 4],
@@ -935,9 +1001,39 @@ pub fn simulate(
     opts: Options,
 ) -> Result<SimResult, String> {
     let n = opts.deals;
-    let mut sim = Simulation::new(pos, know, cands, opts)?;
-    sim.run_batch(n)?;
-    Ok(sim.result())
+    let below = opts.fallback_below.unwrap_or(n);
+    let mut sim = Simulation::new(pos.clone(), know, cands.clone(), opts.clone())?;
+    let deals = sim.deal_batch(n)?;
+    if opts.mode == ConditionMode::Shown && deals.len() < below {
+        let first = sim.result();
+        let mut ranges = Simulation::new(
+            pos,
+            know,
+            cands,
+            Options {
+                mode: ConditionMode::Ranges,
+                ..opts
+            },
+        )?;
+        ranges.run_batch(n)?;
+        // The time of both.
+        ranges.ms.script += first.ms.script;
+        ranges.ms.deal += first.ms.deal;
+        let mut r = ranges.result();
+        r.fallback = Some(Fallback {
+            from: ConditionMode::Shown,
+            below,
+            accepted: deals.len(),
+            generated: first.samples.generated,
+            dealer_seeds: first.samples.dealer_seeds,
+        });
+        r.script = Some(ranges.script.clone());
+        return Ok(r);
+    }
+    sim.score_batch(&deals);
+    let mut r = sim.result();
+    r.script = Some(sim.script.clone());
+    Ok(r)
 }
 
 #[cfg(test)]

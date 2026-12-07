@@ -57,6 +57,11 @@ SUITS = "SHDC"
 DEALER3_IMPS = [10, 40, 80, 120, 160, 210, 260, 310, 360, 410, 490, 590, 740, 890, 1090, 1190, 1490,
                 1740, 1990, 2240, 2490, 2990, 3490, 3990]
 
+# Parity is on the conditions as given: no fallback to the ranges
+# (docs/SIM.md, "Empty and thin samples"). The dealing is the `dealer`
+# binary's whatever --deal-chunk is.
+ONE_STREAM = ["--fallback-below", "0"]
+
 
 def dealer3_imps(x):
     n = sum(1 for t in DEALER3_IMPS if abs(x) >= t)
@@ -103,7 +108,7 @@ def recorded(a, decs, sims, rbb):
         if not idx:
             continue
         p = subprocess.run([rbb, "sim", "--batch", "--referee", "dd", "--p", "none", "--conditions", mode,
-                            "--generate", "1500000", "--threads", str(a.threads)],
+                            "--generate", "1500000", "--threads", str(a.threads), *ONE_STREAM],
                            input="\n".join(lines[i] for i in idx) + "\n", capture_output=True, text=True)
         if p.returncode:
             sys.exit(f"rbb sim failed:\n{p.stderr}")
@@ -159,7 +164,8 @@ def live(a, decs, rbb):
         for pm in ("none", "const:1"):
             p = subprocess.run([rbb, "sim", hand, "--seat", d["seat"], *common, "--contracts", ",".join(specs),
                                 "-n", str(a.live_deals), "--dealer-seed", str(seed), "--referee", "dd",
-                                "--p", pm, "--generate", "1500000", "--threads", str(a.threads), "--per-deal"],
+                                "--p", pm, "--generate", "1500000", "--threads", str(a.threads), "--per-deal",
+                                *ONE_STREAM],
                                capture_output=True, text=True)
             if p.returncode:
                 res = None
@@ -221,7 +227,8 @@ def real_play(a, decs, rbb):
         p = subprocess.run([rbb, "sim", hand, "--seat", d["seat"], "-a", " ".join(d["calls"]), "-d", d["dealer"],
                             "-v", d["vul"], "-s", d["scoring"], "-c", a.card, "--ew-card", a.ew_card,
                             "--contracts", ",".join(cand_spec(c) for c in d["cands"]), "-n", str(a.live_deals),
-                            "--referee", "real", "--p", "none", "--per-deal", "--threads", str(a.threads)],
+                            "--referee", "real", "--p", "none", "--per-deal", "--threads", str(a.threads),
+                            *ONE_STREAM],
                            capture_output=True, text=True)
         if p.returncode:
             rows.append({"id": d["id"], "error": p.stderr[-300:]})

@@ -46,18 +46,62 @@ our hand, then one condition per other seat. This is a Rust port of
 - `ranges` mode uses the ranges alone.
 
 The script is dealt **in process by dealer3's own engine**
-(`dealer_run::deal_script`, the crate `rbb deal run` uses), so a script
-and seed deal here exactly what the `dealer` binary deals. Sampling is
-rejection: dealer3 deals at random and keeps the deals that meet the
-condition, up to a budget of deals looked at (`--generate`, default
-1,500,000 as in the offline check). The result reports `requested`,
-`accepted`, `generated`, the **acceptance rate** (accepted / generated)
-and `thin` when the budget ran out first. No weighting by how well a
-hand fits the calls: sim_script.py does not weight either.
+(`dealer_run`, the crate `rbb deal run` uses). Sampling is rejection:
+dealer3 deals at random and keeps the deals that meet the condition, up
+to a budget of deals looked at (`--generate`, default 1,500,000 as in
+the offline check). The result reports `requested`, `accepted`,
+`generated`, the **acceptance rate** (accepted / generated) and `thin`
+when the budget ran out first. No weighting by how well a hand fits the
+calls: sim_script.py does not weight either.
 
-Extra dealer3 text (PBS fragments) and extra per-seat conditions can be
-passed through the library (`Options::extra`, `seat_extra`), as
-sim_script.py's `--fragment` / `--fragment-cond`.
+**Dealing on threads** (`--deal-chunk`, `crates/sim/src/deal.rs`;
+2026-12-06). dealer3 deals a script from a seed as one stream: a master
+generator gives deal i its own seed and deal i is a function of that
+seed alone. The stream is cut into chunks of 4,096 consecutive deals,
+handed out in stream order; each thread runs one dealer3 run of its own,
+on one thread, over the chunks it is given (a streamed source, one chunk
+a batch: the script is parsed once a thread, nothing is handed off per
+batch). The matches are gathered by chunk and read in stream order; a
+chunk past the one that completes N is not dealt. So the deals, their
+order and `generated` (the stream position of the N-th deal kept) are
+exactly what the `dealer` binary deals for the script and seed, at any
+thread count and chunk size. `--deal-chunk 0` lets dealer3 spread each
+1,024-deal batch over the threads instead (same deals); that was the
+only way before, and at the 0.04% acceptance of competitive and double
+spots it hardly gained from threads (2 threads slower than 1: a deal
+costs under a microsecond, so each batch is a millisecond of work handed
+to a pool and gathered back).
+
+**Empty and thin samples.** With no deal accepted the result says
+`"empty": true` and `"best": null` (the means are zeros, not scores), and
+the CLI says so on stderr. In `shown` mode, with fewer accepted deals than
+`--fallback-below` (default: the deals asked for, so only a thin sample;
+0 switches it off), the position is dealt again on the ranges alone from
+the same seed and the result is that sample's, with `fallback` (`from`,
+`below`, and the shown sample's `accepted`, `generated`, `dealer_seeds`);
+the CLI says so on stderr. A sample with enough deals is unchanged.
+
+Extra dealer3 text (`predeal` lines for hands or cards given, PBS
+fragments) and extra per-seat conditions: `--extra TEXT|@FILE` and
+`--seat-extra SEAT=COND` (repeatable; `extra` and `seat_extra:
+["W=..."]` in a batch line), `Options::extra` and `seat_extra` in the
+library, as sim_script.py's `--fragment` / `--fragment-cond`.
+
+**The opponents' explanations** (`meanings`). The engine reads a text
+for a call one of our rules reads as agreeing, narrowing, or replacing
+our reading (another agreement: what the seat showed before plus the
+text), and **ignores** it when it cannot stand with what the seat showed
+before either; it then keeps our card's reading, which their hand need
+not meet (the BEN tables' misfit, docs/phase-b/sim-qualification.md §3
+item 3). With meanings given (even beside given knowledge) the result
+carries `heard`: the counts by reading (`ignored`, `replaced`,
+`narrowed`, `agrees`, `unread`, `unparsed`) and every text with its
+reading and what it says; the CLI notes ignored texts on stderr.
+`--their-explanations ignored` conditions a seat with an ignored text on
+its own explanations alone (their ranges intersected, each condition a
+`shown` line), `all` every opponent with a text that says something;
+`heard.theirs` lists the seats. Default `off`. It changes the sample
+only, never the engine's bidding.
 
 ### Solver
 
@@ -134,7 +178,8 @@ let r = rbb_sim::simulate(pos, &know, cands, Options { deals: 20, ..Default::def
 ```
 
 `SimResult`: `candidates[]` (`name`, `call`, `contract`, `score`, `imps`,
-`mp`, each `{mean, se}`), `best`, `static_choice`, `samples`
+`mp`, each `{mean, se}`), `best` (null when `empty`), `empty`,
+`fallback`, `heard`, `static_choice`, `samples`
 (`requested`, `accepted`, `generated`, `acceptance`, `thin`, `batches`,
 `dealer_seeds`), `seed`, `referee`, `spread_table`, `p`, `conditions`
 and `translation` per seat, `threads`, `ms` (`script`, `deal`, `solve`,
@@ -162,7 +207,9 @@ instead of asking the engine.
 `--batch` reads JSON lines: `{"hand", "auction", "dealer", "vul",
 "scoring", "seat", "candidates": ["Pass", "4S", {"call": "3S"},
 {"contract": "4H:E"}, "call:4S"], "static", "deals", "seed",
-"dealer_seed", "per_deal", "meanings", "knowledge", "id"}`, all but
+"dealer_seed", "per_deal", "meanings", "knowledge", "extra",
+"seat_extra", "deal_chunk", "fallback_below", "their_explanations",
+"id"}`, all but
 `hand` optional (missing ones take the command line's), and writes one
 result line each, in order, or `{"id", "error"}`. The engine, the spread
 table and the p model load once.
@@ -253,6 +300,31 @@ At N = 20 a decision is about a fifth of these: roughly 25-110 ms on 6
 threads, which is within the 100 ms budget for most types; the
 two-strain types and the hardest samplers are not. The single-thread
 rate falls from 1 to 6 threads because the machine was shared.
+
+**After the qualification's reports** (2026-12-06, the 300
+characterization positions at N = 20, `--referee dd`, this Mac shared
+with other gated jobs):
+
+- Dealing on threads: byte-identical to dealer3's one-stream dealing on
+  all 300 positions (and the 12 hardest, acceptance 0.004-0.04%, at 1, 2
+  and 6 threads), and identical across 1, 3 and 6 threads. Deal time of
+  those 12, ms summed (two runs): one stream 2,590 / 1,520 / 940 at 1 /
+  2 / 6 threads; chunks 2,560 / 1,410 / 680. Per position at 6 threads
+  the chunks take 28-87 ms against 31-124 ms.
+- Fallback (default: below the deals asked for): 12 of the 300 fell back
+  to the ranges (6 double, 4 competitive, 1 game, 1 slam); 4 stayed
+  empty on the ranges too and say `empty`.
+- The opponents' explanations, s8 BEN tables (300 competitive and 300
+  double decisions of the B2 pool, BEN's texts as meanings, rbb 0.20.0's
+  compiled-in rules, 21GF-GIB): of 2,555 texts the engine replaced our
+  reading for 785, narrowed 822, agreed with 534, read 397 for calls no
+  rule reads, could not parse 1, and **ignored 16** (13 positions). The
+  real hands meet every hidden seat's condition on 47.3% (competitive)
+  and 33.7% (double); `--their-explanations ignored` gives 47.7% /
+  33.7%, `all` 58.0% / 43.7%. So ignored texts are not the cause of the
+  misfit; conditioning the opponents on their texts alone recovers about
+  a third of the gap to self-play's ~80%, and the rest is elsewhere (our
+  side's readings, and what the texts do not say).
 
 ## Not yet
 

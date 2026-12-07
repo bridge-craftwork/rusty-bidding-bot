@@ -5,7 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rbb_sim::{Candidate, ConditionMode, FittedModel, Options, PModel, Play, Position, SeatInfo};
+use rbb_sim::{
+    Candidate, ConditionMode, FittedModel, HeardReport, Options, PModel, Play, Position, SeatInfo,
+    TheirExplanations,
+};
 
 use crate::Result;
 
@@ -26,6 +29,49 @@ pub struct SimArgs {
     pub p_model_file: Option<PathBuf>,
     pub per_deal: bool,
     pub print_script: bool,
+    /// Deals per sampler stream (0: one dealer3 stream).
+    pub deal_chunk: usize,
+    /// Fall back to the ranges below this many accepted deals (None: the
+    /// deals asked for; 0: never).
+    pub fallback_below: Option<usize>,
+    /// dealer3 text ahead of the condition (`predeal`, fragments).
+    pub extra: String,
+    /// Extra conditions by seat, `N=hcp(north) >= 12`.
+    pub seat_extra: Vec<String>,
+    pub their_explanations: String,
+}
+
+/// `--extra`: dealer3 text, or `@FILE` for a file's.
+pub fn extra_text(v: Option<&str>) -> Result<String> {
+    match v {
+        None => Ok(String::new()),
+        Some(t) => match t.strip_prefix('@') {
+            Some(f) => crate::read(Path::new(f)),
+            None => Ok(t.to_string()),
+        },
+    }
+}
+
+fn seat_index(s: &str) -> std::result::Result<usize, String> {
+    match s.trim().to_ascii_uppercase().as_str() {
+        "N" => Ok(0),
+        "E" => Ok(1),
+        "S" => Ok(2),
+        "W" => Ok(3),
+        other => Err(format!("seat must be N, E, S or W, not {other:?}")),
+    }
+}
+
+/// `SEAT=condition` items, by seat N E S W.
+fn seat_extra(items: &[String]) -> std::result::Result<[Vec<String>; 4], String> {
+    let mut out: [Vec<String>; 4] = Default::default();
+    for it in items {
+        let (seat, cond) = it.split_once('=').ok_or_else(|| {
+            format!("seat condition {it:?}: SEAT=condition, e.g. W=hcp(west) >= 12")
+        })?;
+        out[seat_index(seat)?].push(cond.trim().to_string());
+    }
+    Ok(out)
 }
 
 /// The first of `rel` found in this directory or an ancestor, or in the
@@ -174,51 +220,96 @@ fn options(a: &SimArgs, play: &Play, p: &PModel) -> Result<Options> {
         p: p.clone(),
         static_choice: a.static_choice,
         per_deal: a.per_deal,
-        ..Default::default()
+        extra: a.extra.clone(),
+        seat_extra: seat_extra(&a.seat_extra)?,
+        deal_chunk: a.deal_chunk,
+        fallback_below: a.fallback_below,
     })
 }
 
 /// Knowledge given with the position (four seat rows as explain-auction
-/// prints them, N E S W), or the engine's.
+/// prints them, N E S W), or the engine's; with the engine's reading of
+/// the opponents' announced texts when there are any (asked of the engine
+/// even when the knowledge is given), and the seats `theirs` picks
+/// conditioned on their own explanations.
 fn know(
     engine: &rbb_engine::Engine,
     pos: &Position,
     given: Option<&serde_json::Value>,
     meanings: &[String],
-) -> std::result::Result<[SeatInfo; 4], String> {
-    match given {
+    theirs: TheirExplanations,
+) -> std::result::Result<([SeatInfo; 4], Option<HeardReport>), String> {
+    let heard_only = |k| {
+        let some = meanings.iter().any(|t| !t.trim().is_empty());
+        let report = if some {
+            rbb_sim::knowledge_heard(engine, pos, meanings).1
+        } else {
+            None
+        };
+        (k, report)
+    };
+    let (mut k, mut report) = match given {
         Some(v) => {
             let rows = v
                 .as_array()
                 .filter(|a| a.len() == 4)
                 .ok_or("\"knowledge\": four seat rows, N E S W")?;
-            Ok([
+            heard_only([
                 SeatInfo::from_review_json(&rows[0])?,
                 SeatInfo::from_review_json(&rows[1])?,
                 SeatInfo::from_review_json(&rows[2])?,
                 SeatInfo::from_review_json(&rows[3])?,
             ])
         }
-        None => Ok(rbb_sim::knowledge(engine, pos, meanings)),
+        None => rbb_sim::knowledge_heard(engine, pos, meanings),
+    };
+    if let Some(r) = report.as_mut() {
+        rbb_sim::apply_their_explanations(&mut k, r, pos.seat, theirs);
+    }
+    Ok((k, report))
+}
+
+/// What a reader of the JSON may miss, said on stderr.
+fn notes(v: &serde_json::Value, id: &serde_json::Value) {
+    let who = if id.is_null() {
+        String::new()
+    } else {
+        format!(" {id}")
+    };
+    let s = &v["samples"];
+    if let Some(f) = v.get("fallback") {
+        eprintln!(
+            "rbb sim{who}: {} deals met the shown conditions (fewer than {}): dealt again on the ranges alone",
+            f["accepted"], f["below"]
+        );
+    }
+    if v.get("empty").and_then(|x| x.as_bool()) == Some(true) {
+        eprintln!(
+            "rbb sim{who}: no deal met the conditions in {} looked at: no answer (best is null, the means are not scores)",
+            s["generated"]
+        );
+    }
+    if let Some(n) = v["heard"]["ignored"].as_u64().filter(|&n| n > 0) {
+        eprintln!(
+            "rbb sim{who}: {n} of the opponents' explanations contradict our reading of their calls and were ignored (heard.calls)"
+        );
     }
 }
 
 fn run_one(
     pos: Position,
-    k: [SeatInfo; 4],
+    (k, heard): ([SeatInfo; 4], Option<HeardReport>),
     cands: Vec<Candidate>,
     opts: Options,
     print_script: bool,
 ) -> std::result::Result<serde_json::Value, String> {
     let t = std::time::Instant::now();
-    let n = opts.deals;
-    let mut sim = rbb_sim::Simulation::new(pos, &k, cands, opts)?;
     if print_script {
+        let sim = rbb_sim::Simulation::new(pos, &k, cands, opts)?;
         return Ok(serde_json::Value::String(sim.script.clone()));
     }
-    sim.run_batch(n)?;
-    let mut r = sim.result();
-    r.script = Some(sim.script.clone());
+    let mut r = rbb_sim::simulate(pos, &k, cands, opts)?;
+    r.heard = heard;
     let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
     v["ms"]["wall"] = (t.elapsed().as_secs_f64() * 1000.0).into();
     Ok(v)
@@ -239,7 +330,8 @@ pub fn one(
         Some(f) => Some(serde_json::from_str::<serde_json::Value>(&crate::read(f)?)?),
         None => None,
     };
-    let k = know(engine, &pos, given.as_ref(), meanings)?;
+    let theirs = TheirExplanations::parse(&a.their_explanations)?;
+    let k = know(engine, &pos, given.as_ref(), meanings, theirs)?;
     let know_ms = t.elapsed().as_secs_f64() * 1000.0;
     let cands = candidates(a, &pos)?;
     let opts = options(a, &play, &p)?;
@@ -249,6 +341,7 @@ pub fn one(
         return Ok(());
     }
     v["ms"]["knowledge"] = know_ms.into();
+    notes(&v, &serde_json::Value::Null);
     println!("{}", serde_json::to_string_pretty(&v)?);
     Ok(())
 }
@@ -261,6 +354,7 @@ pub fn batch(engine: &rbb_engine::Engine, defaults: [&str; 4], a: &SimArgs) -> R
     let [dealer, vul, scoring, auction] = defaults;
     let play = play(a)?;
     let p = p_model(a)?;
+    let theirs0 = TheirExplanations::parse(&a.their_explanations)?;
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     for line in std::io::stdin().lock().lines() {
@@ -294,7 +388,11 @@ pub fn batch(engine: &rbb_engine::Engine, defaults: [&str; 4], a: &SimArgs) -> R
                 Some(m) => serde_json::from_value(m.clone())
                     .map_err(|e| format!("\"meanings\": an array of strings: {e}"))?,
             };
-            let k = know(engine, &pos, v.get("knowledge"), &meanings)?;
+            let theirs = match v.get("their_explanations").and_then(|x| x.as_str()) {
+                Some(t) => TheirExplanations::parse(t)?,
+                None => theirs0,
+            };
+            let k = know(engine, &pos, v.get("knowledge"), &meanings, theirs)?;
             let cands = match v.get("candidates") {
                 Some(c) => json_candidates(c, &pos)?,
                 None => candidates(a, &pos).map_err(|e| e.to_string())?,
@@ -316,10 +414,31 @@ pub fn batch(engine: &rbb_engine::Engine, defaults: [&str; 4], a: &SimArgs) -> R
             if let Some(b) = v.get("per_deal").and_then(|x| x.as_bool()) {
                 o.per_deal = b;
             }
+            if let Some(n) = u("fallback_below") {
+                o.fallback_below = Some(n as usize);
+            }
+            if let Some(n) = u("deal_chunk") {
+                o.deal_chunk = n as usize;
+            }
+            if let Some(t) = v.get("extra").and_then(|x| x.as_str()) {
+                o.extra = t.to_string();
+            }
+            match v.get("seat_extra") {
+                None | Some(serde_json::Value::Null) => {}
+                Some(m) => {
+                    let items: Vec<String> = serde_json::from_value(m.clone()).map_err(|e| {
+                        format!("\"seat_extra\": an array of \"SEAT=condition\" strings: {e}")
+                    })?;
+                    o.seat_extra = seat_extra(&items)?;
+                }
+            }
             run_one(pos, k, cands, o, false)
         });
         let mut row = match result {
-            Ok(v) => v,
+            Ok(v) => {
+                notes(&v, &id);
+                v
+            }
             Err(e) => serde_json::json!({ "error": e }),
         };
         if !id.is_null() {

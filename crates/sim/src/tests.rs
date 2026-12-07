@@ -166,3 +166,147 @@ fn doubled_if_down_with_p_one_and_none_with_p_zero() {
         }
     }
 }
+
+fn game_try_cands(p: &Position) -> Vec<Candidate> {
+    vec![
+        Candidate::parse("Pass", p).unwrap(),
+        Candidate::contract("4S", p).unwrap(),
+    ]
+}
+
+#[test]
+fn no_deals_is_empty_with_no_best() {
+    let (p, mut k) = game_try();
+    k[2].hcp = (30, 37); // partner cannot hold it beside our 17
+    let o = Options {
+        max_generate: 20_000,
+        ..opts(2, 5)
+    };
+    let r = simulate(p.clone(), &k, game_try_cands(&p), o).unwrap();
+    assert_eq!(r.samples.accepted, 0);
+    assert!(r.empty && r.samples.thin);
+    assert_eq!(r.best, None);
+    let v = serde_json::to_value(&r).unwrap();
+    assert!(v["best"].is_null());
+    assert_eq!(v["empty"], true);
+    // a sample with deals says neither
+    let r = simulate(p.clone(), &game_try().1, game_try_cands(&p), opts(2, 5)).unwrap();
+    let v = serde_json::to_value(&r).unwrap();
+    assert!(v.get("empty").is_none() && v.get("fallback").is_none());
+    assert!(v["best"].is_u64());
+}
+
+#[test]
+fn a_thin_shown_sample_falls_back_to_the_ranges() {
+    let (p, mut k) = game_try();
+    // a shown line no deal meets (partner with all 13 spades), ranges fine
+    k[2].shown.push("S>=13".into());
+    let o = Options {
+        max_generate: 30_000,
+        ..opts(2, 6)
+    };
+    let r = simulate(p.clone(), &k, game_try_cands(&p), o.clone()).unwrap();
+    let f = r.fallback.as_ref().expect("fell back");
+    assert_eq!(f.accepted, 0);
+    assert_eq!(f.below, 6);
+    assert_eq!(r.condition_mode, ConditionMode::Ranges);
+    assert_eq!(r.samples.accepted, 6);
+    assert!(!r.empty && r.best.is_some());
+    // switched off: the empty shown sample stands
+    let off = Options {
+        fallback_below: Some(0),
+        ..o
+    };
+    let r = simulate(p.clone(), &k, game_try_cands(&p), off).unwrap();
+    assert!(r.fallback.is_none() && r.empty);
+}
+
+fn sample_text(r: &SimResult) -> String {
+    serde_json::to_string(&(
+        &r.per_deal,
+        r.candidates
+            .iter()
+            .map(|c| (c.score.mean, c.imps.mean, c.imps.se, c.mp.mean))
+            .collect::<Vec<_>>(),
+        r.samples.generated,
+        r.samples.accepted,
+    ))
+    .unwrap()
+}
+
+#[test]
+fn chunks_deal_the_one_stream_at_any_thread_count() {
+    // Chunks of 8 deals, many to a sample: the same deals, order and count
+    // as dealer3's own run of the stream (deal_chunk 0), at any threads.
+    let (p, k) = game_try();
+    let run = |chunk, threads, n, max_generate| {
+        let o = Options {
+            deal_chunk: chunk,
+            max_generate,
+            ..opts(threads, n)
+        };
+        sample_text(&simulate(p.clone(), &k, game_try_cands(&p), o).unwrap())
+    };
+    let one = run(0, 1, 12, 1_500_000);
+    for (chunk, threads) in [(8, 1), (8, 2), (8, 5), (5, 3), (deal::DEFAULT_CHUNK, 4)] {
+        assert_eq!(
+            one,
+            run(chunk, threads, 12, 1_500_000),
+            "chunk {chunk}, {threads} threads"
+        );
+    }
+    // a thin sample: every chunk read, the budget counted
+    let thin = run(0, 1, 100, 200);
+    let o = Options {
+        deal_chunk: 16,
+        max_generate: 200,
+        ..opts(3, 100)
+    };
+    let r = simulate(p.clone(), &k, game_try_cands(&p), o).unwrap();
+    assert!(r.samples.thin && r.samples.generated == 200 && r.samples.accepted < 100);
+    for (chunk, threads) in [(16, 1), (16, 4), (7, 3)] {
+        assert_eq!(
+            thin,
+            run(chunk, threads, 100, 200),
+            "chunk {chunk}, {threads} threads"
+        );
+    }
+}
+
+#[test]
+fn their_explanations_replace_an_ignored_reading() {
+    use crate::heard::HeardReport;
+    let p = pos("AKJ32.5.AQ4.K932", "1S 2H", "N", "None");
+    let mut k: [SeatInfo; 4] = Default::default();
+    k[1] = SeatInfo {
+        hcp: (8, 16),
+        len: [(0, 13), (0, 13), (5, 13), (0, 13)],
+        balanced: None,
+        shown: vec!["H>=5".into()],
+    };
+    let mut rep = HeardReport::test_one(
+        1,
+        'E',
+        "2H",
+        "Michaels: 5+ spades and a 5+ minor",
+        "ignored",
+    );
+    let mut k2 = k.clone();
+    apply_their_explanations(&mut k2, &mut rep, Direction::North, TheirExplanations::Off);
+    assert_eq!(k2[1].shown, k[1].shown);
+    apply_their_explanations(
+        &mut k2,
+        &mut rep,
+        Direction::North,
+        TheirExplanations::Ignored,
+    );
+    assert_eq!(rep.theirs, vec!["E".to_string()]);
+    assert_eq!(k2[1].len[2], (0, 13), "our reading's hearts are gone");
+    assert!(k2[1].len[3].0 >= 5, "their spades: {:?}", k2[1]);
+    // our side is never touched
+    let mut rep = HeardReport::test_one(0, 'N', "1S", "5+ spades", "ignored");
+    let mut k3 = k.clone();
+    apply_their_explanations(&mut k3, &mut rep, Direction::North, TheirExplanations::All);
+    assert!(rep.theirs.is_empty());
+    let _ = p;
+}

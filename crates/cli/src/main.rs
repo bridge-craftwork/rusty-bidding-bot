@@ -420,10 +420,36 @@ enum Command {
         /// Print the dealer3 script and stop.
         #[arg(long)]
         print_script: bool,
+        /// dealer3 text ahead of the condition, or @FILE: `predeal` lines
+        /// (hands or cards given), fragments.
+        #[arg(long)]
+        extra: Option<String>,
+        /// An extra dealer3 condition for one seat, `SEAT=condition`, ANDed
+        /// with its knowledge, e.g. "W=hcp(west) >= 12" (repeatable).
+        #[arg(long = "seat-extra", value_name = "SEAT=COND")]
+        seat_extra: Vec<String>,
+        /// Deals in a chunk of the dealer3 stream, the unit the threads
+        /// deal; 0: dealer3's own threads. The deals are the same either
+        /// way, the `dealer` binary's for the script and seed.
+        #[arg(long, default_value_t = rbb_sim::deal::DEFAULT_CHUNK)]
+        deal_chunk: usize,
+        /// With --conditions shown and fewer accepted deals than this, deal
+        /// again on the ranges alone and say so (`fallback`). Default: the
+        /// deals asked for (a thin sample falls back); 0: never.
+        #[arg(long)]
+        fallback_below: Option<usize>,
+        /// Condition opponents on their own explanations instead of our
+        /// reading of their calls: off; ignored (a seat with a text the
+        /// engine ignored as contradicting our reading); all (every
+        /// opponent with a text that says something).
+        #[arg(long, default_value = "off")]
+        their_explanations: String,
         /// Positions from stdin, one JSON object a line: `{"hand", "auction",
         /// "dealer", "vul", "scoring", "seat", "candidates": ["Pass", "4S",
         /// {"call": "3S"}, "4H:E"], "static", "deals", "seed",
-        /// "dealer_seed", "per_deal", "meanings", "knowledge", "id"}` (all
+        /// "dealer_seed", "per_deal", "meanings", "knowledge", "extra",
+        /// "seat_extra": ["W=..."], "deal_chunk", "fallback_below",
+        /// "their_explanations", "id"}` (all
         /// but `hand` optional; missing ones take the command line's). One
         /// result line each, in order, or `{"id", "error"}`.
         #[arg(long)]
@@ -1274,6 +1300,11 @@ fn run(cli: Cli) -> Result<()> {
             knowledge,
             per_deal,
             print_script,
+            extra,
+            seat_extra,
+            deal_chunk,
+            fallback_below,
+            their_explanations,
             batch,
         } => {
             let ruleset = rule_set(&rules, rules_at.as_deref())?;
@@ -1303,6 +1334,11 @@ fn run(cli: Cli) -> Result<()> {
                 p_model_file,
                 per_deal,
                 print_script,
+                deal_chunk,
+                fallback_below,
+                extra: sim::extra_text(extra.as_deref())?,
+                seat_extra,
+                their_explanations,
             };
             let d = dealer.to_string();
             if batch {

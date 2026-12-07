@@ -3112,6 +3112,7 @@ dependencies = [
  "bridge-solver",
  "bridge-types",
  "dealer-core",
+ "dealer-parser",
  "dealer-run",
  "rayon",
  "rbb-engine",
