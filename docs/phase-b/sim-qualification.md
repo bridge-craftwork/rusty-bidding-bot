@@ -190,6 +190,261 @@ in the main checkout: the position files, the Mac and droplet outputs, the
 build log, the Linux binary, and the scripts (`make_positions.py`,
 `mac_runs.sh`, `droplet_runs.sh`, `cmp.py`, `timing.py`).
 
+### Characterization (Mac), 2026-12-06
+
+§1 items 1-7 on this Mac (12 cores, shared with other gated jobs), with
+`rbb sim` at origin/sim-engine **`e696312`** (PR #111), built with
+`./dev-build.sh build --release -p rbb-cli`. Every run went through
+`cpu-gate.sh`, with the grant equal to the thread count for the timing
+runs and 6 for the rest. Aggregates only. Run directory (not committed):
+`.rbb-cache/simchar/2026-12-06/` in the main checkout: inputs, outputs,
+`analysis.json`, `calib/` (item 6), `parity2.json`, and the scripts
+(`scripts/`: `prep.py`, `run.sh`, `ana.py`, `calib.py`, `parity2.py`,
+`edge.py`).
+
+**Positions.** These come from the B2 pool: `sim_offline_check.py`'s run
+of 2026-12-05 (`decisions.jsonl`, `sims.jsonl`). There are 30 per source
+(s8 BEN boards, random self-play) and type, drawn with seed 20261206 from
+the 1,052 decisions B2 simulated. That's 300 positions, each with B2's
+recorded knowledge rows and candidates. I ran `rbb sim --batch` with its
+defaults: `shown` conditions, the position's own seed, `--referee real`
+with the spread table `.rbb-cache/declarer-dd/expert.json`, `--p band`,
+`--generate` 1,500,000, cards 21GF-DEFAULT / 21GF-GIB (they don't matter
+when the knowledge is given). Pooled figures are weighted by the type's
+pool size in each source, the weighting mark 5 uses: s8 / random =
+3,920 / 8,157 competitive, 3,171 / 4,961 double, 3,452 / 9,890 game,
+1,583 / 4,407 strain, and 1,169 / 3,091 slam.
+
+**1. Time.** Twenty positions a type (10 per source), wall ms a decision,
+median / p95, real-play referee. The deal and solve split is the median
+at 6 threads. "Thin" counts positions that hit the deal cap at that N.
+
+| type | N | 1 thread | 2 threads | 4 threads | 6 threads | deal / solve at 6 | thin |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| competitive | 10 | 103 / 431 | 99 / 279 | 44 / 158 | 40 / 132 | 22 / 21 | 1/20 |
+| competitive | 20 | 210 / 668 | 166 / 715 | 73 / 219 | 64 / 194 | 26 / 30 | 1/20 |
+| competitive | 50 | 445 / 1,425 | 363 / 1,191 | 145 / 442 | 120 / 336 | 38 / 63 | 1/20 |
+| competitive | 100 | 977 / 2,626 | 732 / 1,837 | 272 / 710 | 237 / 567 | 58 / 125 | 3/20 |
+| double | 10 | 75 / 284 | 88 / 345 | 31 / 112 | 32 / 98 | 19 / 5 | 1/20 |
+| double | 20 | 119 / 428 | 108 / 563 | 46 / 161 | 41 / 147 | 24 / 9 | 1/20 |
+| double | 50 | 280 / 1,277 | 235 / 1,414 | 88 / 392 | 72 / 349 | 38 / 18 | 3/20 |
+| double | 100 | 554 / 1,488 | 421 / 1,223 | 157 / 420 | 127 / 393 | 64 / 39 | 4/20 |
+| game | 10 | 88 / 383 | 78 / 211 | 45 / 134 | 42 / 114 | 20 / 20 | 0/20 |
+| game | 20 | 153 / 679 | 103 / 418 | 56 / 216 | 53 / 195 | 20 / 27 | 0/20 |
+| game | 50 | 312 / 1,465 | 214 / 910 | 96 / 393 | 84 / 294 | 21 / 56 | 0/20 |
+| game | 100 | 630 / 2,756 | 382 / 1,561 | 166 / 637 | 143 / 513 | 22 / 105 | 0/20 |
+| strain | 10 | 95 / 230 | 64 / 180 | 37 / 122 | 34 / 124 | 15 / 21 | 0/20 |
+| strain | 20 | 164 / 367 | 99 / 237 | 58 / 132 | 53 / 149 | 17 / 36 | 0/20 |
+| strain | 50 | 404 / 1,052 | 239 / 633 | 118 / 277 | 84 / 252 | 23 / 77 | 0/20 |
+| strain | 100 | 830 / 2,157 | 451 / 1,186 | 202 / 493 | 177 / 398 | 27 / 156 | 0/20 |
+| slam | 10 | 46 / 177 | 40 / 218 | 27 / 81 | 26 / 79 | 17 / 9 | 0/20 |
+| slam | 20 | 68 / 287 | 59 / 164 | 34 / 97 | 33 / 85 | 21 / 12 | 0/20 |
+| slam | 50 | 184 / 471 | 142 / 478 | 63 / 162 | 55 / 137 | 25 / 24 | 0/20 |
+| slam | 100 | 380 / 914 | 271 / 814 | 107 / 263 | 89 / 240 | 28 / 43 | 0/20 |
+
+Script build and scoring are under 1 ms everywhere. Each thread count
+ran at a different time of day under a different load, so the columns
+are not a clean scaling curve. Going from 4 to 6 threads gains only
+10-25%. Dealing does not get faster with threads in the competitive and
+double spots: at 2 threads the median deal time is higher than at 1
+(competitive N = 10: 46 against 35 ms), and at 6 threads dealing is
+still a third to half of the time. The p95 tails are the positions with
+acceptance under about 0.01%, where dealing alone takes 0.1-1 s.
+
+**2. Sampler** (the 300 positions; acceptance = accepted / generated).
+The thin columns count positions with fewer accepted deals than N
+within 1.5 million generated. For one position, the first N deals of a
+larger run equal the N-deal run (296/296 checked), so thin at N is
+exact from the 700-deal run.
+
+| type | acceptance median (p10) | generated per accepted (median) | 0 accepted | thin at N = 10 / 20 / 50 / 100, pool-weighted |
+|---|---:|---:|---:|---|
+| competitive | 0.04% (<0.01%) | 2,170 | 2/60 | 4.4% / 5.5% / 9.9% / 15.4% |
+| double | 0.04% (<0.01%) | 2,546 | 2/60 | 4.6% / 9.3% / 16.5% / 21.9% |
+| game | 1.05% (0.06%) | 95 | 0/60 | 0% / 2.5% / 2.5% / 2.5% |
+| strain | 0.41% (0.06%) | 243 | 0/60 | 0% / 0% / 0% / 0.9% |
+| slam | 0.54% (0.04%) | 186 | 0/60 | 0% / 2.4% / 2.4% / 2.4% |
+
+**3. Fit of the real hands** (readings_check.py, 8eb7d88: its run over
+B2's whole competitive and double pool plus 3,000 positions of the other
+types, rbb 0.20.0 knowledge, the same conditions `rbb sim` writes). This
+is the share of positions where every hidden hand meets its seat's
+condition, ranges and `shown`. The ranges-only share is in brackets.
+
+| type | random self-play | s8 BEN boards | pool-weighted |
+|---|---:|---:|---:|
+| competitive | 79.4% (84.9) n = 8,157 | 47.8% (57.9) n = 3,920 | **69.1%** |
+| double | 82.9% (86.8) n = 4,961 | 38.6% (46.1) n = 3,171 | **65.6%** |
+| game | 91.3% (92.8) n = 1,427 | 81.0% (89.6) n = 521 | **88.6%** |
+| strain | 91.6% (92.9) n = 746 | 79.7% (87.7) n = 261 | **88.4%** |
+| slam | 93.1% (93.8) n = 452 | 86.3% (89.6) n = 183 | **91.3%** |
+
+By seat, the opponents are the misfits in competitive and double spots
+(LHO 87% / 82%, RHO 86% / 81%, partner 91% / 95%). In game, strain and
+slam spots every seat is at 94-99%. **Local Brill: not measured.** There
+is no decision pool from Rusty's Brill tables yet: sim_offline_check's
+`collect` reads only the s8 match and bid-pbn output. Building one needs
+Brill's meanings for the opponents' calls, which come from the cached
+`/explain` answers only.
+
+**4. Shape of the samples.** Over the 300 positions and all accepted
+deals, by hidden seat: the bias of the sampled mean HCP against the real
+hand, its mean absolute size, and how often the real hand's HCP and all
+four suit lengths fall inside the samples' 5-95% range.
+
+| type | seat | HCP bias | mean abs HCP diff | HCP in 90% range | lengths: mean abs diff | all lengths in 90% range |
+|---|---|---:|---:|---:|---:|---:|
+| competitive | partner / LHO / RHO | −0.14 / +0.05 / +0.09 | 1.3 / 1.3 / 1.2 | 91 / 97 / 93% | 0.60 / 0.61 / 0.61 | 79 / 91 / 90% |
+| double | partner / LHO / RHO | −0.13 / +0.16 / −0.04 | 1.1 / 1.2 / 1.2 | 93 / 88 / 91% | 0.66 / 0.68 / 0.72 | 81 / 88 / 85% |
+| game | partner / LHO / RHO | 0.00 / −0.12 / +0.12 | 1.1 / 1.7 / 1.5 | 97 / 87 / 98% | 0.53 / 0.75 / 0.75 | 95 / 97 / 95% |
+| strain | partner / LHO / RHO | +0.04 / −0.07 / +0.03 | 0.9 / 1.8 / 1.6 | 98 / 95 / 95% | 0.63 / 0.74 / 0.74 | 90 / 93 / 90% |
+| slam | partner / LHO / RHO | +0.01 / −0.35 / +0.34 | 0.9 / 1.9 / 2.0 | 98 / 93 / 93% | 0.57 / 0.86 / 0.86 | 92 / 83 / 88% |
+
+There's no systematic HCP bias in any seat. The real hand usually sits
+inside the sampled spread even where it fails a condition, so the
+misfits of item 3 are mostly a clause the hand misses, not a wrong
+center. The weakest cell is partner's lengths in competitive and double
+spots (79-81% inside the 90% range).
+
+**5. Stability.** This is B2's 2d curve on `rbb sim`, from 700 deals a
+position: disjoint blocks of N within the first 200 deals, each scored
+against the choice of deals 200-699 (best mean IMPs against candidate 0,
+as B2 chose). Positions with fewer than 500 accepted deals are left out:
+23 competitive, 29 double, 2 game, 3 strain and 5 slam of 60 each. So
+the competitive and double figures cover only their easier half. Agreement
+with the reference / IMPs lost a decision over all positions,
+pool-weighted:
+
+| type | N = 10 | N = 20 | N = 50 | N = 100 (2 blocks) |
+|---|---|---|---|---|
+| competitive | 91.6% / 0.063 | 93.3% / 0.040 | 94.1% / 0.025 | 98.1% / 0.007 |
+| double | 93.9% / 0.056 | 96.9% / 0.022 | 97.8% / 0.003 | 100% / 0.000 |
+| game | 91.8% / 0.074 | 95.2% / 0.031 | 97.2% / 0.007 | 97.8% / 0.006 |
+| strain | 91.7% / 0.074 | 95.5% / 0.019 | 96.0% / 0.007 | 96.9% / 0.003 |
+| slam | 88.0% / 0.159 | 89.8% / 0.085 | 93.4% / 0.033 | 93.9% / 0.035 |
+
+This is close to B2's 92-95% at N = 20. Slam is the least stable: s8
+slam loses 0.13 at N = 20.
+
+**6. Referee calibration** (the Brill dailies' field PBNs,
+`.rbb-cache/brill/<day>/*-field.pbn`, 2026-10-08 to 11-26). There were
+31,227 played tables on 1,600 deals; 143 were passed out, leaving
+31,084. For each table I scored the contract as played (level, strain,
+doubled, declarer, vulnerability) against the table's own result, from
+declarer's side. DD tricks came from `rbb dd`. The **real** prediction
+is `rbb sim`'s real-play reading: the 200 quantiles of DD plus the
+spread table's delta by level, strain class and DD margin, computed with
+ab_rescore.py's functions, which docs/SIM.md shows equal `rbb sim
+--referee real` exactly. The **dd** prediction is the score at DD tricks.
+p is none: the doubling is as the table played it. Bias is the mean of
+IMPs(actual − prediction); for real that is the mean over the quantiles,
+which is 0 in expectation when the spread is right. The 95% interval is
+clustered by deal. "abs / RMS" is the point error of the prediction's
+mean in IMPs.
+
+| contract class | tables | deals | actual − DD tricks | bias, real (95%) | bias, dd (95%) | abs / RMS, real | abs / RMS, dd |
+|---|---:|---:|---:|---|---|---|---|
+| all | 31,084 | 1,600 | +0.11 | −0.01 ± 0.10 | +0.28 ± 0.12 | 2.68 / 3.98 | 1.87 / 3.86 |
+| partscore | 14,217 | 1,237 | +0.18 | +0.02 ± 0.09 | +0.36 ± 0.11 | 1.71 / 2.43 | 1.43 / 2.57 |
+| partscore NT | 3,550 | 514 | +0.35 | +0.07 ± 0.24 | +0.63 ± 0.30 | 2.12 / 2.87 | 1.98 / 3.19 |
+| partscore major | 6,236 | 816 | +0.14 | +0.09 ± 0.12 | +0.39 ± 0.14 | 1.63 / 2.32 | 1.30 / 2.40 |
+| partscore minor | 4,431 | 722 | +0.10 | −0.10 ± 0.13 | +0.10 ± 0.15 | 1.48 / 2.19 | 1.17 / 2.24 |
+| game | 15,451 | 1,268 | +0.07 | −0.03 ± 0.17 | +0.25 ± 0.22 | 3.35 / 4.74 | 2.24 / 4.60 |
+| game NT | 5,513 | 708 | +0.12 | −0.12 ± 0.31 | +0.39 ± 0.40 | 3.73 / 5.16 | 2.68 / 5.09 |
+| game major | 8,779 | 861 | +0.04 | +0.02 ± 0.22 | +0.15 ± 0.27 | 3.12 / 4.51 | 2.02 / 4.31 |
+| game minor | 1,159 | 271 | +0.04 | +0.02 ± 0.57 | +0.26 ± 0.64 | 3.28 / 4.38 | 1.89 / 4.16 |
+| slam | 1,416 | 282 | −0.09 | −0.25 ± 0.55 | −0.08 ± 0.60 | 5.09 / 6.53 | 2.27 / 5.53 |
+| slam NT (reported only) | 220 | 71 | −0.17 | −0.44 ± 0.90 | −0.51 ± 0.81 | 4.76 / 6.07 | 1.75 / 4.76 |
+| slam major | 817 | 170 | −0.09 | −0.08 ± 0.74 | −0.01 ± 0.84 | 5.26 / 6.80 | 2.49 / 5.91 |
+| slam minor | 379 | 119 | −0.05 | −0.52 ± 1.06 | +0.01 ± 1.16 | 4.92 / 6.16 | 2.10 / 5.10 |
+| doubled (any) | 1,334 | 329 | +0.31 | −0.33 ± 0.48 | +1.74 ± 0.57 | 4.62 / 5.57 | 3.31 / 5.46 |
+| doubled, game or higher | 901 | 201 | +0.26 | −0.37 ± 0.57 | +1.47 ± 0.71 | 4.50 / 5.41 | 3.07 / 5.23 |
+| declarer South (the entrant) | 11,870 | 1,132 | +0.06 | −0.12 ± 0.14 | +0.07 ± 0.16 | 2.62 / 3.94 | 1.79 / 3.77 |
+| declarer North (Brill robot) | 8,070 | 933 | +0.03 | −0.23 ± 0.22 | +0.06 ± 0.27 | 2.78 / 4.19 | 1.97 / 4.11 |
+| declarer E/W (Brill robots) | 11,144 | 897 | +0.22 | +0.25 ± 0.18 | +0.68 ± 0.22 | 2.67 / 3.87 | 1.89 / 3.78 |
+
+In the Brill field declarers take more tricks than DD (+0.11 a table,
++0.22 when a Brill robot declares against the human entrant). The
+expert spread table removes the DD referee's bias (+0.28 down to −0.01
+overall, and +1.74 down to −0.33 on doubled contracts). The opposite
+holds for the point error: the real-play expectation is between
+results and never itself an attainable score, so its mean absolute
+IMP error is larger than DD's, while the RMS errors are about equal.
+**The BEN-match tables have no played results:** match.py scores at
+double dummy, so they can't calibrate the referee.
+
+**7. Edges** (the 300 positions, plus probes of single positions by hand
+with `edge.py` and `rbb sim` on hand-made auctions):
+
+- **No deals at all.** With a condition no deal meets (partner given
+  30-37 HCP) or a budget that runs out, `rbb sim` returns no error. It
+  sets `accepted: 0`, `thin: true`, every candidate's mean and SE 0.0,
+  and `best` = the static choice. It abstains in effect, but only a
+  caller that reads `accepted` knows. This happened in 4 of the 300
+  positions (2 competitive, 2 double).
+- **Few deals.** With 5 accepted deals out of 100 requested, it reports
+  `best`, means and SEs from those 5, with `thin: true`. It doesn't
+  widen the budget or relax to `ranges` on its own. B2 reran on ranges
+  below 100 deals; `rbb sim` leaves that to the caller. So it can
+  mislead a decider that ignores `thin` and the SE.
+- **Terms it cannot say** are relaxed by polarity and counted. Over the
+  300 positions, 46 of 16,554 `shown` clauses fell back and 3 were
+  partly translated: `quick_tricks` (47 of the 49), `working_hcp` (1),
+  `longest` (3 partial). 29 of the 46 are in slam spots.
+- **Opponents' conventional calls and explanations.** `1H (2H) 3H (3S)
+  P P` with 2H Michaels (EW 21GF-GIB plays it): no meanings, an
+  explanation "Michaels: 5+ spades and a 5+ minor", and an unparsable
+  "frobnicate the wombat" all give identical conditions, deals and means.
+  The card's own reading wins, and the text is ignored for a call a rule
+  already reads. The same holds for `1NT (2D) P P` with a free-text
+  "both majors" explanation. A named convention the pack knows ("DONT:
+  ...") switches the field on. It changes East's condition (diamonds 4+,
+  one-suiter) and acceptance (0.08% to 0.28%), and the translation shows
+  4 partial clauses (`longest`). So an explanation that contradicts the
+  card's reading of a call is silently dropped unless it names a known
+  convention. The conditions then rest on our card's reading of their
+  call, which is the s8 misfit of item 3.
+
+**Mark preview** (informational, not a verdict: the marks are judged
+on the qualification run).
+
+| mark | competitive | double | game | strain | slam |
+|---|---|---|---|---|---|
+| 1 determinism, Mac | 300/300 identical at 1, 3, 6 threads and a second 6-thread run, N = 20 with per-deal results, apart from `ms` and `threads` (raw bytes differ only there); with the droplet entry above: passes on everything run | = | = | = | = |
+| 2 parity (200 positions, 40 a type, B2's seed and condition mode, `--referee dd --p band`, N = 100) | DD tricks 3,950/3,950 deals; choice = sim_offline_check's at N = 20 / 50 / 100: 40/40, 40/40, 39/39 | 4,000/4,000; 40/40 each | 4,000/4,000; 40/40 each | 4,000/4,000; 40/40 each | 4,000/4,000; 40/40 each |
+| 5 fit >= 85%, thin <= 10% | **fails**: 69.1%; thin 5.5% at N = 20, 15.4% at N = 100 | **fails**: 65.6%; thin 9.3% at N = 20, 21.9% at 100 | passes: 88.6%; 2.5% | passes: 88.4%; 0-0.9% | passes: 91.3%; 2.4% |
+| 6 stability at N = 20 (>= 90%, <= 0.15) | 93.3%, 0.040 (easier half only) | 96.9%, 0.022 (easier half only) | 95.2%, 0.031 | 95.5%, 0.019 | **89.8%**, 0.085: misses agreement at 20; passes at 50 (93.4%, 0.033) |
+| 7 calibration, ±0.15 (95%), real no worse than dd | partscores: −0.10 to +0.09 by strain, intervals ±0.12-0.24: point within, interval within only for partscores pooled (+0.02 ± 0.09) | doubled game+: −0.37 ± 0.57, not within | game: −0.03 ± 0.17 pooled, by strain intervals ±0.22-0.57: not within | game NT / major: same as game | slam: −0.25 ± 0.55; NT under 300 tables |
+
+Mark 2 is a partial preview. It checks the DD tricks and the choice on
+200 positions. The real-play per-deal scores against `ab_rescore.py`
+were checked exactly on 10 positions (docs/SIM.md), not yet on these
+200. One competitive position had 95 deals rather than 100: B2 had
+dealt that position with a 3-million budget and `rbb sim` with 1.5
+million. That's a difference in the run settings, not in the code.
+
+Mark 7 depends on a reading the marks leave open:
+
+- **"Within ±0.15 (95% interval)."** If it means the whole interval
+  inside ±0.15, then with 1,600 Brill deals only pooled partscores pass:
+  the deal-clustered half-width is already ±0.09-0.17 for the large
+  classes. If it means the interval contains 0 and the point estimate is
+  within ±0.15, most classes pass. The exceptions are doubled contracts,
+  slam, and partscore NT (+0.07 ± 0.24) at the edge.
+- **"Error."** In bias, real is better than dd in every class. In the
+  mean absolute IMP error of the expectation, it is worse in every
+  class.
+
+Rick to choose the reading before the qualification run. These are
+questions about what the mark means, not changes to it.
+
+**CPU** (`~/.cache/rbb/ledger.tsv`, grant × wall): timing 1 × 170 s +
+2 × 122 s + 4 × 52 s + 6 × 44 s; determinism 6 × 140 s; the 700-deal
+run 6 × 275 s; parity 6 × 36 s; `rbb dd` of the Brill deals 4 × 57 s.
+That's about 3,800 token-seconds (**1.05 core-hours**), plus one
+incremental build and a few single-position probes. The readings and
+the item 3 fit reuse earlier runs.
+
 ## Sources
 
 - ROADMAP 5.6 step 3 and 5.7a (Bands); docs/SIM.md (PR #111).
