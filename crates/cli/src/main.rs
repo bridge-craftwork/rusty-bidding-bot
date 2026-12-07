@@ -441,7 +441,9 @@ enum Command {
         /// Condition opponents on their own explanations instead of our
         /// reading of their calls: off; ignored (a seat with a text the
         /// engine ignored as contradicting our reading); all (every
-        /// opponent with a text that says something).
+        /// opponent with a text that says something, on its texts alone);
+        /// calls (every such opponent call by call: a call with a text read
+        /// as the text, every other call as our reading of it).
         #[arg(long, default_value = "off")]
         their_explanations: String,
         /// Positions from stdin, one JSON object a line: `{"hand", "auction",

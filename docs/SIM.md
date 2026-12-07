@@ -95,11 +95,30 @@ before either; it then keeps our card's reading, which their hand need
 not meet (the BEN tables' misfit, docs/phase-b/sim-qualification.md §3
 item 3). With meanings given (even beside given knowledge) the result
 carries `heard`: the counts by reading (`ignored`, `replaced`,
-`narrowed`, `agrees`, `unread`, `unparsed`) and every text with its
-reading and what it says; the CLI notes ignored texts on stderr.
+`narrowed`, `agrees`, `wider`, `unread`, `unparsed`) and every text with
+its reading and what it says; the CLI notes ignored texts on stderr.
+`agrees` and `wider` both say nothing our reading does not; `wider` is
+a text whose HCP or a suit length it names (within what the seat showed
+before) reaches past ours after the call (a point under our floor: the
+engine replaces our reading only from two HCP or one card), `agrees`
+one whose named ranges are ours. Total points are not compared.
 `--their-explanations ignored` conditions a seat with an ignored text on
 its own explanations alone (their ranges intersected, each condition a
-`shown` line), `all` every opponent with a text that says something;
+`shown` line), `all` every opponent with a text that says something.
+`calls` takes the same seats but replaces our reading call by call: the
+engine's knowledge is cumulative, so each review row's new constraints
+for the seat are put down to that row's call (a later call that
+converts an earlier one rebuilds the list, and a constraint kept keeps
+its call); the seat is then read again from nothing, each of its calls
+with a text that says something by the text's conditions alone (our
+reading of that call, its "would have bid X" denials included, goes),
+every other call (an unexplained pass) by the constraints put down to
+it. The texts are read first, so where a text contradicts our reading
+of another of the seat's calls (a passed hand's "12-16 HCP" double) the
+text stands; a clause that contradicts what the seat holds by then is
+left out and listed in `heard.dropped` (`index:clause`); the deck's caps from
+the other seats are not applied (the ranges are a pre-filter). With
+given knowledge the per-call reading is still the engine's.
 `heard.theirs` lists the seats. Default `off`. It changes the sample
 only, never the engine's bidding.
 
@@ -325,6 +344,18 @@ with other gated jobs):
   misfit; conditioning the opponents on their texts alone recovers about
   a third of the gap to self-play's ~80%, and the rest is elsewhere (our
   side's readings, and what the texts do not say).
+- `--their-explanations calls` and the `wider` split (the same 600
+  decisions): fit 58.7% / 44.0% (competitive / double), against
+  47.3 / 33.7 off and 58.0 / 43.7 `all` (both reproduced exactly).
+  Replacing our reading only of the explained calls, and keeping it for
+  the unexplained ones, gains almost nothing over the texts alone: what
+  our reading of their silent passes adds is not what the misfit is
+  (22 text clauses in 16 positions contradicted it and were dropped).
+  Of the 534 agreeing texts, 60 are `wider` than our reading (a point
+  past our HCP floor or top, or a card in a length they name) and 474
+  the same. With the option off the output is byte-identical on the 300
+  characterization positions (no meanings) and on these 600 apart from
+  the split, `ms` and `threads`.
 
 ## Not yet
 
