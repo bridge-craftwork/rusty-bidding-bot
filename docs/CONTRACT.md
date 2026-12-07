@@ -17,9 +17,18 @@ second is what a good convention file does.
 ### The language, and its version
 
 The grammar and the model are in [LANGUAGE.md](LANGUAGE.md). This engine
-reads **rule language 2** and still reads 1: `rbb --version` prints it
-(`rbb 0.15.3 (rule language 2)`), and so does the last line of
-`rbb bid check`. In the code it is `rbb_engine::LANGUAGE_VERSION` (the
+reads **rule language 3** and still reads 2 and 1: `rbb --version` prints it
+(`rbb 0.21.0 (rule language 3)`), and so does the last line of
+`rbb bid check`.
+
+**Language 3 is language 2 plus tuning** (2026-12-05,
+docs/phase-a/tuning-layer.md): `param x = tuning.<key>` reads a tuning
+value ([Tuning](#tuning)), and `priority <name>` ranks a rule by an int
+param. No language-2 file loads or reads differently; the version exists
+so that an older engine refuses a pack that uses them with "a newer
+engine is needed" rather than "no field tuning.x". A rule set whose
+manifest says 1 or 2 may not use them: the load is refused, naming the
+file and line and the version the manifest gives. In the code it is `rbb_engine::LANGUAGE_VERSION` (the
 oldest still read is `OLDEST_LANGUAGE_VERSION`).
 
 A convention pack says which language it is written in with
@@ -73,6 +82,7 @@ compiled into it:
 |---|---|
 | `conventions.toml` | the manifest: name, rule language version |
 | `card/fields.toml`, `card/bbsa-map.toml` | the rules' own card vocabulary |
+| `tuning/common.toml`, `tuning/<profile>.toml` | the tuning values and profiles (optional; [Tuning](#tuning)) |
 | `**/*.bid` | the rules (with their `.test` and `.notes.md` files) |
 
 - **Each rule set has a card vocabulary**: a pack's conventions, treatments
@@ -96,6 +106,13 @@ compiled into it:
 - `card` and `param` paths must exist in the card vocabulary
   (the card fields); an alias is reported with its current name, and an
   enum option the field does not have is an error.
+
+- **Tuning** (optional, rule language 3): the `tuning/` directory of a
+  pack checkout or a plain directory, or the `tuning` key of a snapshot
+  (`{"common": {...}, "profiles": {"bba": {"profile", "tuning", "card"}}}`,
+  the files as JSON). It is parsed and checked with the rules
+  (`bidspec::tuning`), and a rule set without it has none: then no rule
+  may read `tuning.*`. An older snapshot has no key and loads as before.
 
 - **Announced names** (optional): a pack's `announced-names.toml`
   (`announced_names` in `pack.json`) maps the convention names an opponent
@@ -189,11 +206,75 @@ vocabulary should keep them (a vocabulary without them still loads):
 
 | Field | Read by | What it does | Without it |
 |---|---|---|---|
-| `general.style` | engine (`Valuation::for_card`) | `bba` counts total `points` as BBA does, without the point per card beyond four (LANGUAGE.md, "Points"). Modules also read it through `param` for treatments | the default count, length included; `--set general.style=...` is refused |
+| `general.style` | engine (`Valuation::for_card`; `tuning::select_profile`) | `bba` counts total `points` as BBA does, without the point per card beyond four (LANGUAGE.md, "Points"), unless the rules declare `tuning.valuation.nt_length_points`. During the tuning migration `bba`, `gib` or `standard` also selects the tuning profile of that name, when the rules have one. Modules also read it through `param` for treatments | the default count, length included; `--set general.style=...` is refused |
+| `general.system` | engine (`tuning::select_profile`) | `brill` selects the `brill` tuning profile during the migration, when the rules have one | no profile from it |
+| `metadata.tuning` (card JSON metadata, not a field) | engine (`tuning::select_profile`) | the tuning profile the card plays | the old selectors above, else none |
 | `general.system_category` | `rbb card coverage` | the system shown beside each card | shown as `two_over_one` |
 | `general.system_category` | `rbb probe` / `rbb grid` `bare:2/1` cards | the only field a `bare:` card sets (`two_over_one`, `sayc`, `polish_club`, `precision`, `acol`) | a `bare:` card is refused (unknown field); other cards are unaffected |
 | sections `carding`, `leads`, `notes`, `metadata` | `rbb card coverage` | settings under these prefixes count as play, not bidding (neither honoured nor ignored) | nothing: they are only prefixes |
 | attribute `note = true` | `rbb card coverage` | a free-text field inside a bidding section (a card's write-in line, `two_level.two_clubs.notes`) counts with carding, leads and notes | nothing: the field counts as bidding |
+
+The engine also reads these **tuning values** by name
+(`rbb_engine::tuning::ENGINE_TUNING`), when the rules' `common.toml`
+declares them; where it does not, the built-in behaviour applies and
+`rbb bid check` warns:
+
+| Tuning value | Kind | What it does | Without it |
+|---|---|---|---|
+| `tuning.valuation.nt_length_points` | int | total points in notrump count length from this length (0: none) | 4, or 0 under `general.style = bba` |
+
+### Tuning
+
+Tuning values are Rusty's private constants: numbers and switches the
+rules read by name instead of writing them as literals, set per robot by
+**profiles**. They are not card vocabulary: no card field, editor,
+`.bbsa` export or shared name list sees them, and they carry **no
+stability promise** (a key may be renamed, removed or re-valued in any
+pack release; nothing outside Rusty may read them). The design is
+docs/phase-a/tuning-layer.md.
+
+- **Files.** `tuning/common.toml` declares every value: one table per
+  section, one key per line, `"<key>" = { value = 19, min = 15, max = 22,
+  kind = "agreement", desc = "..." }`. The value's type gives its kind
+  (int, bool, or an enum with `options`); `min`/`max` bound an int; `kind`
+  is Phase A's class (`agreement`, `judgment`, `switch`). A key that
+  became a card setting is a tombstone, `{ graduated = "<setting>" }`:
+  reading or setting it is refused with that name. A dotted key written
+  unquoted (TOML nested tables) names the same key.
+  `tuning/<profile>.toml` holds `[profile]` (`description`), `[tuning]`
+  (key = value, only keys of `common.toml`) and `[card]` (card field =
+  value). Profiles are flat: none extends another. Other files in
+  `tuning/` (a README) are ignored.
+- **Reading one.** `param x = tuning.<section>.<key>`, with no `default`
+  (LANGUAGE.md §3). `priority <param>` may rank a rule by an int param.
+- **Which profile a side plays**, first match wins: an explicit choice
+  (`--tuning P`, `--ns-tuning P`, `--ew-tuning P`, `--set tuning=P`, a
+  `.test` card line's `tuning=P`, WASM `cards.tuning`); the card's
+  `metadata.tuning` (card JSON); during the migration `general.system =
+  brill`, else `general.style = bba | gib | standard` as the card sets
+  it (a card that leaves the style unset selects no profile), when
+  the rules have a profile of that name; else none, `common.toml` alone (`none` names that
+  explicitly). Naming a profile the rules do not have is an error
+  (`Engine::new_tuned`; `Engine::new` panics, as for a card in another
+  vocabulary).
+- **Precedence**, lowest first. A tuning value: `common.toml`, the
+  profile's `[tuning]`, `--set tuning.<key>=v`. A card field: its
+  default, the profile's `[card]` (only where the card leaves the field
+  unset), the card's own value, `--set <path>=v`. A card cannot set a
+  tuning value itself; its only tuning choice is its profile.
+- **`--set` is split** before the card sees it
+  (`rbb_engine::tuning::split_changes`, `apply_changes`): `tuning=P` and
+  `tuning.<key>=v` go to the side's tuning, the rest to the card.
+  `compare`, `bid-pbn`, `explain-auction`, `bid rules`, `probe --our-set`,
+  grid specs' `our`, `.test` card lines and WASM `set` all read it that
+  way; `call` takes `--tuning` and `--ew-tuning`.
+- `rbb tuning show [--profile P] [--set tuning.k=v] [--json]` lists every
+  value a profile plays, where it came from and the modules that read it;
+  `rbb tuning diff P Q` the values two profiles play differently.
+  `rbb card check` names the profile a card JSON's `metadata.tuning`
+  selects (an error for one the rules do not have). `rbb bid check`
+  warns about a declared key nothing reads and a profile value equal to
+  the common one.
 
 ### Failures refuse to load
 
@@ -214,7 +295,17 @@ rule set, with `file:line` diagnostics, when:
 - a context's `when` depends on the chooser's hand (`hcp`, a suit length,
   `stop(x)`, `shape`, `we.hcp`...): contexts are tried before the hand is
   known, so such a context never holds;
-- the manifest asks for a language this engine does not read.
+- the manifest asks for a language this engine does not read;
+- the tuning files are invalid ([Tuning](#tuning)): a key without a value,
+  an unknown attribute, a value outside its bounds or options, a section
+  `[profile]` or `[card]` in `common.toml`; in a profile, a key
+  `common.toml` does not declare (or a graduated one), a value of the
+  wrong kind, a `[card]` path that is not a card field or a value it
+  refuses, an unknown table; a value the engine reads itself declared with
+  the wrong kind;
+- a `tuning.*` param names no declared key, has a `default`, or is read
+  by rules whose manifest says language 1 or 2; a `priority <name>` names
+  no int param of its module.
 
 Two module names that clash are an error in `rbb bid check`; a `needs`
 naming no module is a warning.
@@ -656,6 +747,8 @@ Bare or with `me.`. Public, so fine in a context's `when`, except the judgment h
 | `bids` | how many bids I have made, not counting passes and doubles (`me.bids`) |
 | `has_bid` | I have made a bid, not only passes or doubles (`me.has_bid`) |
 | `seat` | my seat from the dealer, 1 to 4 |
+| `game_points` | the combined total points of game at this scoring and my side's vulnerability (tuning `valuation.game_points.*`, 25 unless a profile moves it); the strength bands use it |
+| `invite_points` | the combined total points from which a hand invites game rather than signing off, at this scoring and my side's vulnerability (tuning `valuation.invite_points.*`, 25 unless a profile moves it) |
 | `vul` | my side is vulnerable |
 | `game_reached` | our side's last bid is game or higher and it is our contract |
 | `artificial_contract` | our side made the auction's last bid, a rule marks it artificial, and it answered no question of partner's (relay completions and keycard answers are left out): passing it out plays a contract nobody chose |

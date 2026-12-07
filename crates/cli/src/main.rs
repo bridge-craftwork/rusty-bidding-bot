@@ -22,6 +22,61 @@ struct Cli {
     command: Command,
 }
 
+/// Which tuning profile each side plays (the rules' `tuning/<PROFILE>.toml`;
+/// `none` for `tuning/common.toml` alone), over the card's own choice
+/// (`metadata.tuning`). The same as `--set tuning=PROFILE`.
+#[derive(clap::Args, Debug, Clone, Default)]
+struct TuningArgs {
+    /// The tuning profile both sides play.
+    #[arg(long, value_name = "PROFILE")]
+    tuning: Option<String>,
+    /// The tuning profile North-South play.
+    #[arg(long, value_name = "PROFILE")]
+    ns_tuning: Option<String>,
+    /// The tuning profile East-West play.
+    #[arg(long, value_name = "PROFILE")]
+    ew_tuning: Option<String>,
+}
+
+impl TuningArgs {
+    /// As card changes (`tuning=P`, `ns:tuning=P`, `ew:tuning=P`), to go
+    /// after the `--set` ones.
+    fn changes(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        if let Some(p) = &self.tuning {
+            v.push(format!("tuning={p}"));
+        }
+        if let Some(p) = &self.ns_tuning {
+            v.push(format!("ns:tuning={p}"));
+        }
+        if let Some(p) = &self.ew_tuning {
+            v.push(format!("ew:tuning={p}"));
+        }
+        v
+    }
+}
+
+/// The engine for `cards` (North-South, East-West) with `changes`: `--set`
+/// words, `ns:` or `ew:` for one side only; `tuning=P` and
+/// `tuning.<key>=v` choose the side's tuning, the rest change its card.
+fn tuned_engine(
+    mut cards: [Card; 2],
+    changes: &[String],
+    rules: &RuleSet,
+) -> Result<rbb_engine::Engine> {
+    let mut choices: [rbb_engine::tuning::TuningChoice; 2] = Default::default();
+    for (i, side) in ["ns", "ew"].into_iter().enumerate() {
+        rbb_engine::tuning::apply_changes(
+            &mut cards[i],
+            &mut choices[i],
+            &rbb_compare::changes_for(changes, side),
+        )?;
+    }
+    Ok(rbb_engine::Engine::new_tuned(
+        &cards[0], &cards[1], rules, &choices,
+    )?)
+}
+
 #[derive(Subcommand)]
 // Parsed once at startup; the probe command's many options make it large.
 #[allow(clippy::large_enum_variant)]
@@ -35,6 +90,9 @@ enum Command {
     /// Dealer script (.dlr) tools.
     #[command(subcommand)]
     Deal(DealCommand),
+    /// Tuning values (the rules' `tuning/`): what each profile plays.
+    #[command(subcommand)]
+    Tuning(TuningCommand),
     /// Compare the engine with BBA's auctions in Practice-Bidding-Scenarios.
     Compare {
         /// Scenario names, or patterns with `*` and `?` (e.g. 1N Stayman
@@ -89,6 +147,8 @@ enum Command {
         /// A card change for East-West only (repeatable).
         #[arg(long = "ew-set")]
         ew_changes: Vec<String>,
+        #[command(flatten)]
+        tuning: TuningArgs,
         /// Only boards where, in BBA's auction, one side bid alone
         /// (`ns`, `ew`) or both sides bid (`competitive`).
         #[arg(long, value_parser = ["all", "ns", "ew", "competitive"], default_value = "all")]
@@ -244,9 +304,13 @@ enum Command {
         /// East-West card (default: the North-South card).
         #[arg(long, alias = "ew-conventions", value_name = "CARD")]
         ew_card: Option<String>,
-        /// A card change for both sides, `path=value` (repeatable).
+        /// A card change for both sides, `path=value` (repeatable;
+        /// `ns:path=value` or `ew:path=value` for one side;
+        /// `tuning.<key>=value` sets a tuning value).
         #[arg(long = "set")]
         card_changes: Vec<String>,
+        #[command(flatten)]
+        tuning: TuningArgs,
         /// Scoring, MP or IMP, for every board (also written as [Scoring]).
         /// Default: each board's [Scoring] tag, else MP.
         #[arg(long)]
@@ -334,6 +398,8 @@ enum Command {
         /// A different card for East-West.
         #[arg(long)]
         ew_card: Option<PathBuf>,
+        #[command(flatten)]
+        tuning: TuningArgs,
         /// Directory of .bid modules.
         #[arg(long, default_value_os_t = default_rules())]
         rules: PathBuf,
@@ -416,6 +482,8 @@ enum Command {
         /// `compare --set`.
         #[arg(long = "set")]
         card_changes: Vec<String>,
+        #[command(flatten)]
+        tuning: TuningArgs,
         /// Directory of .bid modules.
         #[arg(long, default_value_os_t = default_rules())]
         rules: PathBuf,
@@ -491,6 +559,11 @@ enum BidCommand {
         json: Option<PathBuf>,
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// The tuning profile whose values fill the meanings' `{param}`
+        /// placeholders (card fields read their defaults); default none
+        /// (`common.toml` alone).
+        #[arg(long)]
+        tuning: Option<String>,
     },
     /// Print every name a rule condition may use, with its meaning: the
     /// term vocabulary of this engine's rule language (Markdown).
@@ -549,6 +622,8 @@ enum BidCommand {
         /// `compare --set`.
         #[arg(long = "set")]
         card_changes: Vec<String>,
+        #[command(flatten)]
+        tuning: TuningArgs,
         /// Directory of .bid modules.
         #[arg(long, default_value_os_t = default_rules())]
         rules: PathBuf,
@@ -710,6 +785,39 @@ fn main() -> ExitCode {
 }
 
 #[derive(Subcommand)]
+enum TuningCommand {
+    /// Every tuning value a profile plays, where it comes from (common or
+    /// the profile, or --set), and the modules that read it; then the
+    /// card fields the profile fills where a card is silent.
+    Show {
+        /// The profile (`none`: tuning/common.toml alone).
+        #[arg(long, default_value = "none")]
+        profile: String,
+        /// Values set over it, `tuning.<key>=value` (repeatable).
+        #[arg(long = "set")]
+        changes: Vec<String>,
+        #[arg(long, default_value_os_t = default_rules())]
+        rules: PathBuf,
+        /// The rules directory as it was at this git commit.
+        #[arg(long, value_name = "GIT_REF")]
+        rules_at: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The values two profiles play differently.
+    Diff {
+        a: String,
+        b: String,
+        #[arg(long, default_value_os_t = default_rules())]
+        rules: PathBuf,
+        #[arg(long, value_name = "GIT_REF")]
+        rules_at: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum DealCommand {
     /// Parse dealer scripts (directories are searched recursively for
     /// .dlr files) with dealer3's parser, the one that deals from them.
@@ -754,6 +862,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Card(cmd) => card(cmd),
         Command::Bid(cmd) => bid(cmd),
         Command::Deal(DealCommand::Check { paths, param }) => deal::check(&paths, &param),
+        Command::Tuning(cmd) => tuning_command(cmd),
         Command::Deal(DealCommand::Run {
             script,
             seed,
@@ -777,12 +886,14 @@ fn run(cli: Cli) -> Result<()> {
             mut card_changes,
             ns_changes,
             ew_changes,
+            tuning,
             auctions,
             worst,
             json,
         } => {
             card_changes.extend(ns_changes.iter().map(|c| format!("ns:{c}")));
             card_changes.extend(ew_changes.iter().map(|c| format!("ew:{c}")));
+            card_changes.extend(tuning.changes());
             let filter = match auctions.as_str() {
                 "ns" => rbb_compare::AuctionFilter::UncontestedNs,
                 "ew" => rbb_compare::AuctionFilter::UncontestedEw,
@@ -1047,7 +1158,8 @@ fn run(cli: Cli) -> Result<()> {
             output,
             ns_card,
             ew_card,
-            card_changes,
+            mut card_changes,
+            tuning,
             scoring,
             all_meanings,
             audience,
@@ -1067,16 +1179,12 @@ fn run(cli: Cli) -> Result<()> {
                 None => rules_from(rules.as_deref())?,
             };
             let ew_card = ew_card.unwrap_or_else(|| ns_card.clone());
-            let mut cards = [
+            let cards = [
                 card_or_stock(&rules.vocab, &ns_card)?,
                 card_or_stock(&rules.vocab, &ew_card)?,
             ];
-            for card in &mut cards {
-                for change in &card_changes {
-                    card.apply_change(change)?;
-                }
-            }
-            let engine = rbb_engine::Engine::new(&cards[0], &cards[1], &rules)
+            card_changes.extend(tuning.changes());
+            let engine = tuned_engine(cards, &card_changes, &rules)?
                 .with_regulator(regulator.unwrap_or_default());
             let opts = bid_pbn::Options {
                 prefix: auction_prefix
@@ -1132,6 +1240,7 @@ fn run(cli: Cli) -> Result<()> {
             scoring,
             card,
             ew_card,
+            tuning,
             rules,
             rules_at,
             json,
@@ -1149,6 +1258,7 @@ fn run(cli: Cli) -> Result<()> {
             &scoring,
             &card,
             ew_card.as_deref(),
+            &tuning.changes(),
             &rules,
             rules_at.as_deref(),
             json,
@@ -1166,7 +1276,8 @@ fn run(cli: Cli) -> Result<()> {
             scoring,
             card,
             ew_card,
-            card_changes,
+            mut card_changes,
+            tuning,
             rules,
             rules_at,
             meanings,
@@ -1182,7 +1293,10 @@ fn run(cli: Cli) -> Result<()> {
             &vul,
             &scoring,
             [&card, ew_card.as_deref().unwrap_or(&card)],
-            &card_changes,
+            &{
+                card_changes.extend(tuning.changes());
+                card_changes
+            },
             &rules,
             rules_at.as_deref(),
             &meaning_texts(meanings.as_deref(), &meaning)?,
@@ -1191,6 +1305,193 @@ fn run(cli: Cli) -> Result<()> {
             audience.unwrap_or_default(),
             regulator.unwrap_or_default(),
         ),
+    }
+}
+
+/// One side's tuning as `rbb tuning show` gives it: profile `profile`
+/// with `changes` over it, on a card that chooses nothing.
+fn tuning_side(
+    rules: &RuleSet,
+    profile: &str,
+    changes: &[String],
+) -> Result<rbb_engine::tuning::SideTuning> {
+    let mut choice = rbb_engine::tuning::TuningChoice::profile(profile);
+    for c in changes {
+        if !choice.take(c) {
+            return Err(format!("--set {c}: only tuning.<key>=value here").into());
+        }
+    }
+    let card = Card::new(&rules.vocab);
+    Ok(rbb_engine::tuning::resolve(&rules.tuning, &card, &choice)?.1)
+}
+
+fn tuning_command(cmd: TuningCommand) -> Result<()> {
+    use rbb_engine::tuning::Origin;
+    let value_text = |v: &bridge_card::Value| match v {
+        bridge_card::Value::Int(n) => n.to_string(),
+        bridge_card::Value::Bool(b) => b.to_string(),
+        bridge_card::Value::Text(t) => t.clone(),
+        bridge_card::Value::Ints(l) => format!("{l:?}"),
+    };
+    match cmd {
+        TuningCommand::Show {
+            profile,
+            changes,
+            rules,
+            rules_at,
+            json,
+        } => {
+            let rules = rule_set(&rules, rules_at.as_deref())?;
+            let t = &rules.tuning;
+            let side = tuning_side(&rules, &profile, &changes)?;
+            let read_by = |key: &str| -> Vec<String> {
+                let path = format!("{}{key}", rbb_engine::tuning::PREFIX);
+                let mut v: Vec<String> = rules
+                    .modules
+                    .iter()
+                    .filter(|m| m.params.iter().any(|p| p.path == path))
+                    .map(|m| m.name.clone())
+                    .collect();
+                if rbb_engine::tuning::ENGINE_TUNING.contains(&key) {
+                    v.push("(engine)".into());
+                }
+                v
+            };
+            let prof = side.profile.as_ref().and_then(|p| t.profiles.get(p));
+            if json {
+                let values: Vec<serde_json::Value> = t
+                    .keys
+                    .values()
+                    .map(|k| {
+                        let (v, origin) = match side.values.get(&k.name) {
+                            Some((v, o)) => (Some(v), Some(*o)),
+                            None => (None, None),
+                        };
+                        serde_json::json!({
+                            "key": format!("tuning.{}", k.name),
+                            "value": v,
+                            "origin": origin,
+                            "common": k.value,
+                            "kind": k.kind.as_str(),
+                            "class": k.class,
+                            "min": k.min,
+                            "max": k.max,
+                            "options": k.options,
+                            "desc": k.desc,
+                            "graduated": k.graduated,
+                            "read_by": read_by(&k.name),
+                        })
+                    })
+                    .collect();
+                let v = serde_json::json!({
+                    "profile": side.profile_name(),
+                    "profiles": t.profile_names(),
+                    "description": prof.and_then(|p| p.description.clone()),
+                    "values": values,
+                    "card": prof.map(|p| p.card.clone()).unwrap_or_default(),
+                });
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
+            if !t.present {
+                println!("These rules have no tuning/ files.");
+                return Ok(());
+            }
+            println!(
+                "profile {}{} (profiles: {})",
+                side.profile_name(),
+                prof.and_then(|p| p.description.as_deref())
+                    .map(|d| format!(": {d}"))
+                    .unwrap_or_default(),
+                t.profile_names().join(", ")
+            );
+            for k in t.keys.values() {
+                let (value, origin) = match (side.values.get(&k.name), &k.graduated) {
+                    (Some((v, o)), _) => (
+                        value_text(v),
+                        match o {
+                            Origin::Common => "",
+                            Origin::Profile => " (profile)",
+                            Origin::Set => " (--set)",
+                        },
+                    ),
+                    (None, Some(g)) => (format!("now {g}"), ""),
+                    (None, None) => ("-".into(), ""),
+                };
+                let readers = read_by(&k.name);
+                println!(
+                    "  tuning.{} = {value}{origin}{}{}",
+                    k.name,
+                    k.desc
+                        .as_deref()
+                        .map(|d| format!("   # {d}"))
+                        .unwrap_or_default(),
+                    if readers.is_empty() {
+                        "   [read by nothing]".to_string()
+                    } else {
+                        format!("   [{}]", readers.join(", "))
+                    }
+                );
+            }
+            if let Some(p) = prof.filter(|p| !p.card.is_empty()) {
+                println!("card fields the profile fills where a card is silent:");
+                for (path, v) in &p.card {
+                    println!("  {path} = {}", value_text(v));
+                }
+            }
+            Ok(())
+        }
+        TuningCommand::Diff {
+            a,
+            b,
+            rules,
+            rules_at,
+            json,
+        } => {
+            let rules = rule_set(&rules, rules_at.as_deref())?;
+            let (sa, sb) = (tuning_side(&rules, &a, &[])?, tuning_side(&rules, &b, &[])?);
+            let card = |s: &rbb_engine::tuning::SideTuning| {
+                s.profile
+                    .as_ref()
+                    .and_then(|p| rules.tuning.profiles.get(p))
+                    .map(|p| p.card.clone())
+                    .unwrap_or_default()
+            };
+            let mut rows = Vec::new();
+            for k in rules.tuning.keys.keys() {
+                let (va, vb) = (sa.get(k), sb.get(k));
+                if va != vb {
+                    rows.push((format!("tuning.{k}"), va.cloned(), vb.cloned()));
+                }
+            }
+            let (ca, cb) = (card(&sa), card(&sb));
+            let paths: std::collections::BTreeSet<&String> = ca.keys().chain(cb.keys()).collect();
+            for p in paths {
+                if ca.get(p) != cb.get(p) {
+                    rows.push((
+                        format!("[card] {p}"),
+                        ca.get(p).cloned(),
+                        cb.get(p).cloned(),
+                    ));
+                }
+            }
+            if json {
+                let v: Vec<_> = rows
+                    .iter()
+                    .map(|(k, x, y)| serde_json::json!({"key": k, a.as_str(): x, b.as_str(): y}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if rows.is_empty() {
+                println!("{a} and {b} play the same values");
+            } else {
+                for (k, x, y) in rows {
+                    let t =
+                        |v: Option<bridge_card::Value>| v.map_or("-".into(), |v| value_text(&v));
+                    println!("  {k}: {a} {}, {b} {}", t(x), t(y));
+                }
+            }
+            Ok(())
+        }
     }
 }
 
@@ -1819,6 +2120,7 @@ fn call(
     scoring: &str,
     card: &Path,
     ew_card: Option<&Path>,
+    tuning: &[String],
     rules: &Path,
     rules_at: Option<&str>,
     json: bool,
@@ -1834,7 +2136,7 @@ fn call(
         Some(p) => card_or_stock(&rules.vocab, &p.to_string_lossy())?,
         None => ns.clone(),
     };
-    let engine = rbb_engine::Engine::new(&ns, &ew, &rules)
+    let engine = tuned_engine([ns, ew], tuning, &rules)?
         .with_audience(audience.unwrap_or_default())
         .with_regulator(regulator);
     let dealer = dealer.to_string();
@@ -1960,16 +2262,11 @@ fn explain_auction(
         }
     }
     let rules = rule_set(rules, rules_at)?;
-    let mut cards = [
+    let cards = [
         card_or_stock(&rules.vocab, cards[0])?,
         card_or_stock(&rules.vocab, cards[1])?,
     ];
-    for card in &mut cards {
-        for change in card_changes {
-            card.apply_change(change)?;
-        }
-    }
-    let engine = rbb_engine::Engine::new(&cards[0], &cards[1], &rules)
+    let engine = tuned_engine(cards, card_changes, &rules)?
         .with_audience(audience)
         .with_regulator(regulator);
     let heard = rbb_engine::Meanings {
@@ -2045,10 +2342,59 @@ fn bid(cmd: BidCommand) -> Result<()> {
                     }
                 }
             }
+            // The rules' tuning files (`tuning/`): what a `tuning.*`
+            // param may read.
+            let tuning = match rbb_engine::load_tuning(&rules, &vocab) {
+                Ok(t) => t,
+                Err(diags) => {
+                    errors += diags.len();
+                    for d in diags {
+                        eprintln!("{d}");
+                    }
+                    Default::default()
+                }
+            };
+            if tuning.present {
+                println!(
+                    "{}: tuning: {} values, profiles {}",
+                    rules.display(),
+                    tuning.keys.len(),
+                    tuning.profile_names().join(", ")
+                );
+                for n in rbb_engine::tuning::missing_engine_names(&tuning) {
+                    eprintln!(
+                        "{}: warning: tuning.{n} not declared; the engine's built-in value applies",
+                        rules
+                            .join(bidspec::tuning::DIR)
+                            .join(bidspec::tuning::COMMON)
+                            .display()
+                    );
+                    warnings += 1;
+                }
+            }
+            let language = match rbb_engine::read_manifest(&rules) {
+                Ok(Some(m)) => m.language,
+                _ => rbb_engine::LANGUAGE_VERSION,
+            };
             for file in &files {
-                match bidspec::compile(&read(file)?, &file.display().to_string(), vocab.registry())
-                {
-                    Ok(m) => modules.push(m),
+                match bidspec::compile_tuned(
+                    &read(file)?,
+                    &file.display().to_string(),
+                    vocab.registry(),
+                    &tuning,
+                ) {
+                    Ok(m) => {
+                        if language < 3 {
+                            if let Some((line, what)) = bidspec::tuning::language_3_use(&m) {
+                                eprintln!(
+                                    "{}:{line}: {what} needs rule language 3; the manifest says {language}",
+                                    m.file
+                                );
+                                errors += 1;
+                            }
+                        }
+                        modules.push(m)
+                    }
                     Err(diags) => {
                         errors += diags.len();
                         for d in diags {
@@ -2065,9 +2411,13 @@ fn bid(cmd: BidCommand) -> Result<()> {
                     errors += 1;
                 }
             }
-            for e in rbb_engine::check_card_refs(&modules, vocab.registry()) {
+            for e in rbb_engine::check_card_refs(&modules, vocab.registry(), &tuning) {
                 eprintln!("{e}");
                 errors += 1;
+            }
+            for w in tuning.warnings(&modules, rbb_engine::tuning::ENGINE_TUNING) {
+                eprintln!("warning: {w}");
+                warnings += 1;
             }
             for d in rbb_engine::check_terms(&modules) {
                 eprintln!("{d}");
@@ -2172,9 +2522,22 @@ fn bid(cmd: BidCommand) -> Result<()> {
             rules,
             json,
             output,
+            tuning,
         } => {
             let rule_set = rules_from(rules.as_deref())?;
-            let entries = bidspec::reference::entries(&rule_set.modules);
+            // The meanings' `{param}` values: the profile's tuning (none:
+            // `common.toml` alone) and the card fields' defaults.
+            let choice = match tuning.as_deref() {
+                Some(p) => rbb_engine::tuning::TuningChoice::profile(p),
+                None => rbb_engine::tuning::TuningChoice::default(),
+            };
+            let (card, side) = rbb_engine::tuning::resolve(
+                &rule_set.tuning,
+                &bridge_card::Card::new(&rule_set.vocab),
+                &choice,
+            )?;
+            let value = |p: &bidspec::ast::Param| rbb_engine::tuning::param_text(p, &card, &side);
+            let entries = bidspec::reference::entries_filled(&rule_set.modules, Some(&value));
             let rules_id = if rules.is_some() {
                 "from files".to_string()
             } else {
@@ -2223,16 +2586,21 @@ fn bid(cmd: BidCommand) -> Result<()> {
             collect_bid_files(&rules, &mut files)?;
             files.sort();
             let mut modules = Vec::new();
+            let tuning = rbb_engine::load_tuning(&rules, &vocab).map_err(diagnostics)?;
             for file in &files {
-                let m =
-                    bidspec::compile(&read(file)?, &file.display().to_string(), vocab.registry())
-                        .map_err(|diags| {
-                        diags
-                            .iter()
-                            .map(|d| d.to_string())
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    })?;
+                let m = bidspec::compile_tuned(
+                    &read(file)?,
+                    &file.display().to_string(),
+                    vocab.registry(),
+                    &tuning,
+                )
+                .map_err(|diags| {
+                    diags
+                        .iter()
+                        .map(|d| d.to_string())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })?;
                 modules.push(m);
             }
             if json {
@@ -2268,7 +2636,8 @@ fn bid(cmd: BidCommand) -> Result<()> {
             scoring,
             card,
             ew_card,
-            card_changes,
+            mut card_changes,
+            tuning,
             rules,
             rules_at,
             call,
@@ -2282,7 +2651,10 @@ fn bid(cmd: BidCommand) -> Result<()> {
             vul: &vul,
             scoring: &scoring,
             cards: [&card, ew_card.as_deref().unwrap_or(&card)],
-            card_changes: &card_changes,
+            card_changes: &{
+                card_changes.extend(tuning.changes());
+                card_changes
+            },
             rules: &rules,
             rules_at: rules_at.as_deref(),
             call: call.as_deref(),
@@ -2336,9 +2708,13 @@ fn bid(cmd: BidCommand) -> Result<()> {
             rules,
         } => {
             let vocab = vocab_from(&rules)?;
-            let module =
-                bidspec::compile(&read(&file)?, &file.display().to_string(), vocab.registry())
-                    .map_err(diagnostics)?;
+            let module = bidspec::compile_tuned(
+                &read(&file)?,
+                &file.display().to_string(),
+                vocab.registry(),
+                &rbb_engine::load_tuning(&rules, &vocab).map_err(diagnostics)?,
+            )
+            .map_err(diagnostics)?;
             write(output.as_deref(), &bidspec::to_json(&module))?;
         }
     }
@@ -2416,6 +2792,17 @@ fn card(cmd: CardCommand) -> Result<()> {
             print_load_report(&load);
             if !load.is_clean() {
                 return Err("card has unknown or invalid fields".into());
+            }
+            // The tuning profile it names (`metadata.tuning`), if any.
+            if card.metadata.other.contains_key("tuning") {
+                let tuning = rbb_engine::load_tuning(&rules, &vocab).map_err(diagnostics)?;
+                let (profile, _) =
+                    rbb_engine::tuning::select_profile(&tuning, &card, &Default::default())?;
+                println!(
+                    "{}: tuning profile {}",
+                    file.display(),
+                    profile.as_deref().unwrap_or(rbb_engine::tuning::NONE)
+                );
             }
         }
         CardCommand::Schema { output, rules } => {

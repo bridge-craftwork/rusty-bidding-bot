@@ -210,6 +210,27 @@ cards), not these: there 21GF-GIB plays the field off unless the run sets
 it (`--ew-set preempts.vul_one_honour=true` for the random deals'
 East-West).
 
+## Tuning profiles: `metadata.tuning`
+
+A card JSON may name the tuning profile it plays (rule language 3;
+docs/CONTRACT.md, "Tuning"): `"metadata": {"name": "Brill", "tuning":
+"brill"}`. Card metadata is not card vocabulary, so it stays out of the
+editor's fields and the `.bbsa` export, and the editor keeps it on a
+round trip. The profile is the rules' `tuning/<name>.toml`: values the
+rules read as `tuning.*` and, in its `[card]` table, card fields it plays
+where the card is silent. `rbb card check json/X.json --rules <pack>`
+names the profile and refuses one the rules do not have.
+
+A `.bbsa` card has no such place: the tools take the profile per side
+instead (`--tuning P`, `--ns-tuning P`, `--ew-tuning P`, `--set
+tuning=P`; WASM `cards.tuning`; a `.test` card line's `tuning=P`), and an
+explicit choice wins over the card's. During the migration a card that
+names none plays the profile its `general.style` (`bba`, `gib`,
+`standard`) or `general.system = brill` names, when the rules have one.
+The stock card JSONs get their profiles (`Brill.json` `brill`,
+`21GF-GIB.json` `gib`, `BEN-GIB-BBO.json` `ben`) once the pack has them
+(docs/phase-a/tuning-layer.md, step 3).
+
 ## Known gaps (fields or mappings missing)
 
 For a convention-card pull request:

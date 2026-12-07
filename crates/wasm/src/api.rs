@@ -12,6 +12,7 @@ use bridge_card::{bbsa, Card, Vocabulary};
 use bridge_types::{
     Auction, Call, Contract, Deal, Direction, Doubled, Hand, ScoringMethod, Strain, Vulnerability,
 };
+use rbb_engine::tuning::TuningChoice;
 use rbb_engine::{
     Ask, Audience, CandidateTrace, DealCall, Engine, Forcing, OnNoRule, Position, Regulator,
     RuleRef, RuleSet, SeatKnowledge, SideState, Step, StopReason, Table, Tri,
@@ -176,7 +177,7 @@ fn embedded_or_report(d: &mut Diags) -> Option<Arc<Rules>> {
 }
 
 /// The request fields that supply a rule set at run time.
-const RULE_FIELDS: [&str; 5] = ["rules", "fields", "bbsa_map", "manifest", "pack"];
+const RULE_FIELDS: [&str; 6] = ["rules", "fields", "bbsa_map", "manifest", "tuning", "pack"];
 
 /// The name of the standard `.bbsa` map, which stands in for `bbsa_map`
 /// when a request gives `rules` and `fields` without it.
@@ -249,11 +250,11 @@ fn rules_for(req: &Json, d: &mut Diags) -> Option<Arc<Rules>> {
     // already parsed: its rules, vocabulary and manifest together. The host
     // fetches it; nothing else is taken from the embedded rules.
     if let Some(pack) = req.get("pack").filter(|v| !v.is_null()) {
-        if RULE_FIELDS[..4]
+        if RULE_FIELDS[..5]
             .iter()
             .any(|f| req.get(f).is_some_and(|v| !v.is_null()))
         {
-            d.error("pack: a snapshot brings its own rules, fields and manifest")
+            d.error("pack: a snapshot brings its own rules, fields, manifest and tuning")
                 .hint("give \"pack\" alone, or the separate fields without it");
             return None;
         }
@@ -313,6 +314,35 @@ fn rules_for(req: &Json, d: &mut Diags) -> Option<Arc<Rules>> {
     let fields = text("fields", d)?;
     let bbsa_map = text("bbsa_map", d)?;
     let manifest = text("manifest", d)?;
+    // Optional: the rule set's tuning files, `{"common.toml": text,
+    // "bba.toml": text, ...}` (rule language 3).
+    let mut tuning: Vec<(String, String)> = Vec::new();
+    match req.get("tuning") {
+        None | Some(Json::Null) => {}
+        Some(Json::Object(m)) => {
+            for (name, v) in m {
+                match v.as_str() {
+                    Some(t) => {
+                        let name = if name.starts_with("tuning/") {
+                            name.clone()
+                        } else {
+                            format!("tuning/{name}")
+                        };
+                        tuning.push((name, t.to_string()))
+                    }
+                    None => {
+                        d.error(format!(
+                            "tuning.{name}: expected the file's text as a string"
+                        ));
+                    }
+                }
+            }
+        }
+        Some(_) => {
+            d.error("tuning: expected an object {\"common.toml\": text, \"<profile>.toml\": text}");
+            return None;
+        }
+    }
     let mut files: Vec<(String, String)> = match req.get("rules") {
         None | Some(Json::Null) => {
             d.error("rules: needed with fields, bbsa_map or manifest")
@@ -387,6 +417,7 @@ fn rules_for(req: &Json, d: &mut Diags) -> Option<Arc<Rules>> {
     for (name, text) in manifest
         .iter()
         .chain([&fields, &bbsa_map])
+        .chain(tuning.iter())
         .chain(files.iter())
     {
         fnv(&mut h, name.as_bytes());
@@ -398,10 +429,15 @@ fn rules_for(req: &Json, d: &mut Diags) -> Option<Arc<Rules>> {
     if let Some(found) = RULE_SETS.with(|r| r.borrow().iter().find(|x| x.id == id).cloned()) {
         return Some(found);
     }
-    let compiled = rbb_engine::compile_rules(
+    let tuning: Vec<(&str, &str)> = tuning
+        .iter()
+        .map(|(n, t)| (n.as_str(), t.as_str()))
+        .collect();
+    let compiled = rbb_engine::compile_rules_tuned(
         manifest.as_ref().map(|(n, t)| (n.as_str(), t.as_str())),
         (&fields.0, &fields.1),
         (&bbsa_map.0, &bbsa_map.1),
+        &tuning,
         files.iter().map(|(n, s)| (n.as_str(), s.as_str())),
     );
     match compiled {
@@ -448,7 +484,7 @@ fn check_rule_set(rules: &Rules, d: &mut Diags) {
             rule_diagnostic(&x, Severity::Error, d);
         }
     }
-    for e in rbb_engine::check_card_refs(modules, rules.set.vocab.registry()) {
+    for e in rbb_engine::check_card_refs(modules, rules.set.vocab.registry(), &rules.set.tuning) {
         // `file:line: message`
         let (at, message) = e.split_once(": ").unwrap_or(("", &e));
         let (file, line) = match at.rsplit_once(':') {
@@ -693,13 +729,30 @@ fn string_list(v: Option<&Json>, field: &str, d: &mut Diags) -> Vec<String> {
     }
 }
 
-/// Both cards from `{"ns", "ew"?, "set"?, "ns_set"?, "ew_set"?}`.
-fn load_cards(cards: &Json, vocab: &Vocabulary, d: &mut Diags) -> Option<([Card; 2], [String; 2])> {
-    load_cards_full(cards, vocab, d).map(|[ns, ew]| ([ns.0, ew.0], [ns.1, ew.1]))
+/// Both cards from `{"ns", "ew"?, "set"?, "ns_set"?, "ew_set"?,
+/// "tuning"?}`, with each side's tuning choice.
+fn load_cards(
+    cards: &Json,
+    vocab: &Vocabulary,
+    d: &mut Diags,
+) -> Option<([Card; 2], [String; 2], [TuningChoice; 2])> {
+    load_cards_tuned(cards, vocab, d).map(|([ns, ew], t)| ([ns.0, ew.0], [ns.1, ew.1], t))
 }
 
 /// Both cards, with the changes applied and each side's unmapped keys.
 fn load_cards_full(cards: &Json, vocab: &Vocabulary, d: &mut Diags) -> Option<[Loaded; 2]> {
+    load_cards_tuned(cards, vocab, d).map(|(l, _)| l)
+}
+
+/// Both cards, with the card changes applied and each side's unmapped
+/// keys, and each side's tuning choice: `cards.tuning` (a profile for both
+/// sides, or `{"ns": P, "ew": Q}`) and the `tuning=P` / `tuning.<key>=v`
+/// words of `set`, `ns_set` and `ew_set`.
+fn load_cards_tuned(
+    cards: &Json,
+    vocab: &Vocabulary,
+    d: &mut Diags,
+) -> Option<([Loaded; 2], [TuningChoice; 2])> {
     let Json::Object(m) = cards else {
         d.error("cards: expected an object like {\"ns\": \"21GF-DEFAULT\", \"ew\": \"21GF-GIB\"}");
         return None;
@@ -715,22 +768,54 @@ fn load_cards_full(cards: &Json, vocab: &Vocabulary, d: &mut Diags) -> Option<[L
         None => ns.clone(),
     };
     let both = string_list(m.get("set"), "cards.set", d);
+    let profiles: [Option<String>; 2] = match m.get("tuning") {
+        None | Some(Json::Null) => [None, None],
+        Some(Json::String(p)) => [Some(p.clone()), Some(p.clone())],
+        Some(Json::Object(t)) if t.keys().all(|k| k == "ns" || k == "ew") => {
+            let side = |k: &str, d: &mut Diags| match t.get(k) {
+                None | Some(Json::Null) => None,
+                Some(Json::String(p)) => Some(p.clone()),
+                Some(_) => {
+                    d.error(format!("cards.tuning.{k}: expected a profile name"));
+                    None
+                }
+            };
+            [side("ns", d), side("ew", d)]
+        }
+        Some(_) => {
+            d.error("cards.tuning: expected a profile name, or {\"ns\": P, \"ew\": Q}");
+            [None, None]
+        }
+    };
     let mut out = Vec::new();
-    for (side, card, own) in [("ns", ns, "ns_set"), ("ew", ew, "ew_set")] {
+    let mut choices = Vec::new();
+    for ((side, card, own), profile) in [("ns", ns, "ns_set"), ("ew", ew, "ew_set")]
+        .into_iter()
+        .zip(profiles)
+    {
         let (mut card, name, unmapped) = card?;
         let own = string_list(m.get(own), &format!("cards.{own}"), d);
+        let mut choice = TuningChoice::default();
         for change in both.iter().chain(&own) {
+            if choice.take(change) {
+                continue;
+            }
             if let Err(e) = card.apply_change(change) {
                 d.error(format!("cards.{side}: {e}"));
             }
         }
+        if profile.is_some() {
+            choice.profile = profile;
+        }
         out.push((card, name, unmapped));
+        choices.push(choice);
     }
     if d.has_errors() {
         return None;
     }
     let (ew, ns) = (out.pop().unwrap(), out.pop().unwrap());
-    Some([ns, ew])
+    let (ewt, nst) = (choices.pop().unwrap(), choices.pop().unwrap());
+    Some(([ns, ew], [nst, ewt]))
 }
 
 fn entry_by_id(id: u32) -> Option<Entry> {
@@ -750,8 +835,14 @@ fn engine_for_cards(
     if let Some(found) = ENGINES.with(|r| r.borrow().1.iter().find(|e| e.key == key).cloned()) {
         return Some(found);
     }
-    let (cards, names) = load_cards(cards, &rules.set.vocab, d)?;
-    let engine = Arc::new(Engine::new(&cards[0], &cards[1], &rules.set).with_regulator(regulator));
+    let (cards, names, choices) = load_cards(cards, &rules.set.vocab, d)?;
+    let engine = match Engine::new_tuned(&cards[0], &cards[1], &rules.set, &choices) {
+        Ok(e) => Arc::new(e.with_regulator(regulator)),
+        Err(e) => {
+            d.error(format!("cards: {e}"));
+            return None;
+        }
+    };
     let entry = ENGINES.with(|r| {
         let mut r = r.borrow_mut();
         r.0 += 1;
@@ -1237,9 +1328,19 @@ fn contract_json(dealer: Direction, calls: &[Call]) -> (Json, Json) {
 /// What this build is: API and crate versions, the rules, the stock cards.
 pub fn info() -> String {
     let mut d = Diags::default();
-    let (files, modules, rules) = match embedded_or_report(&mut d) {
-        Some(r) => (r.files, r.set.modules.len(), rule_count(&r.set.modules)),
-        None => (0, 0, 0),
+    let (files, modules, rules, tuning_profiles) = match embedded_or_report(&mut d) {
+        Some(r) => (
+            r.files,
+            r.set.modules.len(),
+            rule_count(&r.set.modules),
+            r.set
+                .tuning
+                .profile_names()
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        ),
+        None => (0, 0, 0, Vec::<String>::new()),
     };
     respond(
         json!({
@@ -1251,6 +1352,7 @@ pub fn info() -> String {
             "rules": rules,
             "language": rbb_engine::LANGUAGE_VERSION,
             "stock_cards": stock_names(),
+            "tuning_profiles": tuning_profiles,
         }),
         d,
     )
@@ -1360,7 +1462,13 @@ pub fn validate(request: &str) -> String {
             body["rule_set"] = rule_set_json(rules);
         }
         if let Some(cards) = req.get("cards") {
-            load_cards(cards, &rules.set.vocab, &mut d);
+            if let Some((cards, _, choices)) = load_cards(cards, &rules.set.vocab, &mut d) {
+                for ((card, choice), side) in cards.iter().zip(&choices).zip(["ns", "ew"]) {
+                    if let Err(e) = rbb_engine::tuning::resolve(&rules.set.tuning, card, choice) {
+                        d.error(format!("cards.{side}: {e}"));
+                    }
+                }
+            }
         }
     }
     respond(body, d)
@@ -1810,15 +1918,52 @@ pub fn meaning(request: &str) -> String {
     )
 }
 
-fn active_sets(req: &Json, d: &mut Diags) -> Option<[Vec<String>; 2]> {
+/// Which modules each side plays, with `engine` or `cards`; and the
+/// meanings' `{param}` values for side `side` (0 NS, 1 EW): its card and
+/// tuning, or without `engine` or `cards` the field defaults and
+/// `common.toml` alone.
+fn active_sets(
+    req: &Json,
+    rules: &RuleSet,
+    side: usize,
+    d: &mut Diags,
+) -> (
+    Option<[Vec<String>; 2]>,
+    (Card, rbb_engine::tuning::SideTuning),
+) {
+    let plain = || {
+        let card = Card::new(&rules.vocab);
+        rbb_engine::tuning::resolve(&rules.tuning, &card, &TuningChoice::default())
+            .unwrap_or_else(|_| (card, Default::default()))
+    };
     if req.get("engine").is_none() && req.get("cards").is_none() {
-        return None;
+        return (None, plain());
     }
-    let engine = engine_for(req, d)?.engine;
-    Some([
-        engine.system(Direction::North).modules.clone(),
-        engine.system(Direction::East).modules.clone(),
-    ])
+    let Some(engine) = engine_for(req, d).map(|e| e.engine) else {
+        return (None, plain());
+    };
+    let seat = if side == 1 {
+        Direction::East
+    } else {
+        Direction::North
+    };
+    (
+        Some([
+            engine.system(Direction::North).modules.clone(),
+            engine.system(Direction::East).modules.clone(),
+        ]),
+        (engine.card(seat).clone(), engine.tuning(seat).clone()),
+    )
+}
+
+/// `bidspec::reference::entries` with the meanings' `{param}` values
+/// filled from a side's card and tuning.
+fn filled_entries(
+    set: &RuleSet,
+    (card, tuning): &(Card, rbb_engine::tuning::SideTuning),
+) -> Vec<bidspec::reference::ModuleRef> {
+    let value = |p: &bidspec::ast::Param| rbb_engine::tuning::param_text(p, card, tuning);
+    bidspec::reference::entries_filled(&set.modules, Some(&value))
 }
 
 /// The embedded conventions as data: modules, their card conditions, and
@@ -1830,10 +1975,10 @@ pub fn conventions(request: &str) -> String {
     let Some(rules) = rules_of(&req, &mut d) else {
         return respond(json!({"modules": []}), d);
     };
-    let active = active_sets(&req, &mut d);
+    let (active, values) = active_sets(&req, &rules.set, 0, &mut d);
     let mut body = json!({
         "rules_id": rules.id,
-        "modules": bidspec::reference::entries(&rules.set.modules),
+        "modules": filled_entries(&rules.set, &values),
     });
     if let Some([ns, ew]) = active {
         body["active"] = json!({"ns": ns, "ew": ew});
@@ -1855,7 +2000,6 @@ pub fn reference(request: &str) -> String {
             .map(|x| format!("# error: {}\n", x.message))
             .collect();
     };
-    let active = active_sets(&req, &mut d);
     let side = match req.get("side").and_then(Json::as_str) {
         None | Some("ns") | Some("NS") => 0,
         Some("ew") | Some("EW") => 1,
@@ -1864,12 +2008,13 @@ pub fn reference(request: &str) -> String {
             0
         }
     };
+    let (active, values) = active_sets(&req, &rules.set, side, &mut d);
     let header = format!(
         "rusty-bidding-bot conventions reference\nrbb {} rules {}",
         env!("CARGO_PKG_VERSION"),
         rules.id
     );
-    let entries = bidspec::reference::entries(&rules.set.modules);
+    let entries = filled_entries(&rules.set, &values);
     let on = active.as_ref().map(|a| a[side].clone());
     let marker = on
         .as_ref()
@@ -2647,6 +2792,11 @@ mod tests {
         assert_eq!(c["ok"], true);
         let n = c["modules"].as_array().unwrap().len();
         assert_eq!(t.matches("\n== ").count(), n);
+        // The meanings' tuning values are filled, as the engine's
+        // explanations print them (pack PR #159 wrote them as `{t_...}`).
+        assert!(!t.contains("{t_"), "a tuning placeholder left unfilled");
+        assert!(!reference("{}").contains("{t_"));
+        assert!(!conventions("{}").contains("{t_"));
     }
 
     /// A rule set of its own: one field, one module, one rule.
@@ -2731,6 +2881,73 @@ mod tests {
         cov["cards"] = json!({"ns": {"json": {"demo": {"strong_nt": true}}}});
         let cov = parse(&coverage(&cov.to_string()));
         assert_eq!(cov["ns"]["read"], json!([]), "at its default: {cov}");
+    }
+
+    #[test]
+    fn tuning_profiles_and_values() {
+        // A rule set with tuning files: the 1NT floor is a tuning value,
+        // 15 in common, 17 in the `strict` profile.
+        let mut req = demo_rules("  1N  \"Demo 1NT\"  shows hcp=lo..17, balanced");
+        req["manifest"] = json!("name = \"demo\"\nlanguage = 3\n");
+        req["rules"]["demo/one-nt.bid"] = json!(
+            "module demo \"Demo\"\n  card   demo.strong_nt\n  param  lo = tuning.demo.nt_min\n\nwhen opening\n  1N  \"Demo 1NT {lo}-17\"  shows hcp=lo..17, balanced\n"
+        );
+        req["tuning"] = json!({
+            "common.toml": "[demo]\n\"nt_min\" = { value = 15, min = 10, max = 20 }\n",
+            "strict.toml": "[tuning]\n\"demo.nt_min\" = 17\n",
+        });
+        let bid_with = |cards: Json| {
+            let mut r = req.clone();
+            r["cards"] = cards;
+            r["hand"] = json!("AK52.KJ7.Q94.K83");
+            r["dealer"] = json!("N");
+            r["auction"] = json!("");
+            parse(&bid(&r.to_string()))
+        };
+        // 16 HCP: 1NT from 15, not from 17.
+        let common = bid_with(json!({"ns": {"json": {}}}));
+        assert_eq!(common["call"], "1NT", "{common}");
+        let strict = bid_with(json!({"ns": {"json": {}}, "tuning": "strict"}));
+        assert_eq!(strict["call"], "Pass", "{strict}");
+        let by_side = bid_with(json!({"ns": {"json": {}}, "tuning": {"ns": "strict"}}));
+        assert_eq!(by_side["call"], "Pass", "{by_side}");
+        let ew_only = bid_with(json!({"ns": {"json": {}}, "tuning": {"ew": "strict"}}));
+        assert_eq!(ew_only["call"], "1NT", "{ew_only}");
+        // `set` words: the profile, and a value over it.
+        let set = bid_with(
+            json!({"ns": {"json": {}}, "set": ["tuning=strict", "tuning.demo.nt_min=16"]}),
+        );
+        assert_eq!(set["call"], "1NT", "{set}");
+        // A card JSON naming its profile.
+        let named =
+            bid_with(json!({"ns": {"json": {"metadata": {"name": "x", "tuning": "strict"}}}}));
+        assert_eq!(named["call"], "Pass", "{named}");
+        // Errors: a profile the rules lack, a value out of bounds.
+        let bad = bid_with(json!({"ns": {"json": {}}, "tuning": "brl"}));
+        assert_eq!(bad["ok"], false, "{bad}");
+        assert!(
+            error(&bad)["message"]
+                .as_str()
+                .unwrap()
+                .contains("no profile \"brl\""),
+            "{bad}"
+        );
+        let oob = bid_with(json!({"ns": {"json": {}}, "set": ["tuning.demo.nt_min=30"]}));
+        assert_eq!(oob["ok"], false, "{oob}");
+        // Without the tuning files the rules are refused.
+        let mut none = req.clone();
+        none["tuning"] = Json::Null;
+        none["cards"] = json!({"ns": {"json": {}}});
+        let v = parse(&validate(&none.to_string()));
+        assert_eq!(v["ok"], false, "{v}");
+        // validate checks the cards' profiles too.
+        let mut val = req.clone();
+        val["cards"] = json!({"ns": {"json": {}}, "tuning": "brl"});
+        let v = parse(&validate(&val.to_string()));
+        assert_eq!(v["ok"], false, "{v}");
+        // info names the embedded rules' profiles (none in today's pack).
+        let i = parse(&info());
+        assert!(i["tuning_profiles"].is_array(), "{i}");
     }
 
     #[test]

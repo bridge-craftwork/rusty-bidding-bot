@@ -767,6 +767,7 @@ impl<'a> Parser<'a> {
             sets: Vec::new(),
             prefer: None,
             priority: None,
+            priority_param: None,
             replaces: None,
             converts: None,
             id: None,
@@ -852,7 +853,7 @@ impl<'a> Parser<'a> {
                 rule.prefer = Some(self.condition(body, text)?);
             }
             "priority" => {
-                if rule.priority.is_some() {
+                if rule.priority.is_some() || rule.priority_param.is_some() {
                     return dup("priority");
                 }
                 let neg = matches!(body.first().map(|t| &t.tok), Some(Tok::Minus));
@@ -860,7 +861,17 @@ impl<'a> Parser<'a> {
                     Some(Tok::Int(n)) if body.len() == 1 + neg as usize => {
                         rule.priority = Some(if neg { -n } else { *n })
                     }
-                    _ => return Err((kw.end, "expected a whole number after `priority`".into())),
+                    // `priority <param>` (rule language 3): a module param
+                    // holding a whole number, resolved per side.
+                    Some(Tok::Word(w)) if body.len() == 1 && !neg => {
+                        rule.priority_param = Some(w.clone())
+                    }
+                    _ => {
+                        return Err((
+                            kw.end,
+                            "expected a whole number or a param after `priority`".into(),
+                        ))
+                    }
                 }
             }
             "sets" => loop {

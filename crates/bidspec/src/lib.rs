@@ -20,6 +20,7 @@ pub mod manifest;
 mod parser;
 pub mod reference;
 pub mod skills;
+pub mod tuning;
 
 pub use ast::Module;
 pub use check::check;
@@ -38,8 +39,20 @@ pub fn compile(
     file: &str,
     registry: &bridge_card::Registry,
 ) -> Result<Module, Vec<Diagnostic>> {
+    compile_tuned(source, file, registry, &tuning::TuningSet::default())
+}
+
+/// [`compile`], with the rule set's tuning files (`tuning/`): a
+/// `tuning.*` param must name one of their keys (rule language 3).
+pub fn compile_tuned(
+    source: &str,
+    file: &str,
+    registry: &bridge_card::Registry,
+    tuning: &tuning::TuningSet,
+) -> Result<Module, Vec<Diagnostic>> {
     let module = parse(source, file)?;
-    let diags = check(&module, registry);
+    let mut diags = check(&module, registry);
+    diags.extend(tuning::check_module(&module, registry, tuning));
     if diags.is_empty() {
         Ok(module)
     } else {

@@ -100,6 +100,15 @@ module rkcb-1430 "Roman Keycard Blackwood (1430)"
   always active once something `needs` it (base systems).
 - `param <name> = <card path> [default v]`: a card value the rules can use by
   name.
+- `param <name> = tuning.<section>.<key>` (rule language 3): a **tuning
+  value**, one of Rusty's private constants declared in the rule set's
+  `tuning/common.toml` (a default per key) and overridden per robot by a
+  profile (`tuning/bba.toml`...). It is read by name like a card param,
+  printed in an explanation as `{name}`, and compared with `is` when it is
+  an enum. It takes no `default`: the default is in `common.toml`, and a
+  name not declared there refuses the load. Tuning values are not card
+  vocabulary: no card, editor or `.bbsa` sees them (CONTRACT.md,
+  "Tuning").
 - `needs <module>`: load order and dependencies.
 - `skill <category>/<name>`: a teaching skill the module implements, as
   Bridge-Classroom tags its lessons (`skill bidding_conventions/stayman`).
@@ -302,7 +311,7 @@ A context can combine both: `after 1N (P) when !passed_hand`.
     sets     <assignments>    # auction state changes
     denies   <condition>      # explicit negative inference
     prefer   <expression>     # score used when ranking (section 7)
-    priority <n>
+    priority <n> | <param>
     replaces <module>[.<rule-id>]
     converts X | XX           # this call converts my last double (redouble): partner
                               # forgets what it showed and reads the hand by this call
@@ -310,6 +319,13 @@ A context can combine both: `after 1N (P) when !passed_hand`.
                               # pass with a conventional meaning (DOPI), allowed in a force
     as       <rule-id>
 ```
+
+`priority <param>` (rule language 3): the priority is the value of one of
+the module's params that holds a whole number (an int card field or an
+int tuning value), resolved per side when its system is built, so a
+profile can rank a rule ahead of its rivals without a second copy of the
+rule (`priority js_minor_rank`). A param the card leaves unset ranks as
+0.
 
 `converts X` (engine 0.20.0): the caller's last double is converted
 into another kind by this call, so partner reads the hand by this call
