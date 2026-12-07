@@ -400,10 +400,23 @@ with `edge.py` and `rbb sim` on hand-made auctions):
   "both majors" explanation. A named convention the pack knows ("DONT:
   ...") switches the field on. It changes East's condition (diamonds 4+,
   one-suiter) and acceptance (0.08% to 0.28%), and the translation shows
-  4 partial clauses (`longest`). So an explanation that contradicts the
-  card's reading of a call is silently dropped unless it names a known
-  convention. The conditions then rest on our card's reading of their
-  call, which is the s8 misfit of item 3.
+  4 partial clauses (`longest`).
+
+  **Correction (sim-engine 9104799):** the conclusion first drawn here,
+  that an explanation contradicting the card's reading is silently
+  dropped and that this is the s8 misfit of item 3, was wrong. The
+  engine (`heard.rs`) already replaces our reading with theirs; it
+  ignores a text only when it contradicts what that seat showed
+  before. The Michaels test above is that case. On 600 s8 BEN
+  decisions, of 2,555 texts: 785 replaced our reading, 822 narrowed
+  it, 534 agreed, 397 were unread, 1 unparsed, and only 16 were
+  ignored. The output now carries `heard` counts. So ignored texts do
+  not explain the s8 misfit. A new option, `--their-explanations
+  ignored|all` (default off), samples the opponents on their own texts
+  alone with `all`. That lifts s8 fit in competitive / double spots
+  from 47.3 / 33.7% (off) to 58.0 / 43.7%, still well short of about
+  80% in self-play. The rest of the gap is open, to be attributed by
+  seat and clause.
 
 **Mark preview** (informational, not a verdict: the marks are judged
 on the qualification run).
