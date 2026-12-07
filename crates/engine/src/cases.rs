@@ -334,12 +334,11 @@ pub fn run(files: &[PathBuf], rules: &Path, cards_dir: &Path) -> Result<Vec<Outc
             .map(|t| {
                 let rules = &rules;
                 scope.spawn(move || {
-                    let mut engines: HashMap<(String, PathBuf), Engine> = HashMap::new();
                     files
                         .iter()
                         .enumerate()
                         .filter(|(i, _)| i % threads == t)
-                        .map(|(i, f)| (i, run_file(f, rules, cards_dir, &mut engines)))
+                        .map(|(i, f)| (i, run_file(f, rules, cards_dir)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -364,14 +363,16 @@ pub fn run(files: &[PathBuf], rules: &Path, cards_dir: &Path) -> Result<Vec<Outc
     }
 }
 
-/// One `.test` file's cases, with engines shared across the files a thread
-/// runs (one per card and directory).
-fn run_file(
-    file: &Path,
-    rules: &crate::RuleSet,
-    cards_dir: &Path,
-    engines: &mut HashMap<(String, PathBuf), Engine>,
-) -> (Vec<Outcome>, Vec<String>) {
+/// One `.test` file's cases, with an engine per card line the file uses.
+///
+/// The engines live for the file only. An engine keeps what it worked out
+/// (the sample hands consistent with each seat's calls, the candidates at
+/// each position, its rule set) for as long as it lives, and nearly every
+/// file plays a card line of its own: kept for the whole run, one per
+/// card line and directory, they held over 14 GB on the pack's 106 files.
+/// The caches never change a call, only how soon it is found.
+fn run_file(file: &Path, rules: &crate::RuleSet, cards_dir: &Path) -> (Vec<Outcome>, Vec<String>) {
+    let mut engines: HashMap<String, Engine> = HashMap::new();
     let mut outcomes = Vec::new();
     let mut errors = Vec::new();
     let text = match std::fs::read_to_string(file) {
@@ -390,7 +391,7 @@ fn run_file(
     };
     let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
     for case in cases {
-        let key = (case.card.clone(), dir.clone());
+        let key = case.card.clone();
         if !engines.contains_key(&key) {
             match load_card(&rules.vocab, &case.card, &dir, cards_dir)
                 .and_then(|(card, t)| Engine::new_tuned(&card, &card, rules, &[t.clone(), t]))
