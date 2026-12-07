@@ -76,21 +76,22 @@ pub fn changes_for<'a>(changes: &'a [String], side: &str) -> Vec<&'a str> {
         .collect()
 }
 
+/// The card `name` from PBS's `bbsa/` with `changes` made: the tuning
+/// ones (`tuning=P`, `tuning.<key>=v`) go to the side's tuning choice.
 fn load_card(
     pbs: &std::path::Path,
     vocab: &bridge_card::Vocabulary,
     name: &str,
     changes: &[&str],
-) -> Result<Card, String> {
+) -> Result<(Card, rbb_engine::tuning::TuningChoice), String> {
     let path = pbs.join("bbsa").join(format!("{name}.bbsa"));
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut card = bbsa::import(vocab, &text, Some(name))
         .map(|(c, _)| c)
         .map_err(|e| e.to_string())?;
-    for change in changes {
-        card.apply_change(change).map_err(|e| e.to_string())?;
-    }
-    Ok(card)
+    let mut choice = rbb_engine::tuning::TuningChoice::default();
+    rbb_engine::tuning::apply_changes(&mut card, &mut choice, changes)?;
+    Ok((card, choice))
 }
 
 /// Compiled rules plus one engine per pair of cards, built on first use.
@@ -142,21 +143,24 @@ impl Engines {
         if let Some(e) = self.cache.lock().unwrap().get(&key) {
             return Ok(e.clone());
         }
-        let engine = Arc::new(Engine::new(
-            &load_card(
-                &self.pbs,
-                &self.rules.vocab,
-                ns,
-                &changes_for(&self.changes, "ns"),
-            )?,
-            &load_card(
-                &self.pbs,
-                &self.rules.vocab,
-                ew,
-                &changes_for(&self.changes, "ew"),
-            )?,
+        let (ns_card, ns_tuning) = load_card(
+            &self.pbs,
+            &self.rules.vocab,
+            ns,
+            &changes_for(&self.changes, "ns"),
+        )?;
+        let (ew_card, ew_tuning) = load_card(
+            &self.pbs,
+            &self.rules.vocab,
+            ew,
+            &changes_for(&self.changes, "ew"),
+        )?;
+        let engine = Arc::new(Engine::new_tuned(
+            &ns_card,
+            &ew_card,
             &self.rules,
-        ));
+            &[ns_tuning, ew_tuning],
+        )?);
         self.cache.lock().unwrap().insert(key, engine.clone());
         Ok(engine)
     }

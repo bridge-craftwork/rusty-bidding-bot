@@ -53,17 +53,12 @@ pub fn bid_rules(a: &BidRulesArgs) -> Result<()> {
         return Err("the auction is over: no call to make".into());
     }
     let rules = crate::rule_set(a.rules, a.rules_at)?;
-    let mut cards = [
+    let cards = [
         crate::card_or_stock(&rules.vocab, a.cards[0])?,
         crate::card_or_stock(&rules.vocab, a.cards[1])?,
     ];
-    for card in &mut cards {
-        for change in a.card_changes {
-            card.apply_change(change)?;
-        }
-    }
     let selected = select(&rules.modules, a.rule_specs)?;
-    let engine = rbb_engine::Engine::new(&cards[0], &cards[1], &rules);
+    let engine = crate::tuned_engine(cards, a.card_changes, &rules)?;
     let interp = engine.interpret(dealer, vul, scoring, &calls);
     // A selection always reports why a rule fails, so it needs the
     // rejections whether or not --all asked for them.

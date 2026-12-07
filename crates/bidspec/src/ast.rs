@@ -288,6 +288,11 @@ pub struct Rule {
     pub prefer: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<i64>,
+    /// `priority <name>` (rule language 3): the priority is the value of
+    /// the module's int param `name`, filled in per side when the system
+    /// is built (`priority` is then that value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority_param: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces: Option<String>,
     /// `converts X`: this call converts the caller's last double (or

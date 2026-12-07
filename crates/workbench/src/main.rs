@@ -39,6 +39,17 @@ struct Args {
     /// `--set general.style=bba` to compare BBA's treatments.
     #[arg(long)]
     set: Vec<String>,
+    /// The tuning profile both sides play (the rules' `tuning/<PROFILE>.toml`;
+    /// `none` for common.toml alone), over the card's own choice. The
+    /// same as `--set tuning=PROFILE`.
+    #[arg(long, value_name = "PROFILE")]
+    tuning: Option<String>,
+    /// The tuning profile North-South play.
+    #[arg(long, value_name = "PROFILE")]
+    ns_tuning: Option<String>,
+    /// The tuning profile East-West play.
+    #[arg(long, value_name = "PROFILE")]
+    ew_tuning: Option<String>,
     /// GitHub repository for "Report…" issues, `owner/repo`; by default
     /// the one the origin remote names.
     #[arg(long)]
@@ -56,7 +67,18 @@ struct Args {
 
 fn main() -> eframe::Result {
     rbb_compare::init_threads();
-    let args = Args::parse();
+    let mut args = Args::parse();
+    // Tuning profiles travel as card changes (`tuning=P`, `ns:tuning=P`):
+    // the comparison's engines split them off (`rbb_engine::tuning`).
+    for (prefix, p) in [
+        ("", args.tuning.take()),
+        ("ns:", args.ns_tuning.take()),
+        ("ew:", args.ew_tuning.take()),
+    ] {
+        if let Some(p) = p {
+            args.set.push(format!("{prefix}tuning={p}"));
+        }
+    }
     let tickets = app::TicketOptions {
         repo: args.ticket_repo,
         dry_run: args.ticket_dry_run || ticket::dry_run_from_env(),

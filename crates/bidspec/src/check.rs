@@ -52,6 +52,10 @@ pub fn check(module: &Module, registry: &Registry) -> Vec<Diagnostic> {
         check_path(cond.line, &cond.path, cond.value.as_ref());
     }
     for param in &module.params {
+        // A tuning value is not a card field: `tuning::check_module`.
+        if param.path.starts_with(crate::tuning::PREFIX) {
+            continue;
+        }
         check_path(param.line, &param.path, param.default.as_ref());
     }
     for ctx in &module.contexts {

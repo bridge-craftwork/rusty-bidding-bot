@@ -211,7 +211,6 @@ const SYMBOLS: &[Term] = &[
 /// Strength bands, weakest first (see `Ctx::strength_as_hcp`).
 pub const BANDS: [&str; 5] = ["signoff", "invite", "game", "slam_invite", "slam"];
 /// Combined HCP for game and for small slam.
-const GAME: i32 = 25;
 const SLAM: i32 = 33;
 /// `captain`: partner's shown range is at most this wide (high minus low,
 /// so 3 is a range of four points: 12-15).
@@ -642,10 +641,18 @@ impl<'a> Ctx<'a> {
     /// `strength_as_points`).
     pub fn band(&self, i: i32, kind: usize) -> (i32, i32) {
         let p = self.pos.knowledge(self.partner()).whole_points(kind);
+        // Game by scoring and our vulnerability (tuning
+        // `valuation.game_points.*`, 25 unless a profile moves it).
+        let game = self
+            .valuation
+            .game_points(self.pos.is_imps(), self.pos.is_vulnerable(self.actor));
+        let invite = self
+            .valuation
+            .invite_points(self.pos.is_imps(), self.pos.is_vulnerable(self.actor));
         match i {
-            0 => (0, GAME - 1 - p.hi),
-            1 => (GAME - p.hi, GAME - 1 - p.lo),
-            2 => (GAME - p.lo, SLAM - 1 - p.hi),
+            0 => (0, invite - 1 - p.hi),
+            1 => (invite - p.hi, game - 1 - p.lo),
+            2 => (game - p.lo, SLAM - 1 - p.hi),
             3 => (SLAM - p.hi, SLAM - 1 - p.lo),
             _ => (SLAM - p.lo, 40),
         }
@@ -895,6 +902,17 @@ impl<'a> Ctx<'a> {
             // `me.has_bid`: I have made a bid, not only passes or doubles.
             "has_bid" => Val::Bool(Tri::from_bool(self.pos.has_bid(self.actor))),
             "seat" => Val::Num(Range::point(self.seat())),
+            // The combined total points of game at this scoring and my
+            // vulnerability (tuning `valuation.game_points.*`; 25).
+            "game_points" => Val::Num(Range::point(
+                self.valuation
+                    .game_points(self.pos.is_imps(), self.pos.is_vulnerable(self.actor)),
+            )),
+            // Where invitations start (tuning `valuation.invite_points.*`; 25).
+            "invite_points" => Val::Num(Range::point(
+                self.valuation
+                    .invite_points(self.pos.is_imps(), self.pos.is_vulnerable(self.actor)),
+            )),
             "vul" => Val::Bool(Tri::from_bool(self.pos.is_vulnerable(self.actor))),
             // Our side's last bid is game or higher (and it is our contract).
             "game_reached" => Val::Bool(Tri::from_bool(
@@ -2101,6 +2119,14 @@ const STATE_TERMS: &[Term] = &[
         "I have made a bid, not only passes or doubles (`me.has_bid`)",
     ),
     t("seat", "my seat from the dealer, 1 to 4"),
+    t(
+        "game_points",
+        "the combined total points of game at this scoring and my side's vulnerability (tuning `valuation.game_points.*`, 25 unless a profile moves it); the strength bands use it",
+    ),
+    t(
+        "invite_points",
+        "the combined total points from which a hand invites game rather than signing off, at this scoring and my side's vulnerability (tuning `valuation.invite_points.*`, 25 unless a profile moves it)",
+    ),
     t("vul", "my side is vulnerable"),
     t(
         "game_reached",

@@ -5,6 +5,8 @@
 //! card    21GF-DEFAULT        # a card name (looked up in the cards
 //!                             # directory) or a path to .bbsa / card JSON,
 //!                             # then optional changes: path=value ...
+//!                             # (tuning=P plays tuning profile P,
+//!                             # tuning.<key>=v sets a tuning value)
 //! dealer  S
 //! vul     None
 //! scoring MP
@@ -265,20 +267,21 @@ pub fn find(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// A `card` line: the card, then `path=value` changes to it.
+/// A `card` line: the card, then `path=value` changes to it; `tuning=P`
+/// and `tuning.<key>=v` choose the tuning both sides play.
 fn load_card(
     vocab: &Vocabulary,
     line: &str,
     test_dir: &Path,
     cards_dir: &Path,
-) -> Result<Card, String> {
+) -> Result<(Card, crate::tuning::TuningChoice), String> {
     let mut words = line.split_whitespace();
     let spec = words.next().ok_or("card: expected a card name or path")?;
     let mut card = load_card_file(vocab, spec, test_dir, cards_dir)?;
-    for w in words {
-        card.apply_change(w).map_err(|e| e.to_string())?;
-    }
-    Ok(card)
+    let mut choice = crate::tuning::TuningChoice::default();
+    let words: Vec<&str> = words.collect();
+    crate::tuning::apply_changes(&mut card, &mut choice, &words)?;
+    Ok((card, choice))
 }
 
 fn load_card_file(
@@ -389,9 +392,11 @@ fn run_file(
     for case in cases {
         let key = (case.card.clone(), dir.clone());
         if !engines.contains_key(&key) {
-            match load_card(&rules.vocab, &case.card, &dir, cards_dir) {
-                Ok(card) => {
-                    engines.insert(key.clone(), Engine::new(&card, &card, rules));
+            match load_card(&rules.vocab, &case.card, &dir, cards_dir)
+                .and_then(|(card, t)| Engine::new_tuned(&card, &card, rules, &[t.clone(), t]))
+            {
+                Ok(engine) => {
+                    engines.insert(key.clone(), engine);
                 }
                 Err(e) => {
                     errors.push(format!("{}:{}: {e}", case.file, case.line));
