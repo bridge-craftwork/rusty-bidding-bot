@@ -37,6 +37,29 @@ changed boards. The step-by-step record is in
 `docs/reviews/2026-12-02-ben-checkpoint.md` (branch `ben-checkpoint`,
 §§1-13).
 
+**Calibration: other robots against the same BEN** (12-07, the same
+10,000 deals, Pavlicek library from 5,000,000, at double dummy, bidding
+only):
+
+| Robot against BEN | IMPs a board (95%) | MP |
+|---|---|---|
+| BBA 21GF-GIB | −0.466 (−0.550 .. −0.382) | 47.5% |
+| Brill (local container, Brill-21GF, +meanings) | −0.647 (−0.747 .. −0.547) | 45.2% |
+| Rusty s8 | −1.193 (−1.299 .. −1.088) | 42.6% |
+
+Paired on the same boards: Brill minus BBA **−0.181** (−0.293 ..
+−0.068); Brill minus Rusty s8 **+0.546** (+0.430 .. +0.663); BBA minus
+Rusty s8 +0.727 (+0.610 .. +0.844). Brill's halves agree (even −0.622,
+odd −0.671). Brill loses to BEN mostly on declaring side (1,824
+boards, −2,488 IMPs) and strain (1,916 boards, −1,871); its first differing call costs
+it −0.439 a board in contract errors. So BEN at DD is a hard yardstick
+for every robot, and the gap from Rusty to Brill there (+0.55) is about
+the same size as in the Brill field (−0.49 ±0.18, below). The order of
+Brill and BBA flips between the two (BBA ahead against BEN, Brill ahead
+in the field, where play also counts). Data:
+`.rbb-cache/match/calib-brill-ben-2026-12-07/` and
+`bba-21gf-gib-vs-ben-pavlicek-5000000-10k/`.
+
 **What still loses to BEN** (s7/s8):
 - **The first four calls:** 58% of the boards that differ and about
   −7,050 IMPs. Mostly passes where BEN opens or overcalls. The
