@@ -1,0 +1,1437 @@
+{
+ "id": "ref-1c",
+ "position": {
+  "hand": "AK7.T9.Q764.QJT7",
+  "seat": "S",
+  "auction": "1C Pass",
+  "dealer": "N",
+  "vul": "None",
+  "scoring": "IMP",
+  "candidates": [
+   {
+    "contract": "2NT:N"
+   },
+   {
+    "contract": "3NT:N"
+   }
+  ],
+  "note": "Wide reference: responder to a 1C opening with 12 HCP balanced, 2NT against 3NT (board 53105 of the 100k corpus)",
+  "field": null,
+  "actual": null
+ },
+ "stamp": {
+  "engine": "rbb 0.21.0 (rule language 3)",
+  "rules_id": "98b6228",
+  "rules": "pack checkout",
+  "card": "21GF-GIB",
+  "variant": "base",
+  "referee": "dd",
+  "p": "none",
+  "deals_asked": 500,
+  "threads": 6,
+  "date": "2026-12-08",
+  "sim_batch_wall_s": 6.11,
+  "probe_batch_wall_s": 22.84
+ },
+ "stamp_position": {
+  "N": 500,
+  "seed": 11737984772548251690,
+  "acceptance": 0.05378078950198989,
+  "generated": 9297,
+  "thin": false,
+  "fallback": false,
+  "ms": {
+   "script": 0.297375,
+   "deal": 18.420917,
+   "solve": 422.67425,
+   "score": 0.772084,
+   "total": 442.164626,
+   "wall": 442.43225
+  },
+  "threads": 6
+ },
+ "candidates": [
+  {
+   "name": "2NT:N",
+   "contract": "2NT N"
+  },
+  {
+   "name": "3NT:N",
+   "contract": "3NT N"
+  }
+ ],
+ "conditions": {
+  "N": [
+   "hcp(north) >= 10",
+   "hcp(north) <= 21",
+   "spades(north) <= 5",
+   "hearts(north) <= 5",
+   "diamonds(north) <= 5",
+   "clubs(north) >= 3",
+   "clubs(north) <= 8",
+   "((hcp(north) >= 10) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 12) && (hcp(north) <= 21) && (((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) <= 22) || (hcp(north) <= 18)) && ((clubs(north) > diamonds(north)) || ((clubs(north) == 3) && (diamonds(north) == 3))) && ((hearts(north) <= 4) || (hearts(north) < clubs(north))) && ((spades(north) <= 4) || (spades(north) < clubs(north))) && ((hcp(north) >= 11) || (clubs(north) <= 5)))",
+   "!(((clubs(north) >= 1) && (diamonds(north) >= 1) && (hearts(north) >= 1) && (spades(north) >= 1) && (clubs(north) == 1) && (diamonds(north) == 1) && (hearts(north) == 1) && (spades(north) == 1) && (aces(north) >= 1) && (aces(north) <= 3) && ((losers(north) + aces(north)) == 4) && ((spades(north) >= 6) || (hearts(north) >= 6) || (diamonds(north) >= 6) || (clubs(north) >= 6))))",
+   "!((((hcp(north) + 0) >= 37) && (spades(north) <= 4) && (hearts(north) <= 4)))",
+   "!((((hcp(north) + 0) >= 33) && ((hcp(north) + 0) <= 36) && (spades(north) <= 4) && (hearts(north) <= 4)))",
+   "!(((hcp(north) >= 17) && (losers(north) <= 4) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 23) && (hearts(north) >= 5) && (spades(north) >= 5)))",
+   "!(((hcp(north) >= 17) && (losers(north) <= 3) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 23) && shape(north, any 5530 + any 5521)))",
+   "!(((hcp(north) >= 19) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 23) && !(shape(north, any 4333 + any 4432 + any 5332))))",
+   "!(((hcp(north) >= 22) && (!(shape(north, any 4333 + any 4432 + any 5332)) || ((hcp(north) >= 22) && (hcp(north) <= 25)) || (hcp(north) >= 28))))",
+   "!(((hcp(north) >= 26 && hcp(north) <= 27) && shape(north, any 4333 + any 4432 + any 5332)))",
+   "!(((clubs(north) >= 8) && (hcp(north) >= 4 && hcp(north) <= 10) && (hearts(north) <= 3) && (spades(north) <= 3)))",
+   "!(((hearts(north) >= 8) && (hcp(north) >= 4 && hcp(north) <= 10) && (spades(north) <= 3)))",
+   "!(((diamonds(north) >= 8) && (hcp(north) >= 4 && hcp(north) <= 10) && (hearts(north) <= 3) && (spades(north) <= 3)))",
+   "!(((spades(north) >= 8) && (hcp(north) >= 4 && hcp(north) <= 10)))",
+   "!(((diamonds(north) == 7) && (hcp(north) >= 4 && hcp(north) <= 9) && (hearts(north) <= 3) && (spades(north) <= 3)))",
+   "!(((clubs(north) == 7) && (hcp(north) >= 4 && hcp(north) <= 9) && (hearts(north) <= 3) && (spades(north) <= 3)))",
+   "!(((hearts(north) == 7) && (hcp(north) >= 4 && hcp(north) <= 9) && (spades(north) <= 3)))",
+   "!(((spades(north) == 7) && (hcp(north) >= 4 && hcp(north) <= 9)))",
+   "!(((hcp(north) >= 20 && hcp(north) <= 21) && shape(north, any 4333 + any 4432 + any 5332)))",
+   "!(((diamonds(north) >= 6 && diamonds(north) <= 6) && (hcp(north) >= 4 && hcp(north) <= 10) && (hearts(north) <= 3) && (spades(north) <= 3) && (hcp(north) <= 9)))",
+   "!(((hearts(north) >= 6 && hearts(north) <= 6) && (hcp(north) >= 4 && hcp(north) <= 10) && (spades(north) <= 3) && (hcp(north) <= 9)))",
+   "!(((spades(north) >= 6 && spades(north) <= 6) && (hcp(north) >= 4 && hcp(north) <= 10) && (hearts(north) <= 3) && (hcp(north) <= 9)))",
+   "!(((hcp(north) >= 15 && hcp(north) <= 17) && shape(north, any 4333 + any 4432 + any 5332)))",
+   "!(((hcp(north) >= 10) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 12) && (hcp(north) <= 21) && (((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) <= 22) || (hcp(north) <= 18)) && (hearts(north) >= 5) && (hearts(north) > spades(north)) && (hearts(north) >= diamonds(north)) && (hearts(north) >= clubs(north)) && ((hcp(north) >= 11) || (hearts(north) <= 5) || (spades(north) <= 3) || (controls(north) >= 3))))",
+   "!(((hcp(north) >= 10) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 12) && (hcp(north) <= 21) && (((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) <= 22) || (hcp(north) <= 18)) && (spades(north) >= 5) && (spades(north) >= hearts(north)) && (spades(north) >= diamonds(north)) && (spades(north) >= clubs(north)) && ((hcp(north) >= 11) || (spades(north) <= 5) || (hearts(north) <= 3) || (controls(north) >= 3))))"
+  ],
+  "E": [
+   "hcp(east) <= 16",
+   "spades(east) <= 8",
+   "hearts(east) <= 8",
+   "diamonds(east) <= 8",
+   "clubs(east) <= 8",
+   "(hcp(east) <= 30)",
+   "((hcp(east) <= 16) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) <= 16))",
+   "!((((diamonds(east) >= 6) && (hearts(east) >= 6)) || ((diamonds(east) >= 7) && (hearts(east) >= 5)) || ((diamonds(east) >= 5) && (hearts(east) >= 7))))",
+   "!(((diamonds(east) == 7) && (hcp(east) >= 4 && hcp(east) <= 10) && (hearts(east) <= 3) && (spades(east) <= 3)))",
+   "!(((hearts(east) == 7) && (hcp(east) >= 4 && hcp(east) <= 10) && (spades(east) <= 3)))",
+   "!(((spades(east) == 7) && (hcp(east) >= 4 && hcp(east) <= 10)))",
+   "!(((diamonds(east) >= 5) && (hearts(east) >= 5) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 9)))",
+   "!(((hearts(east) >= 5) && (spades(east) >= 5) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 9) && (hcp(east) <= 17)))",
+   "!(((diamonds(east) == 6) && (hcp(east) >= 4 && hcp(east) <= 10) && (hearts(east) <= 3) && (spades(east) <= 3)))",
+   "!(((hearts(east) == 6) && (hcp(east) >= 4 && hcp(east) <= 10) && (spades(east) <= 3)))",
+   "!(((spades(east) == 6) && (hcp(east) >= 4 && hcp(east) <= 10)))",
+   "!(((diamonds(east) >= 5) && (diamonds(east) > spades(east)) && (diamonds(east) > hearts(east)) && (diamonds(east) >= clubs(east)) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 8) && (hcp(east) >= 7) && (hcp(east) <= 16) && ((top5(east, diamonds) >= 3) || ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 12))))",
+   "!(((hearts(east) >= 5) && (hearts(east) > spades(east)) && (hearts(east) >= diamonds(east)) && (hearts(east) >= clubs(east)) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 8) && (hcp(east) >= 7) && (hcp(east) <= 16) && ((top5(east, hearts) >= 3) || ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 12))))",
+   "!(((spades(east) >= 5) && (spades(east) >= hearts(east)) && (spades(east) >= diamonds(east)) && (spades(east) >= clubs(east)) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 8) && (hcp(east) >= 7) && (hcp(east) <= 16) && ((top5(east, spades) >= 3) || ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 12))))",
+   "!((((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0))) >= 12) && (((spades(east) >= 3) && (hearts(east) >= 3) && (diamonds(east) >= 3)) || (hcp(east) >= 17) || ((spades(east) >= 4) && (hearts(east) >= 4) && (clubs(east) <= 3)))))"
+  ],
+  "W": [
+   "hcp(west) <= 30",
+   "spades(west) <= 8",
+   "hearts(west) <= 8",
+   "diamonds(west) <= 8",
+   "clubs(west) <= 8",
+   "(hcp(west) <= 30)"
+  ]
+ },
+ "translation": [
+  {
+   "clauses": 24,
+   "translated": 24,
+   "partial": 0,
+   "fell_back": 0,
+   "terms": {}
+  },
+  {
+   "clauses": 15,
+   "translated": 15,
+   "partial": 0,
+   "fell_back": 0,
+   "terms": {}
+  },
+  null,
+  {
+   "clauses": 1,
+   "translated": 1,
+   "partial": 0,
+   "fell_back": 0,
+   "terms": {}
+  }
+ ],
+ "real": {
+  "emitted": true,
+  "error": null,
+  "fails": {
+   "N": [],
+   "E": [],
+   "W": []
+  },
+  "culprits": {
+   "N": [],
+   "E": [],
+   "W": []
+  },
+  "given": {
+   "knowledge_file": null,
+   "seat_extra": {}
+  }
+ },
+ "seats": {
+  "N": {
+   "n": 500,
+   "hcp": {
+    "mean": 13.25,
+    "sd": 1.87,
+    "p5": 11.0,
+    "p95": 18.0,
+    "min": 11,
+    "max": 20,
+    "real": 13,
+    "real_pct": 52.4,
+    "real_in_90": true
+   },
+   "points": {
+    "mean": 13.87,
+    "sd": 1.97,
+    "p5": 12.0,
+    "p95": 18.049999999999955,
+    "min": 12,
+    "max": 22,
+    "real": 13,
+    "real_pct": 39.9,
+    "real_in_90": true
+   },
+   "controls": {
+    "mean": 4.75,
+    "sd": 1.01,
+    "p5": 3.0,
+    "p95": 7.0,
+    "min": 2,
+    "max": 8,
+    "real": 5,
+    "real_pct": 61.3,
+    "real_in_90": true
+   },
+   "losers": {
+    "mean": 7.15,
+    "sd": 1.1,
+    "p5": 5.0,
+    "p95": 9.0,
+    "min": 3,
+    "max": 9,
+    "real": 7,
+    "real_pct": 42.1,
+    "real_in_90": true
+   },
+   "len": {
+    "S": {
+     "mean": 2.95,
+     "sd": 0.91,
+     "p5": 1.0,
+     "p95": 4.0,
+     "min": 0,
+     "max": 4,
+     "real": 4,
+     "real_pct": 84.3,
+     "real_in_90": true
+    },
+    "H": {
+     "mean": 3.25,
+     "sd": 0.86,
+     "p5": 2.0,
+     "p95": 4.0,
+     "min": 0,
+     "max": 4,
+     "real": 4,
+     "real_pct": 76.1,
+     "real_in_90": true
+    },
+    "D": {
+     "mean": 2.47,
+     "sd": 0.8,
+     "p5": 1.0,
+     "p95": 4.0,
+     "min": 0,
+     "max": 5,
+     "real": 2,
+     "real_pct": 29.3,
+     "real_in_90": true
+    },
+    "C": {
+     "mean": 4.33,
+     "sd": 0.98,
+     "p5": 3.0,
+     "p95": 6.0,
+     "min": 3,
+     "max": 7,
+     "real": 3,
+     "real_pct": 11.6,
+     "real_in_90": true
+    }
+   },
+   "len_dist": {
+    "S": {
+     "0": 3,
+     "1": 29,
+     "2": 115,
+     "3": 196,
+     "4": 157
+    },
+    "H": {
+     "0": 2,
+     "1": 19,
+     "2": 70,
+     "3": 170,
+     "4": 239
+    },
+    "D": {
+     "0": 4,
+     "1": 54,
+     "2": 177,
+     "3": 234,
+     "4": 30,
+     "5": 1
+    },
+    "C": {
+     "3": 116,
+     "4": 164,
+     "5": 168,
+     "6": 43,
+     "7": 9
+    }
+   },
+   "shapes_top": [
+    [
+     "3-4-3-3",
+     0.1
+    ],
+    [
+     "3-3-3-4",
+     0.078
+    ],
+    [
+     "4-4-2-3",
+     0.07
+    ],
+    [
+     "2-4-2-5",
+     0.07
+    ],
+    [
+     "4-3-3-3",
+     0.062
+    ],
+    [
+     "3-4-2-4",
+     0.06
+    ]
+   ],
+   "shapes_distinct": 44,
+   "variety_bits": 5.43,
+   "variety_cells": 93,
+   "variety_baseline_bits": 8.17,
+   "real_shape": "4-4-2-3",
+   "real_shape_freq": 0.07,
+   "real_cell_freq": 0.062,
+   "rel": "partner"
+  },
+  "E": {
+   "n": 500,
+   "hcp": {
+    "mean": 6.35,
+    "sd": 2.76,
+    "p5": 2.0,
+    "p95": 11.0,
+    "min": 0,
+    "max": 16,
+    "real": 7,
+    "real_pct": 59.9,
+    "real_in_90": true
+   },
+   "points": {
+    "mean": 7.17,
+    "sd": 2.66,
+    "p5": 3.0,
+    "p95": 11.0,
+    "min": 0,
+    "max": 16,
+    "real": 7,
+    "real_pct": 47.8,
+    "real_in_90": true
+   },
+   "controls": {
+    "mean": 1.77,
+    "sd": 1.24,
+    "p5": 0.0,
+    "p95": 4.0,
+    "min": 0,
+    "max": 5,
+    "real": 2,
+    "real_pct": 56.7,
+    "real_in_90": true
+   },
+   "losers": {
+    "mean": 8.93,
+    "sd": 1.12,
+    "p5": 7.0,
+    "p95": 11.0,
+    "min": 6,
+    "max": 12,
+    "real": 9,
+    "real_pct": 52.2,
+    "real_in_90": true
+   },
+   "len": {
+    "S": {
+     "mean": 3.56,
+     "sd": 1.12,
+     "p5": 2.0,
+     "p95": 5.0,
+     "min": 0,
+     "max": 7,
+     "real": 3,
+     "real_pct": 31.7,
+     "real_in_90": true
+    },
+    "H": {
+     "mean": 3.69,
+     "sd": 1.06,
+     "p5": 2.0,
+     "p95": 5.0,
+     "min": 0,
+     "max": 7,
+     "real": 4,
+     "real_pct": 59.7,
+     "real_in_90": true
+    },
+    "D": {
+     "mean": 3.3,
+     "sd": 1.06,
+     "p5": 2.0,
+     "p95": 5.0,
+     "min": 1,
+     "max": 6,
+     "real": 2,
+     "real_pct": 13.6,
+     "real_in_90": true
+    },
+    "C": {
+     "mean": 2.46,
+     "sd": 1.07,
+     "p5": 1.0,
+     "p95": 4.0,
+     "min": 0,
+     "max": 5,
+     "real": 4,
+     "real_pct": 90.3,
+     "real_in_90": true
+    }
+   },
+   "len_dist": {
+    "S": {
+     "0": 2,
+     "1": 16,
+     "2": 68,
+     "3": 145,
+     "4": 162,
+     "5": 99,
+     "6": 7,
+     "7": 1
+    },
+    "H": {
+     "0": 1,
+     "1": 6,
+     "2": 58,
+     "3": 150,
+     "4": 167,
+     "5": 107,
+     "6": 9,
+     "7": 2
+    },
+    "D": {
+     "1": 22,
+     "2": 92,
+     "3": 166,
+     "4": 159,
+     "5": 57,
+     "6": 4
+    },
+    "C": {
+     "0": 8,
+     "1": 90,
+     "2": 164,
+     "3": 153,
+     "4": 73,
+     "5": 12
+    }
+   },
+   "shapes_top": [
+    [
+     "5-3-3-2",
+     0.044
+    ],
+    [
+     "3-4-4-2",
+     0.042
+    ],
+    [
+     "4-4-3-2",
+     0.04
+    ],
+    [
+     "3-5-3-2",
+     0.04
+    ],
+    [
+     "4-3-4-2",
+     0.038
+    ],
+    [
+     "3-3-4-3",
+     0.038
+    ]
+   ],
+   "shapes_distinct": 85,
+   "variety_bits": 7.3,
+   "variety_cells": 205,
+   "variety_baseline_bits": 8.17,
+   "real_shape": "3-4-2-4",
+   "real_shape_freq": 0.012,
+   "real_cell_freq": 0.004,
+   "rel": "RHO"
+  },
+  "W": {
+   "n": 500,
+   "hcp": {
+    "mean": 8.39,
+    "sd": 2.78,
+    "p5": 4.0,
+    "p95": 13.0,
+    "min": 0,
+    "max": 16,
+    "real": 8,
+    "real_pct": 45.4,
+    "real_in_90": true
+   },
+   "points": {
+    "mean": 9.41,
+    "sd": 2.9,
+    "p5": 5.0,
+    "p95": 14.0,
+    "min": 0,
+    "max": 18,
+    "real": 9,
+    "real_pct": 46.3,
+    "real_in_90": true
+   },
+   "controls": {
+    "mean": 2.48,
+    "sd": 1.3,
+    "p5": 0.0,
+    "p95": 5.0,
+    "min": 0,
+    "max": 6,
+    "real": 2,
+    "real_pct": 37.0,
+    "real_in_90": true
+   },
+   "losers": {
+    "mean": 8.1,
+    "sd": 1.28,
+    "p5": 6.0,
+    "p95": 10.0,
+    "min": 4,
+    "max": 12,
+    "real": 9,
+    "real_pct": 74.4,
+    "real_in_90": true
+   },
+   "len": {
+    "S": {
+     "mean": 3.49,
+     "sd": 1.21,
+     "p5": 2.0,
+     "p95": 5.0,
+     "min": 0,
+     "max": 8,
+     "real": 3,
+     "real_pct": 35.6,
+     "real_in_90": true
+    },
+    "H": {
+     "mean": 4.06,
+     "sd": 1.15,
+     "p5": 2.0,
+     "p95": 6.0,
+     "min": 1,
+     "max": 7,
+     "real": 3,
+     "real_pct": 20.0,
+     "real_in_90": true
+    },
+    "D": {
+     "mean": 3.23,
+     "sd": 1.15,
+     "p5": 1.0,
+     "p95": 5.0,
+     "min": 0,
+     "max": 7,
+     "real": 5,
+     "real_pct": 91.9,
+     "real_in_90": true
+    },
+    "C": {
+     "mean": 2.21,
+     "sd": 1.09,
+     "p5": 1.0,
+     "p95": 4.0,
+     "min": 0,
+     "max": 6,
+     "real": 2,
+     "real_pct": 44.2,
+     "real_in_90": true
+    }
+   },
+   "len_dist": {
+    "S": {
+     "0": 1,
+     "1": 21,
+     "2": 73,
+     "3": 166,
+     "4": 142,
+     "5": 74,
+     "6": 19,
+     "7": 3,
+     "8": 1
+    },
+    "H": {
+     "1": 1,
+     "2": 45,
+     "3": 108,
+     "4": 171,
+     "5": 125,
+     "6": 42,
+     "7": 8
+    },
+    "D": {
+     "0": 2,
+     "1": 25,
+     "2": 100,
+     "3": 183,
+     "4": 123,
+     "5": 53,
+     "6": 13,
+     "7": 1
+    },
+    "C": {
+     "0": 18,
+     "1": 117,
+     "2": 172,
+     "3": 141,
+     "4": 40,
+     "5": 10,
+     "6": 2
+    }
+   },
+   "shapes_top": [
+    [
+     "4-4-3-2",
+     0.052
+    ],
+    [
+     "3-4-3-3",
+     0.05
+    ],
+    [
+     "3-5-3-2",
+     0.042
+    ],
+    [
+     "4-5-3-1",
+     0.038
+    ],
+    [
+     "3-4-4-2",
+     0.036
+    ],
+    [
+     "4-4-2-3",
+     0.032
+    ]
+   ],
+   "shapes_distinct": 111,
+   "variety_bits": 7.53,
+   "variety_cells": 245,
+   "variety_baseline_bits": 8.17,
+   "real_shape": "3-3-5-2",
+   "real_shape_freq": 0.018,
+   "real_cell_freq": 0.008,
+   "rel": "LHO"
+  }
+ },
+ "A": {
+  "plain": [
+   {
+    "makes": {
+     "p": 0.834,
+     "se": 0.016639951923007473,
+     "declarer_side": "ours"
+    },
+    "mean_score": 114.82
+   },
+   {
+    "makes": {
+     "p": 0.524,
+     "se": 0.02233490541730589,
+     "declarer_side": "ours"
+    },
+    "mean_score": 184.82,
+    "imps": 1.262,
+    "imps_se": 0.2268780714803378,
+    "mp": 0.524,
+    "mp_se": 0.022357273881016475,
+    "better": 0.524,
+    "worse": 0.476
+   }
+  ],
+  "biased": [
+   {
+    "makes": {
+     "p": 0.524,
+     "se": 0.02233490541730589,
+     "declarer_side": "ours"
+    },
+    "mean_score": 38.1
+   },
+   {
+    "makes": {
+     "p": 0.238,
+     "se": 0.01904499934365974,
+     "declarer_side": "ours"
+    },
+    "mean_score": 25.18,
+    "imps": -0.954,
+    "imps_se": 0.18300477998948003,
+    "mp": 0.238,
+    "mp_se": 0.019064072958198387,
+    "better": 0.238,
+    "worse": 0.762
+   }
+  ],
+  "verdicts": [
+   {
+    "j": 1,
+    "test": "P(makes) vs trip point",
+    "ref": 0.45454545454545453,
+    "trip": {
+     "trip": 0.45454545454545453,
+     "basis": "IMP +6/-5 (trip_points.py rule: loss / (gain + loss))"
+    },
+    "plain": [
+     0.524,
+     0.02233490541730589
+    ],
+    "biased": [
+     0.238,
+     0.01904499934365974
+    ],
+    "verdict": "coin flip (plain and biased disagree)"
+   }
+  ],
+  "tricks": {
+   "declarer": "N",
+   "strains": {
+    "C": {
+     "n": 500,
+     "mean": 9.9,
+     "dist": {
+      "7": 0.014,
+      "8": 0.078,
+      "9": 0.266,
+      "10": 0.354,
+      "11": 0.218,
+      "12": 0.062,
+      "13": 0.008
+     }
+    },
+    "D": {
+     "n": 500,
+     "mean": 8.21,
+     "dist": {
+      "3": 0.002,
+      "4": 0.018,
+      "5": 0.034,
+      "6": 0.084,
+      "7": 0.184,
+      "8": 0.234,
+      "9": 0.232,
+      "10": 0.134,
+      "11": 0.062,
+      "12": 0.016
+     }
+    },
+    "H": {
+     "n": 500,
+     "mean": 6.8,
+     "dist": {
+      "2": 0.004,
+      "3": 0.014,
+      "4": 0.046,
+      "5": 0.156,
+      "6": 0.216,
+      "7": 0.206,
+      "8": 0.232,
+      "9": 0.084,
+      "10": 0.032,
+      "11": 0.004,
+      "12": 0.006
+     }
+    },
+    "S": {
+     "n": 500,
+     "mean": 7.51,
+     "dist": {
+      "3": 0.004,
+      "4": 0.022,
+      "5": 0.086,
+      "6": 0.164,
+      "7": 0.244,
+      "8": 0.196,
+      "9": 0.172,
+      "10": 0.076,
+      "11": 0.022,
+      "12": 0.012,
+      "13": 0.002
+     }
+    },
+    "N": {
+     "n": 500,
+     "mean": 8.65,
+     "dist": {
+      "3": 0.004,
+      "4": 0.004,
+      "5": 0.004,
+      "6": 0.036,
+      "7": 0.118,
+      "8": 0.31,
+      "9": 0.286,
+      "10": 0.154,
+      "11": 0.046,
+      "12": 0.034,
+      "13": 0.004
+     }
+    }
+   }
+  },
+  "probe_ms": {
+   "script": 0.275083,
+   "deal": 17.589333,
+   "solve": 2370.55225,
+   "score": 0.828166,
+   "total": 2389.244832,
+   "wall": 2389.538
+  }
+ },
+ "real_dd": {
+  "candidates": [
+   {
+    "contract": "2NT N",
+    "tricks": 8,
+    "makes": true
+   },
+   {
+    "contract": "3NT N",
+    "tricks": 8,
+    "makes": false
+   }
+  ],
+  "par": "NS 1N+1"
+ },
+ "B": {
+  "a": {
+   "info": {
+    "class": "a",
+    "hand_views": 57805,
+    "prefiltered_views": 15857,
+    "prefiltered_records": 15823,
+    "records_evaluated": 2542,
+    "passed": 500,
+    "exhausted": false,
+    "supply_est": 3112.313139260425,
+    "t_prefilter_s": 0.118,
+    "t_total_s": 0.368,
+    "cpu_s": 0.345
+   },
+   "plain": [
+    {
+     "makes": {
+      "p": 0.85,
+      "se": 0.015968719422671314,
+      "declarer_side": "ours"
+     },
+     "mean_score": 120.14
+    },
+    {
+     "makes": {
+      "p": 0.566,
+      "se": 0.02216501748251059,
+      "declarer_side": "ours"
+     },
+     "mean_score": 205.86,
+     "imps": 1.676,
+     "imps_se": 0.22502292913673164,
+     "mp": 0.566,
+     "mp_se": 0.02218721580302901,
+     "better": 0.566,
+     "worse": 0.434
+    }
+   ],
+   "biased": [
+    {
+     "makes": {
+      "p": 0.566,
+      "se": 0.02216501748251059,
+      "declarer_side": "ours"
+     },
+     "mean_score": 47.38
+    },
+    {
+     "makes": {
+      "p": 0.258,
+      "se": 0.019567115270269147,
+      "declarer_side": "ours"
+     },
+     "mean_score": 37.82,
+     "imps": -0.86,
+     "imps_se": 0.18984436194822077,
+     "mp": 0.258,
+     "mp_se": 0.019586711785215868,
+     "better": 0.258,
+     "worse": 0.742
+    }
+   ],
+   "verdicts": [
+    {
+     "j": 1,
+     "test": "P(makes) vs trip point",
+     "ref": 0.45454545454545453,
+     "trip": {
+      "trip": 0.45454545454545453,
+      "basis": "IMP +6/-5 (trip_points.py rule: loss / (gain + loss))"
+     },
+     "plain": [
+      0.566,
+      0.02216501748251059
+     ],
+     "biased": [
+      0.258,
+      0.019567115270269147
+     ],
+     "verdict": "coin flip (plain and biased disagree)"
+    }
+   ],
+   "tricks": {
+    "declarer": "N",
+    "strains": {
+     "C": {
+      "n": 500,
+      "mean": 9.85,
+      "dist": {
+       "6": 0.006,
+       "7": 0.02,
+       "8": 0.104,
+       "9": 0.262,
+       "10": 0.32,
+       "11": 0.186,
+       "12": 0.088,
+       "13": 0.014
+      }
+     },
+     "D": {
+      "n": 500,
+      "mean": 8.44,
+      "dist": {
+       "4": 0.006,
+       "5": 0.02,
+       "6": 0.068,
+       "7": 0.158,
+       "8": 0.266,
+       "9": 0.262,
+       "10": 0.14,
+       "11": 0.052,
+       "12": 0.024,
+       "13": 0.004
+      }
+     },
+     "H": {
+      "n": 500,
+      "mean": 7.0,
+      "dist": {
+       "1": 0.002,
+       "2": 0.002,
+       "3": 0.01,
+       "4": 0.066,
+       "5": 0.104,
+       "6": 0.196,
+       "7": 0.234,
+       "8": 0.202,
+       "9": 0.13,
+       "10": 0.02,
+       "11": 0.032,
+       "12": 0.002
+      }
+     },
+     "S": {
+      "n": 500,
+      "mean": 7.87,
+      "dist": {
+       "1": 0.002,
+       "3": 0.006,
+       "4": 0.032,
+       "5": 0.062,
+       "6": 0.114,
+       "7": 0.2,
+       "8": 0.202,
+       "9": 0.194,
+       "10": 0.12,
+       "11": 0.05,
+       "12": 0.018
+      }
+     },
+     "N": {
+      "n": 500,
+      "mean": 8.76,
+      "dist": {
+       "2": 0.002,
+       "4": 0.002,
+       "5": 0.014,
+       "6": 0.042,
+       "7": 0.09,
+       "8": 0.284,
+       "9": 0.308,
+       "10": 0.136,
+       "11": 0.072,
+       "12": 0.048,
+       "13": 0.002
+      }
+     }
+    }
+   },
+   "seats_hcp": {
+    "N": {
+     "mean": 13.39,
+     "sd": 1.97,
+     "p5": 11.0,
+     "p95": 18.0,
+     "min": 11,
+     "max": 21
+    },
+    "E": {
+     "mean": 6.53,
+     "sd": 2.75,
+     "p5": 2.0,
+     "p95": 10.049999999999955,
+     "min": 0,
+     "max": 15
+    },
+    "W": {
+     "mean": 8.09,
+     "sd": 2.86,
+     "p5": 4.0,
+     "p95": 13.0,
+     "min": 1,
+     "max": 17
+    }
+   },
+   "seats_variety": {
+    "N": 5.35,
+    "E": 7.33,
+    "W": 7.51
+   }
+  },
+  "b": {
+   "info": {
+    "class": "b",
+    "hand_views": 171014,
+    "prefiltered_views": 47311,
+    "prefiltered_records": 47068,
+    "records_evaluated": 2663,
+    "passed": 500,
+    "exhausted": false,
+    "supply_est": 8837.401426962073,
+    "t_prefilter_s": 0.195,
+    "t_total_s": 0.467,
+    "cpu_s": 0.465
+   },
+   "plain": [
+    {
+     "makes": {
+      "p": 0.798,
+      "se": 0.01795527777562909,
+      "declarer_side": "ours"
+     },
+     "mean_score": 109.04
+    },
+    {
+     "makes": {
+      "p": 0.542,
+      "se": 0.022281651644346295,
+      "declarer_side": "ours"
+     },
+     "mean_score": 190.92,
+     "imps": 1.568,
+     "imps_se": 0.2204994149288563,
+     "mp": 0.542,
+     "mp_se": 0.022303966774269896,
+     "better": 0.542,
+     "worse": 0.458
+    }
+   ],
+   "biased": [
+    {
+     "makes": {
+      "p": 0.542,
+      "se": 0.022281651644346295,
+      "declarer_side": "ours"
+     },
+     "mean_score": 39.16
+    },
+    {
+     "makes": {
+      "p": 0.25,
+      "se": 0.019364916731037084,
+      "declarer_side": "ours"
+     },
+     "mean_score": 29.12,
+     "imps": -0.876,
+     "imps_se": 0.18654448716427607,
+     "mp": 0.25,
+     "mp_se": 0.019384310743640384,
+     "better": 0.25,
+     "worse": 0.75
+    }
+   ],
+   "verdicts": [
+    {
+     "j": 1,
+     "test": "P(makes) vs trip point",
+     "ref": 0.45454545454545453,
+     "trip": {
+      "trip": 0.45454545454545453,
+      "basis": "IMP +6/-5 (trip_points.py rule: loss / (gain + loss))"
+     },
+     "plain": [
+      0.542,
+      0.022281651644346295
+     ],
+     "biased": [
+      0.25,
+      0.019364916731037084
+     ],
+     "verdict": "coin flip (plain and biased disagree)"
+    }
+   ],
+   "tricks": {
+    "declarer": "N",
+    "strains": {
+     "C": {
+      "n": 500,
+      "mean": 9.68,
+      "dist": {
+       "6": 0.012,
+       "7": 0.024,
+       "8": 0.138,
+       "9": 0.288,
+       "10": 0.262,
+       "11": 0.198,
+       "12": 0.066,
+       "13": 0.012
+      }
+     },
+     "D": {
+      "n": 500,
+      "mean": 8.35,
+      "dist": {
+       "2": 0.002,
+       "3": 0.002,
+       "4": 0.008,
+       "5": 0.022,
+       "6": 0.058,
+       "7": 0.158,
+       "8": 0.294,
+       "9": 0.262,
+       "10": 0.122,
+       "11": 0.052,
+       "12": 0.02
+      }
+     },
+     "H": {
+      "n": 500,
+      "mean": 6.82,
+      "dist": {
+       "2": 0.008,
+       "3": 0.036,
+       "4": 0.042,
+       "5": 0.134,
+       "6": 0.192,
+       "7": 0.242,
+       "8": 0.182,
+       "9": 0.098,
+       "10": 0.05,
+       "11": 0.016
+      }
+     },
+     "S": {
+      "n": 500,
+      "mean": 7.62,
+      "dist": {
+       "2": 0.002,
+       "3": 0.022,
+       "4": 0.034,
+       "5": 0.062,
+       "6": 0.13,
+       "7": 0.174,
+       "8": 0.252,
+       "9": 0.196,
+       "10": 0.09,
+       "11": 0.028,
+       "12": 0.008,
+       "13": 0.002
+      }
+     },
+     "N": {
+      "n": 500,
+      "mean": 8.64,
+      "dist": {
+       "3": 0.002,
+       "4": 0.004,
+       "5": 0.014,
+       "6": 0.04,
+       "7": 0.142,
+       "8": 0.256,
+       "9": 0.292,
+       "10": 0.15,
+       "11": 0.07,
+       "12": 0.026,
+       "13": 0.004
+      }
+     }
+    }
+   },
+   "seats_hcp": {
+    "N": {
+     "mean": 13.42,
+     "sd": 1.87,
+     "p5": 11.0,
+     "p95": 18.0,
+     "min": 11,
+     "max": 19
+    },
+    "E": {
+     "mean": 6.61,
+     "sd": 2.61,
+     "p5": 2.0,
+     "p95": 11.0,
+     "min": 0,
+     "max": 13
+    },
+    "W": {
+     "mean": 8.14,
+     "sd": 2.72,
+     "p5": 4.0,
+     "p95": 13.0,
+     "min": 1,
+     "max": 16
+    }
+   },
+   "seats_variety": {
+    "N": 5.27,
+    "E": 7.18,
+    "W": 7.46
+   }
+  },
+  "R": {
+   "info": {
+    "class": "R",
+    "hand_views": 1500,
+    "prefiltered_views": 462,
+    "prefiltered_records": 462,
+    "records_evaluated": 462,
+    "passed": 104,
+    "exhausted": true,
+    "supply_est": 104.0,
+    "t_prefilter_s": 0.122,
+    "t_total_s": 0.152,
+    "cpu_s": 0.144
+   },
+   "plain": [
+    {
+     "makes": {
+      "p": 0.8557692307692307,
+      "se": 0.03445011086811872,
+      "declarer_side": "ours"
+     },
+     "mean_score": 120.1923076923077
+    },
+    {
+     "makes": {
+      "p": 0.5865384615384616,
+      "se": 0.04828910279549424,
+      "declarer_side": "ours"
+     },
+     "mean_score": 213.84615384615384,
+     "imps": 1.8846153846153846,
+     "imps_se": 0.4913949015540158,
+     "mp": 0.5865384615384616,
+     "mp_se": 0.04852294969729054,
+     "better": 0.5865384615384616,
+     "worse": 0.41346153846153844
+    }
+   ],
+   "biased": [
+    {
+     "makes": {
+      "p": 0.5865384615384616,
+      "se": 0.04828910279549424,
+      "declarer_side": "ours"
+     },
+     "mean_score": 49.61538461538461
+    },
+    {
+     "makes": {
+      "p": 0.25961538461538464,
+      "se": 0.04299096916419578,
+      "declarer_side": "ours"
+     },
+     "mean_score": 38.26923076923077,
+     "imps": -0.9038461538461539,
+     "imps_se": 0.4221551163548846,
+     "mp": 0.25961538461538464,
+     "mp_se": 0.04319915909447557,
+     "better": 0.25961538461538464,
+     "worse": 0.7403846153846154
+    }
+   ],
+   "verdicts": [
+    {
+     "j": 1,
+     "test": "P(makes) vs trip point",
+     "ref": 0.45454545454545453,
+     "trip": {
+      "trip": 0.45454545454545453,
+      "basis": "IMP +6/-5 (trip_points.py rule: loss / (gain + loss))"
+     },
+     "plain": [
+      0.5865384615384616,
+      0.04828910279549424
+     ],
+     "biased": [
+      0.25961538461538464,
+      0.04299096916419578
+     ],
+     "verdict": "coin flip (plain and biased disagree)"
+    }
+   ],
+   "tricks": {
+    "declarer": "N",
+    "strains": {
+     "C": {
+      "n": 104,
+      "mean": 9.77,
+      "dist": {
+       "7": 0.01,
+       "8": 0.135,
+       "9": 0.298,
+       "10": 0.269,
+       "11": 0.212,
+       "12": 0.077
+      }
+     },
+     "D": {
+      "n": 104,
+      "mean": 8.33,
+      "dist": {
+       "5": 0.019,
+       "6": 0.058,
+       "7": 0.183,
+       "8": 0.317,
+       "9": 0.25,
+       "10": 0.096,
+       "11": 0.067,
+       "12": 0.01
+      }
+     },
+     "H": {
+      "n": 104,
+      "mean": 6.79,
+      "dist": {
+       "2": 0.01,
+       "3": 0.01,
+       "4": 0.067,
+       "5": 0.144,
+       "6": 0.183,
+       "7": 0.24,
+       "8": 0.212,
+       "9": 0.077,
+       "10": 0.048,
+       "11": 0.01
+      }
+     },
+     "S": {
+      "n": 104,
+      "mean": 7.76,
+      "dist": {
+       "2": 0.01,
+       "3": 0.01,
+       "4": 0.019,
+       "5": 0.067,
+       "6": 0.106,
+       "7": 0.163,
+       "8": 0.279,
+       "9": 0.202,
+       "10": 0.115,
+       "11": 0.029
+      }
+     },
+     "N": {
+      "n": 104,
+      "mean": 8.73,
+      "dist": {
+       "5": 0.019,
+       "6": 0.038,
+       "7": 0.087,
+       "8": 0.269,
+       "9": 0.327,
+       "10": 0.183,
+       "11": 0.048,
+       "12": 0.029
+      }
+     }
+    }
+   },
+   "seats_hcp": {
+    "N": {
+     "mean": 13.31,
+     "sd": 1.91,
+     "p5": 11.0,
+     "p95": 18.0,
+     "min": 11,
+     "max": 19
+    },
+    "E": {
+     "mean": 6.49,
+     "sd": 2.76,
+     "p5": 2.0,
+     "p95": 11.0,
+     "min": 0,
+     "max": 12
+    },
+    "W": {
+     "mean": 8.2,
+     "sd": 2.99,
+     "p5": 4.0,
+     "p95": 13.0,
+     "min": 2,
+     "max": 16
+    }
+   },
+   "seats_variety": {
+    "N": 4.73,
+    "E": 6.2,
+    "W": 6.39
+   }
+  }
+ },
+ "B_load_s": 0.94
+}
