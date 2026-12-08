@@ -33,12 +33,20 @@ Results: `random-100k-report.md` (22,993 flags in 110,061 fallback
 choices of 347,420 big-hand positions), `brill-since-1101-report.md`.
 
 **Does last chance separate the costly flags? No.** On the 100k, big +
-last chance: 11,853 flags, 3.46 IMPs a flag; big with partner still to
-speak: 2,190, 4.41. The last-chance group holds 81% of the cost because
-it is most of the flags, not because each costs more. Passing partner's
-force (288 flags, 8.34) is the costliest kind; `over-max` (4.84) costs
-more than `extras` (3.55). Costs are the board's contract errors for the
+last chance: 12,181 flags, 3.57 IMPs a flag; big with partner still to
+speak: 1,862, 3.80. The last-chance group holds most of the cost because
+it is most of the flags, not because each costs more. `over-max` costs
+more than `extras`. Costs are the board's contract errors for the
 caller's side, so they include errors elsewhere in the auction.
+
+**Corrected 2026-12-08** (report regenerated from the same engine
+answers). The first version counted 288 flags (8.34 IMPs) as "passed
+partner's force"; all were game-forcing auctions already at game or slam,
+so slam-judgment losses, not missed forces: a game force now counts as met
+once the contract is at game (`at_game`). It also reported a stale force
+after 1a-1b-1c-1N; that was this tool comparing the engine's lowercase
+`none` case-sensitively, not the engine. Real passed forces were then
+found and fixed in the pack (bottom-review a26158f).
 
 ## Simulation (rbb sim, N = 500, DD, p none)
 

@@ -108,6 +108,15 @@ def contract_after(calls, dealer):
     return lvl, who
 
 
+
+def at_game(calls):
+    """True when the last bid is a game or higher (3NT, 4H/4S, any 5-level)."""
+    bids = [c for c in calls if is_bid(c)]
+    if not bids:
+        return False
+    lvl, strain = int(bids[-1][0]), bids[-1][1:].upper()
+    return lvl >= 5 or (lvl == 4 and strain in ("H", "S", "NT", "N")) or (lvl == 3 and strain in ("NT", "N"))
+
 LIMIT_RE = re.compile(r"sign-?off|to play|preference|weak|preempt|minimum|no further|"
                       r"non-?forcing|limited|competitive|correct", re.I)
 RANGE_RE = re.compile(r"(\d+)-(\d+) (?:HCP|points|total|support)", re.I)
@@ -450,7 +459,12 @@ def evaluate(p, a, args, cells):
     side = 0 if p["seat"] in "NS" else 1
     sides = b.get("sides") or [{}, {}]
     names = {"N": "North", "E": "East", "S": "South", "W": "West"}
-    forcing = str(sides[side].get("forcing")).lower() not in ("none", "null")
+    fval = str(sides[side].get("forcing")).lower()
+    forcing = fval not in ("none", "null")
+    # A game force is met once the contract is at game: a pass there is a
+    # slam judgment, not a missed force.
+    if forcing and "game" in fval and at_game(p["auction"]):
+        forcing = False
     by = sides[side].get("by")
     # Our own forcing call obliges partner to bid again: not a last chance.
     forced = forcing and by == names[p["seat"]]
@@ -461,7 +475,7 @@ def evaluate(p, a, args, cells):
     if rate is None:
         rate = 0.0 if p["cell"].endswith("ends") else 0.5
     last = (rate < args.last_chance) and not forced
-    our_forcing = sides[side].get("forcing") not in (None, "None")
+    our_forcing = forcing
     return {"fallback": fallback, "big": big, "passed_force": passed_force, "only_pass": only_pass, "last": last,
             "rate": rate, "forcing_side": our_forcing, "over_hcp": over_hcp, "over_tp": over_tp, "kinds": kinds,
             "shown_hcp": [hmin, hmax], "shown_tp": tpmax,

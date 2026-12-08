@@ -41,15 +41,14 @@ Positions put to the engine: {'random': 110061}; flagged: random 22993, brill 0.
 
 | group | flags | share | mean cost | total cost | cost>0 |
 |---|---:|---:|---:|---:|---:|
-| big + last chance | 11853 | 52% | 3.46 | 40968 | 48% |
-| big, partner still to speak | 2190 | 10% | 4.41 | 9648 | 60% |
+| big + last chance | 12181 | 53% | 3.57 | 43534 | 49% |
+| big, partner still to speak | 1862 | 8% | 3.80 | 7082 | 59% |
 |   only Pass a candidate | 1489 | 6% | 3.78 | 5629 | 49% |
-|   passed partner's force | 288 | 1% | 8.34 | 2401 | 73% |
 |   kind over-max | 1220 | 5% | 4.84 | 5902 | 66% |
 |   kind 6-5 | 2644 | 11% | 3.98 | 10517 | 51% |
 |   kind extras | 11230 | 49% | 3.55 | 39908 | 50% |
-| top of range only + last chance | 7853 | 34% | 3.58 | 28122 | 44% |
-| top of range only, partner to speak | 1097 | 5% | 4.33 | 4748 | 57% |
+| top of range only + last chance | 8289 | 36% | 3.71 | 30732 | 45% |
+| top of range only, partner to speak | 661 | 3% | 3.23 | 2138 | 55% |
 
 ## random: top groups by total DD cost
 
@@ -75,28 +74,23 @@ Positions put to the engine: {'random': 110061}; flagged: random 22993, brill 0.
 | competitive/advances.bid:684 | 1a 2b P _ | 100 | 100% | 368 | 3.69 | 38938 N 13 HCP 1-4-2-6 -> Pass (No further bid); 2S, par EW 6DX-4 |
 | base/rebids.bid:919 | 1a P 1b P 1c P 2c P _ | 53 | 100% | 363 | 6.85 | 10876 S 18 HCP 4-2-2-5 -> Pass (No further bid); 2S, par NS 6S= |
 | competitive/vs-preempts.bid:598 | 2a 3b P _ | 29 | 100% | 362 | 12.48 | 76749 W 19 HCP 3-4-3-3 -> Pass (Nothing to add); 3C, par EW 7N= |
-| competitive/two-suited-overcalls.bid:797 | 1a 2N P 3b P _ | 70 | 100% | 358 | 5.12 | 89911 N 14 HCP 1-1-5-6 -> Pass (Minimum: no further bid); 3C, par NS 6C= |
-| competitive/advances.bid:361 | 1a 1b P 2c P _ | 49 | 100% | 346 | 7.06 | 74227 W 15 HCP 5-1-3-4 -> Pass (No further bid); 2D, par EW 7N= |
-| competitive/advances.bid:684 | 1a _ | 172 | 57% | 326 | 1.89 | 85376 E 16 HCP 3-1-4-5 -> Pass (No further bid); 3N, par EW 3D= |
-| competitive/advances.bid:675 | 2a X P 2N P 3b P 3c P _ | 39 | 100% | 293 | 7.51 | 50483 E 20 HCP 1-4-5-3 -> Pass (No further bid); 3D, par EW 6D= |
-| competitive/vs-preempts.bid:150 | 2a _ | 104 | 55% | 288 | 2.77 | 82791 N 18 HCP 3-2-4-4 -> Pass (No overcall); 2D, par NS 6C= |
 (example: the group's costliest board; cost is the caller's side's contract errors in IMPs against par, an undoubled overbid taken as doubled, shared among that side's flags on the board)
 
 ## random: by rule
 
 | rule | n | last% | cost | cost/n |
 |---|---:|---:|---:|---:|
-| base/base.bid:183 | 5920 | 88% | 30960 | 5.23 |
+| base/base.bid:183 | 5920 | 100% | 30960 | 5.23 |
 | competitive/advances.bid:675 | 5910 | 95% | 18389 | 3.11 |
 | base/rebids.bid:919 | 1078 | 82% | 5305 | 4.92 |
 | base/rebids.bid:1570 | 1465 | 100% | 3769 | 2.57 |
-| competitive/after-interference.bid:1040 | 1351 | 99% | 3572 | 2.64 |
+| competitive/after-interference.bid:1040 | 1351 | 100% | 3572 | 2.64 |
 | competitive/advances.bid:684 | 979 | 87% | 2014 | 2.06 |
 | base/rebids.bid:916 | 463 | 84% | 1555 | 3.36 |
 | competitive/after-interference.bid:1034 | 1176 | 99% | 1471 | 1.25 |
 | base/rebids.bid:1568 | 611 | 100% | 1129 | 1.85 |
 | base/rebids.bid:1093 | 243 | 4% | 1036 | 4.26 |
-| base/rebids.bid:946 | 85 | 95% | 820 | 9.65 |
+| base/rebids.bid:946 | 85 | 96% | 820 | 9.65 |
 | competitive/advances.bid:236 | 148 | 89% | 778 | 5.25 |
 | competitive/total-tricks.bid:116 | 199 | 0% | 693 | 3.48 |
 | competitive/penalty-doubles.bid:557 | 185 | 29% | 674 | 3.64 |
@@ -106,9 +100,4 @@ Positions put to the engine: {'random': 110061}; flagged: random 22993, brill 0.
 | competitive/total-tricks.bid:136 | 81 | 0% | 361 | 4.45 |
 | competitive/two-suited-overcalls.bid:797 | 70 | 100% | 358 | 5.12 |
 | competitive/advances.bid:361 | 49 | 100% | 346 | 7.06 |
-| competitive/after-interference.bid:1048 | 36 | 100% | 301 | 8.36 |
-| competitive/vs-preempts.bid:150 | 104 | 55% | 288 | 2.77 |
-| competitive/vs-preempts.bid:466 | 46 | 100% | 247 | 5.37 |
-| base/rebids.bid:848 | 36 | 100% | 230 | 6.39 |
-| competitive/advances.bid:355 | 29 | 0% | 218 | 7.52 |
 
