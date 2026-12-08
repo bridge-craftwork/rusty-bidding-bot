@@ -93,6 +93,16 @@ BBA_CLI = '/Applications/Bridge Utilities/bba-cli'
 THRESHOLDS = {'good': -0.1, 'poor': -0.5, 'min_changed': 10}
 
 
+PACK = os.path.abspath(os.path.join(ROOT, '..', 'bridge-common-conventions'))
+if not os.path.isdir(PACK):
+    # A worktree elsewhere: the pack checkout is beside the main checkout.
+    PACK = '/Volumes/Express2T/Development/GitHub/bridge-common-conventions'
+
+
+def rules_args(a):
+    """--rules for compare: the pack checkout (default), or none for `builtin`."""
+    return [] if a.rules == 'builtin' else ['--rules', a.rules]
+
 def rbb(a):
     return os.path.join(ROOT, 'target', 'release', 'rbb') if not a.rbb else a.rbb
 
@@ -217,7 +227,7 @@ def bba_run(scen, ns_name, ew_card, scoring, which_dir, a):
 def compare_run(scens, which_dir, changes, out, a):
     if a.reuse and os.path.exists(out):
         return
-    cmd = gate([rbb(a), 'compare', *scens, '--pbs', which_dir, '--rules', os.path.join(ROOT, 'conventions'),
+    cmd = gate([rbb(a), 'compare', *scens, '--pbs', which_dir, *rules_args(a),
                 '--par-all', '--dd-cache', a.dd_cache, '--json', out])
     for c in changes:
         cmd += ['--ns-set', c]
@@ -420,6 +430,9 @@ def main():
     ap.add_argument('--only', help='comma-separated names from the batch')
     ap.add_argument('--out', default=os.path.join(ROOT, '.rbb-cache', 'conv-ab'))
     ap.add_argument('--dd-cache', default=os.path.join(ROOT, '.rbb-cache', 'dd.jsonl'))
+    ap.add_argument('--rules', default=PACK,
+                    help='rules for compare: a pack checkout or snapshot (default: the sibling '
+                    'bridge-common-conventions checkout, its working tree), or builtin for the compiled-in rules')
     ap.add_argument('--rbb')
     ap.add_argument('--reuse', action='store_true', help='keep PBN and JSON files already written')
     ap.add_argument('--reuse-bba', action='store_true',
