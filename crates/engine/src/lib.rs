@@ -20,6 +20,7 @@ mod position;
 mod review;
 mod sample;
 mod system;
+pub mod tuning;
 
 use std::path::Path;
 
@@ -96,6 +97,11 @@ pub struct RuleSet {
     /// rules that bring none: then every call is alerted as its rule's
     /// flag says.
     pub alerts: std::sync::Arc<AlertTable>,
+    /// The rule set's tuning files (`tuning/`; rule language 3): the
+    /// values its rules read as `param x = tuning.<key>`, and the
+    /// profiles a side may play (`tuning::resolve`). Empty for rules that
+    /// bring none.
+    pub tuning: std::sync::Arc<tuning::TuningSet>,
 }
 
 impl RuleSet {
@@ -227,13 +233,16 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
             message,
         }]
     })?;
-    compile_dir(dir, &vocab).map(|modules| {
+    let tuning = load_tuning(dir, &vocab)?;
+    let language = manifest.as_ref().map_or(LANGUAGE_VERSION, |m| m.language);
+    compile_dir(dir, &vocab, &tuning, language).map(|modules| {
         let set = RuleSet {
             manifest,
             vocab,
             modules,
             announced,
             alerts: Default::default(),
+            tuning: std::sync::Arc::new(tuning),
         };
         match alerts {
             Some(a) => set.with_alerts(a),
@@ -250,8 +259,21 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
 /// as the current language.
 pub fn compile_rules<'a>(
     manifest: Option<(&str, &str)>,
+    fields: (&str, &str),
+    bbsa_map: (&str, &str),
+    sources: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
+    compile_rules_tuned(manifest, fields, bbsa_map, &[], sources)
+}
+
+/// [`compile_rules`] with tuning files given as text: `(file name, TOML)`,
+/// `common.toml` and one `<profile>.toml` per profile (a directory part of
+/// the name is ignored; other names than `.toml` are refused).
+pub fn compile_rules_tuned<'a>(
+    manifest: Option<(&str, &str)>,
     (fields_name, fields): (&str, &str),
     (bbsa_map_name, bbsa_map): (&str, &str),
+    tuning_files: &[(&str, &str)],
     sources: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
     let manifest = manifest
@@ -265,13 +287,113 @@ pub fn compile_rules<'a>(
         });
         vec![vocab_diagnostic(e)]
     })?;
-    compile_modules(&vocab, sources).map(|modules| RuleSet {
+    let tuning = tuning_from_texts(tuning_files, &vocab)?;
+    let language = manifest.as_ref().map_or(LANGUAGE_VERSION, |m| m.language);
+    compile_modules_with(&vocab, &tuning, language, sources).map(|modules| RuleSet {
         manifest,
         vocab,
         modules,
         announced: AnnouncedNames::default(),
         alerts: Default::default(),
+        tuning: std::sync::Arc::new(tuning),
     })
+}
+
+/// Tuning files given as `(file name, TOML text)`: `common.toml` and
+/// `<profile>.toml` (the stem names the profile; a directory part is
+/// ignored).
+pub fn tuning_from_texts(
+    files: &[(&str, &str)],
+    vocab: &Vocabulary,
+) -> Result<tuning::TuningSet, Vec<bidspec::Diagnostic>> {
+    if files.is_empty() {
+        return Ok(tuning::TuningSet::default());
+    }
+    let mut common = None;
+    let mut profiles = Vec::new();
+    let mut diags = Vec::new();
+    for (name, text) in files {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        match base.strip_suffix(".toml") {
+            Some(_) if base == bidspec::tuning::COMMON => common = Some((*name, *text)),
+            Some(stem) => profiles.push((stem, *name, *text)),
+            None => diags.push(bidspec::Diagnostic {
+                file: name.to_string(),
+                line: 0,
+                col: 0,
+                message: "a tuning file is common.toml or <profile>.toml".into(),
+            }),
+        }
+    }
+    if !diags.is_empty() {
+        return Err(diags);
+    }
+    let mut set = tuning::TuningSet::from_sources(common, &profiles, vocab.registry())?;
+    set.present = true;
+    check_tuning_set(set, "tuning")
+}
+
+/// The engine's own checks of a tuning set (`tuning::check_engine_names`).
+fn check_tuning_set(
+    set: tuning::TuningSet,
+    file: &str,
+) -> Result<tuning::TuningSet, Vec<bidspec::Diagnostic>> {
+    let errors = tuning::check_engine_names(&set);
+    if errors.is_empty() {
+        Ok(set)
+    } else {
+        Err(errors
+            .into_iter()
+            .map(|message| bidspec::Diagnostic {
+                file: file.to_string(),
+                line: 0,
+                col: 0,
+                message,
+            })
+            .collect())
+    }
+}
+
+/// The tuning files of the rules in `dir` (`tuning/`), checked against
+/// `vocab`; empty when it has none (or `dir` is a snapshot file: see
+/// [`compile_snapshot`]).
+pub fn load_tuning(
+    dir: &Path,
+    vocab: &Vocabulary,
+) -> Result<tuning::TuningSet, Vec<bidspec::Diagnostic>> {
+    if dir.is_file() {
+        let name = dir.display().to_string();
+        let text = std::fs::read_to_string(dir).map_err(|e| {
+            vec![bidspec::Diagnostic {
+                file: name.clone(),
+                line: 0,
+                col: 0,
+                message: e.to_string(),
+            }]
+        })?;
+        return snapshot_tuning(&text, &name, vocab);
+    }
+    let set = bidspec::tuning::load(dir, vocab.registry())?;
+    check_tuning_set(set, &dir.join(bidspec::tuning::DIR).display().to_string())
+}
+
+/// The tuning files of a pack snapshot (`pack.json`'s `tuning`), empty
+/// when it has none: older snapshots do not.
+pub fn snapshot_tuning(
+    text: &str,
+    name: &str,
+    vocab: &Vocabulary,
+) -> Result<tuning::TuningSet, Vec<bidspec::Diagnostic>> {
+    let doc: serde_json::Value = serde_json::from_str(text).map_err(|e| {
+        vec![bidspec::Diagnostic {
+            file: name.to_string(),
+            line: 0,
+            col: 0,
+            message: e.to_string(),
+        }]
+    })?;
+    let set = tuning::TuningSet::from_snapshot(&doc, name, vocab.registry())?;
+    check_tuning_set(set, name)
 }
 
 /// The rule files in a pack's published snapshot, `(name, source)` in the
@@ -331,13 +453,18 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
             message: format!("alerts: {message}"),
         }]
     })?;
-    compile_modules(&vocab, snapshot_rule_files(&doc)).map(|modules| {
+    // Optional too: the snapshot's `tuning` (the tuning/ files as JSON).
+    let tuning = tuning::TuningSet::from_snapshot(&doc, name, vocab.registry())
+        .and_then(|t| check_tuning_set(t, name))?;
+    let language = manifest.language;
+    compile_modules_with(&vocab, &tuning, language, snapshot_rule_files(&doc)).map(|modules| {
         let set = RuleSet {
             manifest: Some(manifest),
             vocab,
             modules,
             announced,
             alerts: Default::default(),
+            tuning: std::sync::Arc::new(tuning),
         };
         match alerts {
             Some(a) => set.with_alerts(a),
@@ -355,7 +482,9 @@ pub fn load_modules(
     dir: &Path,
     vocab: &Vocabulary,
 ) -> Result<Vec<bidspec::Module>, Vec<bidspec::Diagnostic>> {
-    read_manifest(dir).map_err(|d| vec![d])?;
+    let manifest = read_manifest(dir).map_err(|d| vec![d])?;
+    let language = manifest.as_ref().map_or(LANGUAGE_VERSION, |m| m.language);
+    let tuning = load_tuning(dir, vocab)?;
     if dir.is_file() {
         let name = dir.display().to_string();
         let fail = |message: String| {
@@ -369,14 +498,19 @@ pub fn load_modules(
         let text = std::fs::read_to_string(dir).map_err(|e| fail(e.to_string()))?;
         let doc: serde_json::Value =
             serde_json::from_str(&text).map_err(|e| fail(e.to_string()))?;
-        return compile_modules(vocab, snapshot_rule_files(&doc));
+        let language = snapshot_manifest(&text, &name)
+            .map(|m| m.language)
+            .unwrap_or(language);
+        return compile_modules_with(vocab, &tuning, language, snapshot_rule_files(&doc));
     }
-    compile_dir(dir, vocab)
+    compile_dir(dir, vocab, &tuning, language)
 }
 
 fn compile_dir(
     dir: &Path,
     vocab: &Vocabulary,
+    tuning: &tuning::TuningSet,
+    language: u32,
 ) -> Result<Vec<bidspec::Module>, Vec<bidspec::Diagnostic>> {
     fn collect(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
         if let Ok(entries) = std::fs::read_dir(dir) {
@@ -413,7 +547,12 @@ fn compile_dir(
             }),
         }
     }
-    match compile_modules(vocab, sources.iter().map(|(n, s)| (n.as_str(), s.as_str()))) {
+    match compile_modules_with(
+        vocab,
+        tuning,
+        language,
+        sources.iter().map(|(n, s)| (n.as_str(), s.as_str())),
+    ) {
         Ok(modules) if diags.is_empty() => Ok(modules),
         Ok(_) => Err(diags),
         Err(d) => {
@@ -430,11 +569,42 @@ pub fn compile_modules<'a>(
     vocab: &bridge_card::Vocabulary,
     sources: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Result<Vec<bidspec::Module>, Vec<bidspec::Diagnostic>> {
+    compile_modules_with(
+        vocab,
+        &tuning::TuningSet::default(),
+        LANGUAGE_VERSION,
+        sources,
+    )
+}
+
+/// [`compile_modules`] with the rule set's tuning files, for rules of
+/// rule language `language`: a `tuning.*` param must name one of their
+/// keys, and needs language 3 or later, as `priority <name>` does.
+pub fn compile_modules_with<'a>(
+    vocab: &bridge_card::Vocabulary,
+    tuning: &tuning::TuningSet,
+    language: u32,
+    sources: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<Vec<bidspec::Module>, Vec<bidspec::Diagnostic>> {
     let mut modules = Vec::new();
     let mut diags = Vec::new();
     for (name, src) in sources {
-        match bidspec::compile(src, name, vocab.registry()) {
-            Ok(m) => modules.push(m),
+        match bidspec::compile_tuned(src, name, vocab.registry(), tuning) {
+            Ok(m) => {
+                if language < 3 {
+                    if let Some((line, what)) = bidspec::tuning::language_3_use(&m) {
+                        diags.push(bidspec::Diagnostic {
+                            file: m.file.clone(),
+                            line,
+                            col: 0,
+                            message: format!(
+                                "{what} needs rule language 3; the manifest says {language}"
+                            ),
+                        });
+                    }
+                }
+                modules.push(m)
+            }
             Err(d) => diags.extend(d),
         }
     }

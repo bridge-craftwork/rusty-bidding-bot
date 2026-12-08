@@ -128,6 +128,8 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
     let wanted = |rel: &Path| {
         rel.extension().is_some_and(|x| x == "bid")
             || (is_pack && rel.extension().is_some_and(|x| x == "toml"))
+            || (rel.starts_with(bidspec::tuning::DIR)
+                && rel.extension().is_some_and(|x| x == "toml"))
             || rel == Path::new(bidspec::manifest::FILE)
             || rel == Path::new(rbb_engine::Vocabulary::FIELDS)
             || rel == Path::new(rbb_engine::Vocabulary::BBSA_MAP)
@@ -147,6 +149,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
     let texts = blobs(dir, &specs).map_err(|e| fail(e.to_string()))?;
     let mut sources: Vec<(String, String)> = Vec::new();
     let (mut manifest, mut fields, mut bbsa_map) = (None, None, None);
+    let mut tuning_texts: Vec<(String, String)> = Vec::new();
     // A pack's definitions, settings and pack file at that commit, written
     // out to be read as `load_rules` reads a pack folder.
     let pack_dir = is_pack.then(|| {
@@ -176,11 +179,13 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
             fields = Some(text);
         } else if rel == Path::new(rbb_engine::Vocabulary::BBSA_MAP) {
             bbsa_map = Some(text);
+        } else if rel.starts_with(bidspec::tuning::DIR) {
+            tuning_texts.push((name, text));
         } else {
             sources.push((name, text));
         }
     }
-    let (manifest, vocab, announced, alerts) = match &pack_dir {
+    let (manifest, vocab, announced, alerts, tuning) = match &pack_dir {
         Some(tmp) => {
             let read = rbb_engine::read_manifest(tmp)
                 .map_err(|d| fail(d.to_string()))
@@ -188,7 +193,9 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
                     let v = rbb_engine::rules_vocabulary(tmp).map_err(|e| fail(e.to_string()))?;
                     let names = rbb_engine::read_announced_names(tmp).map_err(fail)?;
                     let alerts = bidspec::alerts::load(tmp).map_err(fail)?;
-                    Ok((m, v, names, alerts))
+                    let tuning = rbb_engine::load_tuning(tmp, &v)
+                        .map_err(|d| fail(crate::diagnostics(d)))?;
+                    Ok((m, v, names, alerts, tuning))
                 });
             let _ = std::fs::remove_dir_all(tmp);
             read?
@@ -203,11 +210,28 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
                     .map_err(|e| fail(e.to_string()))?,
                 None => bridge_card::standard::vocabulary().map_err(|e| fail(e.to_string()))?,
             };
-            (manifest, vocab, rbb_engine::AnnouncedNames::default(), None)
+            let texts: Vec<(&str, &str)> = tuning_texts
+                .iter()
+                .map(|(n, t)| (n.as_str(), t.as_str()))
+                .collect();
+            let tuning = rbb_engine::tuning_from_texts(&texts, &vocab)
+                .map_err(|d| fail(crate::diagnostics(d)))?;
+            (
+                manifest,
+                vocab,
+                rbb_engine::AnnouncedNames::default(),
+                None,
+                tuning,
+            )
         }
     };
-    let modules = rbb_engine::compile_modules(
+    let language = manifest
+        .as_ref()
+        .map_or(rbb_engine::LANGUAGE_VERSION, |m| m.language);
+    let modules = rbb_engine::compile_modules_with(
         &vocab,
+        &tuning,
+        language,
         sources.iter().map(|(n, s)| (n.as_str(), s.as_str())),
     )
     .map_err(|d| fail(crate::diagnostics(d)))?;
@@ -217,6 +241,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
         modules,
         announced,
         alerts: Default::default(),
+        tuning: std::sync::Arc::new(tuning),
     };
     Ok(match alerts {
         Some(a) => set.with_alerts(a),

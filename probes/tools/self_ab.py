@@ -72,6 +72,16 @@ if not os.path.isdir(PBS):
     PBS = '/Volumes/Express2T/Development/GitHub/Practice-Bidding-Scenarios'
 
 
+PACK = os.path.abspath(os.path.join(ROOT, '..', 'bridge-common-conventions'))
+if not os.path.isdir(PACK):
+    # A worktree elsewhere: the pack checkout is beside the main checkout.
+    PACK = '/Volumes/Express2T/Development/GitHub/bridge-common-conventions'
+
+
+def rules_args(a):
+    """--rules for compare: the pack checkout (default), or none for `builtin`."""
+    return [] if a.rules == 'builtin' else ['--rules', a.rules]
+
 def set_args(changes, side):
     flag = {'ns': '--ns-set', 'ew': '--ew-set'}.get(side or 'both', '--set')
     out = []
@@ -84,7 +94,7 @@ def run_compare(scenarios, changes, side, out, a):
     if a.reuse and os.path.exists(out):
         return
     cmd = [os.path.join(ROOT, 'cpu-gate.sh'), os.path.join(ROOT, 'target/release/rbb'),
-           'compare', *scenarios, '--pbs', a.pbs, '--rules', os.path.join(ROOT, 'conventions'),
+           'compare', *scenarios, '--pbs', a.pbs, *rules_args(a),
            '--par', '--dd-cache', a.dd_cache, '--json', out, *set_args(changes, side)]
     print('$', ' '.join(cmd), file=sys.stderr)
     r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -163,6 +173,9 @@ def main():
     ap.add_argument('--side', choices=['ns', 'ew', 'both'])
     ap.add_argument('--out', default=os.path.join(ROOT, '.rbb-cache', 'self-ab'))
     ap.add_argument('--pbs', default=PBS)
+    ap.add_argument('--rules', default=PACK,
+                    help='rules for compare: a pack checkout or snapshot (default: the sibling '
+                    'bridge-common-conventions checkout, its working tree), or builtin for the compiled-in rules')
     ap.add_argument('--dd-cache', default=os.path.join(ROOT, '.rbb-cache', 'dd.jsonl'))
     ap.add_argument('--reuse', action='store_true', help='keep JSON files already written')
     ap.add_argument('--top', type=int, default=4)

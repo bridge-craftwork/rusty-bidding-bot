@@ -5,6 +5,8 @@
 //! card    21GF-DEFAULT        # a card name (looked up in the cards
 //!                             # directory) or a path to .bbsa / card JSON,
 //!                             # then optional changes: path=value ...
+//!                             # (tuning=P plays tuning profile P,
+//!                             # tuning.<key>=v sets a tuning value)
 //! dealer  S
 //! vul     None
 //! scoring MP
@@ -265,20 +267,21 @@ pub fn find(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// A `card` line: the card, then `path=value` changes to it.
+/// A `card` line: the card, then `path=value` changes to it; `tuning=P`
+/// and `tuning.<key>=v` choose the tuning both sides play.
 fn load_card(
     vocab: &Vocabulary,
     line: &str,
     test_dir: &Path,
     cards_dir: &Path,
-) -> Result<Card, String> {
+) -> Result<(Card, crate::tuning::TuningChoice), String> {
     let mut words = line.split_whitespace();
     let spec = words.next().ok_or("card: expected a card name or path")?;
     let mut card = load_card_file(vocab, spec, test_dir, cards_dir)?;
-    for w in words {
-        card.apply_change(w).map_err(|e| e.to_string())?;
-    }
-    Ok(card)
+    let mut choice = crate::tuning::TuningChoice::default();
+    let words: Vec<&str> = words.collect();
+    crate::tuning::apply_changes(&mut card, &mut choice, &words)?;
+    Ok((card, choice))
 }
 
 fn load_card_file(
@@ -331,12 +334,11 @@ pub fn run(files: &[PathBuf], rules: &Path, cards_dir: &Path) -> Result<Vec<Outc
             .map(|t| {
                 let rules = &rules;
                 scope.spawn(move || {
-                    let mut engines: HashMap<(String, PathBuf), Engine> = HashMap::new();
                     files
                         .iter()
                         .enumerate()
                         .filter(|(i, _)| i % threads == t)
-                        .map(|(i, f)| (i, run_file(f, rules, cards_dir, &mut engines)))
+                        .map(|(i, f)| (i, run_file(f, rules, cards_dir)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -361,14 +363,16 @@ pub fn run(files: &[PathBuf], rules: &Path, cards_dir: &Path) -> Result<Vec<Outc
     }
 }
 
-/// One `.test` file's cases, with engines shared across the files a thread
-/// runs (one per card and directory).
-fn run_file(
-    file: &Path,
-    rules: &crate::RuleSet,
-    cards_dir: &Path,
-    engines: &mut HashMap<(String, PathBuf), Engine>,
-) -> (Vec<Outcome>, Vec<String>) {
+/// One `.test` file's cases, with an engine per card line the file uses.
+///
+/// The engines live for the file only. An engine keeps what it worked out
+/// (the sample hands consistent with each seat's calls, the candidates at
+/// each position, its rule set) for as long as it lives, and nearly every
+/// file plays a card line of its own: kept for the whole run, one per
+/// card line and directory, they held over 14 GB on the pack's 106 files.
+/// The caches never change a call, only how soon it is found.
+fn run_file(file: &Path, rules: &crate::RuleSet, cards_dir: &Path) -> (Vec<Outcome>, Vec<String>) {
+    let mut engines: HashMap<String, Engine> = HashMap::new();
     let mut outcomes = Vec::new();
     let mut errors = Vec::new();
     let text = match std::fs::read_to_string(file) {
@@ -387,11 +391,13 @@ fn run_file(
     };
     let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
     for case in cases {
-        let key = (case.card.clone(), dir.clone());
+        let key = case.card.clone();
         if !engines.contains_key(&key) {
-            match load_card(&rules.vocab, &case.card, &dir, cards_dir) {
-                Ok(card) => {
-                    engines.insert(key.clone(), Engine::new(&card, &card, rules));
+            match load_card(&rules.vocab, &case.card, &dir, cards_dir)
+                .and_then(|(card, t)| Engine::new_tuned(&card, &card, rules, &[t.clone(), t]))
+            {
+                Ok(engine) => {
+                    engines.insert(key.clone(), engine);
                 }
                 Err(e) => {
                     errors.push(format!("{}:{}: {e}", case.file, case.line));

@@ -321,6 +321,22 @@ local checkouts").
   meaning, contract, declarer, and with the file's double-dummy table or
   `--par` the contract's tricks and score and par; docs/CONTRACT.md).
   **Read that, not `grep -A6 Contract` over the PBN.**
+- **Tuning values** (rule language 3; docs/CONTRACT.md "Tuning",
+  docs/phase-a/tuning-layer.md): Rusty's private constants, out of the
+  card vocabulary, in the pack's `tuning/common.toml` (every key and its
+  default) and `tuning/<profile>.toml` (a robot's overrides, `[tuning]`,
+  and card fields it plays where a card is silent, `[card]`). A rule
+  reads one with `param x = tuning.<key>` (no `default`) and may rank by
+  one with `priority <param>`. A side's profile: `--tuning P` /
+  `--ns-tuning P` / `--ew-tuning P` (or `--set tuning=P`, `ns:`/`ew:` for
+  one side) on `compare`, `call`, `bid-pbn`, `explain-auction`, `bid
+  rules` and the workbench, `tuning=P` in grid specs' `our` and `.test`
+  card lines, WASM `cards.tuning`; else the card JSON's `metadata.tuning`;
+  else, during the migration, `general.style=bba|gib|standard` or
+  `general.system=brill` when the pack has that profile. `--set
+  tuning.<key>=v` sets one value over the profile. `rbb tuning show
+  --profile P [--json]` lists every value, where it came from and who
+  reads it; `rbb tuning diff P Q`.
 - **`--rules-at <git-ref>`** (`compare`, `bid-pbn`, `call`,
   `explain-auction`, `bid rules`): the rules directory (`--rules`, a
   folder in a git checkout, usually the pack's: `--rules ../bridge-common-conventions`)

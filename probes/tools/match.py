@@ -1389,7 +1389,8 @@ def bench_diff(a, run, settings):
     alert, explanation (or how it heard the call before) differs from the
     reference: the run itself, or `--bench-ref`, an earlier bench-diff's
     answers. Every position, not a sample. Writes the answers to
-    `--bench-out` (default RUN/bench-diff-SLOT.jsonl); exit 1 on a
+    `--bench-out` (default RUN/bench-diff-SLOT.jsonl); exit 2 on errors or
+    missing positions, else 1 on a
     difference. The identity check of a refactor (WORKFLOW 5a)."""
     boards = load_boards(run)
     slot = a.bench_diff
@@ -1482,7 +1483,9 @@ def bench_diff(a, run, settings):
                "wall_s": round(wall, 1), "answers": out, "first_differences": diffs[:20]}
     print(json.dumps(summary, indent=1))
     print("IDENTICAL" if not diffs and not errs and not missing else "DIFFERENT")
-    return 1 if diffs or errs or missing else 0
+    # 2: the check could not run cleanly (errors, missing positions); 1: it ran
+    # and found differences, a result like diff(1)'s, not a failure
+    return 2 if errs or missing else (1 if diffs else 0)
 
 
 def main():

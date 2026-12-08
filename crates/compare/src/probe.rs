@@ -550,13 +550,12 @@ pub fn run(opts: &ProbeOptions) -> Result<ProbeReport, String> {
         bbsa::import(&rules.vocab, &ns_text, Some("ns")).map_err(|e| e.to_string())?;
     let (mut ew_card, _) =
         bbsa::import(&rules.vocab, &ew_text, Some("ew")).map_err(|e| e.to_string())?;
-    for change in &opts.our_changes {
-        for card in [&mut ns_card, &mut ew_card] {
-            card.apply_change(change).map_err(|e| e.to_string())?;
-        }
+    let mut choices: [rbb_engine::tuning::TuningChoice; 2] = Default::default();
+    for (card, choice) in [&mut ns_card, &mut ew_card].into_iter().zip(&mut choices) {
+        rbb_engine::tuning::apply_changes(card, choice, &opts.our_changes)?;
     }
-    let engine = Engine::new(&ns_card, &ew_card, &rules);
-    let valuation = rbb_engine::Valuation::for_card(&ns_card);
+    let engine = Engine::new_tuned(&ns_card, &ew_card, &rules, &choices)?;
+    let valuation = engine.valuation(bridge_types::Direction::North);
 
     let bba_boards = bridge_encodings::pbn::read_pbn_file(&output).map_err(|e| e.to_string())?;
     let k = opts.prefix.len();

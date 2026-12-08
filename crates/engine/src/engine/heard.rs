@@ -238,12 +238,13 @@ impl Engine {
             if changes[s].is_empty() {
                 self.systems[s].clone()
             } else {
-                System::new(&cards[s], modules)
+                System::new_tuned(&cards[s], modules, &self.tuning[s])
             }
         };
         let v = Arc::new(Engine {
             systems: [system(0), system(1)],
             valuation: self.valuation,
+            tuning: self.tuning.clone(),
             audience: self.audience,
             regulator: self.regulator,
             cards,

@@ -188,3 +188,11 @@ name      = "specific-kings"
 scenarios = ["Slam_After_Major_Fit", "Slam_after_Transfer", "Slam_after_Stayman", "Jacoby_2N", "Jacoby_2N_Leveled", "Grand_Slam_Invite", "Slam_after_Stayman_or_Jacoby_w31plus"]
 base      = ["slam.king_ask.specific=false"]
 variant   = ["slam.king_ask.specific=true"]
+
+# Reverse Baze (pack #163, 2026-12-08): stayman:slam_tries third option,
+# against the standard 3oM / splinter structure.
+[[ab]]
+name = "reverse-baze"
+scenarios = ["Slam_after_Stayman", "Slam_after_Stayman_or_Jacoby_w30plus", "Slam_after_Stayman_or_Jacoby_w31plus", "GIB_1N-P-2C", "NT_Splinter"]
+base = ["bidding_conventions/stayman:slam_tries=standard"]
+variant = ["bidding_conventions/stayman:slam_tries=reverse_baze"]
