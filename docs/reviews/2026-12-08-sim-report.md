@@ -41,7 +41,7 @@ referee, p none, N = 500.
 | pos | real deal | excluded at | variety LHO / pd / RHO | candidate | P(makes) plain / biased | test | verdict |
 |---|---|---|---|---|---|---|---|
 | mp4 | fits | | 5.7 / 6.4 / 5.7 | 4S vs P (defend 4H) | 75 / 49% | MP 88 / 57% vs 50 | clear right |
-| mp5 | out | E's 1C (base.bid:76: `hcp>=11 | C<=5`; real 10 HCP, seven clubs) | 6.9 / 6.0 / 5.6 | 4H vs 3H | 74 / 44% | trip 50% | coin flip |
+| mp5 | out | E's 1C (base.bid:76: 11+ HCP or at most five clubs; real 10 HCP, seven clubs) | 6.9 / 6.0 / 5.6 | 4H vs 3H | 74 / 44% | trip 50% | coin flip |
 | mp6 | out | W's X (takeout-double.bid:65) | 3.4 / 6.0 / 5.9 | 2D vs P | 84 / 66% | MP 87 / 65% | clear right |
 | | | | | 3C vs P | 30 / 15% | MP 61 / 23% | coin flip |
 | mp8 | out | partner's 2S (preempts.bid:138: H>=1; real void) | 5.9 / 4.5 / 4.6 | 4S vs 3S | 64 / 23% | trip 50% | coin flip |
