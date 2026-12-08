@@ -1,0 +1,7 @@
+mp4 par EW 7CX-5; EW 7HX-5 | Pass: 4♥ W -2 NS +200 field-DD 12.1 | 4S: 4♠ S +2 NS +680 field-DD 63.8
+mp5 par EW 5CX-2 | Pass: 3♥ N +1 NS +170 field-DD 32.8 | 4H: 4♥ N = NS +620 field-DD 70.7
+mp6 par NS 5D= | Pass: 1♠ E = NS -80 field-DD 0.0 | 2D: 2♦ S +3 NS +150 field-DD 74.1 | 3C: 3♣ S = NS +110 field-DD 44.8
+mp8 par NS 4S= | 3S: 3♠ N +1 NS +170 field-DD 3.4 | 4S: 4♠ N = NS +420 field-DD 53.4
+imp1 par NS 3DX-1; NS 3HX-1 | Pass: 1♥ N +1 NS +110 field-DD 1.2 | 2H: 2♥ N = NS +110 field-DD 1.2 | 3H: 3♥ N -1 NS -50 field-DD -2.7
+imp4 par NS 5C=; NS 5D= | Pass: 3♠ E -2 NS +200 field-DD -2.0 | X: 3♠X E -2 NS +500 field-DD 4.2 | 4D: 4♦ S +1 NS +150 field-DD -3.7
+imp7 par NS 4S= | 3S:S: 3♠ S +1 NS +170 field-DD -3.3 | 4S:S: 4♠ S = NS +620 field-DD 6.7
