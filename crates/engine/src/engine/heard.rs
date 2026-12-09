@@ -67,8 +67,10 @@ fn force_rank(f: Forcing) -> u8 {
     }
 }
 
-/// A condition in the rule language (`hcp=15..17`), as an expression.
-fn condition(text: &str) -> Option<Expr> {
+/// A condition in the rule language (`hcp=15..17`), as an expression: how
+/// an announced text's conditions (`meanings::Parsed::conditions`) are
+/// read. Public for the simulator, which conditions a seat on them.
+pub fn condition(text: &str) -> Option<Expr> {
     let src = format!("module heard \"heard\"\n\nwhen opening\n  P \"x\" shows {text}\n");
     bidspec::parse(&src, "heard")
         .ok()?

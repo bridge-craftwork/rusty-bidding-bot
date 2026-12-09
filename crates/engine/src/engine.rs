@@ -17,6 +17,7 @@ use crate::sample;
 use crate::system::{RuleEntry, RuleRef, System};
 
 mod heard;
+pub use heard::condition as heard_condition;
 mod listing;
 use listing::{alts_text, public_failure, tri_word, Rejected};
 pub use listing::{RuleListing, RuleOption, RuleRejection};

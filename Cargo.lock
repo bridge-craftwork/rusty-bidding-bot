@@ -3073,6 +3073,7 @@ dependencies = [
  "rbb-assets",
  "rbb-compare",
  "rbb-engine",
+ "rbb-sim",
  "serde_json",
 ]
 
@@ -3102,6 +3103,21 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "rbb-sim"
+version = "0.21.0"
+dependencies = [
+ "bridge-solver",
+ "bridge-types",
+ "dealer-core",
+ "dealer-parser",
+ "dealer-run",
+ "rayon",
+ "rbb-engine",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
