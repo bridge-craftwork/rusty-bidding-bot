@@ -268,6 +268,26 @@ Known vs suspected is the one visual rule: solid for hard constraints,
 outlined or faint for suspected, with the source named (uniform /
 corrected / sim N=…).
 
+### 3.1 The auction walk-through (Rick 12-09)
+
+The panel's main view is the four hands in compass order, with the
+double-dummy table beside them. Click any call and each hidden hand shows
+what South knows after it: the grey level (0-100) and its bar, an HCP bar
+with the known range, and one row per suit with the placed cards in bold,
+a dot for each further card the minimum length requires, and the length
+range. What the call changed is highlighted. A checkbox shows the actual
+hands underneath. A switch runs the auction as bid or along a proposed
+line (here the queen ask and a king ask), so a missing convention shows
+what it would have told us.
+
+On the example the placed honours appear one by one: the ♠A after 5♣
+(we hold the other four keycards), the ♠Q and ♦K after the queen ask's
+6♦, the ♥K after the 6♥ king ask's 7♠. The whole-hand grey barely moves
+for them (78 after 5♣, 73 after 6♦, 69 after 7♠): spot cards dominate the
+count. So the view lists the missing top honours separately (placed / not
+placed), which is what trick counting reads, and the decision grey is the
+number to watch.
+
 ## 4. Decision snapshots
 
 A static report for one or more decision points. For each:
