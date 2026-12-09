@@ -14,9 +14,9 @@ bridge-types.workspace = true
 bridge-solver = { git = "https://github.com/bridge-craftwork/bridge-solver" }
 # dealer3: the sampler writes a dealer script and deals it with dealer3's
 # own engine, so a script means here what it means there (as `rbb deal`).
-dealer-run = { git = "https://github.com/bridge-craftwork/dealer3", rev = "bdc7b1033bbac56fd4de2d54c299d003a0db371b", features = ["parallel"] }
-dealer-core = { git = "https://github.com/bridge-craftwork/dealer3", rev = "bdc7b1033bbac56fd4de2d54c299d003a0db371b" }
-dealer-parser = { git = "https://github.com/bridge-craftwork/dealer3", rev = "bdc7b1033bbac56fd4de2d54c299d003a0db371b" }
+dealer-run = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0", features = ["parallel"] }
+dealer-core = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0" }
+dealer-parser = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0" }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

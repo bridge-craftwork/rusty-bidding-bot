@@ -306,14 +306,16 @@ offline check's run of 2026-12-05):
 - **Live**, 10 random-source decisions at N = 50: sim_script.py and `rbb
   sim` accept the same deals (same counts, same acceptance), and the mean
   scores (undoubled, and doubled if down) and the IMP differences with
-  their standard errors agree to sim_script's printed precision. One
-  difference that is not a bug here: **dealer3's `imps()` is not the WBF
-  scale** (its thresholds are 10, 40, 80, ..., 1190, ..., 3990: 40 points
-  is 2 IMPs there, 410-420 is 10, 1190 is 16), so sim_script.py's IMP
-  figures are slightly off; on 3 of the 10 positions this moves the mean
-  by 0.02-0.34 IMPs. `rbb sim` uses the WBF table (`ddstats.imps`), as
-  sim_offline_check.py and ab_rescore.py do; the parity script compares
-  sim_script against our per-deal scores converted with dealer3's table.
+  their standard errors agree to sim_script's printed precision. At the
+  time **dealer3's `imps()` was not the WBF scale** (it read DealerV2_4's
+  upper bounds as lower ones, one IMP too many at the top of every band:
+  40 points was 2 IMPs, 410-420 10, 1190 16), so sim_script.py's IMP
+  figures were slightly off; on 3 of the 10 positions this moved the mean
+  by 0.02-0.34 IMPs. **dealer3 1.2.0 fixed it** (dealer3#142): its
+  `imps()` is now the WBF scale, the table `rbb sim` uses (`ddstats.imps`,
+  as sim_offline_check.py and ab_rescore.py do), so the parity script
+  compares sim_script against our per-deal scores converted with that one
+  table, and needs a `dealer` binary of 1.2.0 or later.
 - **Real play**, the same 10 positions at `--referee real --p none`:
   every deal's score and IMPs equal ab_rescore.py's reading of the same
   table (sac_rescore.quantiles, ddstats) exactly.

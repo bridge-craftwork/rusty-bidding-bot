@@ -319,7 +319,8 @@ BEN, 70% are BEN's hands outside BEN's own explanation.
   - **IMPs:** the risk is lopsided. A vulnerable 2S doubled and making
     scores 670 against 110, while setting it one more trick gains only
     100. So the decision is the expected IMPs of doubled against
-    undoubled, using `imps()`.
+    undoubled, using `imps()` (the WBF scale since dealer3 1.2.0; earlier
+    versions gave one IMP too many at the top of every band).
   - **MP:** the double turns the board into roughly top-or-bottom. The
     decision is the chance it improves the score against the chance it
     worsens it: `average` of indicator expressions such as

@@ -26,7 +26,7 @@ cache="$here/.cache"
 # The Dealer3 revision the site is built with. Bump it deliberately: the
 # run_json envelope (v: 1) is what lib/tool.js speaks.
 DEALER3_REPO=${DEALER3_REPO:-https://github.com/bridge-craftwork/Dealer3}
-DEALER3_REF=${DEALER3_REF:-e2963c831e630bdb20b16841dc1272fe4463d21c}
+DEALER3_REF=${DEALER3_REF:-8708a02aef078c6d6cd1fe761bfc000a0d18e75e}
 
 dev=
 dealer3=1
