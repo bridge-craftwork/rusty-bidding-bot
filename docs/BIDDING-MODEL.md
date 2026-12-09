@@ -1035,6 +1035,52 @@ entered with slam values and an uncontrolled side suit). Not tracked yet:
     specification.
 - **GIB's tree** (section 4) is for ranges, not judgment.
 
+### 6.1 Trip points: when game, slam or grand is worth bidding
+
+The chance a higher contract must have, against stopping in the lower one,
+for bidding it to break even. A sim verdict, a triage verdict or a
+threshold study compares its P(makes) with these, for the event's scoring
+and vulnerability, under plain and biased double dummy (Rick, 2026-12-08:
+judge the decision by the sim, not by the one real layout).
+
+**IMPs.** Break-even = loss / (gain + loss), in IMPs on the WBF scale. The
+higher contract makes or fails by one trick; the lower one makes with the
+same tricks (so it scores an overtrick when the higher one makes).
+`probes/tools/trip_points.py --markdown` prints this table:
+
+| Decision | Contracts | NV | NV, doubled | Vul | Vul, doubled |
+|---|---|---|---|---|---|
+| Game | 4S over 3S | +6/-5: 45.5% | +6/-6: 50.0% | +10/-6: 37.5% | +10/-8: 44.4% |
+| Game | 3NT over 2NT | +6/-5: 45.5% | +6/-6: 50.0% | +10/-6: 37.5% | +10/-8: 44.4% |
+| Game | 5C over 4C | +6/-5: 45.5% | +6/-6: 50.0% | +10/-6: 37.5% | +10/-8: 44.4% |
+| Small slam | 6S over 4S | +11/-11: 50.0% | +11/-11: 50.0% | +13/-13: 50.0% | +13/-13: 50.0% |
+| Small slam | 6NT over 3NT | +11/-11: 50.0% | +11/-11: 50.0% | +13/-13: 50.0% | +13/-13: 50.0% |
+| Small slam | 6C over 5C | +11/-10: 47.6% | +11/-11: 50.0% | +13/-12: 48.0% | +13/-13: 50.0% |
+| Grand | 7S over 6S | +11/-14: 56.0% | +11/-14: 56.0% | +13/-17: 56.7% | +13/-17: 56.7% |
+| Grand | 7NT over 6NT | +11/-14: 56.0% | +11/-14: 56.0% | +13/-17: 56.7% | +13/-17: 56.7% |
+
+- Game: about **45%** not vulnerable, **37.5%** vulnerable (the basis of
+  game at 24 vulnerable at IMPs, section 3.18).
+- Small slam: **50%**, whatever the vulnerability. Grand over small slam:
+  about **56-57%**.
+- A double of the failing game raises its trip point: 50% not vulnerable,
+  44% vulnerable. Slams and grands are hardly moved. Whether they double
+  comes from the doubling model's p (docs/TOOLS.md 2.2).
+- Down two, or a lower contract that makes exactly, shifts these by a few
+  points either way.
+
+**Matchpoints and board-a-match.** Only winning the comparison counts, not
+by how much, so a choice against the tables in the other contract breaks
+even at **50%** at every level, vulnerable or not. Board-a-match is
+matchpoints against one other table. At matchpoints the field moves it:
+- a slam the field mostly stays out of breaks even at 50%;
+- a slam the field mostly bids costs little to bid too (staying out loses
+  to all of them);
+- a grand needs well over 50% when the field is mostly in game, since
+  failing scores below the game bidders as well as the small slams;
+- strain and overtricks count too: a notrump game can beat a safer suit
+  game.
+
 ## 7. Open questions for Rick
 
 1. Captaincy details (section 2): passed hand after a maximum-showing
@@ -1289,3 +1335,6 @@ they are not forgotten. Highest first; "par" means settle by par tests.
 - GIB: BBO's published bidding tree via `gib_tree.py`, archived.
 - Bridge practice: captaincy, control bids and Serious 3NT are
   standard practice, not yet cited to a book.
+- Trip points (6.1): computed from the laws' duplicate scoring table and
+  the WBF IMP scale (`probes/tools/trip_points.py`); the matchpoint
+  reasoning is standard practice, not yet cited to a book.
