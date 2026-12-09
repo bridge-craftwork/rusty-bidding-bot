@@ -172,21 +172,42 @@ relays and asks (`sets ask=...`, `answered ...`, Kokish, Puppet), forcing
 levels, named auction patterns for system reuse, and the
 `card <path> = value` module switch. What it needs, in order:
 
-1. **System switches (rules, with a lint).** The natural modules' 1♣
-   contexts (`responses`, `rebids`, `responder-rebids`, `inverted-minors`,
-   `after-interference`, `fit-showing-jumps`, `balancing`, and every
-   `after 1m`/`1x` pattern that binds clubs) must not fire after a
-   strong 1♣. Two ways: (a) a `when !forcing_1c` (param
-   `general.forcing_opening_1c`) on each such context, and new modules with
-   `card general.forcing_opening_1c`; or (b) an engine feature: an
-   opening's rule marked `artificial` keeps `after 1m` from binding it
-   (natural patterns match natural calls only). (a) is rules-only and can
-   start now; (b) is cleaner and also fixes their artificial 1♣ for our
-   defence. **Recommendation: (a) now, with a `bid check` warning for an
-   `after` pattern that can bind an artificial opening's call; (b) only if
-   (a) grows past ~30 edits.** Rick's call (Q4).
+1. **System switch: standard opening meanings with overrides** (Rick,
+   2026-12-09, Q4 option (d); replaces (a) rules-only `when !forcing_1c`
+   gating, (b) an engine rule on the `artificial` flag, and (c) a sweep of
+   named patterns).
+   - The pack holds a table of **standard opening meanings** (the common
+     2/1 / SAYC base: 1♣/1♦ natural 3+, 1M 5+, 1NT natural, 2♣ strong
+     artificial, 2♦/2♥/2♠ weak, 2NT natural, 3- and 4-level preempts,
+     3NT natural; Rick 12-09: Gambling 3NT is an override its
+     convention declares). The engine supplies only
+     the mechanism, so the convention layer stays engine-independent.
+   - A convention or system **declares an override** when the card turns
+     it on: `opening 1C = strong_club` (Precision); later Flannery 2♦,
+     Multi, the Precision 2♦, Namyats.
+   - Existing `after` patterns (`1x`, `1m`, a literal `1C`) bind a call
+     **only in its standard meaning**, so the ~284 natural patterns need
+     no edits. A rule for the overriding meaning names it:
+     `after 1C:strong_club`.
+   - **Opt-out** (Rick): `after any 1x` binds the call whatever its
+     meaning, for rules that don't care (a preemptive 3♥ jump overcall
+     over any one-level opening, natural or artificial).
+   - **Both sides:** the opponents' card's overrides stop our natural
+     rules reading their strong 1♣ as clubs; P3's defences match
+     `1C:strong_club`.
+   - Defaults (accepted with the decision): openings only for now (the
+     mechanism is general; responses later). A short minor (Precision 1♦
+     2+) stays the standard natural meaning with a range: overrides are
+     for a change of meaning, not of length. Existing opening conventions
+     move from `when` gates to overrides gradually, not in P0. A
+     rule-language version bump is fine.
+   - **Adoption:** an engine change, so two binaries; identical calls on
+     every 2/1 card (the all-scenario tripwire and the 100k random deals),
+     since no 2/1 card declares an override.
+   - Size: 2-3 days of engine and language work before the Precision 1♣
+     module.
 2. **Opening caps.** One-level suit openings and 1NT capped at 15 when
-   `forcing_1c`; the strong 2♣ off. Rules-only (base.bid, strong-openings.bid).
+   the card overrides 1♣ (`strong_club`); the strong 2♣ off. Rules-only (base.bid, strong-openings.bid).
 3. **Knowledge from answers to asks** (P4). `partner.controls`,
    `partner.quality(x)`, `partner.has(rank, x)` and `partner.keycards`
    are "not tracked" today (`rbb bid terms`). Control steps (Beta, SMP's
@@ -205,11 +226,11 @@ levels, named auction patterns for system reuse, and the
    tricks from that (and, with the whole hand known, a sim over the
    opponents' cards). Built there; P4/P5 consume it.
 6. **Opponents' strong 1♣.** Our overcall modules read their 1♣ as
-   natural. Defences (Mathe, CRASH) need either (b) above or a context on
-   `rho.opened`/`rho.last_artificial` (exists). Rules-only with the
-   existing terms.
+   natural. Defences (Mathe, CRASH) match `1C:strong_club` through the
+   overrides of item 1 (their card's override stops our natural rules).
 
-Nothing in P1-P3 needs an engine change except the optional (b).
+P0 needs the engine change of item 1 (overrides); P1-P3 need nothing
+more from the engine.
 
 ## 6. Phases
 
@@ -217,13 +238,15 @@ Sizes are working days of one session's active time, from the worklog
 medians (a rule fix ~1 h, a convention 1-2 h, a study 1.5 h, an engine
 change 1-3 h) plus measurement. Calendar dates are in the side chart.
 
-### P0. Sources, switches and card fields (3 days, now)
+### P0. Sources, opening overrides and card fields (5 days, now)
 
 - Source register: this table in the pack's notes (a `precision.notes.md`
   beside the new modules), licence lines, what each source covers.
-- **System switch sweep** (section 5.1): gate the natural modules' 1♣
-  contexts; a `bid check` lint; tripwire: every 2/1 card bids the same
-  (`compare --limit 50` on all scenarios, identical calls).
+- **Opening meanings with overrides** (section 5.1, Rick Q4): the
+  standard-meanings table in the pack, the engine mechanism (`opening 1C
+  = strong_club`, `after 1C:strong_club`, `after any 1x`), a language
+  version bump; tripwire: every 2/1 card bids the same (all scenarios and
+  the 100k random deals, two binaries). 2-3 days.
 - **Card fields** in the pack (one PR, one tag; then convention-card if
   the bbsa map changes):
   - `precision_1c` gets its module switch and treatments:
@@ -358,10 +381,10 @@ change 1-3 h) plus measurement. Calendar dates are in the side chart.
 
 ## 7. Dependencies
 
-- P0 before everything; P1 before P2-P4.
-- **The SMP book** gates the "B" half of P1-P4 (correct our reading to
-  SMP's); the A halves build now from BBA's corpus, Dubois and
-  Lambie-Hanson, chosen to be the cheapest to correct.
+- P0 before everything (its engine change, opening overrides, first);
+  P1 before P2-P4.
+- **The SMP book** arrived 12-09; rules are built from it (Q1). The "B"
+  tasks of P1-P4 re-check against it what came from other sources.
 - P4 and P5's KK part need the engine items 5.3-5.5; 5.5 is the main
   roadmap's "Trick counting for the grand".
 - The foundation pass (main roadmap) has priority for the main session;
@@ -371,8 +394,8 @@ change 1-3 h) plus measurement. Calendar dates are in the side chart.
 
 ## 8. Risks
 
-- **Gating breaks 2/1 cards.** The sweep touches system modules every
-  card uses. Mitigation: identical-calls tripwire on all scenarios and
+- **Overrides break 2/1 cards.** The engine change touches how every
+  `after` pattern binds an opening. Mitigation: identical-calls tripwire on all scenarios and
   the 100k random deals before merging.
 - **Building SMP before reading SMP.** Resolved 12-09: the book is in hand and
   Rick's Q1 says build from it; the B tasks still re-check what was
@@ -406,8 +429,10 @@ change 1-3 h) plus measurement. Calendar dates are in the side chart.
 3. **Stock card** — *decided (Rick, 2026-12-09):* named
    `Standard-Modern-Precision` (not `SMP`). The SMP Part 2 items
    (Kickback, Serious 3NT, XYZ) are on by default.
-4. **System switch** — *open: Rick wants more discussion (12-09)*: rules-only gating with a lint (recommended), or the
-   engine rule that natural `after` patterns never bind an artificial call?
+4. **System switch** — *decided (Rick, 2026-12-09):* option (d),
+   standard opening meanings with overrides, plus an `after any` opt-out
+   (section 5.1). Not (a) rules-only gating, (b) the artificial-flag rule
+   or (c) a named-pattern sweep.
 5. **Asking bids**: build Lambie-Hanson's TAB/SAB/SCAB/CAB and Dubois's
    Beta as options, or only what SMP plays?
 6. **"Good 10" openings in first and second seat** on the Precision card:

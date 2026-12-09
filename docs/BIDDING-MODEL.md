@@ -766,6 +766,33 @@ profile) against partner's shown range, and the notrump rebid counts are
 `points + partner.hcp.min`. The bidder's own five- and six-card suits
 count, partner's do not.
 
+### 3.19 Openings have a standard meaning; systems override it (Rick, 2026-12-09)
+
+Decided for the Precision project (docs/precision-plan.md §5.1, Q4).
+The pack holds one table of standard opening meanings, the common 2/1 /
+SAYC base: 1♣ and 1♦ natural 3+, 1M 5+, 1NT natural, 2♣ strong
+artificial, 2♦/2♥/2♠ weak, 2NT natural, 3- and 4-level preempts, 3NT
+natural (Rick, 2026-12-09: Gambling 3NT is an override its convention
+declares). A convention or system that the
+card turns on declares an override of an opening's meaning (`opening 1C =
+strong_club`; later Flannery 2♦, Multi, the Precision 2♦, Namyats).
+
+An `after` pattern (`1x`, `1m`, `1C`) binds an opening only in its
+standard meaning, so natural rules never read a strong 1♣ as clubs, on
+either side of the table. A rule for the overriding meaning names it
+(`after 1C:strong_club`); a rule that doesn't care writes `after any 1x`
+(Rick's addition), e.g. a preemptive jump overcall over any one-level
+opening. The engine supplies the mechanism only; the meanings live in the
+pack, so the convention layer stays engine-independent.
+
+Overrides are for a change of meaning, not of length: Precision's 1♦
+(2+) stays the standard natural meaning with a different range. Openings
+only for now; the mechanism is general and can reach responses later.
+Existing opening conventions move from `when` gates to overrides
+gradually. Chosen over gating each natural context with a card
+condition, an engine rule keyed on the `artificial` flag, and sweeping the
+natural patterns into named ones.
+
 ## 4. Checking ranges against GIB's bidding tree
 
 **Decided (Rick, 2026-11-25):** use GIB's bidding tree to check our
