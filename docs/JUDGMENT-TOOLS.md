@@ -288,6 +288,16 @@ count. So the view lists the missing top honours separately (placed / not
 placed), which is what trick counting reads, and the decision grey is the
 number to watch.
 
+**Likely, not just possible (Rick 12-09).** A range like "spades 5-8,
+hearts 2-6" shows the possible extremes, which a player never considers:
+after 1♠ and a 3♣ splinter we expect 5431, 5440, 5521, not 8-7-0-0. Each
+suit therefore shows the likely range (every length with at least 5% of
+the consistent hands) in front of the possible one, and each hidden hand
+lists its likeliest patterns. The same count as the grey level gives them,
+with no sim: after 1♠ 3♣ partner is 5431 40%, 5521 19%, 6421 11%, 6331 8%;
+after 1♠ alone 5332 25%, 5431 20%, 5422 17%. Display only for now; no rule
+needs it yet. Freak hands stay outside the system (BIDDING-MODEL §3.5).
+
 ## 4. Decision snapshots
 
 A static report for one or more decision points. For each:
