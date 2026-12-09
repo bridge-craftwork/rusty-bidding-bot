@@ -64,8 +64,13 @@ used offline (distilled into primitives, 5.7); the engine-level marks
    with its own limit:
    - (a) **Brill**: the seat service in Thorvald's combined image on his
      hosts. The limit comes from the time Brill allows a call and the
-     cores and memory a seat may use there (to be established with
-     Thorvald).
+     cores and memory a seat may use there. **Design goals (Rick,
+     2026-12-09): 1.5 s a call on average, 5 s for the slowest call.**
+     The seat API allows 5 minutes a request; on Brill's dailies the
+     robots take 5 ms (Brill) to 3.7 s (Micro Bridge) a call, BEN and
+     WBridge5 about 1.2-2.2 s, and Rusty 0.14 s on Thorvald's host
+     (12-08; 0.3 s before, on the droplet). No quota of cores is asked
+     of Thorvald until the sim has shown that that much time pays.
    - (b) **The browser**: the WASM build in Bridge-Classroom and the web
      site, in a web worker so the page stays responsive. The limit comes
      from a measured per-decision time on a typical laptop and phone (to
