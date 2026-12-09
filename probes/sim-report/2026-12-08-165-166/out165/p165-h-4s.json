@@ -1,0 +1,711 @@
+{
+ "id": "p165-h-4s",
+ "position": {
+  "hand": "5.AKJ752.A.KJ753",
+  "seat": "S",
+  "auction": "1S Pass 4S",
+  "dealer": "W",
+  "vul": "None",
+  "scoring": "IMP",
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "5H"
+   }
+  ],
+  "note": "six hearts, five clubs, 16 HCP over 4S: 5H",
+  "field": null,
+  "actual": null
+ },
+ "stamp": {
+  "engine": "rbb 0.21.0 (rule language 3) at rusty-bidding-bot 89d76a0 (main) + sim-engine 7432f64",
+  "rules_id": "08a8e03 (PR #165 top-two-suiter-max; old call from 0876938)",
+  "rules": "pack checkout",
+  "card": "21GF-GIB",
+  "variant": "base",
+  "referee": "dd",
+  "p": "none",
+  "deals_asked": 500,
+  "threads": 6,
+  "date": "2026-12-08",
+  "sim_batch_wall_s": 3.48,
+  "probe_batch_wall_s": 11.82
+ },
+ "stamp_position": {
+  "N": 500,
+  "seed": 17260918434354326394,
+  "acceptance": 0.006364400091647362,
+  "generated": 78562,
+  "thin": false,
+  "fallback": false,
+  "ms": {
+   "script": 0.313625,
+   "deal": 30.520833,
+   "solve": 200.740958,
+   "score": 0.7775409999999999,
+   "total": 232.35295700000003,
+   "wall": 232.609125
+  },
+  "threads": 6
+ },
+ "candidates": [
+  {
+   "name": "P",
+   "contract": "4S W"
+  },
+  {
+   "name": "5H",
+   "contract": "5H S"
+  }
+ ],
+ "conditions": {
+  "N": [
+   "hcp(north) <= 16",
+   "spades(north) <= 3",
+   "hearts(north) <= 8",
+   "diamonds(north) <= 8",
+   "clubs(north) <= 8",
+   "(hcp(north) <= 30)",
+   "((hcp(north) <= 16) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) <= 16))",
+   "!((((clubs(north) >= 6) && (diamonds(north) >= 6)) || ((clubs(north) >= 7) && (diamonds(north) >= 5)) || ((clubs(north) >= 5) && (diamonds(north) >= 7))))",
+   "!(((clubs(north) == 7) && (hcp(north) >= 4 && hcp(north) <= 10) && (hearts(north) <= 3) && (spades(north) <= 3)))",
+   "!(((diamonds(north) == 7) && (hcp(north) >= 4 && hcp(north) <= 10) && (hearts(north) <= 3) && (spades(north) <= 3)))",
+   "!(((hearts(north) == 7) && (hcp(north) >= 4 && hcp(north) <= 10) && (spades(north) <= 3)))",
+   "!(((clubs(north) >= 5) && (diamonds(north) >= 5) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 9)))",
+   "!(((hearts(north) >= 5) && ((clubs(north) >= 5) || (diamonds(north) >= 5)) && ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 9) && (hcp(north) <= 17)))",
+   "!(((clubs(north) >= 5) && (clubs(north) > spades(north)) && (clubs(north) > hearts(north)) && (clubs(north) > diamonds(north)) && ((hcp(north) >= 12) || ((clubs(north) >= 6) && (hcp(north) >= 11))) && (((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) <= 17) || (hcp(north) <= 16)) && ((clubs(north) >= 6) || (top5(north, clubs) >= 4))))",
+   "!(((diamonds(north) >= 5) && (diamonds(north) > spades(north)) && (diamonds(north) > hearts(north)) && (diamonds(north) >= clubs(north)) && ((hcp(north) >= 12) || ((diamonds(north) >= 6) && (hcp(north) >= 11))) && (((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) <= 17) || (hcp(north) <= 16)) && ((diamonds(north) >= 6) || (top5(north, diamonds) >= 4))))",
+   "!(((hearts(north) >= 5) && (hearts(north) > spades(north)) && (hearts(north) >= diamonds(north)) && (hearts(north) >= clubs(north)) && ((hcp(north) >= 12) || ((hearts(north) >= 6) && (hcp(north) >= 11))) && (((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) <= 17) || (hcp(north) <= 16)) && ((hearts(north) >= 6) || (top5(north, hearts) >= 4))))",
+   "!((((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 12) && (((hearts(north) >= 3) && (diamonds(north) >= 3) && (clubs(north) >= 3)) || (hcp(north) >= 17)) && ((spades(north) <= 2) || ((hcp(north) + ((spades(north) > 4 ? spades(north) - 4 : 0) + (hearts(north) > 4 ? hearts(north) - 4 : 0) + (diamonds(north) > 4 ? diamonds(north) - 4 : 0) + (clubs(north) > 4 ? clubs(north) - 4 : 0))) >= 15))))"
+  ],
+  "E": [
+   "hcp(east) >= 5",
+   "hcp(east) <= 9",
+   "spades(east) >= 5",
+   "spades(east) <= 8",
+   "hearts(east) <= 7",
+   "diamonds(east) <= 7",
+   "clubs(east) <= 7",
+   "(hcp(east) <= 30)",
+   "((spades(east) >= 5) && (hcp(east) >= 5 && hcp(east) <= 9))",
+   "!(((((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0)) + tens(east) / 2) + 12) >= 33) && ((hcp(east) + 10) >= 30) && ((((spades(east) + 5) >= 8) && ((hearts(east) + 0) >= 8)) || (((spades(east) + 5) >= 8) && ((diamonds(east) + 0) >= 8)) || (((spades(east) + 5) >= 8) && ((clubs(east) + 0) >= 8)) || (((hearts(east) + 0) >= 8) && ((diamonds(east) + 0) >= 8)) || (((hearts(east) + 0) >= 8) && ((clubs(east) + 0) >= 8)) || (((diamonds(east) + 0) >= 8) && ((clubs(east) + 0) >= 8)))))",
+   "!(((spades(east) >= 4) && ((hcp(east) + (((hearts(east) == 0 ? 5 : (hearts(east) == 1 ? 3 : (hearts(east) == 2 ? 1 : 0))) + (diamonds(east) == 0 ? 5 : (diamonds(east) == 1 ? 3 : (diamonds(east) == 2 ? 1 : 0))) + (clubs(east) == 0 ? 5 : (clubs(east) == 1 ? 3 : (clubs(east) == 2 ? 1 : 0)))) < spades(east) ? ((hearts(east) == 0 ? 5 : (hearts(east) == 1 ? 3 : (hearts(east) == 2 ? 1 : 0))) + (diamonds(east) == 0 ? 5 : (diamonds(east) == 1 ? 3 : (diamonds(east) == 2 ? 1 : 0))) + (clubs(east) == 0 ? 5 : (clubs(east) == 1 ? 3 : (clubs(east) == 2 ? 1 : 0)))) : spades(east))) >= 13)))",
+   "!(((diamonds(east) >= 6) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0)) + tens(east) / 2) >= 10 && (hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0)) + tens(east) / 2) <= 12) && (spades(east) <= 2)))",
+   "!(((clubs(east) >= 6) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0)) + tens(east) / 2) >= 10 && (hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0)) + tens(east) / 2) <= 12) && (spades(east) <= 2)))",
+   "!(((hearts(east) >= 6) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0)) + tens(east) / 2) >= 10 && (hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0)) + tens(east) / 2) <= 12) && (spades(east) <= 2)))",
+   "!(((hearts(east) >= 5) && (hcp(east) >= 12) && ((hcp(east) + ((spades(east) > 4 ? spades(east) - 4 : 0) + (hearts(east) > 4 ? hearts(east) - 4 : 0) + (diamonds(east) > 4 ? diamonds(east) - 4 : 0) + (clubs(east) > 4 ? clubs(east) - 4 : 0)) + tens(east) / 2) >= 13) && ((spades(east) <= 2) || (spades(east) == 3) || ((hcp(east) + (((hearts(east) == 0 ? 5 : (hearts(east) == 1 ? 3 : (hearts(east) == 2 ? 1 : 0))) + (diamonds(east) == 0 ? 5 : (diamonds(east) == 1 ? 3 : (diamonds(east) == 2 ? 1 : 0))) + (clubs(east) == 0 ? 5 : (clubs(east) == 1 ? 3 : (clubs(east) == 2 ? 1 : 0)))) < spades(east) ? ((hearts(east) == 0 ? 5 : (hearts(east) == 1 ? 3 : (hearts(east) == 2 ? 1 : 0))) + (diamonds(east) == 0 ? 5 : (diamonds(east) == 1 ? 3 : (diamonds(east) == 2 ? 1 : 0))) + (clubs(east) == 0 ? 5 : (clubs(east) == 1 ? 3 : (clubs(east) == 2 ? 1 : 0)))) : spades(east))) >= 13))))"
+  ],
+  "W": [
+   "hcp(west) >= 10",
+   "hcp(west) <= 21",
+   "spades(west) >= 5",
+   "spades(west) <= 8",
+   "hearts(west) <= 6",
+   "diamonds(west) <= 6",
+   "clubs(west) <= 6",
+   "((hcp(west) >= 10) && (hcp(west) <= 21) && (((hcp(west) + ((spades(west) > 4 ? spades(west) - 4 : 0) + (hearts(west) > 4 ? hearts(west) - 4 : 0) + (diamonds(west) > 4 ? diamonds(west) - 4 : 0) + (clubs(west) > 4 ? clubs(west) - 4 : 0))) <= 22) || (hcp(west) <= 18)) && ((hcp(west) + ((spades(west) > 4 ? spades(west) - 4 : 0) + (hearts(west) > 4 ? hearts(west) - 4 : 0) + (diamonds(west) > 4 ? diamonds(west) - 4 : 0) + (clubs(west) > 4 ? clubs(west) - 4 : 0))) >= 12) && (spades(west) >= 5) && (spades(west) >= hearts(west)) && (spades(west) >= diamonds(west)) && (spades(west) >= clubs(west)) && ((spades(west) >= 5) || (hearts(west) <= 3) || (((spades(west) >= 5) + (hearts(west) >= 5) + (diamonds(west) >= 5) + (clubs(west) >= 5)) >= 1)) && ((hcp(west) >= 11) || (spades(west) <= 5) || (hearts(west) <= 3) || (controls(west) >= 3) || (controls(west) == 2)))",
+   "!(((clubs(west) >= 1) && (diamonds(west) >= 1) && (hearts(west) >= 1) && (spades(west) >= 1) && (clubs(west) == 1) && (diamonds(west) == 1) && (hearts(west) == 1) && (spades(west) == 1) && (aces(west) >= 1) && (aces(west) <= 3) && ((losers(west) + aces(west)) == 4) && ((spades(west) >= 6) || (hearts(west) >= 6) || (diamonds(west) >= 6) || (clubs(west) >= 6))))",
+   "!((((hcp(west) + 0) >= 37) && (spades(west) <= 4) && (hearts(west) <= 4)))",
+   "!((((hcp(west) + 0) >= 33) && ((hcp(west) + 0) <= 36) && (spades(west) <= 4) && (hearts(west) <= 4)))",
+   "!(((hcp(west) >= 17) && (losers(west) <= 4) && ((hcp(west) + ((spades(west) > 4 ? spades(west) - 4 : 0) + (hearts(west) > 4 ? hearts(west) - 4 : 0) + (diamonds(west) > 4 ? diamonds(west) - 4 : 0) + (clubs(west) > 4 ? clubs(west) - 4 : 0))) >= 23) && (hearts(west) >= 5) && (spades(west) >= 5)))",
+   "!(((hcp(west) >= 17) && (losers(west) <= 3) && ((hcp(west) + ((spades(west) > 4 ? spades(west) - 4 : 0) + (hearts(west) > 4 ? hearts(west) - 4 : 0) + (diamonds(west) > 4 ? diamonds(west) - 4 : 0) + (clubs(west) > 4 ? clubs(west) - 4 : 0))) >= 23) && shape(west, any 5530 + any 5521)))",
+   "!(((hcp(west) >= 19) && ((hcp(west) + ((spades(west) > 4 ? spades(west) - 4 : 0) + (hearts(west) > 4 ? hearts(west) - 4 : 0) + (diamonds(west) > 4 ? diamonds(west) - 4 : 0) + (clubs(west) > 4 ? clubs(west) - 4 : 0))) >= 23) && !(shape(west, any 4333 + any 4432 + any 5332))))",
+   "!(((hcp(west) >= 22) && (!(shape(west, any 4333 + any 4432 + any 5332)) || ((hcp(west) >= 22) && (hcp(west) <= 24)) || (hcp(west) >= 28))))",
+   "!(((hcp(west) >= 25 && hcp(west) <= 27) && shape(west, any 4333 + any 4432 + any 5332)))",
+   "!(((clubs(west) >= 8) && (hcp(west) >= 4 && hcp(west) <= 10) && (hearts(west) <= 3) && (spades(west) <= 3)))",
+   "!(((hearts(west) >= 8) && (hcp(west) >= 4 && hcp(west) <= 10) && (spades(west) <= 3)))",
+   "!(((diamonds(west) >= 8) && (hcp(west) >= 4 && hcp(west) <= 10) && (hearts(west) <= 3) && (spades(west) <= 3)))",
+   "!(((spades(west) >= 8) && (hcp(west) >= 4 && hcp(west) <= 10)))",
+   "!(((diamonds(west) == 7) && (hcp(west) >= 4 && hcp(west) <= 9) && (hearts(west) <= 3) && (spades(west) <= 3)))",
+   "!(((clubs(west) == 7) && (hcp(west) >= 4 && hcp(west) <= 9) && (hearts(west) <= 3) && (spades(west) <= 3)))",
+   "!(((hearts(west) == 7) && (hcp(west) >= 4 && hcp(west) <= 9) && (spades(west) <= 3)))",
+   "!(((spades(west) == 7) && (hcp(west) >= 4 && hcp(west) <= 9)))",
+   "!(((hcp(west) >= 20 && hcp(west) <= 21) && shape(west, any 4333 + any 4432 + any 5332)))",
+   "!(((diamonds(west) >= 6 && diamonds(west) <= 6) && (hcp(west) >= 4 && hcp(west) <= 10) && (hearts(west) <= 3) && (spades(west) <= 3) && (hcp(west) <= 9)))",
+   "!(((hearts(west) >= 6 && hearts(west) <= 6) && (hcp(west) >= 4 && hcp(west) <= 10) && (spades(west) <= 3) && (hcp(west) <= 9)))",
+   "!(((spades(west) >= 6 && spades(west) <= 6) && (hcp(west) >= 4 && hcp(west) <= 10) && (hearts(west) <= 3) && (hcp(west) <= 9)))",
+   "!(((hcp(west) >= 15 && hcp(west) <= 17) && shape(west, any 4333 + any 4432 + any 5332)))",
+   "!(((hcp(west) >= 10) && (hcp(west) <= 21) && (((hcp(west) + ((spades(west) > 4 ? spades(west) - 4 : 0) + (hearts(west) > 4 ? hearts(west) - 4 : 0) + (diamonds(west) > 4 ? diamonds(west) - 4 : 0) + (clubs(west) > 4 ? clubs(west) - 4 : 0))) <= 22) || (hcp(west) <= 18)) && ((hcp(west) + ((spades(west) > 4 ? spades(west) - 4 : 0) + (hearts(west) > 4 ? hearts(west) - 4 : 0) + (diamonds(west) > 4 ? diamonds(west) - 4 : 0) + (clubs(west) > 4 ? clubs(west) - 4 : 0))) >= 12) && (hearts(west) >= 5) && (hearts(west) > spades(west)) && (hearts(west) >= diamonds(west)) && (hearts(west) >= clubs(west)) && ((hcp(west) >= 11) || (hearts(west) <= 5) || (spades(west) <= 3) || (controls(west) >= 3))))"
+  ]
+ },
+ "translation": [
+  {
+   "clauses": 12,
+   "translated": 12,
+   "partial": 0,
+   "fell_back": 0,
+   "terms": {}
+  },
+  {
+   "clauses": 8,
+   "translated": 8,
+   "partial": 0,
+   "fell_back": 0,
+   "terms": {}
+  },
+  null,
+  {
+   "clauses": 23,
+   "translated": 23,
+   "partial": 0,
+   "fell_back": 0,
+   "terms": {}
+  }
+ ],
+ "seats": {
+  "N": {
+   "n": 500,
+   "hcp": {
+    "mean": 5.22,
+    "sd": 1.81,
+    "p5": 2.0,
+    "p95": 8.0,
+    "min": 0,
+    "max": 9
+   },
+   "points": {
+    "mean": 7.01,
+    "sd": 2.05,
+    "p5": 3.0,
+    "p95": 10.0,
+    "min": 0,
+    "max": 13
+   },
+   "controls": {
+    "mean": 0.98,
+    "sd": 0.89,
+    "p5": 0.0,
+    "p95": 2.0,
+    "min": 0,
+    "max": 4
+   },
+   "losers": {
+    "mean": 8.36,
+    "sd": 1.06,
+    "p5": 7.0,
+    "p95": 10.0,
+    "min": 5,
+    "max": 11
+   },
+   "len": {
+    "S": {
+     "mean": 1.62,
+     "sd": 0.55,
+     "p5": 1.0,
+     "p95": 2.0,
+     "min": 0,
+     "max": 2
+    },
+    "H": {
+     "mean": 3.19,
+     "sd": 1.05,
+     "p5": 2.0,
+     "p95": 5.0,
+     "min": 0,
+     "max": 6
+    },
+    "D": {
+     "mean": 4.92,
+     "sd": 1.21,
+     "p5": 3.0,
+     "p95": 7.0,
+     "min": 2,
+     "max": 8
+    },
+    "C": {
+     "mean": 3.27,
+     "sd": 1.12,
+     "p5": 2.0,
+     "p95": 5.0,
+     "min": 0,
+     "max": 6
+    }
+   },
+   "len_dist": {
+    "S": {
+     "0": 17,
+     "1": 154,
+     "2": 329
+    },
+    "H": {
+     "0": 1,
+     "1": 23,
+     "2": 99,
+     "3": 192,
+     "4": 135,
+     "5": 44,
+     "6": 6
+    },
+    "D": {
+     "2": 6,
+     "3": 51,
+     "4": 129,
+     "5": 159,
+     "6": 121,
+     "7": 16,
+     "8": 18
+    },
+    "C": {
+     "0": 2,
+     "1": 22,
+     "2": 92,
+     "3": 183,
+     "4": 138,
+     "5": 48,
+     "6": 15
+    }
+   },
+   "shapes_top": [
+    [
+     "2-3-5-3",
+     0.1
+    ],
+    [
+     "2-3-4-4",
+     0.07
+    ],
+    [
+     "2-4-4-3",
+     0.068
+    ],
+    [
+     "2-4-5-2",
+     0.062
+    ],
+    [
+     "2-2-5-4",
+     0.054
+    ],
+    [
+     "2-3-6-2",
+     0.052
+    ]
+   ],
+   "shapes_distinct": 63,
+   "variety_bits": 6.22,
+   "variety_cells": 121,
+   "variety_baseline_bits": 8.17,
+   "rel": "partner"
+  },
+  "E": {
+   "n": 500,
+   "hcp": {
+    "mean": 6.56,
+    "sd": 1.27,
+    "p5": 5.0,
+    "p95": 9.0,
+    "min": 5,
+    "max": 9
+   },
+   "points": {
+    "mean": 8.43,
+    "sd": 1.44,
+    "p5": 6.0,
+    "p95": 11.0,
+    "min": 6,
+    "max": 12
+   },
+   "controls": {
+    "mean": 1.45,
+    "sd": 0.9,
+    "p5": 0.0,
+    "p95": 3.0,
+    "min": 0,
+    "max": 4
+   },
+   "losers": {
+    "mean": 7.97,
+    "sd": 0.98,
+    "p5": 7.0,
+    "p95": 10.0,
+    "min": 5,
+    "max": 10
+   },
+   "len": {
+    "S": {
+     "mean": 5.13,
+     "sd": 0.34,
+     "p5": 5.0,
+     "p95": 6.0,
+     "min": 5,
+     "max": 7
+    },
+    "H": {
+     "mean": 1.98,
+     "sd": 1.0,
+     "p5": 0.0,
+     "p95": 4.0,
+     "min": 0,
+     "max": 5
+    },
+    "D": {
+     "mean": 3.6,
+     "sd": 1.16,
+     "p5": 2.0,
+     "p95": 5.0,
+     "min": 0,
+     "max": 7
+    },
+    "C": {
+     "mean": 2.29,
+     "sd": 0.99,
+     "p5": 1.0,
+     "p95": 4.0,
+     "min": 0,
+     "max": 5
+    }
+   },
+   "len_dist": {
+    "S": {
+     "5": 439,
+     "6": 59,
+     "7": 2
+    },
+    "H": {
+     "0": 27,
+     "1": 138,
+     "2": 181,
+     "3": 128,
+     "4": 22,
+     "5": 4
+    },
+    "D": {
+     "0": 1,
+     "1": 12,
+     "2": 73,
+     "3": 150,
+     "4": 151,
+     "5": 94,
+     "6": 16,
+     "7": 3
+    },
+    "C": {
+     "0": 13,
+     "1": 88,
+     "2": 199,
+     "3": 144,
+     "4": 52,
+     "5": 4
+    }
+   },
+   "shapes_top": [
+    [
+     "5-2-4-2",
+     0.116
+    ],
+    [
+     "5-3-3-2",
+     0.114
+    ],
+    [
+     "5-2-3-3",
+     0.09
+    ],
+    [
+     "5-1-5-2",
+     0.086
+    ],
+    [
+     "5-1-4-3",
+     0.084
+    ],
+    [
+     "5-2-5-1",
+     0.052
+    ]
+   ],
+   "shapes_distinct": 46,
+   "variety_bits": 5.54,
+   "variety_cells": 85,
+   "variety_baseline_bits": 8.17,
+   "rel": "RHO"
+  },
+  "W": {
+   "n": 500,
+   "hcp": {
+    "mean": 12.23,
+    "sd": 1.53,
+    "p5": 10.0,
+    "p95": 15.0,
+    "min": 10,
+    "max": 18
+   },
+   "points": {
+    "mean": 14.03,
+    "sd": 1.61,
+    "p5": 12.0,
+    "p95": 17.0,
+    "min": 12,
+    "max": 20
+   },
+   "controls": {
+    "mean": 3.56,
+    "sd": 1.03,
+    "p5": 2.0,
+    "p95": 5.0,
+    "min": 1,
+    "max": 6
+   },
+   "losers": {
+    "mean": 6.26,
+    "sd": 1.01,
+    "p5": 5.0,
+    "p95": 8.0,
+    "min": 2,
+    "max": 9
+   },
+   "len": {
+    "S": {
+     "mean": 5.25,
+     "sd": 0.49,
+     "p5": 5.0,
+     "p95": 6.0,
+     "min": 5,
+     "max": 7
+    },
+    "H": {
+     "mean": 1.83,
+     "sd": 0.97,
+     "p5": 0.0,
+     "p95": 3.0,
+     "min": 0,
+     "max": 5
+    },
+    "D": {
+     "mean": 3.49,
+     "sd": 1.14,
+     "p5": 1.0,
+     "p95": 5.0,
+     "min": 0,
+     "max": 6
+    },
+    "C": {
+     "mean": 2.43,
+     "sd": 1.08,
+     "p5": 1.0,
+     "p95": 4.0,
+     "min": 0,
+     "max": 5
+    }
+   },
+   "len_dist": {
+    "S": {
+     "5": 388,
+     "6": 99,
+     "7": 13
+    },
+    "H": {
+     "0": 33,
+     "1": 161,
+     "2": 186,
+     "3": 99,
+     "4": 20,
+     "5": 1
+    },
+    "D": {
+     "0": 1,
+     "1": 27,
+     "2": 68,
+     "3": 140,
+     "4": 163,
+     "5": 98,
+     "6": 3
+    },
+    "C": {
+     "0": 12,
+     "1": 89,
+     "2": 161,
+     "3": 161,
+     "4": 62,
+     "5": 15
+    }
+   },
+   "shapes_top": [
+    [
+     "5-1-4-3",
+     0.114
+    ],
+    [
+     "5-2-4-2",
+     0.094
+    ],
+    [
+     "5-2-3-3",
+     0.082
+    ],
+    [
+     "5-1-5-2",
+     0.078
+    ],
+    [
+     "5-2-5-1",
+     0.07
+    ],
+    [
+     "5-3-3-2",
+     0.066
+    ]
+   ],
+   "shapes_distinct": 53,
+   "variety_bits": 5.76,
+   "variety_cells": 98,
+   "variety_baseline_bits": 8.17,
+   "rel": "LHO"
+  }
+ },
+ "A": {
+  "plain": [
+   {
+    "makes": {
+     "p": 0.348,
+     "se": 0.02130239423163509,
+     "declarer_side": "theirs"
+    },
+    "mean_score": -97.98
+   },
+   {
+    "makes": {
+     "p": 0.524,
+     "se": 0.02233490541730589,
+     "declarer_side": "ours"
+    },
+    "mean_score": 204.58,
+    "imps": 6.078,
+    "imps_se": 0.26446117186242235,
+    "mp": 0.752,
+    "mp_se": 0.019332342821239124,
+    "better": 0.752,
+    "worse": 0.248
+   }
+  ],
+  "biased": [
+   {
+    "makes": {
+     "p": 0.102,
+     "se": 0.013534843922262273,
+     "declarer_side": "theirs"
+    },
+    "mean_score": 53.3
+   },
+   {
+    "makes": {
+     "p": 0.172,
+     "se": 0.0168769665520792,
+     "declarer_side": "ours"
+    },
+    "mean_score": -0.38,
+    "imps": -1.476,
+    "imps_se": 0.2491887599314068,
+    "mp": 0.274,
+    "mp_se": 0.019966103540279518,
+    "better": 0.274,
+    "worse": 0.726
+   }
+  ],
+  "verdicts": [
+   {
+    "j": 1,
+    "test": "IMPs against the baseline vs 0",
+    "ref": 0.0,
+    "trip": null,
+    "plain": [
+     6.078,
+     0.26446117186242235
+    ],
+    "biased": [
+     -1.476,
+     0.2491887599314068
+    ],
+    "verdict": "coin flip (plain and biased disagree)"
+   }
+  ],
+  "tricks": {
+   "declarer": "S",
+   "strains": {
+    "C": {
+     "n": 500,
+     "mean": 9.94,
+     "dist": {
+      "4": 0.002,
+      "5": 0.014,
+      "6": 0.034,
+      "7": 0.036,
+      "8": 0.076,
+      "9": 0.178,
+      "10": 0.244,
+      "11": 0.244,
+      "12": 0.166,
+      "13": 0.006
+     }
+    },
+    "D": {
+     "n": 500,
+     "mean": 5.95,
+     "dist": {
+      "1": 0.008,
+      "2": 0.046,
+      "3": 0.098,
+      "4": 0.144,
+      "5": 0.15,
+      "6": 0.156,
+      "7": 0.136,
+      "8": 0.118,
+      "9": 0.084,
+      "10": 0.028,
+      "11": 0.022,
+      "12": 0.01
+     }
+    },
+    "H": {
+     "n": 500,
+     "mean": 10.45,
+     "dist": {
+      "7": 0.004,
+      "8": 0.028,
+      "9": 0.186,
+      "10": 0.258,
+      "11": 0.352,
+      "12": 0.168,
+      "13": 0.004
+     }
+    },
+    "S": {
+     "n": 500,
+     "mean": 3.39,
+     "dist": {
+      "1": 0.044,
+      "2": 0.148,
+      "3": 0.342,
+      "4": 0.328,
+      "5": 0.12,
+      "6": 0.018
+     }
+    },
+    "N": {
+     "n": 500,
+     "mean": 6.52,
+     "dist": {
+      "3": 0.018,
+      "4": 0.028,
+      "5": 0.152,
+      "6": 0.27,
+      "7": 0.296,
+      "8": 0.228,
+      "9": 0.006,
+      "13": 0.002
+     }
+    }
+   }
+  },
+  "probe_ms": {
+   "script": 0.333291,
+   "deal": 29.958875,
+   "solve": 994.818458,
+   "score": 0.866292,
+   "total": 1025.9769159999998,
+   "wall": 1026.270209
+  }
+ }
+}

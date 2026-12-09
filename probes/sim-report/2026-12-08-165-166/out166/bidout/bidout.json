@@ -1,0 +1,1032 @@
+{
+ "stamp": {
+  "engine": "rbb 0.21.0 (rule language 3) at rusty-bidding-bot 89d76a0 (main) + sim-engine 7432f64",
+  "rules_id": "16ac491 (PR #166 top-doubler-opener55; old call from 0876938)",
+  "card": "21GF-GIB",
+  "referee": "dd",
+  "N": 500,
+  "bidder": "the engine, all four seats, after the candidate call"
+ },
+ "positions": {
+  "p166-b6": {
+   "N": 500,
+   "seed": 2528063393715905297,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "1S E",
+       172
+      ],
+      [
+       "2S E",
+       88
+      ],
+      [
+       "2D S",
+       74
+      ],
+      [
+       "2H N",
+       50
+      ],
+      [
+       "3D S",
+       46
+      ],
+      [
+       "4S E",
+       31
+      ]
+     ],
+     "ours_declares": 0.398,
+     "ours_makes_plain": 0.362,
+     "ours_makes_biased": 0.256,
+     "mean_score_plain": -9.26,
+     "mean_score_biased": 42.3,
+     "sample_auctions": [
+      "P 1D X 1H 1S P P P",
+      "P 1D X 1H 1S P P 2H P P P",
+      "P 1D X 1H 1S P P 2D P P P"
+     ]
+    },
+    {
+     "call": "2C",
+     "contracts_top": [
+      [
+       "2D S",
+       287
+      ],
+      [
+       "2H N",
+       118
+      ],
+      [
+       "4S E",
+       35
+      ],
+      [
+       "2S E",
+       18
+      ],
+      [
+       "3D S",
+       14
+      ],
+      [
+       "4D S",
+       8
+      ]
+     ],
+     "ours_declares": 0.88,
+     "ours_makes_plain": 0.662,
+     "ours_makes_biased": 0.462,
+     "mean_score_plain": 46.44,
+     "mean_score_biased": 25.32,
+     "sample_auctions": [
+      "P 1D X 1H 1S 2C P 2D P P P",
+      "P 1D X 1H 1S 2C P 2H P P P",
+      "P 1D X 1H 1S 2C P 2D P P P"
+     ],
+     "imps_plain": [
+      1.464,
+      0.17425883128427413
+     ],
+     "mp_plain": [
+      0.672,
+      0.015142343978470594
+     ],
+     "changed_plain": 0.576,
+     "imps_biased": [
+      -0.352,
+      0.15625948307896134
+     ],
+     "mp_biased": [
+      0.499,
+      0.017481682368607254
+     ],
+     "changed_biased": 0.61
+    }
+   ]
+  },
+  "p166-b6mp": {
+   "N": 500,
+   "seed": 946581710210874702,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "1S E",
+       170
+      ],
+      [
+       "2S E",
+       82
+      ],
+      [
+       "2D S",
+       78
+      ],
+      [
+       "2H N",
+       57
+      ],
+      [
+       "4S E",
+       50
+      ],
+      [
+       "4D S",
+       31
+      ]
+     ],
+     "ours_declares": 0.374,
+     "ours_makes_plain": 0.314,
+     "ours_makes_biased": 0.24,
+     "mean_score_plain": 2.86,
+     "mean_score_biased": 50.28,
+     "sample_auctions": [
+      "P 1D X 1H 1S P P 2D P P P",
+      "P 1D X 1H 1S P P P",
+      "P 1D X 1H 1S P P P"
+     ]
+    },
+    {
+     "call": "2C",
+     "contracts_top": [
+      [
+       "2D S",
+       283
+      ],
+      [
+       "2H N",
+       128
+      ],
+      [
+       "4S E",
+       74
+      ],
+      [
+       "4D S",
+       5
+      ],
+      [
+       "3S E",
+       4
+      ],
+      [
+       "3C S",
+       3
+      ]
+     ],
+     "ours_declares": 0.844,
+     "ours_makes_plain": 0.646,
+     "ours_makes_biased": 0.458,
+     "mean_score_plain": 58.58,
+     "mean_score_biased": 48.68,
+     "sample_auctions": [
+      "P 1D X 1H 1S 2C P 2D P P P",
+      "P 1D X 1H 1S 2C P 2D P P P",
+      "P 1D X 1H 1S 2C P 2D P P P"
+     ],
+     "imps_plain": [
+      1.518,
+      0.16863043749245804
+     ],
+     "mp_plain": [
+      0.681,
+      0.015097478853618937
+     ],
+     "changed_plain": 0.586,
+     "imps_biased": [
+      0.04,
+      0.16376335632169822
+     ],
+     "mp_biased": [
+      0.53,
+      0.01740131061795188
+     ],
+     "changed_biased": 0.608
+    }
+   ]
+  },
+  "p166-min": {
+   "N": 500,
+   "seed": 18441467671353359269,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "1S E",
+       131
+      ],
+      [
+       "2S E",
+       101
+      ],
+      [
+       "4S E",
+       84
+      ],
+      [
+       "3D S",
+       53
+      ],
+      [
+       "3S E",
+       45
+      ],
+      [
+       "4D S",
+       24
+      ]
+     ],
+     "ours_declares": 0.214,
+     "ours_makes_plain": 0.118,
+     "ours_makes_biased": 0.066,
+     "mean_score_plain": -100.66,
+     "mean_score_biased": -27.68,
+     "sample_auctions": [
+      "1D X 1H 1S P P P",
+      "1D X 1H 1S P P 2H 2S P 3S P P P",
+      "1D X 1H 1S P 2S P P P"
+     ]
+    },
+    {
+     "call": "2C",
+     "contracts_top": [
+      [
+       "3D S",
+       156
+      ],
+      [
+       "3S E",
+       108
+      ],
+      [
+       "2D S",
+       50
+      ],
+      [
+       "2S E",
+       38
+      ],
+      [
+       "4S E",
+       36
+      ],
+      [
+       "4D S",
+       30
+      ]
+     ],
+     "ours_declares": 0.614,
+     "ours_makes_plain": 0.296,
+     "ours_makes_biased": 0.138,
+     "mean_score_plain": -51.04,
+     "mean_score_biased": -52.78,
+     "sample_auctions": [
+      "1D X 1H 1S 2C P 3C P P P",
+      "1D X 1H 1S 2C 2S 3H 3S P P P",
+      "1D X 1H 1S 2C 2S 3D P P P"
+     ],
+     "imps_plain": [
+      1.24,
+      0.14726906108448376
+     ],
+     "mp_plain": [
+      0.654,
+      0.015133606711693299
+     ],
+     "changed_plain": 0.552,
+     "imps_biased": [
+      -0.546,
+      0.15628377150065498
+     ],
+     "mp_biased": [
+      0.476,
+      0.017591672287413027
+     ],
+     "changed_biased": 0.62
+    }
+   ]
+  },
+  "p166-h2": {
+   "N": 500,
+   "seed": 7832371750163354721,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "1S E",
+       202
+      ],
+      [
+       "2S E",
+       164
+      ],
+      [
+       "4S E",
+       82
+      ],
+      [
+       "2Sx E",
+       18
+      ],
+      [
+       "3S E",
+       13
+      ],
+      [
+       "2H N",
+       7
+      ]
+     ],
+     "ours_declares": 0.014,
+     "ours_makes_plain": 0.008,
+     "ours_makes_biased": 0.004,
+     "mean_score_plain": -117.64,
+     "mean_score_biased": -23.78,
+     "sample_auctions": [
+      "1D X 1H 1S P P X 2S P P X P P P",
+      "1D X 1H 1S P P P",
+      "1D X 1H 1S P 2S P 4S P P P"
+     ]
+    },
+    {
+     "call": "2C",
+     "contracts_top": [
+      [
+       "3S E",
+       183
+      ],
+      [
+       "3D S",
+       106
+      ],
+      [
+       "4S E",
+       69
+      ],
+      [
+       "2S E",
+       68
+      ],
+      [
+       "3H N",
+       17
+      ],
+      [
+       "2NT N",
+       16
+      ]
+     ],
+     "ours_declares": 0.338,
+     "ours_makes_plain": 0.158,
+     "ours_makes_biased": 0.092,
+     "mean_score_plain": -81.78,
+     "mean_score_biased": -43.56,
+     "sample_auctions": [
+      "1D X 1H 1S 2C P 2D 2S P P X P P P",
+      "1D X 1H 1S 2C P 2D 2S P P P",
+      "1D X 1H 1S 2C 2S 2NT 3S P P P"
+     ],
+     "imps_plain": [
+      0.886,
+      0.17398433578399058
+     ],
+     "mp_plain": [
+      0.607,
+      0.016512034840963072
+     ],
+     "changed_plain": 0.59,
+     "imps_biased": [
+      -0.258,
+      0.20551239058842838
+     ],
+     "mp_biased": [
+      0.546,
+      0.018933699319992378
+     ],
+     "changed_biased": 0.724
+    }
+   ]
+  },
+  "p166-q2s": {
+   "N": 500,
+   "seed": 11666236999448643319,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "1S E",
+       148
+      ],
+      [
+       "2S E",
+       92
+      ],
+      [
+       "2D S",
+       75
+      ],
+      [
+       "2H N",
+       54
+      ],
+      [
+       "4S E",
+       49
+      ],
+      [
+       "3D S",
+       30
+      ]
+     ],
+     "ours_declares": 0.364,
+     "ours_makes_plain": 0.262,
+     "ours_makes_biased": 0.182,
+     "mean_score_plain": -55.18,
+     "mean_score_biased": 9.0,
+     "sample_auctions": [
+      "1D X 1H 1S P P P",
+      "1D X 1H 1S P P 2H P P P",
+      "1D X 1H 1S P P 2D P P P"
+     ]
+    },
+    {
+     "call": "2C",
+     "contracts_top": [
+      [
+       "2D S",
+       332
+      ],
+      [
+       "2H N",
+       76
+      ],
+      [
+       "4S E",
+       25
+      ],
+      [
+       "2Dx S",
+       13
+      ],
+      [
+       "3C S",
+       12
+      ],
+      [
+       "2S E",
+       11
+      ]
+     ],
+     "ours_declares": 0.926,
+     "ours_makes_plain": 0.612,
+     "ours_makes_biased": 0.406,
+     "mean_score_plain": 21.54,
+     "mean_score_biased": -21.06,
+     "sample_auctions": [
+      "1D X 1H 1S 2C P 2D P P P",
+      "1D X 1H 1S 2C P 2H P P P",
+      "1D X 1H 1S 2C P 2D P P P"
+     ],
+     "imps_plain": [
+      1.858,
+      0.18672279669502387
+     ],
+     "mp_plain": [
+      0.698,
+      0.015429456771790286
+     ],
+     "changed_plain": 0.632,
+     "imps_biased": [
+      -0.582,
+      0.17532835499179322
+     ],
+     "mp_biased": [
+      0.497,
+      0.01821113095283108
+     ],
+     "changed_biased": 0.662
+    }
+   ]
+  },
+  "p166-16": {
+   "N": 500,
+   "seed": 10711801313601276939,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "1S E",
+       216
+      ],
+      [
+       "2S E",
+       102
+      ],
+      [
+       "4S E",
+       51
+      ],
+      [
+       "3S E",
+       50
+      ],
+      [
+       "3D S",
+       40
+      ],
+      [
+       "4Sx E",
+       12
+      ]
+     ],
+     "ours_declares": 0.132,
+     "ours_makes_plain": 0.13,
+     "ours_makes_biased": 0.116,
+     "mean_score_plain": -39.92,
+     "mean_score_biased": 71.12,
+     "sample_auctions": [
+      "1D X 1H 1S P P P",
+      "1D X 1H 1S P P 2D 2S 3D P P P",
+      "1D X 1H 1S P P P"
+     ]
+    },
+    {
+     "call": "2C",
+     "contracts_top": [
+      [
+       "3S E",
+       151
+      ],
+      [
+       "3D S",
+       97
+      ],
+      [
+       "4S E",
+       83
+      ],
+      [
+       "2S E",
+       55
+      ],
+      [
+       "2D S",
+       40
+      ],
+      [
+       "3H N",
+       27
+      ]
+     ],
+     "ours_declares": 0.42,
+     "ours_makes_plain": 0.318,
+     "ours_makes_biased": 0.222,
+     "mean_score_plain": 16.9,
+     "mean_score_biased": 82.88,
+     "sample_auctions": [
+      "1D X 1H 1S 2C P 2D P P P",
+      "1D X 1H 1S 2C P 2D 2S P P 3D P P P",
+      "1D X 1H 1S 2C 2S 3H 4S P P P"
+     ],
+     "imps_plain": [
+      1.384,
+      0.1701381261326451
+     ],
+     "mp_plain": [
+      0.636,
+      0.015081874082875224
+     ],
+     "changed_plain": 0.528,
+     "imps_biased": [
+      0.38,
+      0.20809085421328452
+     ],
+     "mp_biased": [
+      0.571,
+      0.017593665739359055
+     ],
+     "changed_biased": 0.638
+    }
+   ]
+  },
+  "p166-65": {
+   "N": 500,
+   "seed": 3573106094383679407,
+   "candidates": [
+    {
+     "call": "2D",
+     "contracts_top": [
+      [
+       "2S E",
+       179
+      ],
+      [
+       "3S E",
+       151
+      ],
+      [
+       "4D S",
+       65
+      ],
+      [
+       "4S E",
+       46
+      ],
+      [
+       "2D S",
+       26
+      ],
+      [
+       "2Sx E",
+       9
+      ]
+     ],
+     "ours_declares": 0.214,
+     "ours_makes_plain": 0.188,
+     "ours_makes_biased": 0.104,
+     "mean_score_plain": -42.98,
+     "mean_score_biased": 23.86,
+     "sample_auctions": [
+      "1D X 1H 1S 2D P P 3S P P P",
+      "1D X 1H 1S 2D P P 2S P P P",
+      "1D X 1H 1S 2D P P 2S P P P"
+     ]
+    },
+    {
+     "call": "2C",
+     "contracts_top": [
+      [
+       "3S E",
+       185
+      ],
+      [
+       "3D S",
+       110
+      ],
+      [
+       "2S E",
+       56
+      ],
+      [
+       "4S E",
+       46
+      ],
+      [
+       "2NT N",
+       24
+      ],
+      [
+       "3H N",
+       22
+      ]
+     ],
+     "ours_declares": 0.392,
+     "ours_makes_plain": 0.252,
+     "ours_makes_biased": 0.19,
+     "mean_score_plain": -38.56,
+     "mean_score_biased": 9.92,
+     "sample_auctions": [
+      "1D X 1H 1S 2C P 2H 3S P P P",
+      "1D X 1H 1S 2C P 2H 2S P P P",
+      "1D X 1H 1S 2C P 2D 2S P P P"
+     ],
+     "imps_plain": [
+      0.134,
+      0.12085238349819331
+     ],
+     "mp_plain": [
+      0.53,
+      0.013287328783936403
+     ],
+     "changed_plain": 0.356,
+     "imps_biased": [
+      -0.36,
+      0.09736405660734394
+     ],
+     "mp_biased": [
+      0.485,
+      0.013672009643625577
+     ],
+     "changed_biased": 0.374
+    }
+   ]
+  },
+  "p166-hd": {
+   "N": 500,
+   "seed": 1935305564148195701,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "3C E",
+       276
+      ],
+      [
+       "4C E",
+       116
+      ],
+      [
+       "3H S",
+       48
+      ],
+      [
+       "2C E",
+       41
+      ],
+      [
+       "3Cx E",
+       9
+      ],
+      [
+       "2S N",
+       5
+      ]
+     ],
+     "ours_declares": 0.11,
+     "ours_makes_plain": 0.104,
+     "ours_makes_biased": 0.046,
+     "mean_score_plain": 5.5,
+     "mean_score_biased": 64.66,
+     "sample_auctions": [
+      "1H X 1S 2C P P 2S 4C P P P",
+      "1H X 1S 2C P P 2S 4C P P P",
+      "1H X 1S 2C P 3C 3H P P P"
+     ]
+    },
+    {
+     "call": "2D",
+     "contracts_top": [
+      [
+       "3C E",
+       118
+      ],
+      [
+       "3H S",
+       114
+      ],
+      [
+       "4C E",
+       102
+      ],
+      [
+       "3S N",
+       79
+      ],
+      [
+       "4S N",
+       35
+      ],
+      [
+       "4H S",
+       12
+      ]
+     ],
+     "ours_declares": 0.54,
+     "ours_makes_plain": 0.262,
+     "ours_makes_biased": 0.15,
+     "mean_score_plain": 33.08,
+     "mean_score_biased": 30.64,
+     "sample_auctions": [
+      "1H X 1S 2C 2D P 2S 4C P P P",
+      "1H X 1S 2C 2D P 2H 4C P P P",
+      "1H X 1S 2C 2D 3C 3S P P P"
+     ],
+     "imps_plain": [
+      0.686,
+      0.13252143926070023
+     ],
+     "mp_plain": [
+      0.608,
+      0.015334349825445431
+     ],
+     "changed_plain": 0.516,
+     "imps_biased": [
+      -0.768,
+      0.15337339664229643
+     ],
+     "mp_biased": [
+      0.425,
+      0.01674247954284206
+     ],
+     "changed_biased": 0.582
+    }
+   ]
+  },
+  "p166-hd12": {
+   "N": 500,
+   "seed": 14303296804345882280,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "3C E",
+       288
+      ],
+      [
+       "4C E",
+       90
+      ],
+      [
+       "2C E",
+       81
+      ],
+      [
+       "3Cx E",
+       23
+      ],
+      [
+       "4Cx E",
+       13
+      ],
+      [
+       "2S N",
+       4
+      ]
+     ],
+     "ours_declares": 0.01,
+     "ours_makes_plain": 0.002,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -55.54,
+     "mean_score_biased": 24.14,
+     "sample_auctions": [
+      "1H X 1S 2C P 4C P P P",
+      "1H X 1S 2C P 4C P P P",
+      "1H X 1S 2C P 3C P P P"
+     ]
+    },
+    {
+     "call": "2D",
+     "contracts_top": [
+      [
+       "3C E",
+       135
+      ],
+      [
+       "3H S",
+       106
+      ],
+      [
+       "4C E",
+       101
+      ],
+      [
+       "3S N",
+       80
+      ],
+      [
+       "4S N",
+       32
+      ],
+      [
+       "3NT N",
+       14
+      ]
+     ],
+     "ours_declares": 0.516,
+     "ours_makes_plain": 0.112,
+     "ours_makes_biased": 0.034,
+     "mean_score_plain": -87.68,
+     "mean_score_biased": -102.04,
+     "sample_auctions": [
+      "1H X 1S 2C 2D 4C P P P",
+      "1H X 1S 2C 2D 4C 4S P P P",
+      "1H X 1S 2C 2D 3C 3H P P P"
+     ],
+     "imps_plain": [
+      -0.846,
+      0.1624356447253949
+     ],
+     "mp_plain": [
+      0.45,
+      0.017366726991947152
+     ],
+     "changed_plain": 0.612,
+     "imps_biased": [
+      -2.842,
+      0.20748052519856736
+     ],
+     "mp_biased": [
+      0.349,
+      0.01755032843157393
+     ],
+     "changed_biased": 0.706
+    }
+   ]
+  },
+  "p166-hd15": {
+   "N": 500,
+   "seed": 9152419361086889165,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "3C E",
+       276
+      ],
+      [
+       "4C E",
+       117
+      ],
+      [
+       "3H S",
+       53
+      ],
+      [
+       "2C E",
+       43
+      ],
+      [
+       "2S N",
+       6
+      ],
+      [
+       "2H S",
+       5
+      ]
+     ],
+     "ours_declares": 0.128,
+     "ours_makes_plain": 0.112,
+     "ours_makes_biased": 0.066,
+     "mean_score_plain": 25.66,
+     "mean_score_biased": 113.64,
+     "sample_auctions": [
+      "1H X 1S 2C P P 2H 3C P P P",
+      "1H X 1S 2C P 4C P P P",
+      "1H X 1S 2C P P P"
+     ]
+    },
+    {
+     "call": "2D",
+     "contracts_top": [
+      [
+       "3C E",
+       125
+      ],
+      [
+       "3S N",
+       110
+      ],
+      [
+       "4C E",
+       96
+      ],
+      [
+       "3H S",
+       84
+      ],
+      [
+       "4S N",
+       57
+      ],
+      [
+       "4H S",
+       10
+      ]
+     ],
+     "ours_declares": 0.558,
+     "ours_makes_plain": 0.162,
+     "ours_makes_biased": 0.092,
+     "mean_score_plain": -15.38,
+     "mean_score_biased": -23.3,
+     "sample_auctions": [
+      "1H X 1S 2C 2D P 2H 3C P P P",
+      "1H X 1S 2C 2D 4C 4S P P P",
+      "1H X 1S 2C 2D P 2S 3C P P P"
+     ],
+     "imps_plain": [
+      -1.094,
+      0.17063575569687758
+     ],
+     "mp_plain": [
+      0.425,
+      0.016070673074458714
+     ],
+     "changed_plain": 0.538,
+     "imps_biased": [
+      -3.02,
+      0.23420697216697725
+     ],
+     "mp_biased": [
+      0.348,
+      0.015946805360397574
+     ],
+     "changed_biased": 0.6
+    }
+   ]
+  }
+ }
+}

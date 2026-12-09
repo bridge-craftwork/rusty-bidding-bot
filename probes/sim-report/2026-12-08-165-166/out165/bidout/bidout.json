@@ -1,0 +1,784 @@
+{
+ "stamp": {
+  "engine": "rbb 0.21.0 (rule language 3) at rusty-bidding-bot 89d76a0 (main) + sim-engine 7432f64",
+  "rules_id": "08a8e03 (PR #165 top-two-suiter-max; old call from 0876938)",
+  "card": "21GF-GIB",
+  "referee": "dd",
+  "N": 500,
+  "bidder": "the engine, all four seats, after the candidate call"
+ },
+ "positions": {
+  "p165-b4": {
+   "N": 500,
+   "seed": 1331570289240915495,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4H W",
+       496
+      ],
+      [
+       "6Hx W",
+       3
+      ],
+      [
+       "5H W",
+       1
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -139.14,
+     "mean_score_biased": 116.84,
+     "sample_auctions": [
+      "1H P 4H P P P",
+      "1H P 4H P P P",
+      "1H P 4H P P P"
+     ]
+    },
+    {
+     "call": "4S",
+     "contracts_top": [
+      [
+       "4S S",
+       299
+      ],
+      [
+       "4Sx S",
+       200
+      ],
+      [
+       "5H W",
+       1
+      ]
+     ],
+     "ours_declares": 0.998,
+     "ours_makes_plain": 0.754,
+     "ours_makes_biased": 0.458,
+     "mean_score_plain": 510.84,
+     "mean_score_biased": 175.58,
+     "sample_auctions": [
+      "1H P 4H 4S X P P P",
+      "1H P 4H 4S P P P",
+      "1H P 4H 4S X P P P"
+     ],
+     "imps_plain": [
+      9.512,
+      0.335184141655949
+     ],
+     "mp_plain": [
+      0.859,
+      0.015547393443460919
+     ],
+     "changed_plain": 0.998,
+     "imps_biased": [
+      1.332,
+      0.43844728765051816
+     ],
+     "mp_biased": [
+      0.557,
+      0.02221461181195638
+     ],
+     "changed_biased": 0.998
+    }
+   ]
+  },
+  "p165-b4mp": {
+   "N": 500,
+   "seed": 2590361454940383420,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4H W",
+       494
+      ],
+      [
+       "5H W",
+       3
+      ],
+      [
+       "6Hx W",
+       3
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -144.3,
+     "mean_score_biased": 130.52,
+     "sample_auctions": [
+      "1H P 4H P P P",
+      "1H P 4H P P P",
+      "1H P 4H P P P"
+     ]
+    },
+    {
+     "call": "4S",
+     "contracts_top": [
+      [
+       "4S S",
+       291
+      ],
+      [
+       "4Sx S",
+       205
+      ],
+      [
+       "5H W",
+       4
+      ]
+     ],
+     "ours_declares": 0.992,
+     "ours_makes_plain": 0.75,
+     "ours_makes_biased": 0.49,
+     "mean_score_plain": 503.64,
+     "mean_score_biased": 194.74,
+     "sample_auctions": [
+      "1H P 4H 4S P P P",
+      "1H P 4H 4S X P P P",
+      "1H P 4H 4S P P P"
+     ],
+     "imps_plain": [
+      9.526,
+      0.33799279023746204
+     ],
+     "mp_plain": [
+      0.867,
+      0.015102256662917143
+     ],
+     "changed_plain": 0.994,
+     "imps_biased": [
+      1.37,
+      0.4442035948383744
+     ],
+     "mp_biased": [
+      0.559,
+      0.0221589719996249
+     ],
+     "changed_biased": 0.994
+    }
+   ]
+  },
+  "p165-s6d5": {
+   "N": 500,
+   "seed": 13418261275451051255,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4H W",
+       490
+      ],
+      [
+       "6Hx W",
+       9
+      ],
+      [
+       "5H W",
+       1
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -133.5,
+     "mean_score_biased": 56.84,
+     "sample_auctions": [
+      "1H P 4H P P P",
+      "1H P 4H P P P",
+      "1H P 4H P P P"
+     ]
+    },
+    {
+     "call": "4S",
+     "contracts_top": [
+      [
+       "4S S",
+       338
+      ],
+      [
+       "4Sx S",
+       160
+      ],
+      [
+       "5H W",
+       2
+      ]
+     ],
+     "ours_declares": 0.996,
+     "ours_makes_plain": 0.786,
+     "ours_makes_biased": 0.542,
+     "mean_score_plain": 384.66,
+     "mean_score_biased": 200.46,
+     "sample_auctions": [
+      "1H P 4H 4S P P P",
+      "1H P 4H 4S X P P P",
+      "1H P 4H 4S P P P"
+     ],
+     "imps_plain": [
+      9.318,
+      0.22049714279318886
+     ],
+     "mp_plain": [
+      0.911,
+      0.012707515961974933
+     ],
+     "changed_plain": 0.998,
+     "imps_biased": [
+      3.068,
+      0.32114329828920946
+     ],
+     "mp_biased": [
+      0.607,
+      0.021841614231197494
+     ],
+     "changed_biased": 0.998
+    }
+   ]
+  },
+  "p165-s6d5-l4": {
+   "N": 500,
+   "seed": 216727154294336913,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4H W",
+       491
+      ],
+      [
+       "5H W",
+       9
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -258.36,
+     "mean_score_biased": -80.16,
+     "sample_auctions": [
+      "1H P 4H P P P",
+      "1H P 4H P P P",
+      "1H P 4H P P P"
+     ]
+    },
+    {
+     "call": "4S",
+     "contracts_top": [
+      [
+       "4S S",
+       259
+      ],
+      [
+       "4Sx S",
+       232
+      ],
+      [
+       "5H W",
+       9
+      ]
+     ],
+     "ours_declares": 0.982,
+     "ours_makes_plain": 0.548,
+     "ours_makes_biased": 0.226,
+     "mean_score_plain": 259.66,
+     "mean_score_biased": -118.86,
+     "sample_auctions": [
+      "1H P 4H 4S X P P P",
+      "1H P 4H 4S P P P",
+      "1H P 4H 4S X P P P"
+     ],
+     "imps_plain": [
+      8.068,
+      0.3247054345687441
+     ],
+     "mp_plain": [
+      0.829,
+      0.016585178210454812
+     ],
+     "changed_plain": 0.982,
+     "imps_biased": [
+      -0.898,
+      0.38867638294771995
+     ],
+     "mp_biased": [
+      0.389,
+      0.02161695133848297
+     ],
+     "changed_biased": 0.982
+    }
+   ]
+  },
+  "p165-s5c6": {
+   "N": 500,
+   "seed": 16995590748609947061,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4H W",
+       493
+      ],
+      [
+       "5H W",
+       5
+      ],
+      [
+       "6Hx W",
+       2
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -169.36,
+     "mean_score_biased": 113.8,
+     "sample_auctions": [
+      "1H P 4H P P P",
+      "1H P 4H P P P",
+      "1H P 4H P P P"
+     ]
+    },
+    {
+     "call": "4S",
+     "contracts_top": [
+      [
+       "4S S",
+       263
+      ],
+      [
+       "4Sx S",
+       231
+      ],
+      [
+       "5H W",
+       6
+      ]
+     ],
+     "ours_declares": 0.988,
+     "ours_makes_plain": 0.816,
+     "ours_makes_biased": 0.542,
+     "mean_score_plain": 410.18,
+     "mean_score_biased": 198.14,
+     "sample_auctions": [
+      "1H P 4H 4S X P P P",
+      "1H P 4H 4S P P P",
+      "1H P 4H 4S X P P P"
+     ],
+     "imps_plain": [
+      9.42,
+      0.2504328917425446
+     ],
+     "mp_plain": [
+      0.933,
+      0.010966427177987377
+     ],
+     "changed_plain": 0.99,
+     "imps_biased": [
+      1.87,
+      0.3430065699283733
+     ],
+     "mp_biased": [
+      0.625,
+      0.02155642267904011
+     ],
+     "changed_biased": 0.99
+    }
+   ]
+  },
+  "p165-m-4h": {
+   "N": 500,
+   "seed": 10561872548490254722,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4H W",
+       497
+      ],
+      [
+       "5H W",
+       3
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -139.32,
+     "mean_score_biased": 29.08,
+     "sample_auctions": [
+      "1H P 4H P P P",
+      "1H P 4H P P P",
+      "1H P 4H P P P"
+     ]
+    },
+    {
+     "call": "4NT",
+     "contracts_top": [
+      [
+       "5C N",
+       352
+      ],
+      [
+       "5D N",
+       126
+      ],
+      [
+       "5Cx N",
+       18
+      ],
+      [
+       "5Dx N",
+       4
+      ]
+     ],
+     "ours_declares": 1.0,
+     "ours_makes_plain": 0.48,
+     "ours_makes_biased": 0.104,
+     "mean_score_plain": 151.64,
+     "mean_score_biased": -53.14,
+     "sample_auctions": [
+      "1H P 4H 4NT P 5C P P P",
+      "1H P 4H 4NT P 5C P P P",
+      "1H P 4H 4NT P 5D P P P"
+     ],
+     "imps_plain": [
+      6.108,
+      0.23639042464899349
+     ],
+     "mp_plain": [
+      0.798,
+      0.017973260031288275
+     ],
+     "changed_plain": 1.0,
+     "imps_biased": [
+      -2.132,
+      0.23367147175773695
+     ],
+     "mp_biased": [
+      0.226,
+      0.01872295644913999
+     ],
+     "changed_biased": 1.0
+    }
+   ]
+  },
+  "p165-m-4h-l4": {
+   "N": 500,
+   "seed": 13550624665192534038,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4H W",
+       488
+      ],
+      [
+       "6H W",
+       10
+      ],
+      [
+       "5H W",
+       2
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -340.46,
+     "mean_score_biased": -59.78,
+     "sample_auctions": [
+      "1H P 4H P P P",
+      "1H P 4H P P P",
+      "1H P 4H P P P"
+     ]
+    },
+    {
+     "call": "4NT",
+     "contracts_top": [
+      [
+       "5C N",
+       267
+      ],
+      [
+       "5D N",
+       144
+      ],
+      [
+       "5Cx N",
+       64
+      ],
+      [
+       "5Dx N",
+       25
+      ]
+     ],
+     "ours_declares": 1.0,
+     "ours_makes_plain": 0.342,
+     "ours_makes_biased": 0.052,
+     "mean_score_plain": 47.66,
+     "mean_score_biased": -258.48,
+     "sample_auctions": [
+      "1H P 4H 4NT P 5D P P P",
+      "1H P 4H 4NT P 5C P P P",
+      "1H P 4H 4NT P 5C P P P"
+     ],
+     "imps_plain": [
+      6.85,
+      0.32791165289481317
+     ],
+     "mp_plain": [
+      0.774,
+      0.01872295644913999
+     ],
+     "changed_plain": 1.0,
+     "imps_biased": [
+      -4.024,
+      0.3569617505878824
+     ],
+     "mp_biased": [
+      0.276,
+      0.02001121929807355
+     ],
+     "changed_biased": 1.0
+    }
+   ]
+  },
+  "p165-m-4s": {
+   "N": 500,
+   "seed": 4543301312310313325,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4S W",
+       500
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -163.16,
+     "mean_score_biased": 29.64,
+     "sample_auctions": [
+      "1S P 4S P P P",
+      "1S P 4S P P P",
+      "1S P 4S P P P"
+     ]
+    },
+    {
+     "call": "4NT",
+     "contracts_top": [
+      [
+       "5C N",
+       332
+      ],
+      [
+       "5D N",
+       147
+      ],
+      [
+       "5Cx N",
+       17
+      ],
+      [
+       "5Dx N",
+       4
+      ]
+     ],
+     "ours_declares": 1.0,
+     "ours_makes_plain": 0.588,
+     "ours_makes_biased": 0.194,
+     "mean_score_plain": 294.16,
+     "mean_score_biased": -35.52,
+     "sample_auctions": [
+      "1S P 4S 4NT P 5C P P P",
+      "1S P 4S 4NT P 5C P P P",
+      "1S P 4S 4NT P 5C P P P"
+     ],
+     "imps_plain": [
+      8.084,
+      0.2777267583518182
+     ],
+     "mp_plain": [
+      0.842,
+      0.0163280498045799
+     ],
+     "changed_plain": 1.0,
+     "imps_biased": [
+      -1.674,
+      0.32000665073249035
+     ],
+     "mp_biased": [
+      0.298,
+      0.020475118092988957
+     ],
+     "changed_biased": 1.0
+    }
+   ]
+  },
+  "p165-h-4s": {
+   "N": 500,
+   "seed": 17260918434354326394,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4S W",
+       498
+      ],
+      [
+       "5S W",
+       2
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -97.98,
+     "mean_score_biased": 54.24,
+     "sample_auctions": [
+      "1S P 4S P P P",
+      "1S P 4S P P P",
+      "1S P 4S P P P"
+     ]
+    },
+    {
+     "call": "5H",
+     "contracts_top": [
+      [
+       "5H S",
+       293
+      ],
+      [
+       "5Hx S",
+       195
+      ],
+      [
+       "5S W",
+       12
+      ]
+     ],
+     "ours_declares": 0.976,
+     "ours_makes_plain": 0.508,
+     "ours_makes_biased": 0.17,
+     "mean_score_plain": 198.86,
+     "mean_score_biased": -62.88,
+     "sample_auctions": [
+      "1S P 4S 5H X P P P",
+      "1S P 4S 5H P P P",
+      "1S P 4S 5H X P P P"
+     ],
+     "imps_plain": [
+      5.704,
+      0.30651046528733944
+     ],
+     "mp_plain": [
+      0.745,
+      0.01943464460240123
+     ],
+     "changed_plain": 0.994,
+     "imps_biased": [
+      -2.586,
+      0.30361418139191815
+     ],
+     "mp_biased": [
+      0.278,
+      0.02005583388807087
+     ],
+     "changed_biased": 1.0
+    }
+   ]
+  },
+  "p165-h-4s-l4": {
+   "N": 500,
+   "seed": 10789514214273761172,
+   "candidates": [
+    {
+     "call": "Pass",
+     "contracts_top": [
+      [
+       "4S W",
+       482
+      ],
+      [
+       "6S W",
+       16
+      ],
+      [
+       "5S W",
+       2
+      ]
+     ],
+     "ours_declares": 0.0,
+     "ours_makes_plain": 0.0,
+     "ours_makes_biased": 0.0,
+     "mean_score_plain": -297.86,
+     "mean_score_biased": -21.48,
+     "sample_auctions": [
+      "1S P 4S P P P",
+      "1S P 4S P 4NT P 5D P 6S P P P",
+      "1S P 4S P P P"
+     ]
+    },
+    {
+     "call": "5H",
+     "contracts_top": [
+      [
+       "5H S",
+       275
+      ],
+      [
+       "5Hx S",
+       217
+      ],
+      [
+       "5S W",
+       8
+      ]
+     ],
+     "ours_declares": 0.984,
+     "ours_makes_plain": 0.478,
+     "ours_makes_biased": 0.128,
+     "mean_score_plain": 196.44,
+     "mean_score_biased": -208.84,
+     "sample_auctions": [
+      "1S P 4S 5H P P P",
+      "1S P 4S 5H P P P",
+      "1S P 4S 5H P P P"
+     ],
+     "imps_plain": [
+      7.26,
+      0.37692033359285815
+     ],
+     "mp_plain": [
+      0.767,
+      0.018738309648871587
+     ],
+     "changed_plain": 0.986,
+     "imps_biased": [
+      -3.392,
+      0.4123405406249618
+     ],
+     "mp_biased": [
+      0.325,
+      0.020943429864972406
+     ],
+     "changed_biased": 0.998
+    }
+   ]
+  }
+ }
+}

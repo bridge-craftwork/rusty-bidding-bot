@@ -1,0 +1,531 @@
+[
+ {
+  "id": "p165-b4",
+  "pr": 165,
+  "hand": "AK652.A.KQ7532.5",
+  "auction": "1H Pass 4H",
+  "dealer": "W",
+  "vul": "All",
+  "scoring": "IMP",
+  "seat": "S",
+  "deal": "N:98743.Q6.AT4.T97 JT.T9874.86.AQ64 AK652.A.KQ7532.5 Q.KJ532.J9.KJ832",
+  "actual": "4♥ W",
+  "field": {
+   "4♥ W": 7,
+   "4♠ S": 18,
+   "6♠ N": 1,
+   "4♠ N": 1,
+   "5♦ S": 2
+  },
+  "note": "Brill 2026-12-07 MP strongest hand, board 4 (scored here at IMPs)",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "4S"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "4S"
+   }
+  ]
+ },
+ {
+  "id": "p165-b4mp",
+  "pr": 165,
+  "hand": "AK652.A.KQ7532.5",
+  "auction": "1H Pass 4H",
+  "dealer": "W",
+  "vul": "All",
+  "scoring": "MP",
+  "seat": "S",
+  "deal": "N:98743.Q6.AT4.T97 JT.T9874.86.AQ64 AK652.A.KQ7532.5 Q.KJ532.J9.KJ832",
+  "actual": "4♥ W",
+  "note": "Brill 2026-12-07 board 4 at its own scoring (MP)",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "4S"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "4S"
+   }
+  ]
+ },
+ {
+  "id": "p165-s6d5",
+  "pr": 165,
+  "hand": "AK6532.A.KQ753.5",
+  "auction": "1H Pass 4H",
+  "dealer": "W",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "six spades, five diamonds, 16 HCP, 3 losers",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "4S"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "4S"
+   }
+  ]
+ },
+ {
+  "id": "p165-s6d5-l4",
+  "pr": 165,
+  "hand": "KQ7652.K.AQ864.5",
+  "auction": "1H Pass 4H",
+  "dealer": "W",
+  "vul": "NS",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "14 HCP, 4 losers: in by the loser count only; we vulnerable",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "4S"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "4S"
+   }
+  ]
+ },
+ {
+  "id": "p165-s5c6",
+  "pr": 165,
+  "hand": "AKJ84.5.3.AQJ753",
+  "auction": "1H Pass 4H",
+  "dealer": "W",
+  "vul": "EW",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "five spades, six clubs, 16 HCP",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "4S"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "4S"
+   }
+  ]
+ },
+ {
+  "id": "p165-m-4h",
+  "pr": 165,
+  "hand": "A.5.KQ7532.AQJ52",
+  "auction": "1H Pass 4H",
+  "dealer": "W",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "minors six-five, 16 HCP over 4H: 4NT",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "4NT"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "contract": "5C:N"
+   },
+   {
+    "contract": "5D:N"
+   }
+  ]
+ },
+ {
+  "id": "p165-m-4h-l4",
+  "pr": 165,
+  "hand": "5.6.KQJ864.AQJ73",
+  "auction": "1H Pass 4H",
+  "dealer": "W",
+  "vul": "All",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "minors six-five, 13 HCP, 4 losers over 4H",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "4NT"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "contract": "5C:N"
+   },
+   {
+    "contract": "5D:N"
+   }
+  ]
+ },
+ {
+  "id": "p165-m-4s",
+  "pr": 165,
+  "hand": "A.5.KQ7532.AQJ52",
+  "auction": "1S Pass 4S",
+  "dealer": "W",
+  "vul": "NS",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "minors six-five over 4S: 4NT",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "4NT"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "contract": "5C:N"
+   },
+   {
+    "contract": "5D:N"
+   }
+  ]
+ },
+ {
+  "id": "p165-h-4s",
+  "pr": 165,
+  "hand": "5.AKJ752.A.KJ753",
+  "auction": "1S Pass 4S",
+  "dealer": "W",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "six hearts, five clubs, 16 HCP over 4S: 5H",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "5H"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "5H"
+   }
+  ]
+ },
+ {
+  "id": "p165-h-4s-l4",
+  "pr": 165,
+  "hand": ".AKJ652.KQJ53.42",
+  "auction": "1S Pass 4S",
+  "dealer": "W",
+  "vul": "All",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "six hearts, five diamonds, void spade, 14 HCP, 4 losers over 4S",
+  "rules_old": "0876938",
+  "rules_new": "08a8e03",
+  "calls": [
+   "Pass",
+   "5H"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "5H"
+   }
+  ]
+ },
+ {
+  "id": "p166-b6",
+  "pr": 166,
+  "hand": "JT.A.AKT75.K9852",
+  "auction": "Pass 1D X 1H 1S",
+  "dealer": "E",
+  "vul": "EW",
+  "scoring": "IMP",
+  "seat": "S",
+  "deal": "N:Q86.J742.9632.A4 K972.KT986.J4.63 JT.A.AKT75.K9852 A543.Q53.Q8.QJT7",
+  "actual": "1♠ E",
+  "field": {
+   "2♠ E": 13,
+   "3♦ S": 15,
+   "1NT S": 1
+  },
+  "note": "Brill 2026-12-07 MP strongest hand, board 6 (scored here at IMPs)",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2C"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2C"
+   }
+  ]
+ },
+ {
+  "id": "p166-b6mp",
+  "pr": 166,
+  "hand": "JT.A.AKT75.K9852",
+  "auction": "Pass 1D X 1H 1S",
+  "dealer": "E",
+  "vul": "EW",
+  "scoring": "MP",
+  "seat": "S",
+  "deal": "N:Q86.J742.9632.A4 K972.KT986.J4.63 JT.A.AKT75.K9852 A543.Q53.Q8.QJT7",
+  "actual": "1♠ E",
+  "note": "Brill 2026-12-07 board 6 at its own scoring (MP)",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2C"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2C"
+   }
+  ]
+ },
+ {
+  "id": "p166-min",
+  "pr": 166,
+  "hand": "32.4.AQJ75.KQ852",
+  "auction": "1D X 1H 1S",
+  "dealer": "S",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "minimum 12 HCP, 2-1-5-5",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2C"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2C"
+   }
+  ]
+ },
+ {
+  "id": "p166-h2",
+  "pr": 166,
+  "hand": "5.Q4.AKJ75.K9852",
+  "auction": "1D X 1H 1S",
+  "dealer": "S",
+  "vul": "NS",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "13 HCP, 1-2-5-5, a doubleton in partner's hearts",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2C"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2C"
+   }
+  ]
+ },
+ {
+  "id": "p166-q2s",
+  "pr": 166,
+  "hand": "Q2.3.KQJ75.AJ852",
+  "auction": "1D X 1H 1S",
+  "dealer": "S",
+  "vul": "EW",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "13 HCP, 2-1-5-5, Qx in their spades",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2C"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2C"
+   }
+  ]
+ },
+ {
+  "id": "p166-16",
+  "pr": 166,
+  "hand": "A.Q4.AKJ75.Q9852",
+  "auction": "1D X 1H 1S",
+  "dealer": "S",
+  "vul": "All",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "16 HCP, 1-2-5-5",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2C"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2C"
+   }
+  ]
+ },
+ {
+  "id": "p166-65",
+  "pr": 166,
+  "hand": "3.2.AKJ875.KQ852",
+  "auction": "1D X 1H 1S",
+  "dealer": "S",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "six-five, 13 HCP: was 2D",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "2D",
+   "2C"
+  ],
+  "candidates": [
+   {
+    "call": "2D"
+   },
+   {
+    "call": "2C"
+   }
+  ]
+ },
+ {
+  "id": "p166-hd",
+  "pr": 166,
+  "hand": "3.AKJ95.KQ985.T7",
+  "auction": "1H X 1S 2C",
+  "dealer": "S",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "1H (X) 1S (2C): 2D, the PR's test hand",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2D"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2D"
+   }
+  ]
+ },
+ {
+  "id": "p166-hd12",
+  "pr": 166,
+  "hand": "2.AQ976.KJ874.Q5",
+  "auction": "1H X 1S 2C",
+  "dealer": "S",
+  "vul": "NS",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "12 HCP, 1-5-5-2",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2D"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2D"
+   }
+  ]
+ },
+ {
+  "id": "p166-hd15",
+  "pr": 166,
+  "hand": "A.KQJ95.KQ985.75",
+  "auction": "1H X 1S 2C",
+  "dealer": "S",
+  "vul": "All",
+  "scoring": "IMP",
+  "seat": "S",
+  "note": "15 HCP, 1-5-5-2",
+  "rules_old": "0876938",
+  "rules_new": "16ac491",
+  "calls": [
+   "Pass",
+   "2D"
+  ],
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2D"
+   }
+  ]
+ }
+]
