@@ -242,7 +242,7 @@ change 1-3 h) plus measurement. Calendar dates are in the side chart.
     `two_clubs.meaning = natural` (+ a `two_clubs.side_major` option),
     `two_level.precision_2d` (shapes as a treatment: `4414_4405` |
     `with_4315`).
-- **Stock cards:** `SMP` (our default: 1NT 14-16, the SMP fields) and the
+- **Stock cards:** `Standard-Modern-Precision` (our default; Rick, Q3: 1NT 14-16, the SMP fields) and the
   two BBA profiles kept as they are. The bbsa map's Precision preset
   derives the new fields' defaults (convention-card PR).
 - Judged by: `bid check`, `card coverage`, the 2/1 tripwire. Nothing bids
@@ -374,9 +374,9 @@ change 1-3 h) plus measurement. Calendar dates are in the side chart.
 - **Gating breaks 2/1 cards.** The sweep touches system modules every
   card uses. Mitigation: identical-calls tripwire on all scenarios and
   the 100k random deals before merging.
-- **Building SMP before reading SMP.** Mitigation: A halves are labelled
-  provisional in notes, and the B tasks re-check every rule against the
-  book with a list of changes.
+- **Building SMP before reading SMP.** Resolved 12-09: the book is in hand and
+  Rick's Q1 says build from it; the B tasks still re-check what was
+  written from other sources (P0 card fields, the BBA-derived 2♦).
 - **The 1♦ catch-all** is a third of Precision openings; raising a 2+♦
   opening, and opener's rebid problems, may hurt more than 1♣ gains.
   Measured on Weak_NT_* and random deals, not only SCS.
@@ -395,14 +395,18 @@ change 1-3 h) plus measurement. Calendar dates are in the side chart.
 
 ## 9. Rick's decisions
 
-1. **1♣ response structure**: default strength-first as SMP (and BBA),
-   with `transfer` (Lambie-Hanson / Rowberg) and classic `natural` as
-   options? Build the strength-first A half before the book arrives?
-2. **Which BBA card is the yardstick**: Precision-14-16 (matches SMP's
-   1NT) as the main, Precision (13-15) as a second profile?
-3. **SMP stock card**: name (`SMP`?) and whether it plays the SMP Part 2
-   items (Kickback, Serious 3NT, XYZ) by default or only Part 1.
-4. **System switch**: rules-only gating with a lint (recommended), or the
+1. **1♣ response structure** — *decided (Rick, 2026-12-09):* the default
+   is strength-first, as SMP (and BBA) play it, with `transfer`
+   (Lambie-Hanson / Rowberg) and classic `natural` as options. Build it
+   from the book (SMP arrived 12-09), not provisionally: no A/B split for
+   this part; each rule cites SMP chapter and page.
+2. **Which BBA card is the yardstick** — *decided (Rick, 2026-12-09):*
+   BBA's `Precision-14-16` (it matches SMP's 1NT). Precision (13-15) is
+   not the yardstick.
+3. **Stock card** — *decided (Rick, 2026-12-09):* named
+   `Standard-Modern-Precision` (not `SMP`). The SMP Part 2 items
+   (Kickback, Serious 3NT, XYZ) are on by default.
+4. **System switch** — *open: Rick wants more discussion (12-09)*: rules-only gating with a lint (recommended), or the
    engine rule that natural `after` patterns never bind an artificial call?
 5. **Asking bids**: build Lambie-Hanson's TAB/SAB/SCAB/CAB and Dubois's
    Beta as options, or only what SMP plays?
@@ -424,6 +428,9 @@ change 1-3 h) plus measurement. Calendar dates are in the side chart.
     first (suggest 1♣ responses and the 1♦ short opening).
 
 ## 10. What waits on the SMP book
+
+The book arrived 2026-12-09 (Rick's private copy; cite chapter and page,
+never commit its text or hands). This list is now what the B tasks check.
 
 Everything marked *needs the book* above, in one list: the 12+ positive
 responses and their continuations, passed-hand positives, the upgrade
