@@ -89,7 +89,8 @@ consistent hands. These are the panel's first "suspected" values (1.5).
 | Negations from `shown` (`!(15-17 balanced)`, "did not open 1NT") | ignored by the ranges | inclusion-exclusion when the negated part is DP-expressible: C(A and not B) = C(A) − C(A and B) |
 | Losers, quick tricks, anything not a per-suit sum | not tracked | per-suit tables already hold them (losers and QT are per-suit sums of the suit's top cards) |
 | Arbitrary `shown` expressions | not expressible | importance correction: draw hands from the DP, test the full expression, scale C(X) by the acceptance |
-| Joint consistency of the three hidden hands (E and W share the rest) | marginal only | grey is per seat, marginal on purpose; joint questions go to the sampler |
+| Joint consistency of the three hidden hands (E and W share the rest) | marginal only: each opponent alone can show 8 diamonds though together they hold what we and partner don't | **combined holding** (Rick 12-09): their combined length per suit follows from partner's range (13 − ours − partner's); the split between them by vacant places. Shown as its own table in the panel, and offered as terms (`they.len(x)`, split odds). It matters to judgment: if they hold at most 4 trumps, 3-1 is likelier than 2-2, so against their sacrifice we rarely take more than one trump trick |
+| What their calls and passes deny (no preempt with an 8-card suit, no overcall with a good 6-card suit) | not modelled: the engine reads an opponent's pass as wide | **silence inference** (Rick 12-09): long-suit holdings are much rarer than the uniform count says. Acknowledge it in the panel now; model it later as a soft weight from their card (the hands that would have preempted or overcalled), not a hard range |
 
 **Known vs suspected.** A hard constraint (range from a rule's `shows`, a
 seen card) lowers C(X) and so the grey level. A soft belief (the hand is
@@ -245,7 +246,10 @@ pick the viewing seat.
 Layout, per step:
 
 - The auction, the current call highlighted, its meaning and rule link.
+- **The table**: all four hands when rbb knows them (a test deal, a ticket, the dailies), marked "hidden from Rusty" except the viewer's (Rick 12-09). The knowledge is always the viewer's; the real hands show how close it came.
 - **Our hand** (the viewer's), with HCP, points, and fit counts.
+- **Their combined holding**: per suit, the opponents' combined length and the likeliest splits, with the actual split when the deal is known.
+- **Left out of the model**: a short list of what the knowledge ignores at this point (their silence, honour locations, tempo), so a gap is visible rather than silent.
 - **Three hidden-hand cards** (partner, LHO, RHO), each showing:
   - grey level, a 0-100 bar, and its change on the last call (`84 → 78`);
     the decision grey beside it when a decision type is known;
@@ -370,21 +374,21 @@ StatusStrip; 4 scenes), `gallery-a1/` (lesson scenes), `src/components`.
 | `SeatChip.vue`, `BoardIndicator.vue` | 121, 117 | small, nice | port (~40 lines each) |
 | `BridgeTable`, `BiddingBox`, `SeatPanel`, `ContextPanel` | | no | app-specific (presence, play, lessons) |
 
-Estimate: 1.5-2 days to port the five pieces to plain JS with light/dark
+Estimate: about 2 Claude hours to port the five pieces to plain JS with light/dark
 tokens. Do not pull Vue into `web/`.
 
 ## 7. Phases and estimates
 
-| Phase | Work | Days | Depends on |
+| Phase | Work | Claude hours | Depends on |
 |---|---|---|---|
-| G1 | `rbb_engine::grey`: DP, uniform tallies, 0-100 scale, review field, `explain-auction --grey --view`; workbench grey column | 2-3 | none |
-| G2 | `rbb snapshot` JSON (review + candidates + primitives + optional `rbb sim`), HTML renderer with the vendored pieces, `--html` inlined | 3-4 | G1, vendoring |
-| G3 | Interactive page `web/knowledge.html`; WASM `interpret` `view` + `snapshot` | 3 | G1, G2 renderer |
-| G4 | Honour features in the DP (keycards, queen, controls, stoppers), decision greys | 2 | knowledge-from-answers (2027-01-11..15) |
-| G5 | sens_range, the sim trigger in the decider, measured on the B2 decision set (does it fire where the sim gains?) | 3-5 | B3 decision points and bands, sim qualification |
-| G6 | Corrected and self-consistent suspected tiers | 2-3 | G1; likely ranges |
+| G1 | `rbb_engine::grey`: DP, uniform tallies, 0-100 scale, review field, `explain-auction --grey --view`; workbench grey column | 2-3 h | none |
+| G2 | `rbb snapshot` JSON (review + candidates + primitives + optional `rbb sim`), HTML renderer with the vendored pieces, `--html` inlined | 3-4 h | G1, vendoring |
+| G3 | Interactive page `web/knowledge.html`; WASM `interpret` `view` + `snapshot` | 3 h | G1, G2 renderer |
+| G4 | Honour features in the DP (keycards, queen, controls, stoppers), decision greys | 2 h | knowledge-from-answers (2027-01-11..15) |
+| G5 | sens_range, the sim trigger in the decider, measured on the B2 decision set (does it fire where the sim gains?) | 3-5 h | B3 decision points and bands, sim qualification |
+| G6 | Corrected and self-consistent suspected tiers | 2-3 h | G1; likely ranges |
 
-Total about 15-20 days. G1-G3 give Rick the panel and snapshots without
+Total about 15-20 hours of Claude Code session time, plus CPU-gated checks (Rick 12-09: estimate in Claude effort; roadmap actuals ran about a tenth of day-based estimates). G1-G3 give Rick the panel and snapshots without
 any judgment change and can start now. G4 waits for the
 knowledge-from-answers primitive: before it, the panel cannot show "known
 keycards / queen", only the uniform guess. Trick counting (2026-12-09..11)
