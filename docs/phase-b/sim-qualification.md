@@ -56,10 +56,29 @@ used offline (distilled into primitives, 5.7); the engine-level marks
    --batch` on the BEN-match positions and `compare` on the 342
    scenarios are byte-identical to the same binary without the sim
    crate. (Rechecked by B3's identity runs once decision points exist.)
-4. **Time budget.** On the droplet, at the N the type will use, p95
-   **<= 100 ms** per decision with the threads the seat service can
-   spare (measured, not assumed). A type over budget is not live; it may
-   be live at a smaller N only if mark 6 still passes at that N.
+4. **Time budget, per host** (changed 2026-12-09, Rick; was "on the
+   droplet, p95 <= 100 ms"). Rusty has two modes (concept of 12-08,
+   kept): **fast**, for the droplet, which Rick expects to see little use
+   and which must not constrain live simulation, so it runs no live sim
+   and needs no mark; and **advanced**, for the hosts that matter, each
+   with its own limit:
+   - (a) **Brill**: the seat service in Thorvald's combined image on his
+     hosts. The limit comes from the time Brill allows a call and the
+     cores and memory a seat may use there (to be established with
+     Thorvald).
+   - (b) **The browser**: the WASM build in Bridge-Classroom and the web
+     site, in a web worker so the page stays responsive. The limit comes
+     from a measured per-decision time on a typical laptop and phone (to
+     be established; the sim is not built for wasm32 yet, SIM.md).
+
+   At the N the type will use, p95 per decision must be within the
+   host's limit with the threads that host can spare (measured, not
+   assumed). A type over a host's limit is not live on that host; it may
+   be live at a smaller N only if mark 6 still passes at that N. The
+   limits are fixed before mark 4 is run on a host; until then mark 4 is
+   reported, not judged. Changed before any qualification run (the
+   12-06 droplet figures below were characterization), so this is not a
+   loosening after a run was seen.
 5. **Sampler fit.** The real hidden hands satisfy the generated
    conditions in **>= 85%** of positions of the type, pooled over the
    sources weighted by how often the type occurs in each; and the
@@ -191,6 +210,8 @@ at 6 threads, slam meets it at N <= 20 (p95 55-69 ms) and competitive and
 strain come near at N = 10 (109, 108 ms). Live use on the seat service
 needs a different host (several cores, 4 GB or more) or a far smaller
 cost per decision; on the current droplet the simulator is offline-only.
+(2026-12-09: the droplet is now the fast mode and needs no live sim;
+mark 4 is judged per advanced host, Brill and the browser.)
 The Mac figures here are a side product of the reference runs, not the
 Mac characterization (§1 item 1), which is reported separately.
 
