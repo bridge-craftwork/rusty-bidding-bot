@@ -374,6 +374,19 @@ StatusStrip; 4 scenes), `gallery-a1/` (lesson scenes), `src/components`.
 | `SeatChip.vue`, `BoardIndicator.vue` | 121, 117 | small, nice | port (~40 lines each) |
 | `BridgeTable`, `BiddingBox`, `SeatPanel`, `ContextPanel` | | no | app-specific (presence, play, lessons) |
 
+**Look at existing plain-JS ports first (Rick 12-09).** Before porting from
+Vue, reuse what other repos already converted. A search on 12-09 found
+plain-JS copies of the logic, not of the rendering components:
+`cardFormatting.js` (dealer3, Bridge-Offline-Practice, lesson-stage),
+`handMetrics.js`, `auctionMetrics.js`, `handFit.js`, `seatOrder.js`
+(lesson-stage's popout vendor folder) and `ddTable.js` (dealer3, from
+bridge-solver, from Bridge-Classroom). HandDisplay, AuctionTable and
+DoubleDummyTable are still Vue in every repo found (bridge-solver,
+lesson-studio, lesson-stage, pbn-to-pdf); rusty's own `web/explorer`
+has a plain-JS auction renderer. Rick has suggested that the gallery move
+to its own repo; a parallel plain-JS gallery there would be the place for
+these pieces, and rusty would vendor from it.
+
 Estimate: about 2 Claude hours to port the five pieces to plain JS with light/dark
 tokens. Do not pull Vue into `web/`.
 
