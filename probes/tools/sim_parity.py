@@ -20,10 +20,11 @@ DIR is a sim_offline_check.py run (`decisions.jsonl`, `sims.jsonl`; the
    against `rbb sim` on the same position, seed and deals: the mean
    undoubled and doubled-if-down scores per candidate, the IMP difference
    against the first candidate with its standard error (sim_script prints
-   3 decimals; its IMPs are dealer3's `imps()`, whose table is not the
-   WBF scale, so they are recomputed from rbb sim's per-deal scores with
-   that table, and the gap the WBF scale makes is reported beside), and
-   the deals accepted.
+   3 decimals; its IMPs are dealer3's `imps()`, the WBF scale since
+   dealer3 1.2.0, as rbb sim's, so they are recomputed from rbb sim's
+   per-deal scores with `ddstats.imps`), and the deals accepted. Needs a
+   `dealer` binary of 1.2.0 or later: older ones gave one IMP too many at
+   the top of every band.
 3. **Real play** (the same live positions): `rbb sim --referee real
    --p none --per-deal`, every deal's score and IMPs recomputed with
    ab_rescore.py's quantile reading of the same spread table
@@ -47,25 +48,17 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "declarer-dd"))
+import ddstats  # noqa: E402
 import sim_script as ss  # noqa: E402
 
 SEATS = "NESW"
 SUITS = "SHDC"
-# dealer3's imps() (dealer-eval score_to_imps): not the WBF scale our
-# referee and the offline check use (ddstats.imps): 40 is 2 IMPs there, 1
-# here; 410-420 10 there, 9 here; 1190 16 there, 15 here.
-DEALER3_IMPS = [10, 40, 80, 120, 160, 210, 260, 310, 360, 410, 490, 590, 740, 890, 1090, 1190, 1490,
-                1740, 1990, 2240, 2490, 2990, 3490, 3990]
 
 # Parity is on the conditions as given: no fallback to the ranges
 # (docs/SIM.md, "Empty and thin samples"). The dealing is the `dealer`
 # binary's whatever --deal-chunk is.
 ONE_STREAM = ["--fallback-below", "0"]
-
-
-def dealer3_imps(x):
-    n = sum(1 for t in DEALER3_IMPS if abs(x) >= t)
-    return -n if x < 0 else n
 
 
 def mean_se(xs):
@@ -175,7 +168,7 @@ def live(a, decs, rbb):
         if res is None:
             continue
         if pj["samples"]["accepted"] == 0 or res["none"]["samples"]["accepted"] == 0:
-            rows.append({"id": d["id"], "type": d["type"], "max_abs_diff": 0.0, "imp_scale_diff": 0.0,
+            rows.append({"id": d["id"], "type": d["type"], "max_abs_diff": 0.0,
                          "accepted": [pj["samples"]["accepted"], res["none"]["samples"]["accepted"]],
                          "acceptance": [pj["samples"]["acceptance"], res["none"]["samples"]["acceptance"]],
                          "ms": [pj["ms"]["deal_and_solve"], round(res["none"]["ms"]["total"])]})
@@ -183,7 +176,7 @@ def live(a, decs, rbb):
         # The referee p-weights only our own contracts; sim_script's
         # "doubled if down" doubles either side's, so theirs compare as they stand.
         ours = [ss.side(c[3]) == ss.side(d["seat"]) for c in d["cands"]]
-        diffs, scale = [], []
+        diffs = []
         for ci, c in enumerate(pj["candidates"]):
             diffs.append(abs(c["mean"] - res["none"]["candidates"][ci]["score"]["mean"]))
             want = c["mean_doubled_if_down"] if ours[ci] else c["mean"]
@@ -199,17 +192,15 @@ def live(a, decs, rbb):
                 if x is None:
                     continue
                 # sim_script's pair is dealer3's imps(first - other), rounded to
-                # 3 places: recompute it from our per-deal scores with dealer3's
-                # table, and keep how far the WBF scale moves it apart.
+                # 3 places: recompute it from our per-deal scores (dealer3
+                # 1.2.0's imps() is the WBF scale, ddstats.imps).
                 deals = res[pm]["per_deal"]
-                m, se = mean_se([dealer3_imps(r["score"][0] - r["score"][ci]) for r in deals])
+                m, se = mean_se([ddstats.imps(r["score"][0] - r["score"][ci]) for r in deals])
                 diffs.append(abs(x["imps"] - m) if abs(x["imps"] - m) > 6e-4 else 0.0)
                 diffs.append(abs(x["se"] - se) if abs(x["se"] - se) > 6e-4 else 0.0)
-                scale.append(abs(x["imps"] + res[pm]["candidates"][ci]["imps"]["mean"]))
         acc_py = pj["samples"]["acceptance"]
         acc_rs = res["none"]["samples"]["acceptance"]
         rows.append({"id": d["id"], "type": d["type"], "max_abs_diff": max(diffs),
-                     "imp_scale_diff": max(scale) if scale else 0.0,
                      "accepted": [pj["samples"]["accepted"], res["none"]["samples"]["accepted"]],
                      "acceptance": [acc_py, round(acc_rs, 4)],
                      "ms": [pj["ms"]["deal_and_solve"], round(res["none"]["ms"]["total"])]})
@@ -327,7 +318,7 @@ def main() -> int:
             continue
         ok = r["max_abs_diff"] < 1e-3 and r["accepted"][0] == r["accepted"][1]
         bad += not ok
-        print(f"  {r['id']:40} max |diff| {r['max_abs_diff']:.2e}  WBF vs dealer3 IMP scale {r['imp_scale_diff']:.2f}  "
+        print(f"  {r['id']:40} max |diff| {r['max_abs_diff']:.2e}  "
               f"accepted {r['accepted']}  "
               f"acceptance {r['acceptance']}  ms py/rs {r['ms']}")
     if rp:

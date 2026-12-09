@@ -55,9 +55,14 @@ no deal could be bid.
 crates/wasm/build.sh                    # crates/wasm/pkg/
 ```
 
-The git dependencies (bridge-types, bridge-encodings, bridge-solver, and
-bridge-card from convention-card) are public and pinned in the committed
-`Cargo.lock`; CI builds with `--locked` against those pins.
+The git dependencies (bridge-types, bridge-encodings, bridge-solver,
+bridge-card from convention-card, and dealer3's dealer-parser, dealer-run,
+dealer-pbn and dealer-core) are public and pinned in the committed
+`Cargo.lock`; CI builds with `--locked` against those pins. dealer3 is
+pinned by release tag in `crates/cli/Cargo.toml` and `crates/sim/Cargo.toml`
+(and `DEALER3_REF` in `web/build.sh`): at a dealer3 release, move the tag
+in both, re-resolve the lock (`./dev-build.sh --ci update -p dealer-parser
+-p dealer-run -p dealer-pbn -p dealer-core`) and bump `DEALER3_REF`.
 
 ### Building against local checkouts
 
@@ -93,7 +98,7 @@ checks that each patched crate resolved to its checkout, and leaves
 
 A fresh clone without the siblings (or without the config) builds the
 pinned revisions, and the script is plain cargo. To get a sibling change
-into CI, push (and for convention-card tag) it there, move the pin here,
+into CI, push (and for convention-card and dealer3 tag) it there, move the pin here,
 and commit the re-resolved `Cargo.lock` (`./dev-build.sh --ci update -p
 <crate>`).
 

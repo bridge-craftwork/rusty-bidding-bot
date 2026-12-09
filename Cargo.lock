@@ -916,16 +916,16 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "dealer-core"
-version = "1.1.0"
-source = "git+https://github.com/bridge-craftwork/dealer3?rev=bdc7b1033bbac56fd4de2d54c299d003a0db371b#bdc7b1033bbac56fd4de2d54c299d003a0db371b"
+version = "1.2.0"
+source = "git+https://github.com/bridge-craftwork/dealer3?tag=v1.2.0#8708a02aef078c6d6cd1fe761bfc000a0d18e75e"
 dependencies = [
  "bridge-types",
 ]
 
 [[package]]
 name = "dealer-dds"
-version = "1.1.0"
-source = "git+https://github.com/bridge-craftwork/dealer3?rev=bdc7b1033bbac56fd4de2d54c299d003a0db371b#bdc7b1033bbac56fd4de2d54c299d003a0db371b"
+version = "1.2.0"
+source = "git+https://github.com/bridge-craftwork/dealer3?tag=v1.2.0#8708a02aef078c6d6cd1fe761bfc000a0d18e75e"
 dependencies = [
  "bridge-solver",
  "bridge-types",
@@ -934,8 +934,8 @@ dependencies = [
 
 [[package]]
 name = "dealer-eval"
-version = "1.1.0"
-source = "git+https://github.com/bridge-craftwork/dealer3?rev=bdc7b1033bbac56fd4de2d54c299d003a0db371b#bdc7b1033bbac56fd4de2d54c299d003a0db371b"
+version = "1.2.0"
+source = "git+https://github.com/bridge-craftwork/dealer3?tag=v1.2.0#8708a02aef078c6d6cd1fe761bfc000a0d18e75e"
 dependencies = [
  "dealer-core",
  "dealer-dds",
@@ -945,16 +945,16 @@ dependencies = [
 
 [[package]]
 name = "dealer-level"
-version = "1.1.0"
-source = "git+https://github.com/bridge-craftwork/dealer3?rev=bdc7b1033bbac56fd4de2d54c299d003a0db371b#bdc7b1033bbac56fd4de2d54c299d003a0db371b"
+version = "1.2.0"
+source = "git+https://github.com/bridge-craftwork/dealer3?tag=v1.2.0#8708a02aef078c6d6cd1fe761bfc000a0d18e75e"
 dependencies = [
  "dealer-parser",
 ]
 
 [[package]]
 name = "dealer-parser"
-version = "1.1.0"
-source = "git+https://github.com/bridge-craftwork/dealer3?rev=bdc7b1033bbac56fd4de2d54c299d003a0db371b#bdc7b1033bbac56fd4de2d54c299d003a0db371b"
+version = "1.2.0"
+source = "git+https://github.com/bridge-craftwork/dealer3?tag=v1.2.0#8708a02aef078c6d6cd1fe761bfc000a0d18e75e"
 dependencies = [
  "dealer-core",
  "pest",
@@ -964,8 +964,8 @@ dependencies = [
 
 [[package]]
 name = "dealer-pbn"
-version = "1.1.0"
-source = "git+https://github.com/bridge-craftwork/dealer3?rev=bdc7b1033bbac56fd4de2d54c299d003a0db371b#bdc7b1033bbac56fd4de2d54c299d003a0db371b"
+version = "1.2.0"
+source = "git+https://github.com/bridge-craftwork/dealer3?tag=v1.2.0#8708a02aef078c6d6cd1fe761bfc000a0d18e75e"
 dependencies = [
  "bridge-encodings",
  "bridge-types",
@@ -975,8 +975,8 @@ dependencies = [
 
 [[package]]
 name = "dealer-run"
-version = "1.1.0"
-source = "git+https://github.com/bridge-craftwork/dealer3?rev=bdc7b1033bbac56fd4de2d54c299d003a0db371b#bdc7b1033bbac56fd4de2d54c299d003a0db371b"
+version = "1.2.0"
+source = "git+https://github.com/bridge-craftwork/dealer3?tag=v1.2.0#8708a02aef078c6d6cd1fe761bfc000a0d18e75e"
 dependencies = [
  "bridge-encodings",
  "bridge-types",
