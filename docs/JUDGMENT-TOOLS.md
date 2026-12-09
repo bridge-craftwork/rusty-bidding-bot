@@ -56,6 +56,38 @@ It is 100 when nothing is known, 0 when one hand is left, and roughly
 linear in "bits known": each halving of the candidate hands lowers it by
 100 × ln 2 / ln A ≈ 3 points for a seat's view.
 
+### 1.1a Revised measure: spot cards ignored, shape and honours (Rick 12-09)
+
+The card count of 1.1 is dominated by spot cards, which no player tracks
+("236 or 345"). On the example North stays at 78 after 1♠ 3♣ and only
+reaches 56 at the end of a relay auction that fixes the shape and every
+A, K and Q. Rick: a KK Relay ending should read close to 0.
+
+So the grey level is computed over the **bridge class** of the hand: the
+four suit lengths plus which of the missing A, K, Q, J it holds; spot
+cards are indistinguishable. It is the **entropy** of that class over the
+consistent hands (each class weighted by how many real hands it covers,
+so likely patterns count more than freaks), as a share of the entropy
+with nothing known, 0-100. Two parts are shown beside it: **shape** (the
+lengths alone) and **honours** (the placement alone).
+
+| After | shape | honours | grey (both) | old card count |
+|---|---:|---:|---:|---:|
+| 1♠ | 75 | 86 | 81 | 84 |
+| 3♣ | 53 | 80 | 69 | 78 |
+| 5♣ (♠A placed) | 53 | 77 | 68 | 78 |
+| 6♦ (♠Q, ♦K) | 52 | 59 | 57 | 73 |
+| 7♠ (♥K) | 53 | 47 | 50 | 69 |
+| relay end: shape + every A, K, Q | 0 | 33 | 20 | 56 |
+| ... and the jacks (all honours placed) | 0 | 0 | 0 | |
+
+The remaining 20 at a relay end is the four jacks; with every honour
+placed it is 0. The opponents' honour grey falls as honours are placed
+with partner (after 7♠: 62), which the card count hid. Computed exactly
+by enumeration in well under a second in Python (prototype grey3.py), so
+milliseconds in Rust. This replaces 1.1 as the displayed grey; the card
+count stays available as `grey_cards` for comparison.
+
 ### 1.2 Computing it exactly and cheaply
 
 The constraints the engine tracks per seat (`SeatKnowledge`): an HCP range,
