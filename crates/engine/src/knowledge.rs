@@ -297,6 +297,14 @@ pub struct Likely {
 }
 
 impl SeatKnowledge {
+    /// The HCP range at its likely ends, within the honest one.
+    pub fn likely_hcp(&self) -> Range {
+        match &self.likely {
+            Some(l) if !l.hcp.intersect(self.hcp).is_empty() => l.hcp.intersect(self.hcp),
+            _ => self.hcp,
+        }
+    }
+
     /// `whole_points(kind)` read at its likely ends: the same measure
     /// (points of that kind when shown, else the other kind, else HCP),
     /// within the honest range. The honest range without a count.
