@@ -1,0 +1,99 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "doubling-p-model"
+title = "The doubling-chance model p: logistic fits per opponent profile (brill, natural, bba, expert, expert-imp, expert-mp, expert-bam)"
+date = "2026-11-30"
+steers = [
+  "The p-weighted contract errors in every verdict (errors_diff.py VERDICT, self_ab.py, conv_ab.py; docs/TOOLS.md 2.2)",
+]
+consumers = [
+  "probes/tools/errors_p.py and errors_diff.py --p-model",
+  "probes/tools/self_ab.py, conv_ab.py",
+  "probes/declarer-dd/ab_rescore.py",
+  "sim-offline-check (scoring, default profile)",
+  "later: the engine's valuation setting and rule term they.double_rate (BIDDING-MODEL 3.15)",
+]
+upstream = []
+notes = "probes/doubling-p-model.json is listed as an input too, as a tripwire: if it is refitted without a new record, this record goes stale.\nThe Brill, natural and bba training tables are not fingerprinted: their paths were not recorded.\nbrill_report.py is imported only for its vulnerable() helper, so it is not an input."
+
+[tool]
+name = "probes/tools/doubling_model.py"
+version = "rbb 5ebd532 (doubling_model.py and doubling_study.py as of 2026-11-30)"
+command = "python3 probes/tools/doubling_model.py fit brill=D/brill.tables.jsonl:NS natural=D/rusty.tables.jsonl bba=D/bba.tables.jsonl (2026-11-28); the expert models added 2026-11-30 with fit ... --merge from doubling_study.py extract --source bddb v2.1 tables (exact command line not recorded)"
+
+[run]
+seeds = "none: an 80/20 train/hold-out split by a hash of the deal"
+sample = "training rows per model: brill 4,491; natural 21,682; bba 20,560; expert 310,877 (expert-imp 236,946, expert-mp 60,220, expert-bam 13,711)"
+cpu = "unknown (the 2026-11-28 fit took 13 s on one thread; the expert fit's time is not recorded)"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "probes/doubling-p-model.json",
+  "docs/reviews/2026-11-28-doubling.md",
+  "docs/reviews/2026-11-30-expert-doubling.md",
+]
+summary = "p clamped to [0.01, 0.97]; profile default = mean of bba and brill; penalty_prior_p 0.95 only on request (--ruled-1nt). Experts double 18.0% of contracts down above par at IMPs, 21.1% at MP, 28.7% at BAM."
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "5ebd532"
+commit = "5ebd532b57c7d449cb4b945db2d362ecd15f3f92"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/doubling_model.py"
+track = "origin/main"
+at = "5ebd532"
+sha256 = "b81adbcb2135a5224d182e08e63d58fb85f02cdd3ab74823433e077b14614422"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/doubling_study.py"
+track = "origin/main"
+at = "5ebd532"
+sha256 = "87ff873411de195a96b231d182201c1803ea6c8a99dc1904011184f16a21cc96"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/doubling-p-model.json"
+track = "origin/main"
+at = "5ebd532"
+sha256 = "907186259d4910fe72986d71973e91201813ad7640e248ad3c53a1ecac50ad66"
+
+[[input]]
+kind = "file"
+repo = "bridge_deals_db"
+path = "releases/v2.1/Summary.csv"
+track = ""
+sha256 = "8e9e7be45091bac61aa91e441aea16300376a0833526829162cee24e83443c88"
+
+[[input]]
+kind = "link"
+repo = "bridge_deals_db"
+path = "releases/current"
+target = "v2.1"
+
+[[input]]
+kind = "value"
+label = "expert data"
+value = "bridge_deals_db release v2.1 (Analysis and RawDB assets; no licence: referenced by release and hash only, never committed)"
+
+[[input]]
+kind = "value"
+label = "brill data"
+value = "Brill field tables (doubling_study.py over the Brill dailies' field PBNs, N-S contracts; through about 2026-11-28; path D not recorded)"
+
+[[input]]
+kind = "value"
+label = "natural and bba data"
+value = "Rusty's and BBA's tables from doubling_study.py (source runs not recorded)"
+
+[[input]]
+kind = "value"
+label = "sample definition"
+value = "final contracts that go down at double dummy above par; outcome: the defenders doubled"
