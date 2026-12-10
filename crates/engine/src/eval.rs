@@ -650,7 +650,10 @@ impl<'a> Ctx<'a> {
     /// The whole-point range of strength band `i` (see
     /// `strength_as_points`).
     pub fn band(&self, i: i32, kind: usize) -> (i32, i32) {
-        let p = self.pos.knowledge(self.partner()).whole_points(kind);
+        // Partner's range at its likely ends (Rick, 2026-12-09): measured
+        // against the hands his calls usually hold, not the extremes (a
+        // light opening's honest HCP floor is 10).
+        let p = self.pos.knowledge(self.partner()).likely_points(kind);
         let slam = self.valuation.slam;
         // Game by scoring and our vulnerability (tuning
         // `valuation.game_points.*`, 25 unless a profile moves it).
