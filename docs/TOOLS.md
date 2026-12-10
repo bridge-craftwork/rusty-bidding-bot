@@ -115,6 +115,20 @@ par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
 | **Bob Salita's Elo site** | Independent rankings: Elo, Bidding (DD cross-IMPs, the same measure as ours), Par, Declarer, Defender, Lead | A second opinion with the same data | Same noise as the field |
 | **Expert humans** | Doubling rates by auction type (bridge_deals_db) | The target for our own doubling | No partnership with Rusty |
 
+**The sign of a paired BEN check (`match.py --paired`, flipped
+2026-12-10).** `match.py --run NEW --paired OLD` prints NEW's A minus
+OLD's A, IMPs a board, positive when the `--run` rules did better; the
+output names both runs (`<run> - <paired>`) and the JSON carries
+`"diff_direction": "run_minus_paired"`. Before 2026-12-10 it printed the
+opposite, PAIRED minus RUN, so a figure quoted from a pairing run as
+`--run NEW --paired OLD` before then has the wrong sign unless the note
+says it was re-derived (the 2026-12-10 audit corrected the pack's notes:
+#184 +34 on 9 boards, #187 +16 on 2; the bottom-review runs against the
+v0.22.0 baseline are all gains, +38 to +95). The older reviews ran it as
+`--run OLD --paired NEW`, which read NEW minus OLD then; rerun today,
+those commands print OLD minus NEW. When in doubt, re-derive from the
+two runs' `boards.jsonl` (mean `imps_a` on the shared deals).
+
 **Card source differs by tool (2026-12-05).** `rbb compare` (the 100k
 runs) reads the stock **`.bbsa`** cards. `match.py` and
 `brill_replay.py` read the **JSON** cards. A setting that only the JSON
