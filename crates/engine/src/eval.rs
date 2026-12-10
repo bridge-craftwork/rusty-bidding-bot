@@ -331,6 +331,16 @@ const SELF_ATTRS: &[Term] = &[
 /// Functions of my own hand (bare, or `me.`).
 const SELF_FUNCS: &[Term] = &[
     f(
+        "maximum",
+        "[(measure)]",
+        "my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points, the top one in a three-point range",
+    ),
+    f(
+        "minimum",
+        "[(measure)]",
+        "my hand in the bottom of the range my own calls have shown: the bottom two points, one in a three-point range",
+    ),
+    f(
         "strength",
         "(mine, his[, at])",
         "a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring. A third argument reads him elsewhere: `top` his likely top (game opposite his maximum), or a nominal floor, a number or parameter (the card's minimum for his call, `strength(points, hcp, min_open)`), never below his honest floor",
@@ -533,7 +543,10 @@ impl<'a> Ctx<'a> {
                 Some(c) => Val::Call(c),
                 None => Val::Nothing,
             },
-            Expr::Path { path } => self.path(path, b)?,
+            Expr::Path { path } => match self.range_position(path)? {
+                Some(e) => self.eval(&e, b)?,
+                None => self.path(path, b)?,
+            },
         })
     }
 
@@ -656,6 +669,49 @@ impl<'a> Ctx<'a> {
             CmpOp::Gt => at_least(hi + 1),
             CmpOp::Le => at_most(hi),
             CmpOp::Lt => at_most(lo - 1),
+        }))
+    }
+
+    /// `maximum` / `minimum` (`maximum(points)`): my hand in the top or
+    /// bottom of the range my own calls have shown in that measure (HCP
+    /// unless named): the top two points, the top one in a three-point
+    /// range (Rick 2026-12-09, ruling d). As a comparison on my measure,
+    /// `hcp >= 16` for `maximum` after a 15-18 range.
+    fn range_position(&self, path: &[Segment]) -> R<Option<Expr>> {
+        if !is_range_position(path) {
+            return Ok(None);
+        }
+        let seg = &path[0];
+        let measure = match seg.args.as_deref() {
+            None => "hcp".to_string(),
+            Some([Expr::Path { path: m }]) if m.len() == 1 && m[0].args.is_none() => {
+                m[0].name.clone()
+            }
+            _ => return Err(format!("`{}(x)`: x is hcp or points", seg.name)),
+        };
+        let k = self.self_knowledge();
+        let r = match measure.as_str() {
+            "hcp" => k.hcp,
+            "points" => k.whole_points(0),
+            "suit_points" => k.whole_points(1),
+            m => {
+                return Err(format!(
+                    "`{}({m})`: the measure is hcp, points or suit_points",
+                    seg.name
+                ))
+            }
+        };
+        let width = r.hi - r.lo + 1;
+        let part = if width == 3 { 1 } else { 2 };
+        let (cmp, n) = if seg.name == "maximum" {
+            (CmpOp::Ge, r.hi - part + 1)
+        } else {
+            (CmpOp::Le, r.lo + part - 1)
+        };
+        Ok(Some(Expr::Cmp {
+            cmp,
+            lhs: Box::new(path_expr(&measure)),
+            rhs: Box::new(Expr::Int { value: n as i64 }),
         }))
     }
 
@@ -1863,6 +1919,10 @@ impl<'a> Ctx<'a> {
                 },
                 None => dropped(),
             },
+            Expr::Path { path } if is_range_position(path) => match self.range_position(path) {
+                Ok(Some(x)) => self.resolve_with(&x, b, positive, keep),
+                _ => dropped(),
+            },
             Expr::Path { path }
                 if path.len() == 1
                     && path[0].args.is_none()
@@ -1960,6 +2020,12 @@ impl<'a> Ctx<'a> {
             },
         }
     }
+}
+
+/// `maximum`, `minimum`, `maximum(points)`: my place in my shown range
+/// (`Ctx::range_position`).
+fn is_range_position(path: &[Segment]) -> bool {
+    path.len() == 1 && matches!(path[0].name.as_str(), "maximum" | "minimum")
 }
 
 /// Can `when` be ruled out from public knowledge alone? Its public parts
@@ -2780,6 +2846,8 @@ fn bare_name_ok(n: &str, params: &[&str]) -> bool {
         || named(SELF_ATTRS, n)
         || named(STATE_TERMS, n)
         || named(SYMBOLS, n)
+        // `maximum`, `minimum` without a measure (HCP).
+        || matches!(n, "maximum" | "minimum")
 }
 
 fn seat_attr_ok(n: &str) -> bool {
@@ -3375,6 +3443,7 @@ mod term_tests {
         assert!(errors("style is bba, we.forcing = game, they.bid").is_empty());
         assert!(errors("partner.hcp.min>=15, x>=4, M is not x").is_empty());
         assert!(errors("me.opened, me.named(S), we.systems_on").is_empty());
+        assert!(errors("maximum, minimum, maximum(points)").is_empty());
         assert_eq!(errors("me.jumped"), ["unknown term `me.jumped`"]);
         assert_eq!(errors("opened"), ["unknown term `opened`"]);
         assert_eq!(errors("partner.hpc>=10"), ["unknown term `partner.hpc`"]);
@@ -3614,6 +3683,42 @@ mod term_tests {
             ctx.cond(&when_of("strength(hcp, hcp, 10) = invite"), &mut b),
             Ok(Tri::True)
         );
+    }
+
+    /// `maximum` / `minimum`: the top two points of my shown range, the top
+    /// one in a three-point range (ruling d).
+    #[test]
+    fn maximum_is_the_top_of_my_shown_range() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        let north = Direction::North.to_index();
+        assert!(pos.knowledge[north].add(when_of("hcp >= 15, hcp <= 18")));
+        let params = Params::default();
+        let sixteen = Facts::new(&Hand::from_pbn("AQ54.KJ2.K54.K76").unwrap());
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&sixteen),
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        // 15-18: the top two points, 17-18; 16 is neither.
+        assert_eq!(ctx.cond(&when_of("maximum"), &mut b), Ok(Tri::False));
+        assert_eq!(ctx.cond(&when_of("minimum"), &mut b), Ok(Tri::True));
+        // 15-17, three points: the top one.
+        let mut pos3 = pos.clone();
+        pos3.knowledge[north] = SeatKnowledge::default();
+        assert!(pos3.knowledge[north].add(when_of("hcp >= 15, hcp <= 17")));
+        let ctx3 = Ctx { pos: &pos3, ..ctx };
+        assert_eq!(ctx3.cond(&when_of("maximum"), &mut b), Ok(Tri::False));
+        assert_eq!(ctx3.cond(&when_of("minimum"), &mut b), Ok(Tri::False));
     }
 
     /// A context's `when` is judged before the hand is known: terms about

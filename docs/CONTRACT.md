@@ -770,6 +770,8 @@ Bare or with `me.`. `x` is a suit, a suit variable or `trump`.
 
 | Term | Meaning |
 |---|---|
+| `maximum[(measure)]` | my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points, the top one in a three-point range |
+| `minimum[(measure)]` | my hand in the bottom of the range my own calls have shown: the bottom two points, one in a three-point range |
 | `strength(mine, his[, at])` | a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring. A third argument reads him elsewhere: `top` his likely top (game opposite his maximum), or a nominal floor, a number or parameter (the card's minimum for his call, `strength(points, hcp, min_open)`), never below his honest floor |
 | `tp(x)` | total points with x as trump: support points, shortness capped by trumps held |
 | `keycards(x)` | aces plus the king of x (`keycards(N)`: the four aces) |
