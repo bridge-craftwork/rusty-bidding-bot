@@ -318,6 +318,14 @@ const SELF_ATTRS: &[Term] = &[
         "`bba_stay_sgame_points` at IMPs",
     ),
     t("controls", "controls: ace 2, king 1"),
+    t(
+        "hand_quality",
+        "what the hand is worth beyond its HCP, in hundredths of a point: each honour against 4-3-2-1, tens and nines with an honour or four cards, length beyond four, unguarded honours (tuning `valuation.hand_quality.*`)",
+    ),
+    t(
+        "good_hand",
+        "a hand that plays better than its HCP: `hand_quality` at or above the cut for the scoring and my vulnerability (tuning `valuation.good_hand.*`)",
+    ),
     t("losers", "losing-trick count"),
     t(
         "quick_tricks",
@@ -338,12 +346,12 @@ const SELF_FUNCS: &[Term] = &[
     f(
         "maximum",
         "[(measure)]",
-        "my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points, the top one in a three-point range",
+        "my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points; in a three-point range the top one, and the middle one when `good_hand` (Rick 2026-12-10, ruling d)",
     ),
     f(
         "minimum",
         "[(measure)]",
-        "my hand in the bottom of the range my own calls have shown: the bottom two points, one in a three-point range",
+        "my hand in the bottom of the range my own calls have shown: the bottom two points; in a three-point range the bottom one, and the middle one when not `good_hand`",
     ),
     f(
         "strength",
@@ -752,9 +760,11 @@ impl<'a> Ctx<'a> {
 
     /// `maximum` / `minimum` (`maximum(points)`): my hand in the top or
     /// bottom of the range my own calls have shown in that measure (HCP
-    /// unless named): the top two points, the top one in a three-point
-    /// range (Rick 2026-12-09, ruling d). As a comparison on my measure,
-    /// `hcp >= 16` for `maximum` after a 15-18 range.
+    /// unless named): the top two points; in a three-point range the top
+    /// one, and the middle one by hand quality (`good_hand`; Rick 2026-12-09
+    /// and 12-10, ruling d). As a comparison on my measure, `hcp >= 17`
+    /// for `maximum` after a 15-18 range, `hcp >= 17 | (hcp = 16, good_hand)`
+    /// after 15-17.
     fn range_position(&self, path: &[Segment]) -> R<Option<Expr>> {
         if !is_range_position(path) {
             return Ok(None);
@@ -780,16 +790,41 @@ impl<'a> Ctx<'a> {
             }
         };
         let width = r.hi - r.lo + 1;
-        let part = if width == 3 { 1 } else { 2 };
-        let (cmp, n) = if seg.name == "maximum" {
-            (CmpOp::Ge, r.hi - part + 1)
-        } else {
-            (CmpOp::Le, r.lo + part - 1)
-        };
-        Ok(Some(Expr::Cmp {
+        let max = seg.name == "maximum";
+        let cmp = |cmp, n: i32| Expr::Cmp {
             cmp,
             lhs: Box::new(path_expr(&measure)),
             rhs: Box::new(Expr::Int { value: n as i64 }),
+        };
+        if width == 3 {
+            // The middle point goes by hand quality (ruling d, Rick
+            // 2026-12-10): a good 16 of 15-17 is a maximum, any other a
+            // minimum. The reader, who cannot see the quality, takes
+            // `maximum` as 16-17 and `minimum` as 15-16.
+            let good = path_expr("good_hand");
+            let (end, middle) = if max {
+                (cmp(CmpOp::Ge, r.hi), good)
+            } else {
+                (
+                    cmp(CmpOp::Le, r.lo),
+                    Expr::Not {
+                        expr: Box::new(good),
+                    },
+                )
+            };
+            return Ok(Some(Expr::Or {
+                any: vec![
+                    end,
+                    Expr::And {
+                        all: vec![cmp(CmpOp::Eq, r.lo + 1), middle],
+                    },
+                ],
+            }));
+        }
+        Ok(Some(if max {
+            cmp(CmpOp::Ge, r.hi - 1)
+        } else {
+            cmp(CmpOp::Le, r.lo + 1)
         }))
     }
 
@@ -1132,6 +1167,16 @@ impl<'a> Ctx<'a> {
                 None => Range::new(0, 4),
             }));
         }
+        if let ("hand_quality" | "good_hand", Some(f)) = (n, self.hand) {
+            let w = &self.valuation.quality;
+            let q = f.hand_quality(w);
+            return Ok(if n == "good_hand" {
+                let cut = w.cut_for(self.pos.is_imps(), self.pos.is_vulnerable(self.actor));
+                Val::Bool(Tri::from_bool(q >= cut))
+            } else {
+                Val::Num(Range::point(q))
+            });
+        }
         if let ("wasted_hcp" | "working_hcp", Some(f)) = (n, self.hand) {
             let w = self.wasted_hcp(f);
             return Ok(Val::Num(Range::point(if n == "wasted_hcp" {
@@ -1429,6 +1474,9 @@ impl<'a> Ctx<'a> {
             }
             // Nobody tracks another hand's tens.
             "tens" => Val::Num(Range::new(0, 4)),
+            // Nor its quality beyond the HCP.
+            "hand_quality" => Val::Num(Range::new(-1000, 1000)),
+            "good_hand" => Val::Bool(Tri::Unknown),
             "points" => Val::Num(k.whole_points(0)),
             "suit_points" => Val::Num(k.whole_points(1)),
             "balanced" => Val::Bool(k.balanced),
@@ -2273,7 +2321,8 @@ pub fn hand_only(e: &Expr, b: &Bindings, params: &Params) -> bool {
             || n == "NT"
             || quality_level(n).is_some()
             || rank_value(n).is_some()
-            || (named(SELF_ATTRS, n) && n != "bare_suits")
+            // `good_hand`'s cut depends on the scoring and vulnerability.
+            || (named(SELF_ATTRS, n) && n != "bare_suits" && n != "good_hand")
     };
     match e {
         Expr::And { all } => all.iter().all(rec),
@@ -2699,6 +2748,8 @@ const SEAT_ATTRS: &[Term] = &[
         "what of the HCP shown may be wasted opposite a shortness that seat's partner has shown",
     ),
     t("tens", "tens (never tracked: 0..4)"),
+    t("hand_quality", "not tracked: -1000..1000"),
+    t("good_hand", "not tracked: unknown"),
     t(
         "points",
         "total points shown (HCP when no call showed points)",
@@ -3882,13 +3933,103 @@ mod term_tests {
         // 15-18: the top two points, 17-18; 16 is neither.
         assert_eq!(ctx.cond(&when_of("maximum"), &mut b), Ok(Tri::False));
         assert_eq!(ctx.cond(&when_of("minimum"), &mut b), Ok(Tri::True));
-        // 15-17, three points: the top one.
+        // A good 16 is still not the top two of a four-point range.
+        let good16 = Facts::new(&Hand::from_pbn("AJT9.KT8.KQ9.K54").unwrap());
+        let ctxg = Ctx {
+            hand: Some(&good16),
+            ..ctx
+        };
+        assert_eq!(ctxg.cond(&when_of("maximum"), &mut b), Ok(Tri::False));
+        // 15-17, three points: the top one, and the middle by quality
+        // (ruling d): a poor 16 is a minimum, a good 16 a maximum.
         let mut pos3 = pos.clone();
         pos3.knowledge[north] = SeatKnowledge::default();
         assert!(pos3.knowledge[north].add(when_of("hcp >= 15, hcp <= 17")));
         let ctx3 = Ctx { pos: &pos3, ..ctx };
         assert_eq!(ctx3.cond(&when_of("maximum"), &mut b), Ok(Tri::False));
-        assert_eq!(ctx3.cond(&when_of("minimum"), &mut b), Ok(Tri::False));
+        assert_eq!(ctx3.cond(&when_of("minimum"), &mut b), Ok(Tri::True));
+        let ctx3g = Ctx { pos: &pos3, ..ctxg };
+        assert_eq!(ctx3g.cond(&when_of("maximum"), &mut b), Ok(Tri::True));
+        assert_eq!(ctx3g.cond(&when_of("minimum"), &mut b), Ok(Tri::False));
+    }
+
+    /// A hand attribute must not share a name with a symbol: `good` is a
+    /// suit quality (`quality(S) >= good`), so the hand's is `good_hand`.
+    #[test]
+    fn hand_attributes_and_symbols_do_not_share_names() {
+        for t in SELF_ATTRS {
+            assert!(!named(SYMBOLS, t.name), "`{}` is a symbol too", t.name);
+        }
+    }
+
+    /// Hand quality: the weights in hundredths, and `good_hand` by the cut for
+    /// the scoring and vulnerability.
+    #[test]
+    fn hand_quality_and_good() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let w = Valuation::default().quality;
+        // A +8, J +8, three kings -27, Q -7; two tens with an honour +74,
+        // two nines +36: 92.
+        let good16 = Facts::new(&Hand::from_pbn("AJT9.KT8.KQ9.K54").unwrap());
+        assert_eq!(good16.hand_quality(&w), 92);
+        // A +8, Q -7, three kings -27, J +8: -18.
+        let poor16 = Facts::new(&Hand::from_pbn("AQ54.KJ2.K54.K76").unwrap());
+        assert_eq!(poor16.hand_quality(&w), -18);
+        // A ten in a doubleton without an honour does not count; Jx and a
+        // singleton king are unguarded; a fifth card is a point's quarter.
+        let odd = Facts::new(&Hand::from_pbn("AQ765.T2.J3.K984").unwrap());
+        assert_eq!(odd.hand_quality(&w), 8 - 7 + 25 + 8 - 36 - 9 + 18);
+        // The fifth spade earns more with A and Q there.
+        let lw = crate::facts::HandQuality {
+            length_honours: 10,
+            ..w
+        };
+        assert_eq!(odd.hand_quality(&lw), odd.hand_quality(&w) + 10);
+        let params = Params::default();
+        for (scoring, vul, want) in [
+            (ScoringMethod::Matchpoints, Vulnerability::None, Tri::False),
+            (ScoringMethod::IMP, Vulnerability::None, Tri::False),
+            (ScoringMethod::IMP, Vulnerability::Both, Tri::False),
+        ] {
+            let pos = Position::new(Direction::North, vul, scoring);
+            let ctx = Ctx {
+                pos: &pos,
+                actor: Direction::North,
+                hand: Some(&poor16),
+                params: &params,
+                valuation: Valuation::default(),
+                private: None,
+            };
+            let mut b = Bindings::default();
+            assert_eq!(ctx.cond(&when_of("good_hand"), &mut b), Ok(want));
+            let ctx = Ctx {
+                hand: Some(&good16),
+                ..ctx
+            };
+            assert_eq!(ctx.cond(&when_of("good_hand"), &mut b), Ok(Tri::True));
+            assert_eq!(
+                ctx.cond(&when_of("hand_quality = 92"), &mut b),
+                Ok(Tri::True)
+            );
+        }
+        // -18 is below every cut but the vulnerable one at IMPs (-11)
+        // only by seven: a quality of -11 is good there.
+        let mut v = Valuation::default();
+        v.quality.cut[2] = -18;
+        let pos = Position::new(Direction::North, Vulnerability::Both, ScoringMethod::IMP);
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&poor16),
+            params: &params,
+            valuation: v,
+            private: None,
+        };
+        assert_eq!(
+            ctx.cond(&when_of("good_hand"), &mut Bindings::default()),
+            Ok(Tri::True)
+        );
     }
 
     /// A context's `when` is judged before the hand is known: terms about

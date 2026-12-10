@@ -41,6 +41,66 @@ pub struct Valuation {
     /// The combined strength at which one side owns the hand
     /// (`tuning::POWER_MAJORITY`; 21 without the key).
     pub power_majority: i32,
+    /// The hand-quality weights and the cuts for `good_hand`
+    /// ([`HandQuality`], `tuning::HAND_QUALITY_*`).
+    pub quality: HandQuality,
+}
+
+/// Hand quality (Rick 2026-12-10, ruling d): what a hand is worth beyond
+/// its HCP, in hundredths of a point. Each honour's deviation from
+/// 4-3-2-1, a ten and a nine in a suit that holds an honour or four cards,
+/// a card beyond four in a suit, and an unguarded honour (a singleton K,
+/// Q or J; Qx, QJ or Jx). The defaults are a double-dummy fit: a balanced
+/// 15-17 opener making 3NT opposite a balanced 8-9 (60,000 deals,
+/// both halves agreeing; one-nt.notes.md, "Hand quality"). `good_hand`, a hand
+/// that plays better than its HCP, is the quality at or above the cut for
+/// the scoring and the bidder's vulnerability: where a 16 with that
+/// quality makes game opposite 8-9 often enough to bid it (break-even
+/// 50% at matchpoints, 45% at IMPs not vulnerable, 37.5% vulnerable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HandQuality {
+    pub ace: i32,
+    pub king: i32,
+    pub queen: i32,
+    pub jack: i32,
+    pub ten: i32,
+    pub nine: i32,
+    pub length: i32,
+    /// More for a card beyond four in a suit with two of A, K, Q (AKxxx
+    /// earns more for its length than xxxxx); 0 in the first fit.
+    pub length_honours: i32,
+    pub unguarded: i32,
+    /// The cut for `good_hand`: matchpoints, IMPs not vulnerable, IMPs
+    /// vulnerable.
+    pub cut: [i32; 3],
+}
+
+impl Default for HandQuality {
+    fn default() -> Self {
+        HandQuality {
+            ace: 8,
+            king: -9,
+            queen: -7,
+            jack: 8,
+            ten: 37,
+            nine: 18,
+            length: 25,
+            length_honours: 0,
+            unguarded: -36,
+            cut: [60, 32, -11],
+        }
+    }
+}
+
+impl HandQuality {
+    /// The cut for `good_hand` at a scoring and vulnerability.
+    pub fn cut_for(&self, imps: bool, vul: bool) -> i32 {
+        match (imps, vul) {
+            (false, _) => self.cut[0],
+            (true, false) => self.cut[1],
+            (true, true) => self.cut[2],
+        }
+    }
 }
 
 impl Default for Valuation {
@@ -53,6 +113,7 @@ impl Default for Valuation {
             invite: [25; 3],
             slam: 33,
             power_majority: 21,
+            quality: HandQuality::default(),
         }
     }
 }
@@ -106,6 +167,27 @@ impl Valuation {
         if let Some(bridge_card::Value::Int(n)) = tuning.get(crate::tuning::POWER_MAJORITY) {
             v.power_majority = *n as i32;
         }
+        use crate::tuning as t;
+        let q = &mut v.quality;
+        let [c_mp, c_nonvul, c_vul] = &mut q.cut;
+        for (key, slot) in [
+            (t::HAND_QUALITY_ACE, &mut q.ace),
+            (t::HAND_QUALITY_KING, &mut q.king),
+            (t::HAND_QUALITY_QUEEN, &mut q.queen),
+            (t::HAND_QUALITY_JACK, &mut q.jack),
+            (t::HAND_QUALITY_TEN, &mut q.ten),
+            (t::HAND_QUALITY_NINE, &mut q.nine),
+            (t::HAND_QUALITY_LENGTH, &mut q.length),
+            (t::HAND_QUALITY_LENGTH_HONOURS, &mut q.length_honours),
+            (t::HAND_QUALITY_UNGUARDED, &mut q.unguarded),
+            (t::GOOD_MP, c_mp),
+            (t::GOOD_IMPS_NONVUL, c_nonvul),
+            (t::GOOD_IMPS_VUL, c_vul),
+        ] {
+            if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
+                *slot = *n as i32;
+            }
+        }
         v
     }
 
@@ -133,6 +215,7 @@ pub const KING: u8 = 13;
 pub const QUEEN: u8 = 12;
 pub const JACK: u8 = 11;
 pub const TEN: u8 = 10;
+pub const NINE: u8 = 9;
 
 impl Facts {
     pub fn new(hand: &Hand) -> Facts {
@@ -440,6 +523,41 @@ impl Facts {
 
     pub fn has(&self, suit: usize, rank: u8) -> bool {
         self.ranks[suit] & (1 << rank) != 0
+    }
+
+    /// Hand quality in hundredths of a point ([`HandQuality`]).
+    pub fn hand_quality(&self, w: &HandQuality) -> i32 {
+        (0..4)
+            .map(|s| {
+                let l = self.len[s];
+                let h = |r: u8| self.has(s, r);
+                let mut q = 0;
+                for (r, v) in [
+                    (ACE, w.ace),
+                    (KING, w.king),
+                    (QUEEN, w.queen),
+                    (JACK, w.jack),
+                ] {
+                    if h(r) {
+                        q += v;
+                    }
+                }
+                let honour = h(ACE) || h(KING) || h(QUEEN) || h(JACK);
+                if honour || l >= 4 {
+                    q += w.ten * h(TEN) as i32 + w.nine * h(NINE) as i32;
+                }
+                q += w.length * (l - 4).max(0);
+                if h(ACE) as i32 + h(KING) as i32 + h(QUEEN) as i32 >= 2 {
+                    q += w.length_honours * (l - 4).max(0);
+                }
+                let unguarded = (l == 1 && (h(KING) || h(QUEEN) || h(JACK)))
+                    || (l == 2 && !h(ACE) && !h(KING) && (h(QUEEN) || h(JACK)));
+                if unguarded {
+                    q += w.unguarded;
+                }
+                q
+            })
+            .sum()
     }
 
     /// Aces plus the trump king.
