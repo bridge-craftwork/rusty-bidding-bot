@@ -658,43 +658,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The keycard counts partner has shown for `trump` (an answer such as
-    /// `keycards(H) in 1|4`); all counts when partner has shown none.
-    fn partner_keycards(&self, trump: Option<usize>) -> Vec<i32> {
-        let mut possible: Vec<i32> = (0..=5).collect();
-        let is_keycards = |e: &Expr| match e {
-            Expr::Path { path } if path.len() == 1 && path[0].name == "keycards" => {
-                match path[0].args.as_deref() {
-                    Some([Expr::Path { path: a }]) => suit_index(&a[0].name) == trump,
-                    _ => false,
-                }
-            }
-            _ => false,
-        };
-        fn walk(e: &Expr, f: &dyn Fn(&Expr) -> bool, possible: &mut Vec<i32>) {
-            match e {
-                Expr::And { all } => all.iter().for_each(|x| walk(x, f, possible)),
-                Expr::InSet { expr, values } if f(expr) => {
-                    possible.retain(|v| values.contains(&(*v as i64)));
-                }
-                Expr::Cmp {
-                    cmp: CmpOp::Eq,
-                    lhs,
-                    rhs,
-                } if f(lhs) => {
-                    if let Expr::Int { value } = **rhs {
-                        possible.retain(|v| *v as i64 == value);
-                    }
-                }
-                _ => {}
-            }
-        }
-        for c in &self.pos.knowledge(self.partner()).constraints {
-            walk(c, &is_keycards, &mut possible);
-        }
-        possible
-    }
-
     /// A value as a number range. Suits count as the actor's length there.
     pub fn num(&self, v: &Val) -> R<Range> {
         match v {
@@ -1328,8 +1291,25 @@ impl<'a> Ctx<'a> {
                 .map(|&t| self.pos.knowledge(t).hcp.lo)
                 .sum();
             let bound = 40 - hand.hcp - others;
-            if bound < k.hcp.hi {
-                let capped = || Rc::new(k.narrowed_view(&hcp_at_most(bound)));
+            // A seat whose calls spoke of honours is read again without
+            // the honours I hold, so that "the trump queen or ten trumps"
+            // facing my queen is ten trumps (Rick, 2026-12-09).
+            let mine = if k.honours_mentioned {
+                self.others_honours(d)
+            } else {
+                0
+            };
+            if bound < k.hcp.hi || mine != 0 {
+                let capped = || {
+                    let cap = hcp_at_most(bound);
+                    Rc::new(if mine != 0 {
+                        k.narrowed_view_with_honours(&Expr::And {
+                            all: vec![cap, crate::honours::none_of(mine)],
+                        })
+                    } else {
+                        k.narrowed_view(&cap)
+                    })
+                };
                 let private = match self.private {
                     Some(cache) => {
                         let key = (d.to_index(), bound);
@@ -1413,11 +1393,18 @@ impl<'a> Ctx<'a> {
                 // Partner's answer ("1 or 4"), limited by the deck: five
                 // keycards in all, so "1 or 4" facing my 2 can only be 1.
                 // With no trump suit (`keycards(N)`) they are the four aces.
+                // The counts partner's honours allow (`honours`): his
+                // answer, the deck (my own aces and trump king are not
+                // his) and his HCP (four keycards are 15 HCP at least).
                 let suit = self.suit_arg(seg.args.as_deref().unwrap_or(&[]), 0, b)?;
                 let deck = if suit.is_some() { 5 } else { 4 };
-                let theirs = self.partner_keycards(suit);
+                let others = self.others_honours(self.partner());
+                let theirs = self.with_seat(self.partner(), |k| {
+                    Ok(k.honours(others)
+                        .values_of(|h| crate::honours::keycards(h, suit)))
+                })?;
                 let fits: Vec<i32> = (0..=deck)
-                    .filter(|v| theirs.contains(v) && mine.lo + v <= deck)
+                    .filter(|v| theirs & (1 << v) != 0 && mine.lo + v <= deck)
                     .collect();
                 match (fits.first(), fits.last()) {
                     (Some(lo), Some(hi)) => Val::Num(Range::new(mine.lo + lo, mine.hi + hi)),
@@ -3273,8 +3260,48 @@ mod term_tests {
             ctx.cond(&when_of("partner.quality(S) = 0"), &mut b),
             Ok(Tri::True)
         );
+        // His "queen" is six spades: my queen rules the honour out.
+        assert_eq!(ctx.cond(&when_of("partner.S >= 6"), &mut b), Ok(Tri::True));
         // Publicly still open.
         assert!(pos.knowledge[south].len[3].lo < 6);
+    }
+
+    /// "0 or 3" from a 15-17 notrump facing my ♠AQ ♥QJ ♣K: with no ace and
+    /// no trump king he would hold at most 13 HCP, so three
+    /// (Texas_Transfer board 4).
+    #[test]
+    fn an_open_count_resolves_by_the_hcp() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let mut pos = Position::new(
+            Direction::South,
+            Vulnerability::Both,
+            ScoringMethod::Matchpoints,
+        );
+        let south = Direction::South.to_index();
+        for e in ["hcp >= 15, hcp <= 17, balanced", "keycards(S) in 0|3"] {
+            assert!(pos.knowledge[south].add(when_of(e)));
+            pos.knowledge[south].add_honours(when_of(e));
+        }
+        let params = Params::default();
+        let hand = Facts::new(&Hand::from_pbn("AQT8642.QJ3.7.K8").unwrap());
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&hand),
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        assert_eq!(
+            ctx.cond(&when_of("we.keycards(S) = 4"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("partner.keycards(S) = 3"), &mut b),
+            Ok(Tri::True)
+        );
     }
 
     /// A context's `when` is judged before the hand is known: terms about

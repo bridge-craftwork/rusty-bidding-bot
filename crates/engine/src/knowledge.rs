@@ -411,21 +411,28 @@ impl SeatKnowledge {
 
     /// The honour holdings this seat may have (`honours`): what its calls
     /// allow, within its HCP and lengths, with none of the cards in
-    /// `others` (another hand holds them). Every holding when the calls
-    /// leave none (a misread auction), so that a term reads as unknown.
+    /// `others` (another hand holds them).
     pub fn honours(&self, others: u16) -> HonSet {
-        let mut h = match &self.hon {
+        let shown = match &self.hon {
             Some(h) => (**h).clone(),
-            None => honours::allowed_by(self.hcp, &self.len).unwrap_or_else(HonSet::full),
+            None => HonSet::full(),
         };
-        if others != 0 {
-            h = h.and(&honours::without(others));
-        }
-        if h.is_empty() {
-            HonSet::full()
+        let out = if others != 0 {
+            shown.and(&honours::without(others))
         } else {
-            h
-        }
+            shown.clone()
+        };
+        // Within the HCP and lengths; when the answers and the ranges
+        // cannot both hold (a deal the auction says is impossible), the
+        // answers alone, then what was shown alone.
+        let tied = match honours::allowed_by(self.hcp, &self.len) {
+            Some(a) => out.and(&a),
+            None => out.clone(),
+        };
+        [tied, out, shown]
+            .into_iter()
+            .find(|h| !h.is_empty())
+            .unwrap_or_else(HonSet::full)
     }
 
     /// The range of an honour count over `honours(others)`.
@@ -469,11 +476,25 @@ impl SeatKnowledge {
         if !honours::mentions_honours(&e) {
             return;
         }
-        let mut b = self.bounds();
-        b.track_hon = true;
-        let n = narrow(b, &e, true);
-        if !n.is_contradiction() {
-            self.hon = n.hon;
+        // A condition on honours alone narrows the set by itself, untied
+        // to the ranges (`honours` ties them when read, and can fall back
+        // to the answers alone when the two cannot both hold); one mixed
+        // with other terms is narrowed through the ranges.
+        if let Some(set) = honours::condition_set(&e) {
+            let n = match &self.hon {
+                Some(h) => h.and(&set),
+                None => (*set).clone(),
+            };
+            if !n.is_empty() {
+                self.hon = Some(Arc::new(n));
+            }
+        } else {
+            let mut b = self.bounds();
+            b.track_hon = true;
+            let n = narrow(b, &e, true);
+            if !n.is_contradiction() {
+                self.hon = n.hon;
+            }
         }
         self.honours_mentioned = true;
         self.honour_constraints.push(e);
@@ -569,6 +590,33 @@ impl SeatKnowledge {
             ..SeatKnowledge::unknown(self.valuation)
         };
         k.set_bounds(self.added(e).unwrap_or_else(|| self.bounds()));
+        k
+    }
+
+    /// `narrowed_view(e)`, with the honours tracked through: `e` and every
+    /// condition the seat's honour set was narrowed by
+    /// (`honour_constraints`) narrow the ranges too, so a condition
+    /// mixing honours and lengths settles once `e` rules its honour
+    /// branch out (`has(Q,S) | S >= 6` facing my queen: six spades). For
+    /// the view of another seat with my own honours taken out
+    /// (`eval::Ctx::seat_attr`). A condition the view contradicts is
+    /// skipped, as `add` would refuse it.
+    pub fn narrowed_view_with_honours(&self, e: &Expr) -> SeatKnowledge {
+        let mut b = self.added(e).unwrap_or_else(|| self.bounds());
+        b.track_hon = true;
+        for c in std::iter::once(e).chain(self.honour_constraints.iter()) {
+            let n = narrow(b.clone(), c, true);
+            if !n.is_contradiction() {
+                b = n;
+            }
+        }
+        b.track_hon = false;
+        let mut k = SeatKnowledge {
+            shown: Vec::new(),
+            constraints: Vec::new(),
+            ..SeatKnowledge::unknown(self.valuation)
+        };
+        k.set_bounds(b);
         k
     }
 

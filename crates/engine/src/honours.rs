@@ -454,7 +454,6 @@ pub fn without(mask: u16) -> HonSet {
 
 /// `!has(A,S), !has(Q,H), ...` for the cards in `mask`: the condition a
 /// seat meets when another hand holds them.
-#[allow(dead_code)] // the private view of the next change reads it
 pub fn none_of(mask: u16) -> Expr {
     use bidspec::ast::Segment;
     let word = |w: &str| Expr::Path {

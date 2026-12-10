@@ -354,7 +354,16 @@ it, and when I am choosing a call the cards I hold are out of it: the
 "1 or 4" facing my three keycards reads 1. The ranges themselves are
 narrowed only by what they always read (an honour term inside a range
 condition counts as unknown there, as above), so tracking honours
-changes no range. Jacks and tens are not tracked (`has(J,x)` is unknown).
+changes no public range. Two things read the honours into a decision:
+`we.keycards(x)` counts partner's keycards from the set (his answer, my
+own keycards, and his HCP: "0 or 3" from a 15-17 notrump that would
+hold at most 13 without an ace or the trump king is 3); and when I am
+choosing, a seat whose calls spoke of honours is read again with my
+honours out and its honour conditions narrowing the ranges too, so a
+condition mixing honours and lengths settles (his "trump queen or ten
+trumps between us", `has(Q,t) | t >= 10 - my shown length`, facing my
+queen says ten trumps). Jacks and tens are not tracked (`has(J,x)` is
+unknown).
 
 ### State: `sets` and questions
 
