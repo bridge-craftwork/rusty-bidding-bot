@@ -24,8 +24,21 @@
 #
 # Since rusty-seat-service records its own deployments (its `deployments`
 # table, `/deployments`), probes/tools/brill_deployments.py appends entries
-# from the droplet with confidence "recorded", `started_at` (UTC) and
-# `recorded_id` (the service's row id, so a rerun adds nothing).
+# from the droplet with confidence "recorded", `host = "droplet"`,
+# `started_at` (UTC) and `recorded_id` (the service's row id, so a rerun
+# adds nothing).
+#
+# `host`: which machine played the dailies on it. Until 2026-12-07 the
+# droplet did (the hand-kept entries have no `host`: the droplet). From
+# 2026-12-08 Thorvald's own hosts run the Brill seat from the combined
+# image: they pull :latest-combined at 06:15 Europe/Copenhagen every day
+# and switch after a real /lead answers. brill_deployments.py adds their
+# entries from rusty-seat-service's release tags, `host = "brill"`,
+# confidence "scheduled" (the image's publish time and that schedule; the
+# switch itself is not recorded), with `published_at` and `effective_at`
+# (UTC). From the first "brill" entry on, the droplet's entries are the
+# backup's record: brill_dd_data.py lists them apart and does not count
+# them as in force.
 
 [[deployment]]
 date = "2026-10-08"
@@ -137,6 +150,7 @@ label = "seat v0.4.1-5-gaf78331 / rbb v0.19.0"
 what = "Recorded: git_describe v0.4.0-8-g45fe37e -> v0.4.1-5-gaf78331"
 evidence = "rusty-seat-service deployments row 3, started 2026-12-01T15:47:00Z: seat v0.4.1-5-gaf78331 (image :main), rbb v0.19.0 (3cd7c30), convention-card v0.47.0, pack 33-2a5c3bc603498a6d, card Brill, BEN 0.9.0.5"
 confidence = "recorded"
+host = "droplet"
 started_at = "2026-12-01T15:47:00Z"
 recorded_id = 3
 rbb = "v0.19.0"
@@ -150,6 +164,7 @@ label = "seat v0.6.0 / rbb v0.20.0"
 what = "Recorded: pack_id 33-2a5c3bc603498a6d -> 37-cef08300a541e511; rbb_tag v0.19.0 -> v0.20.0; git_describe v0.4.1-5-gaf78331 -> v0.6.0"
 evidence = "rusty-seat-service deployments row 4, started 2026-12-05T21:31:24Z: seat v0.6.0 (image :main), rbb v0.20.0 (67b4556), convention-card v0.47.0, pack 37-cef08300a541e511, card Brill, BEN 0.9.0.5"
 confidence = "recorded"
+host = "droplet"
 started_at = "2026-12-05T21:31:24Z"
 recorded_id = 4
 rbb = "v0.20.0"
@@ -163,6 +178,7 @@ label = "seat v0.7.0 / rbb v0.21.0"
 what = "Recorded: pack_id 37-cef08300a541e511 -> 38-0c6e98772da2c2ad; rbb_tag v0.20.0 -> v0.21.0; convention_card_tag v0.47.0 -> v0.62.0; git_describe v0.6.0 -> v0.7.0"
 evidence = "rusty-seat-service deployments row 5, started 2026-12-07T22:22:23Z: seat v0.7.0 (image :main), rbb v0.21.0 (076674a), convention-card v0.62.0, pack 38-0c6e98772da2c2ad, card Brill, BEN 0.9.0.5"
 confidence = "recorded"
+host = "droplet"
 started_at = "2026-12-07T22:22:23Z"
 recorded_id = 5
 rbb = "v0.21.0"
@@ -176,6 +192,7 @@ label = "BEN 0.9.0.7"
 what = "Recorded: BEN 0.9.0.5 -> 0.9.0.7"
 evidence = "rusty-seat-service deployments row 6, started 2026-12-07T22:34:11Z: seat v0.7.0 (image :main), rbb v0.21.0 (076674a), convention-card v0.62.0, pack 38-0c6e98772da2c2ad, card Brill, BEN 0.9.0.7"
 confidence = "recorded"
+host = "droplet"
 started_at = "2026-12-07T22:34:11Z"
 recorded_id = 6
 ben = "0.9.0.7"
@@ -187,8 +204,49 @@ label = "seat v0.7.0-3-g97b4c53 / rbb v0.22.0"
 what = "Recorded: pack_id 38-0c6e98772da2c2ad -> 39-f15dd194ed579329; rbb_tag v0.21.0 -> v0.22.0; git_describe v0.7.0 -> v0.7.0-3-g97b4c53"
 evidence = "rusty-seat-service deployments row 7, started 2026-12-10T00:55:20Z: seat v0.7.0-3-g97b4c53 (image :main), rbb v0.22.0 (4541ba6), convention-card v0.62.0, pack 39-f15dd194ed579329, card Brill, BEN 0.9.0.7"
 confidence = "recorded"
+host = "droplet"
 started_at = "2026-12-10T00:55:20Z"
 recorded_id = 7
 rbb = "v0.22.0"
 seat = "v0.7.0-3-g97b4c53"
+card = "Brill"
+
+[[deployment]]
+date = "2026-12-08"
+kind = "bidding"
+label = "seat v0.7.0 / rbb v0.21.0"
+what = "Brill's hosts: seat v0.6.0 -> v0.7.0; rbb v0.20.0 -> v0.21.0"
+evidence = "rusty-seat-service tag v0.7.0 (local checkout): :v0.7.0-combined and :latest-combined published 2026-12-07T22:18:43Z (CI run 47931853004, job build-and-push-combined); Brill's hosts pull :latest-combined at 06:15 Europe/Copenhagen and switch after a real /lead answers, so in force from 2026-12-08 06:15 CET. Pins rbb v0.21.0, convention-card v0.62.0; card Brill (the image's default); player ghcr.io/lorserker/ben-cardbot:0.9.0.7"
+confidence = "scheduled"
+host = "brill"
+published_at = "2026-12-07T22:18:43Z"
+effective_at = "2026-12-08T05:15:00Z"
+rbb = "v0.21.0"
+seat = "v0.7.0"
+card = "Brill"
+
+[[deployment]]
+date = "2026-12-08"
+kind = "play"
+label = "BEN CardBot 0.9.0.7"
+what = "Brill's hosts: card player BEN 0.9.0.5 -> CardBot 0.9.0.7 (in the combined image)"
+evidence = "rusty-seat-service tag v0.7.0 (local checkout): :v0.7.0-combined and :latest-combined published 2026-12-07T22:18:43Z (CI run 47931853004, job build-and-push-combined); Brill's hosts pull :latest-combined at 06:15 Europe/Copenhagen and switch after a real /lead answers, so in force from 2026-12-08 06:15 CET. Pins rbb v0.21.0, convention-card v0.62.0; card Brill (the image's default); player ghcr.io/lorserker/ben-cardbot:0.9.0.7"
+confidence = "scheduled"
+host = "brill"
+published_at = "2026-12-07T22:18:43Z"
+effective_at = "2026-12-08T05:15:00Z"
+ben = "0.9.0.7"
+
+[[deployment]]
+date = "2026-12-10"
+kind = "bidding"
+label = "seat v0.8.0 / rbb v0.22.0"
+what = "Brill's hosts: seat v0.7.0 -> v0.8.0; rbb v0.21.0 -> v0.22.0"
+evidence = "rusty-seat-service tag v0.8.0 (local checkout): :v0.8.0-combined and :latest-combined published 2026-12-10T01:08:04Z (CI run 48445497843, job build-and-push-combined); Brill's hosts pull :latest-combined at 06:15 Europe/Copenhagen and switch after a real /lead answers, so in force from 2026-12-10 06:15 CET. Pins rbb v0.22.0, convention-card v0.62.0; card Brill (the image's default); player ghcr.io/lorserker/ben-cardbot:0.9.0.7"
+confidence = "scheduled"
+host = "brill"
+published_at = "2026-12-10T01:08:04Z"
+effective_at = "2026-12-10T05:15:00Z"
+rbb = "v0.22.0"
+seat = "v0.8.0"
 card = "Brill"

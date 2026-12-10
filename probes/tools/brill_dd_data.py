@@ -4,8 +4,11 @@
     probes/tools/brill_dd_data.py [--brill DIR] [--out web/brill/brill-dd.json]
                                   [--deployments probes/brill-deployments.toml] [-v]
 
-Deployments recorded by rusty-seat-service on the droplet are merged into
-the deployments file first by probes/tools/brill_deployments.py.
+Deployments (Brill's hosts from rusty-seat-service's release tags, the
+droplet from its recorded history) are merged into the deployments file
+first by probes/tools/brill_deployments.py. From the first Brill-host
+entry on, the droplet's entries go to `backup_deployments`, apart from
+the `deployments` the dashboard marks.
 
 Reads every .rbb-cache/brill/<day>/mail.txt (the daily results mails that
 probes/tools/brill_fetch.py saves) and writes web/brill/brill-dd.json, the
@@ -236,6 +239,12 @@ def main():
         with open(args.deployments, "rb") as f:
             deployments = sorted(tomllib.load(f).get("deployment", []),
                                  key=lambda d: (d["date"], d.get("started_at", ""), d["kind"]))
+    # From the first entry of Brill's own hosts on, the droplet only stands
+    # by: its entries are the backup's record, not what the dailies played.
+    brill_from = min((d["date"] for d in deployments if d.get("host") == "brill"), default=None)
+    backup = [d for d in deployments
+              if brill_from and d.get("host") == "droplet" and d["date"] >= brill_from]
+    deployments = [d for d in deployments if d not in backup]
     carry_versions(deployments)
 
     out = {
@@ -245,6 +254,7 @@ def main():
         "through": days[-1],
         "events": [{"id": e, "name": n, "scoring": s} for e, n, s in EVENTS],
         "deployments": deployments,
+        "backup_deployments": backup,
         "rows": rows,
         "unparsed": unparsed,
     }

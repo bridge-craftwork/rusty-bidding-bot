@@ -219,7 +219,14 @@ markers of one day sit side by side. The entries up to 2026-11-21 are
 hand-kept from tags and notes; from the deploy of rusty-seat-service's
 `/deployments` on, `probes/tools/brill_deployments.py` appends them from
 the service's own history (`ssh bridge-droplet`, the dashboard key read
-on the droplet; `--from-json`, `--dry-run`), confidence "recorded". After
+on the droplet; `--from-json`, `--dry-run`), confidence "recorded",
+`host = "droplet"`. From 2026-12-08 Thorvald's own hosts play the
+dailies: they pull `:latest-combined` at 06:15 Copenhagen time, so each
+rusty-seat-service release tag becomes an entry `host = "brill"`,
+confidence "scheduled", dated by the first 06:15 after its image was
+published (`published_at`, `effective_at`). From then on the droplet's
+entries are the backup's record: `brill_dd_data.py` writes them to
+`backup_deployments`, which the page doesn't mark. After
 `brill_fetch.py`, run `brill_deployments.py` and `brill_dd_data.py` and
 commit the TOML and the JSON. `node web/scripts/test.mjs` checks
 that it parses and the pages link to it.

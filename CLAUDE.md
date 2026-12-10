@@ -389,9 +389,12 @@ local checkouts").
   `probes/tools/brill_fetch.py [--report]` pulls new days into
   `.rbb-cache/brill/<day>/` through the script's token-protected web app
   (config `~/.config/rusty-bidding-bot/brill-drive.json`) and reports on them.
-  Then `probes/tools/brill_deployments.py` (rusty-seat-service's recorded
-  deployments, `ssh bridge-droplet` to its `/deployments`, appended to
-  `probes/brill-deployments.toml`; a no-op until that service is deployed)
+  Then `probes/tools/brill_deployments.py` (appended to
+  `probes/brill-deployments.toml`: each rusty-seat-service release tag as
+  `host = "brill"`, in force from the first 06:15 Copenhagen after its
+  `:latest-combined` image was published, when Thorvald's hosts pull it;
+  the droplet's recorded `/deployments` over `ssh bridge-droplet` as
+  `host = "droplet"`, the backup's record since 2026-12-08)
   and `probes/tools/brill_dd_data.py` (the mails' actual and double-dummy scores and
   `probes/brill-deployments.toml` into `web/brill/brill-dd.json`, the dashboard `web/brill.html`); commit the JSON.
 - `probes/tools/brill_probe.py run [--top 2000]`: where our reading of
