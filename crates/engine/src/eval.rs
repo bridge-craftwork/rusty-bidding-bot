@@ -327,6 +327,11 @@ const SELF_ATTRS: &[Term] = &[
 /// Functions of my own hand (bare, or `me.`).
 const SELF_FUNCS: &[Term] = &[
     f(
+        "strength",
+        "(mine, his)",
+        "a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring",
+    ),
+    f(
         "tp",
         "(x)",
         "total points with x as trump: support points, shortness capped by trumps held",
@@ -591,6 +596,9 @@ impl<'a> Ctx<'a> {
     /// Points compare by their whole part, so invite 8-9 means 8 to 9¾.
     /// A band can be empty (no invitation once partner's range is exact).
     fn strength_as_points(&self, cmp: CmpOp, lhs: &Expr, rhs: &Expr) -> R<Option<Expr>> {
+        if let Some(e) = self.general_strength(cmp, lhs, rhs)? {
+            return Ok(Some(e));
+        }
         // Called for every comparison evaluated, so it borrows the names
         // (no allocation) until it knows this is a strength comparison.
         fn name(e: &Expr) -> Option<&str> {
@@ -645,6 +653,102 @@ impl<'a> Ctx<'a> {
             CmpOp::Le => at_most(hi),
             CmpOp::Lt => at_most(lo - 1),
         }))
+    }
+
+    /// `strength(mine, his) <op> <band>`: my measure (`hcp`, `points`,
+    /// `tp(x)`, `hcp + length_points`, any number term) against partner's
+    /// likely floor in his measure (`hcp` or `points`), at the rules'
+    /// combined values (`fixed_band`). `strength(points, hcp) >= game` is
+    /// `points + partner.hcp.min >= 25` without the number.
+    fn general_strength(&self, cmp: CmpOp, lhs: &Expr, rhs: &Expr) -> R<Option<Expr>> {
+        let parts = |e: &Expr| match e {
+            Expr::Path { path } if path.len() == 1 && path[0].name == "strength" => {
+                match path[0].args.as_deref() {
+                    Some([m, h]) => Some((m.clone(), h.clone())),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let band_name = |e: &Expr| match e {
+            Expr::Path { path } if path.len() == 1 && path[0].args.is_none() => {
+                Some(path[0].name.clone())
+            }
+            _ => None,
+        };
+        let ((mine, his), band, cmp) = match (parts(lhs), parts(rhs)) {
+            (Some(p), None) => match band_name(rhs) {
+                Some(b) => (p, b, cmp),
+                None => return Ok(None),
+            },
+            (None, Some(p)) => match band_name(lhs) {
+                Some(b) => (p, b, flip(cmp)),
+                None => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        let i = BANDS
+            .iter()
+            .position(|b| *b == band)
+            .ok_or_else(|| format!("`{band}` is not a strength band ({})", BANDS.join(", ")))?
+            as i32;
+        let k = self.pos.knowledge(self.partner());
+        let floor = match &his {
+            Expr::Path { path } if path.len() == 1 && path[0].name == "hcp" => k.likely_hcp().lo,
+            Expr::Path { path } if path.len() == 1 && path[0].name == "points" => {
+                k.likely_points(0).lo
+            }
+            Expr::Path { path } if path.len() == 1 && path[0].name == "suit_points" => {
+                k.likely_points(1).lo
+            }
+            other => {
+                return Err(format!(
+                    "strength(mine, his): partner's measure is hcp, points or suit_points, not `{other}`"
+                ))
+            }
+        };
+        let (lo, hi) = self.fixed_band(i, floor);
+        let m = || Box::new(mine.clone());
+        let int = |v: i32| Box::new(Expr::Int { value: v as i64 });
+        let at_least = |v: i32| Expr::Cmp {
+            cmp: CmpOp::Ge,
+            lhs: m(),
+            rhs: int(v),
+        };
+        let at_most = |v: i32| Expr::Cmp {
+            cmp: CmpOp::Le,
+            lhs: m(),
+            rhs: int(v),
+        };
+        let within = Expr::InRange {
+            expr: m(),
+            lo: int(lo),
+            hi: int(hi),
+        };
+        Ok(Some(match cmp {
+            CmpOp::Eq => within,
+            CmpOp::Ne => Expr::Not {
+                expr: Box::new(within),
+            },
+            CmpOp::Ge => at_least(lo),
+            CmpOp::Gt => at_least(hi + 1),
+            CmpOp::Le => at_most(hi),
+            CmpOp::Lt => at_most(lo - 1),
+        }))
+    }
+
+    /// Band `i` for my measure opposite partner's floor `lo`, at the rules'
+    /// combined values: invite from 23, game from 25, a slam try from 31,
+    /// slam from `valuation.slam_points` (33), whatever the scoring.
+    fn fixed_band(&self, i: i32, lo: i32) -> (i32, i32) {
+        let slam = self.valuation.slam;
+        match i {
+            0 => (0, 22 - lo),
+            1 => (23 - lo, 24 - lo),
+            2 => (25 - lo, 30 - lo),
+            3 => (31 - lo, slam - 1 - lo),
+            _ => (slam - lo, 40),
+        }
     }
 
     /// The whole-point range of strength band `i` (see
@@ -1014,6 +1118,12 @@ impl<'a> Ctx<'a> {
                 )));
             }
             _ => {}
+        }
+        if n == "strength" {
+            return Err(
+                "`strength(mine, his)` is compared with a band: strength(points, hcp) >= game"
+                    .into(),
+            );
         }
         if !named(SELF_FUNCS, n) {
             return Err(format!("unknown function `{n}`"));
@@ -3405,6 +3515,49 @@ mod term_tests {
         );
         assert_eq!(
             ctx.cond(&when_of("partner.keycards(S) = 3"), &mut b),
+            Ok(Tri::True)
+        );
+    }
+
+    /// `strength(mine, his)`: my measure against partner's floor in his,
+    /// at the combined values the literals use (game 25, invite 23).
+    #[test]
+    fn the_general_band_reads_partners_floor() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let mut pos = Position::new(Direction::North, Vulnerability::Both, ScoringMethod::IMP);
+        assert!(pos.knowledge[Direction::South.to_index()].add(when_of("hcp >= 12, hcp <= 14")));
+        let params = Params::default();
+        // 13 HCP, no length: game opposite 12 (25), at IMPs vulnerable too.
+        let hand = Facts::new(&Hand::from_pbn("KQ54.A32.K54.J76").unwrap());
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&hand),
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        assert_eq!(
+            ctx.cond(&when_of("strength(hcp, hcp) >= game"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("strength(hcp, hcp) = invite"), &mut b),
+            Ok(Tri::False)
+        );
+        let weaker = Facts::new(&Hand::from_pbn("KQ54.Q32.K54.J76").unwrap());
+        let ctx = Ctx {
+            hand: Some(&weaker),
+            ..ctx
+        };
+        assert_eq!(
+            ctx.cond(&when_of("strength(hcp, hcp) = invite"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("strength(points, hcp) <= invite"), &mut b),
             Ok(Tri::True)
         );
     }
