@@ -1186,6 +1186,18 @@ impl Engine {
         pos.answers.push(answers_partner);
         pos.unread.resize(pos.calls.len(), false);
         pos.unread.push(step.rule.is_none());
+        // The opening: its meaning by the opener's side's system.
+        if let Call::Bid { level, strain } = call {
+            if pos.opening.is_none() && pos.calls.iter().all(Call::is_pass) {
+                let key = (*level, crate::eval::strain_index(*strain));
+                let over = sys.opening_overrides.get(&key);
+                pos.opening = Some(crate::position::OpeningMeaning {
+                    at: pos.calls.len(),
+                    name: over.or_else(|| sys.standard_openings.get(&key)).cloned(),
+                    overridden: over.is_some(),
+                });
+            }
+        }
         pos.calls.push(call.clone());
         step.announced = announce(pos, caller, &before, &was, &step, &told);
         step.announcement = step.announced.render(self.audience);
@@ -1949,7 +1961,27 @@ fn match_pattern(p: &[PatternCall], calls: &[Call], ctx: &Ctx, b: &mut Bindings)
     }
     p.iter()
         .zip(&calls[n - k..])
-        .all(|(pc, call)| match_call(&pc.call, call, ctx, b))
+        .enumerate()
+        .all(|(i, (pc, call))| {
+            opening_fits(pc, n - k + i, ctx.pos) && match_call(&pc.call, call, ctx, b)
+        })
+}
+
+/// Does the pattern call bind the opening in the meaning it has
+/// (docs/BIDDING-MODEL.md 3.19)? A call written plainly binds an opening
+/// only in its standard meaning, `1C:strong_club` only in that meaning,
+/// `any 1x` in any. Calls that are not the opening always fit.
+fn opening_fits(pc: &PatternCall, at: usize, pos: &Position) -> bool {
+    use bidspec::ast::CallMeaning;
+    let Some(o) = pos.opening.as_ref().filter(|o| o.at == at) else {
+        // Not the opening: no meaning to name (`any` still binds it).
+        return !matches!(pc.meaning, Some(CallMeaning::Named { .. }));
+    };
+    match &pc.meaning {
+        None => !o.overridden,
+        Some(CallMeaning::Any) => true,
+        Some(CallMeaning::Named { name }) => o.name.as_deref() == Some(name.as_str()),
+    }
 }
 
 /// Suit variable classes: `M` is a major, `m` a minor, others any suit.

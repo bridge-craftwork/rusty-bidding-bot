@@ -10,7 +10,7 @@ use bidspec::Diagnostic;
 /// The rule language version this engine reads. Raise it when a change to
 /// the language or the term vocabulary would make existing rule files
 /// load differently or not at all (docs/CONTRACT.md, "Stability").
-pub const LANGUAGE_VERSION: u32 = 3;
+pub const LANGUAGE_VERSION: u32 = 4;
 
 /// The oldest language version this engine still reads.
 pub const OLDEST_LANGUAGE_VERSION: u32 = 1;

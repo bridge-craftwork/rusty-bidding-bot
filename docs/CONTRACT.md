@@ -17,9 +17,19 @@ second is what a good convention file does.
 ### The language, and its version
 
 The grammar and the model are in [LANGUAGE.md](LANGUAGE.md). This engine
-reads **rule language 3** and still reads 2 and 1: `rbb --version` prints it
-(`rbb 0.21.0 (rule language 3)`), and so does the last line of
+reads **rule language 4** and still reads 3, 2 and 1: `rbb --version`
+prints it (`rbb 0.22.0 (rule language 4)`), and so does the last line of
 `rbb bid check`.
+
+**Language 4 is language 3 plus opening meanings** (2026-12-09,
+docs/BIDDING-MODEL.md 3.19, LANGUAGE.md §3 "Opening meanings"):
+`standard opening 1C = natural` and `opening 1C = strong_club` at a
+module's margin, and pattern calls that name a meaning (`1C:strong_club`)
+or take any (`any 1x`). A pattern written plainly binds an opening in its
+standard meaning only, which is how every pattern read before, since no
+module of language 3 or earlier could declare an override: no older file
+loads or reads differently. A rule set whose manifest says 3 or less may
+not use them (the load is refused, naming the file and line).
 
 **Language 3 is language 2 plus tuning** (2026-12-05,
 docs/phase-a/tuning-layer.md): `param x = tuning.<key>` reads a tuning

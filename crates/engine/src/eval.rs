@@ -102,6 +102,17 @@ pub fn suit_of_strain(s: Strain) -> Option<usize> {
     }
 }
 
+/// A strain as an index, clubs 0 to notrump 4.
+pub fn strain_index(s: Strain) -> usize {
+    match s {
+        Strain::Clubs => 0,
+        Strain::Diamonds => 1,
+        Strain::Hearts => 2,
+        Strain::Spades => 3,
+        Strain::NoTrump => 4,
+    }
+}
+
 pub fn strain_from_spec(s: bidspec::ast::Strain) -> Strain {
     use bidspec::ast::Strain as S;
     match s {
@@ -2992,6 +3003,97 @@ pub fn check_terms(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
         }
     }
     out.extend(crate::engine::check_sets(modules));
+    out.extend(check_openings(modules));
+    out
+}
+
+/// Every opening meaning a pattern names (`1C:strong_club`) is declared by
+/// some module (`opening 1C = strong_club`, `standard opening 1C =
+/// natural`) for that opening, and no opening has two standard meanings.
+pub fn check_openings(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
+    use bidspec::ast::{CallMeaning, CallSpec, Context, PatternCall, StrainSpec};
+    let mut declared: HashMap<(u8, usize), Vec<String>> = HashMap::new();
+    let mut standard: HashMap<(u8, usize), (String, String)> = HashMap::new();
+    let mut out = Vec::new();
+    for m in modules {
+        for d in &m.openings {
+            let key = (d.level, strain_index(strain_from_spec(d.strain)));
+            declared.entry(key).or_default().push(d.meaning.clone());
+            if d.standard {
+                if let Some((other, file)) = standard.get(&key) {
+                    if *other != d.meaning {
+                        out.push(bidspec::Diagnostic {
+                            file: m.file.clone(),
+                            line: d.line,
+                            col: 0,
+                            message: format!(
+                                "a second standard meaning for this opening: `{}` here, `{other}` in {file}",
+                                d.meaning
+                            ),
+                        });
+                    }
+                } else {
+                    standard.insert(key, (d.meaning.clone(), m.file.clone()));
+                }
+            }
+        }
+    }
+    let check = |pc: &PatternCall, file: &str, line: usize, out: &mut Vec<bidspec::Diagnostic>| {
+        let Some(CallMeaning::Named { name }) = &pc.meaning else {
+            return;
+        };
+        let ok = match &pc.call {
+            CallSpec::Bid {
+                level,
+                strain: StrainSpec::Lit(s),
+            } => declared
+                .get(&(*level, strain_index(strain_from_spec(*s))))
+                .is_some_and(|v| v.contains(name)),
+            // A variable (`1m:natural`): declared for some opening at that level.
+            CallSpec::Bid { level, .. } => declared
+                .iter()
+                .any(|((l, _), v)| l == level && v.contains(name)),
+            _ => false,
+        };
+        if !ok {
+            out.push(bidspec::Diagnostic {
+                file: file.to_string(),
+                line,
+                col: 0,
+                message: format!(
+                    "no module declares the meaning `{name}` for this opening (`opening <bid> = {name}`)"
+                ),
+            });
+        }
+    };
+    fn walk(
+        c: &Context,
+        file: &str,
+        check: &dyn Fn(&PatternCall, &str, usize, &mut Vec<bidspec::Diagnostic>),
+        out: &mut Vec<bidspec::Diagnostic>,
+    ) {
+        for pc in c.after.iter().flatten().flatten() {
+            check(pc, file, c.line, out);
+        }
+        for sub in &c.contexts {
+            walk(sub, file, check, out);
+        }
+    }
+    for m in modules {
+        for c in &m.contexts {
+            walk(c, &m.file, &check, &mut out);
+        }
+        for f in &m.forces {
+            for pc in f.after.iter().flatten().flatten() {
+                check(pc, &m.file, f.line, &mut out);
+            }
+        }
+        for a in m.auctions.iter().flat_map(|a| &a.alts) {
+            for pc in &a.pattern {
+                check(pc, &m.file, a.line, &mut out);
+            }
+        }
+    }
     out
 }
 

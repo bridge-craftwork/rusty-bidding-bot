@@ -227,12 +227,43 @@ pub fn call(c: &mut Cursor, pos: CallPos) -> Result<CallSpec, PError> {
     Ok(spec)
 }
 
-/// `(call)`: an opponent's call in a pattern.
-pub fn paren_call(c: &mut Cursor) -> Result<CallSpec, PError> {
-    c.expect(&Tok::LParen, "`(`")?;
+/// A call in an `after` pattern with the meaning it binds, if written
+/// (rule language 4): `any 1x` (whatever the opening means) or
+/// `1C:strong_club` (that meaning).
+pub fn pattern_call(c: &mut Cursor) -> Result<(CallSpec, Option<CallMeaning>), PError> {
+    let any = matches!(c.peek(), Some(Tok::Word(w)) if w == "any");
+    if any {
+        c.bump();
+    }
+    let start = c.offset();
     let call = call(c, CallPos::Pattern)?;
+    let mut meaning = any.then_some(CallMeaning::Any);
+    if c.peek() == Some(&Tok::Colon) {
+        c.bump();
+        let name = c.word("a meaning name after `:`")?;
+        if any {
+            return Err((
+                start,
+                "`any` and a named meaning together: write one".into(),
+            ));
+        }
+        meaning = Some(CallMeaning::Named { name });
+    }
+    if meaning.is_some() && !matches!(call, CallSpec::Bid { .. }) {
+        return Err((
+            start,
+            "only a bid has a meaning to bind (`any 1x`, `1C:strong_club`)".into(),
+        ));
+    }
+    Ok((call, meaning))
+}
+
+/// `(call)` in a pattern, with its meaning (`pattern_call`).
+pub fn paren_pattern_call(c: &mut Cursor) -> Result<(CallSpec, Option<CallMeaning>), PError> {
+    c.expect(&Tok::LParen, "`(`")?;
+    let cm = pattern_call(c)?;
     c.expect(&Tok::RParen, "`)` after the opponent's call")?;
-    Ok(call)
+    Ok(cm)
 }
 
 /// `name=value` in a `sets` clause; returns the value.

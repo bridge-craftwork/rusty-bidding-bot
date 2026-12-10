@@ -48,7 +48,29 @@ pub struct Module {
     /// Where our notrump system comes on (`systems on when ...`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub systems: Vec<SystemsOn>,
+    /// What openings mean (rule language 4): the standard meanings
+    /// (`standard opening 1C = natural`) and this module's overrides when
+    /// it is active (`opening 1C = strong_club`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub openings: Vec<OpeningDecl>,
     pub contexts: Vec<Context>,
+}
+
+/// `opening 1C = strong_club` (an override: while the module is active,
+/// its side's 1♣ opening means that) or `standard opening 1C = natural`
+/// (the opening's standard meaning, named; any module may hold the
+/// table). An `after` pattern binds an opening only in its standard
+/// meaning, unless it names one (`1C:strong_club`) or takes any (`any
+/// 1x`); docs/BIDDING-MODEL.md 3.19.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpeningDecl {
+    pub level: u8,
+    pub strain: Strain,
+    pub meaning: String,
+    /// The standard meaning (`standard opening ...`), not an override.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub standard: bool,
+    pub line: usize,
 }
 
 /// The `kind` header line.
@@ -217,6 +239,20 @@ pub struct PatternCall {
     /// True for the opponents' calls (written in parentheses).
     pub theirs: bool,
     pub call: CallSpec,
+    /// Which meaning of an opening the call binds (rule language 4):
+    /// none written, its standard meaning only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meaning: Option<CallMeaning>,
+}
+
+/// `1C:strong_club` or `any 1x` in a pattern.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CallMeaning {
+    /// The opening in this meaning, standard or an override.
+    Named { name: String },
+    /// The opening whatever it means.
+    Any,
 }
 
 /// A call as written in a rule or pattern.
