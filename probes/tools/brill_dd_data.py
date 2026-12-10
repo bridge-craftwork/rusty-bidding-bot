@@ -54,6 +54,10 @@ EVENTS = [
     ("mp-strongest", "Daily MP - strongest hand", "MP"),
 ]
 BY_NAME = {name: (eid, scoring) for eid, name, scoring in EVENTS}
+# Play-only events (from 2026-12-08): the auction is fixed, so they measure
+# card play, not Rusty's bidding. Recognised and left out of the rows.
+PLAY_ONLY = {"Daily IMP - Declare only", "Daily IMP - Defend only"}
+SKIP = "play-only"
 
 NUM = r"[+-]?\d+(?:\.\d+)?"
 RESULT = re.compile(
@@ -105,6 +109,8 @@ def parse_mail(day, text, unparsed):
         m = RESULT.match(line)
         if m:
             name = m["name"]
+            if name in PLAY_ONLY:
+                continue
             if name not in BY_NAME:
                 unparsed.append({"date": day, "line": line, "reason": "unknown event"})
                 continue
@@ -121,11 +127,13 @@ def parse_mail(day, text, unparsed):
             continue
         m = HEADING.match(line)
         if m:
-            current = BY_NAME.get(m[1], (None,))[0]
+            current = SKIP if m[1] in PLAY_ONLY else BY_NAME.get(m[1], (None,))[0]
             if current is None:
                 unparsed.append({"date": day, "line": line, "reason": "unknown event heading"})
             continue
         if line.startswith("played double dummy"):
+            if current == SKIP:
+                continue
             m = DD.match(line)
             if not m or current is None:
                 unparsed.append({"date": day, "line": line,
