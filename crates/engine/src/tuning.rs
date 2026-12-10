@@ -36,6 +36,18 @@ pub const ENGINE_TUNING: &[&str] = &[
     INVITE_IMPS_VUL,
     SLAM_POINTS,
     POWER_MAJORITY,
+    HAND_QUALITY_ACE,
+    HAND_QUALITY_KING,
+    HAND_QUALITY_QUEEN,
+    HAND_QUALITY_JACK,
+    HAND_QUALITY_TEN,
+    HAND_QUALITY_NINE,
+    HAND_QUALITY_LENGTH,
+    HAND_QUALITY_LENGTH_HONOURS,
+    HAND_QUALITY_UNGUARDED,
+    GOOD_MP,
+    GOOD_IMPS_NONVUL,
+    GOOD_IMPS_VUL,
 ];
 
 /// Total points in notrump count length from this length (0: none).
@@ -65,6 +77,29 @@ pub const SLAM_POINTS: &str = "valuation.slam_points";
 /// The combined strength at which one side owns the hand (`power is
 /// ours`; Rick 2026-12-10). Without the key, 21.
 pub const POWER_MAJORITY: &str = "valuation.power_majority";
+/// Hand quality (`hand_quality`, `good_hand`; `facts::HandQuality`), in
+/// hundredths of a point: each honour's deviation from 4-3-2-1, a ten and
+/// a nine with an honour or four cards in the suit, a card beyond four,
+/// an unguarded honour (Rick 2026-12-10, ruling d). Without the keys, the
+/// double-dummy fit: A +8, K -9, Q -7, J +8, ten +37, nine +18, length
+/// +25, unguarded -36.
+pub const HAND_QUALITY_ACE: &str = "valuation.hand_quality.ace";
+pub const HAND_QUALITY_KING: &str = "valuation.hand_quality.king";
+pub const HAND_QUALITY_QUEEN: &str = "valuation.hand_quality.queen";
+pub const HAND_QUALITY_JACK: &str = "valuation.hand_quality.jack";
+pub const HAND_QUALITY_TEN: &str = "valuation.hand_quality.ten";
+pub const HAND_QUALITY_NINE: &str = "valuation.hand_quality.nine";
+pub const HAND_QUALITY_LENGTH: &str = "valuation.hand_quality.length";
+/// Added per card beyond four in a suit with two of A, K, Q (0 by default).
+pub const HAND_QUALITY_LENGTH_HONOURS: &str = "valuation.hand_quality.length_honours";
+pub const HAND_QUALITY_UNGUARDED: &str = "valuation.hand_quality.unguarded";
+
+/// `good_hand`: hand quality at or above this cut, by scoring and the bidder's
+/// vulnerability. Without the keys, 60, 32 and -11 (game break-even for a
+/// 16 opposite 8-9 at double dummy).
+pub const GOOD_MP: &str = "valuation.good_hand.mp";
+pub const GOOD_IMPS_NONVUL: &str = "valuation.good_hand.imps_nonvul";
+pub const GOOD_IMPS_VUL: &str = "valuation.good_hand.imps_vul";
 
 /// A side's explicit tuning choice: the profile it names, and values set
 /// over it (`--set tuning.<key>=v`).

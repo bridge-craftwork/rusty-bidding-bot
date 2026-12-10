@@ -232,6 +232,8 @@ declares them; where it does not, the built-in behaviour applies and
 | Tuning value | Kind | What it does | Without it |
 |---|---|---|---|
 | `tuning.valuation.nt_length_points` | int | total points in notrump count length from this length (0: none) | 4, or 0 under `general.style = bba` |
+| `tuning.valuation.hand_quality.{ace,king,queen,jack,ten,nine,length,length_honours,unguarded}` | int | `hand_quality`, in hundredths of a point: each honour's deviation from 4-3-2-1; a ten, a nine in a suit with an honour or four cards; a card beyond four; more for such a card in a suit with two of A, K, Q; an unguarded honour (singleton K/Q/J, Qx, QJ, Jx) | the double-dummy fit (Rick 2026-12-10, ruling d): +8, -9, -7, +8, +37, +18, +25, 0, -36 |
+| `tuning.valuation.good_hand.{mp,imps_nonvul,imps_vul}` | int | `good_hand` (and the middle point of a three-point range for `maximum` / `minimum`): `hand_quality` at or above this cut, by scoring and the bidder's vulnerability | 60, 32, -11 |
 
 ### Tuning
 
@@ -760,6 +762,8 @@ Exact while I choose a call; what I have shown when my call is being read. Bare 
 | `bba_stay_sgame_points` | BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints) |
 | `bba_stay_sgame_imp_points` | `bba_stay_sgame_points` at IMPs |
 | `controls` | controls: ace 2, king 1 |
+| `hand_quality` | what the hand is worth beyond its HCP, in hundredths of a point: each honour against 4-3-2-1, tens and nines with an honour or four cards, length beyond four, unguarded honours (tuning `valuation.hand_quality.*`) |
+| `good_hand` | a hand that plays better than its HCP: `hand_quality` at or above the cut for the scoring and my vulnerability (tuning `valuation.good_hand.*`) |
 | `losers` | losing-trick count |
 | `quick_tricks` | quick tricks, whole part: A-K 2, A-Q 1½, A 1, K-Q 1, K-x ½ (Culbertson) |
 | `bare_suits` | how many side suits are `bare(x)`: 2+ cards without the ace or king |
@@ -771,8 +775,8 @@ Bare or with `me.`. `x` is a suit, a suit variable or `trump`.
 | Term | Meaning |
 |---|---|
 | `power[(measure)]` | the balance of power in a measure (`power(points) is ours`); bare `power` is HCP |
-| `maximum[(measure)]` | my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points, the top one in a three-point range |
-| `minimum[(measure)]` | my hand in the bottom of the range my own calls have shown: the bottom two points, one in a three-point range |
+| `maximum[(measure)]` | my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points; in a three-point range the top one, and the middle one when `good_hand` (Rick 2026-12-10, ruling d) |
+| `minimum[(measure)]` | my hand in the bottom of the range my own calls have shown: the bottom two points; in a three-point range the bottom one, and the middle one when not `good_hand` |
 | `strength(mine, his[, at])` | a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring. A third argument reads him elsewhere: `top` his likely top (game opposite his maximum), or a nominal floor, a number or parameter (the card's minimum for his call, `strength(points, hcp, min_open)`), never below his honest floor |
 | `tp(x)` | total points with x as trump: support points, shortness capped by trumps held |
 | `keycards(x)` | aces plus the king of x (`keycards(N)`: the four aces) |
@@ -831,6 +835,8 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `partner.working_hcp` | HCP shown, less what may be wasted opposite a shortness that seat's partner has shown |
 | `partner.wasted_hcp` | what of the HCP shown may be wasted opposite a shortness that seat's partner has shown |
 | `partner.tens` | tens (never tracked: 0..4) |
+| `partner.hand_quality` | not tracked: -1000..1000 |
+| `partner.good_hand` | not tracked: unknown |
 | `partner.points` | total points shown (HCP when no call showed points) |
 | `partner.suit_points` | suit points shown |
 | `partner.balanced` | shown balanced |
