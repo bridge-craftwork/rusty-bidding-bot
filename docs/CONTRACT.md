@@ -894,7 +894,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 |---|---|
 | `N` | notrump, as a strain (`NT` too) |
 | `NT` | notrump, as a strain |
-| `strength` | my total points as a band: `strength=invite`, `strength>=game` |
+| `strength` | my total points as a band against partner's likely range (5% cut from each end of the hands his calls allow): `strength=invite`, `strength>=game`, `strength is game`; game from `valuation.game_points.*`, slam from `valuation.slam_points` (33) |
 | `suit_strength` | the same with suit points |
 
 ### Words

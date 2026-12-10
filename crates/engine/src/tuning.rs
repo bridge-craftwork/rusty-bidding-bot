@@ -34,6 +34,7 @@ pub const ENGINE_TUNING: &[&str] = &[
     INVITE_MP,
     INVITE_IMPS_NONVUL,
     INVITE_IMPS_VUL,
+    SLAM_POINTS,
 ];
 
 /// Total points in notrump count length from this length (0: none).
@@ -54,6 +55,11 @@ pub const GAME_IMPS_VUL: &str = "valuation.game_points.imps_vul";
 pub const INVITE_MP: &str = "valuation.invite_points.mp";
 pub const INVITE_IMPS_NONVUL: &str = "valuation.invite_points.imps_nonvul";
 pub const INVITE_IMPS_VUL: &str = "valuation.invite_points.imps_vul";
+
+/// The combined total points the strength bands put a small slam at
+/// (`strength=slam`, the top of `slam_invite`): one slam value for the
+/// engine and the rules (Rick, 2026-12-09, ruling c). Without the key, 33.
+pub const SLAM_POINTS: &str = "valuation.slam_points";
 
 /// A side's explicit tuning choice: the profile it names, and values set
 /// over it (`--set tuning.<key>=v`).

@@ -704,6 +704,33 @@ impl Engine {
         ids
     }
 
+    /// The likely ranges of `seat` with knowledge `k` (`knowledge::Likely`):
+    /// 5% cut from each end of the HCP and points over the sample hands
+    /// consistent with its calls. `None` with fewer than 40 hands.
+    fn likely_of(&self, pos: &Position, seat: Direction) -> Option<crate::knowledge::Likely> {
+        let key = consistent_key(pos, seat);
+        let cons = self.consistent_hands(pos, seat, &key);
+        if cons.ids.len() < 40 || cons.ids.len() == self.pool.len() {
+            return None;
+        }
+        let v = self.valuation[side(seat)];
+        let ends = |mut xs: Vec<i32>| {
+            xs.sort_unstable();
+            let n = xs.len();
+            let lo = xs[n * 5 / 100];
+            let hi = xs[(n * 95).div_ceil(100) - 1];
+            crate::knowledge::Range::new(lo, hi)
+        };
+        let hands = || cons.ids.iter().map(|&i| &self.pool[i as usize]);
+        Some(crate::knowledge::Likely {
+            hcp: ends(hands().map(|f| f.hcp).collect()),
+            pts: [
+                ends(hands().map(|f| f.points_q(v).div_euclid(4)).collect()),
+                ends(hands().map(|f| f.suit_points_q(v).div_euclid(4)).collect()),
+            ],
+        })
+    }
+
     /// Share of the hands consistent with the actor's earlier calls that the
     /// candidate's `shows` rules out. `shown` is `consistent_key(pos, actor)`;
     /// `private` caches capped knowledge for this position (`Ctx::private`).
@@ -1131,9 +1158,15 @@ impl Engine {
                 st.forcing_by = Some(caller);
             }
         }
-        step.knowledge = k.clone();
-        step.warnings = warnings;
+        let counted = k.constraints != before.constraints;
         pos.knowledge[caller.to_index()] = k;
+        // The likely ranges, counted again when the call showed something.
+        if counted {
+            let likely = self.likely_of(pos, caller);
+            pos.knowledge[caller.to_index()].likely = likely;
+        }
+        step.knowledge = pos.knowledge(caller).clone();
+        step.warnings = warnings;
         pos.apply_deck_hcp();
         // Our notrump system comes on (`systems on when ...`) with a
         // natural notrump (the rule that explains it neither marks it

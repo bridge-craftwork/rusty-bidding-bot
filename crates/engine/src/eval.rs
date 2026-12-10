@@ -222,7 +222,6 @@ const SYMBOLS: &[Term] = &[
 /// Strength bands, weakest first (see `Ctx::strength_as_hcp`).
 pub const BANDS: [&str; 5] = ["signoff", "invite", "game", "slam_invite", "slam"];
 /// Combined HCP for game and for small slam.
-const SLAM: i32 = 33;
 /// `captain`: partner's shown range is at most this wide (high minus low,
 /// so 3 is a range of four points: 12-15).
 const CAPTAIN_WIDTH: i32 = 3;
@@ -651,7 +650,11 @@ impl<'a> Ctx<'a> {
     /// The whole-point range of strength band `i` (see
     /// `strength_as_points`).
     pub fn band(&self, i: i32, kind: usize) -> (i32, i32) {
-        let p = self.pos.knowledge(self.partner()).whole_points(kind);
+        // Partner's range at its likely ends (Rick, 2026-12-09): measured
+        // against the hands his calls usually hold, not the extremes (a
+        // light opening's honest HCP floor is 10).
+        let p = self.pos.knowledge(self.partner()).likely_points(kind);
+        let slam = self.valuation.slam;
         // Game by scoring and our vulnerability (tuning
         // `valuation.game_points.*`, 25 unless a profile moves it).
         let game = self
@@ -663,9 +666,9 @@ impl<'a> Ctx<'a> {
         match i {
             0 => (0, invite - 1 - p.hi),
             1 => (invite - p.hi, game - 1 - p.lo),
-            2 => (game - p.lo, SLAM - 1 - p.hi),
-            3 => (SLAM - p.hi, SLAM - 1 - p.lo),
-            _ => (SLAM - p.lo, 40),
+            2 => (game - p.lo, slam - 1 - p.hi),
+            3 => (slam - p.hi, slam - 1 - p.lo),
+            _ => (slam - p.lo, 40),
         }
     }
 
@@ -2521,7 +2524,7 @@ const BARE_NAMES: &[Term] = &[
     t("NT", "notrump, as a strain"),
     t(
         "strength",
-        "my total points as a band: `strength=invite`, `strength>=game`",
+        "my total points as a band against partner's likely range (5% cut from each end of the hands his calls allow): `strength=invite`, `strength>=game`, `strength is game`; game from `valuation.game_points.*`, slam from `valuation.slam_points` (33)",
     ),
     t("suit_strength", "the same with suit points"),
 ];

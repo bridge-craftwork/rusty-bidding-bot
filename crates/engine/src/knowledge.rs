@@ -163,6 +163,11 @@ pub struct SeatKnowledge {
     /// `constraints` alone.
     #[serde(skip)]
     pub honour_constraints: Vec<Expr>,
+    /// The likely ranges: what 90% of the sample hands consistent with the
+    /// seat's calls hold, 5% cut from each end (`Likely`); `None` until
+    /// the engine has counted them, or with too few hands to count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub likely: Option<Likely>,
     /// Everything this seat has shown or denied, resolved so that it refers
     /// only to the seat's own hand (see `eval::resolve`), printed.
     pub shown: Vec<String>,
@@ -196,6 +201,7 @@ impl SeatKnowledge {
             hon: None,
             honours_mentioned: false,
             honour_constraints: Vec::new(),
+            likely: None,
             shown: Vec::new(),
             constraints: Vec::new(),
             meanings: Vec::new(),
@@ -276,6 +282,42 @@ pub fn honours_summary(h: &HonSet) -> String {
         "honours shown".into()
     } else {
         parts.join(", ")
+    }
+}
+
+/// The likely ranges of a seat (Rick, 2026-12-09: the strength band
+/// measures against partner's likely floor, not the honest one): over the
+/// sample hands consistent with what it has shown, the lowest value 95%
+/// of them reach and the highest 95% stay under, in whole points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Likely {
+    pub hcp: Range,
+    /// Total points, whole, [notrump, suit] (as `whole_points`).
+    pub pts: [Range; 2],
+}
+
+impl SeatKnowledge {
+    /// `whole_points(kind)` read at its likely ends: the same measure
+    /// (points of that kind when shown, else the other kind, else HCP),
+    /// within the honest range. The honest range without a count.
+    pub fn likely_points(&self, kind: usize) -> Range {
+        let honest = self.whole_points(kind);
+        let Some(l) = &self.likely else {
+            return honest;
+        };
+        let r = if self.points_shown(kind) {
+            l.pts[kind]
+        } else if self.points_shown(1 - kind) {
+            l.pts[1 - kind]
+        } else {
+            l.hcp
+        };
+        let r = r.intersect(honest);
+        if r.is_empty() {
+            honest
+        } else {
+            r
+        }
     }
 }
 
