@@ -196,6 +196,10 @@ const SYMBOLS: &[Term] = &[
         "with `is`: the agreed trump is a suit (`we.trump is suit`)",
     ),
     t("notrump", "with `is`: the agreed strain is notrump"),
+    t(
+        "top",
+        "in `strength(mine, his, top)`: partner's likely top, not his floor",
+    ),
     t("poor", "suit quality 0: none of A, K, Q"),
     t("fair", "suit quality 1: one of A, K, Q"),
     t("good", "suit quality 2: two of A, K, Q"),
@@ -328,8 +332,8 @@ const SELF_ATTRS: &[Term] = &[
 const SELF_FUNCS: &[Term] = &[
     f(
         "strength",
-        "(mine, his)",
-        "a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring",
+        "(mine, his[, at])",
+        "a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring. A third argument reads him elsewhere: `top` his likely top (game opposite his maximum), or a nominal floor, a number or parameter (the card's minimum for his call, `strength(points, hcp, min_open)`), never below his honest floor",
     ),
     f(
         "tp",
@@ -664,7 +668,8 @@ impl<'a> Ctx<'a> {
         let parts = |e: &Expr| match e {
             Expr::Path { path } if path.len() == 1 && path[0].name == "strength" => {
                 match path[0].args.as_deref() {
-                    Some([m, h]) => Some((m.clone(), h.clone())),
+                    Some([m, h]) => Some((m.clone(), h.clone(), None)),
+                    Some([m, h, f]) => Some((m.clone(), h.clone(), Some(f.clone()))),
                     _ => None,
                 }
             }
@@ -676,7 +681,7 @@ impl<'a> Ctx<'a> {
             }
             _ => None,
         };
-        let ((mine, his), band, cmp) = match (parts(lhs), parts(rhs)) {
+        let ((mine, his, at), band, cmp) = match (parts(lhs), parts(rhs)) {
             (Some(p), None) => match band_name(rhs) {
                 Some(b) => (p, b, cmp),
                 None => return Ok(None),
@@ -693,18 +698,52 @@ impl<'a> Ctx<'a> {
             .ok_or_else(|| format!("`{band}` is not a strength band ({})", BANDS.join(", ")))?
             as i32;
         let k = self.pos.knowledge(self.partner());
-        let floor = match &his {
-            Expr::Path { path } if path.len() == 1 && path[0].name == "hcp" => k.likely_hcp().lo,
+        let (range, honest) = match &his {
+            Expr::Path { path } if path.len() == 1 && path[0].name == "hcp" => {
+                (k.likely_hcp(), k.hcp)
+            }
             Expr::Path { path } if path.len() == 1 && path[0].name == "points" => {
-                k.likely_points(0).lo
+                (k.likely_points(0), k.whole_points(0))
             }
             Expr::Path { path } if path.len() == 1 && path[0].name == "suit_points" => {
-                k.likely_points(1).lo
+                (k.likely_points(1), k.whole_points(1))
             }
             other => {
                 return Err(format!(
                     "strength(mine, his): partner's measure is hcp, points or suit_points, not `{other}`"
                 ))
+            }
+        };
+        // Where in partner's range: his likely floor; `top`, his likely
+        // top (`hcp >= 25 - partner.hcp.max`: game opposite his maximum);
+        // or a nominal floor the rule names, the card's own minimum for
+        // his call (`strength(points, hcp, min_open)`: an opening read as
+        // holding the card's opening minimum, as the rules' literals
+        // assume), never below his honest floor.
+        let floor = match &at {
+            None => range.lo,
+            Some(Expr::Path { path }) if path.len() == 1 && path[0].name == "top" => range.hi,
+            Some(f) => {
+                let n = match f {
+                    Expr::Int { value } => *value as i32,
+                    Expr::Path { path } if path.len() == 1 && path[0].args.is_none() => {
+                        match self.params.get(&path[0].name) {
+                            Some(Val::Num(r)) => r.lo,
+                            other => {
+                                return Err(format!(
+                                    "strength(mine, his, floor): `{}` is not a number parameter ({other:?})",
+                                    path[0].name
+                                ))
+                            }
+                        }
+                    }
+                    other => {
+                        return Err(format!(
+                            "strength(mine, his, floor): the floor is `top`, a number or a parameter, not `{other}`"
+                        ))
+                    }
+                };
+                n.max(honest.lo)
             }
         };
         let (lo, hi) = self.fixed_band(i, floor);
@@ -3558,6 +3597,21 @@ mod term_tests {
         );
         assert_eq!(
             ctx.cond(&when_of("strength(points, hcp) <= invite"), &mut b),
+            Ok(Tri::True)
+        );
+        // His top (14): 11 can make game opposite his maximum.
+        assert_eq!(
+            ctx.cond(&when_of("strength(hcp, hcp, top) >= game"), &mut b),
+            Ok(Tri::True)
+        );
+        // A nominal floor of 13: 11 + 13 is short of game, an invitation.
+        assert_eq!(
+            ctx.cond(&when_of("strength(hcp, hcp, 13) = invite"), &mut b),
+            Ok(Tri::True)
+        );
+        // Never below his honest floor (12).
+        assert_eq!(
+            ctx.cond(&when_of("strength(hcp, hcp, 10) = invite"), &mut b),
             Ok(Tri::True)
         );
     }
