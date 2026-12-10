@@ -770,7 +770,7 @@ Bare or with `me.`. `x` is a suit, a suit variable or `trump`.
 
 | Term | Meaning |
 |---|---|
-| `strength(mine, his)` | a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring |
+| `strength(mine, his[, at])` | a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring. A third argument reads him elsewhere: `top` his likely top (game opposite his maximum), or a nominal floor, a number or parameter (the card's minimum for his call, `strength(points, hcp, min_open)`), never below his honest floor |
 | `tp(x)` | total points with x as trump: support points, shortness capped by trumps held |
 | `keycards(x)` | aces plus the king of x (`keycards(N)`: the four aces) |
 | `has(rank, x)` | holds that card (A K Q J T) in x |
@@ -909,6 +909,7 @@ Values compared with `=` or `is`.
 | `none` | no forcing level; with `is`, no trump agreed (`we.trump is none`) |
 | `suit` | with `is`: the agreed trump is a suit (`we.trump is suit`) |
 | `notrump` | with `is`: the agreed strain is notrump |
+| `top` | in `strength(mine, his, top)`: partner's likely top, not his floor |
 | `poor` | suit quality 0: none of A, K, Q |
 | `fair` | suit quality 1: one of A, K, Q |
 | `good` | suit quality 2: two of A, K, Q |
