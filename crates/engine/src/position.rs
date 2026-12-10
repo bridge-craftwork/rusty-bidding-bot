@@ -109,6 +109,23 @@ pub struct Position {
     /// that differ only here are different positions to the caches.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub heard: String,
+    /// What the opening bid means, once it is made (docs/BIDDING-MODEL.md
+    /// 3.19): an override its side's system declares, or the standard
+    /// meaning (named when the table names it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening: Option<OpeningMeaning>,
+}
+
+/// The meaning of the opening bid (`Position::opening`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpeningMeaning {
+    /// Its index in the auction.
+    pub at: usize,
+    /// The meaning's name: the override's, or the standard one's when the
+    /// table names it.
+    pub name: Option<String>,
+    /// An override (`opening 1C = strong_club`), not the standard meaning.
+    pub overridden: bool,
 }
 
 impl Position {
@@ -125,6 +142,7 @@ impl Position {
             knowledge: Default::default(),
             sides: Default::default(),
             heard: String::new(),
+            opening: None,
         }
     }
 

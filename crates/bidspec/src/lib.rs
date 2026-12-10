@@ -72,3 +72,38 @@ pub(crate) fn test_vocabulary() -> &'static bridge_card::Vocabulary {
 pub fn to_json(module: &Module) -> String {
     serde_json::to_string_pretty(module).expect("module serializes")
 }
+
+/// Whether a module uses what rule language 4 added: an `opening`
+/// declaration or a pattern call that names a meaning (`1C:strong_club`,
+/// `any 1x`). The line of the first such use.
+pub fn language_4_use(module: &Module) -> Option<(usize, String)> {
+    use ast::{Context, PatternCall};
+    if let Some(d) = module.openings.first() {
+        return Some((d.line, "an `opening` declaration".into()));
+    }
+    fn meaning(p: &[Vec<PatternCall>]) -> bool {
+        p.iter().flatten().any(|c| c.meaning.is_some())
+    }
+    fn walk(c: &Context) -> Option<(usize, String)> {
+        if c.after.as_deref().is_some_and(meaning) {
+            return Some((c.line, "a pattern naming an opening's meaning".into()));
+        }
+        c.contexts.iter().find_map(walk)
+    }
+    if let Some(f) = module
+        .forces
+        .iter()
+        .find(|f| f.after.as_deref().is_some_and(meaning))
+    {
+        return Some((f.line, "a pattern naming an opening's meaning".into()));
+    }
+    if let Some(a) = module
+        .auctions
+        .iter()
+        .flat_map(|a| &a.alts)
+        .find(|a| a.pattern.iter().any(|c| c.meaning.is_some()))
+    {
+        return Some((a.line, "a pattern naming an opening's meaning".into()));
+    }
+    module.contexts.iter().find_map(walk)
+}

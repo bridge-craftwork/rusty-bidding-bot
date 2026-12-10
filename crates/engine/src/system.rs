@@ -48,6 +48,13 @@ pub struct System {
     pub forces: Vec<ForceEntry>,
     /// The active modules' `systems on` declarations, expanded.
     pub systems_on: Vec<SystemsEntry>,
+    /// What the active modules make the openings mean (`opening 1C =
+    /// strong_club`), by level and strain (`crate::eval::strain_index`);
+    /// an opening not here has its standard meaning.
+    pub opening_overrides: HashMap<(u8, usize), String>,
+    /// The standard meanings' names (`standard opening 1C = natural`),
+    /// from every module, active or not.
+    pub standard_openings: HashMap<(u8, usize), String>,
     /// Modules not active, and why.
     pub inactive: Vec<(String, String)>,
 }
@@ -175,6 +182,32 @@ impl System {
             .filter(|m| active.contains(m.name.as_str()))
             .collect();
         by_name.sort_by(|a, b| a.name.cmp(&b.name));
+        let key = |d: &bidspec::ast::OpeningDecl| {
+            (
+                d.level,
+                crate::eval::strain_index(crate::eval::strain_from_spec(d.strain)),
+            )
+        };
+        for d in modules
+            .iter()
+            .flat_map(|m| &m.openings)
+            .filter(|d| d.standard)
+        {
+            sys.standard_openings
+                .entry(key(d))
+                .or_insert_with(|| d.meaning.clone());
+        }
+        // The first active module in name order wins a conflict
+        // (`check_openings` reports it).
+        for d in by_name
+            .iter()
+            .flat_map(|m| &m.openings)
+            .filter(|d| !d.standard)
+        {
+            sys.opening_overrides
+                .entry(key(d))
+                .or_insert_with(|| d.meaning.clone());
+        }
         for m in by_name {
             let idx = sys.modules.len();
             sys.modules.push(m.name.clone());

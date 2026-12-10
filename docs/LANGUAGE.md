@@ -248,6 +248,27 @@ after nt2 3D (P)                    # opener completes the transfer, after
 `we.systems_on` is true while answering partner's notrump at the system
 point (so another module can stand aside there). Engine 0.5.0.
 
+**Opening meanings** (rule language 4; docs/BIDDING-MODEL.md 3.19). An
+opening has a standard meaning, and a system may override it:
+
+```
+standard opening 1C = natural      # the pack's table (any module may hold it)
+opening 1C = strong_club           # this module's, while the card plays it
+```
+
+At the left margin, like `systems on`. `standard opening` names an
+opening's standard meaning (the table is documentation as much as
+anything: an opening it leaves out still has its standard meaning,
+unnamed). `opening` declares an override that holds whenever the module
+is active on the opener's card, whichever rule made the call. An `after`
+pattern binds the opening **only in its standard meaning**, so a natural
+pattern (`1C`, `1m`, `1x`) never reads a strong 1♣ as clubs, on either
+side of the table. To bind another meaning name it, `1C:strong_club`
+(also `(1C:strong_club)` for theirs); to bind the opening whatever it
+means, `any 1x`. A name a pattern uses must be declared by some module
+for that opening, or the load is refused. Only the opening is concerned:
+a later call in a pattern has no meaning to name (`any` still binds it).
+
 ## 4. Contexts
 
 A **context** says when a group of rules applies. Rules are indented under
@@ -286,6 +307,9 @@ after (1x) X (P)               # they opened, partner doubled, RHO passed
   `after nt2 ...` that way, and reach every auction where systems are on.
 - Leading passes are skipped unless written. Use the state `seat` or
   `passed_hand` when position matters.
+- **The opening's meaning** (rule language 4): a call written plainly
+  binds the opening only in its standard meaning; `1C:strong_club` binds
+  that meaning, `any 1x` any (section 3, "Opening meanings").
 - `(*)` means any opponent call. Suit variables: `M` = a major, `m` = a minor,
   `x` / `y` / `z` = any suit, `N` = notrump. A variable binds on first use and can be
   used in the rules below (`shows M>=4`).

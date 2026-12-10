@@ -71,7 +71,7 @@ pub use contract::{
     check_manifest, read_manifest, snapshot_manifest, splice_terms, LANGUAGE_VERSION,
     OLDEST_LANGUAGE_VERSION, TERMS_BEGIN, TERMS_END,
 };
-pub use eval::{check_terms, terms_reference, Term};
+pub use eval::{check_openings, check_terms, terms_reference, Term};
 pub use system::{check_card_refs, RuleRef, System};
 
 pub use bidspec::manifest::Manifest;
@@ -603,6 +603,18 @@ pub fn compile_modules_with<'a>(
     for (name, src) in sources {
         match bidspec::compile_tuned(src, name, vocab.registry(), tuning) {
             Ok(m) => {
+                if language < 4 {
+                    if let Some((line, what)) = bidspec::language_4_use(&m) {
+                        diags.push(bidspec::Diagnostic {
+                            file: m.file.clone(),
+                            line,
+                            col: 0,
+                            message: format!(
+                                "{what} needs rule language 4; the manifest says {language}"
+                            ),
+                        });
+                    }
+                }
                 if language < 3 {
                     if let Some((line, what)) = bidspec::tuning::language_3_use(&m) {
                         diags.push(bidspec::Diagnostic {
