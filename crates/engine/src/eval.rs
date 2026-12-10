@@ -1235,15 +1235,53 @@ impl<'a> Ctx<'a> {
             "named" => Val::Bool(Tri::from_bool(
                 self.pos.named(seat, self.strain_arg(seg, b)?),
             )),
-            "has" | "stop" | "semibalanced" | "bare" => Val::Bool(Tri::Unknown),
+            // Honours: the holdings the calls allow (`honours`), less the
+            // cards my own hand holds when I am choosing.
+            "has" => {
+                let args = seg.args.as_deref().unwrap_or(&[]);
+                let rank = match args.first() {
+                    Some(Expr::Path { path }) if path.len() == 1 => match path[0].name.as_str() {
+                        "A" => Some(0),
+                        "K" => Some(1),
+                        "Q" => Some(2),
+                        "J" | "T" => None,
+                        r => return Err(format!("has(rank, suit): `{r}` is not A K Q J or T")),
+                    },
+                    _ => return Err("has(rank, suit): rank is A K Q J or T".into()),
+                };
+                match (rank, self.suit_arg(args, 1, b)?) {
+                    (_, None) => Val::Bool(Tri::False),
+                    (_, Some(s)) if k.len[s].hi <= 0 => Val::Bool(Tri::False),
+                    (None, Some(_)) => Val::Bool(Tri::Unknown),
+                    (Some(r), Some(s)) => Val::Bool(
+                        k.honours(self.others_honours(seat))
+                            .card(crate::honours::card_bit(s, r)),
+                    ),
+                }
+            }
+            "keycards" => {
+                let trump = self.suit_arg(seg.args.as_deref().unwrap_or(&[]), 0, b)?;
+                Val::Num(k.honour_range(self.others_honours(seat), |h| {
+                    crate::honours::keycards(h, trump)
+                }))
+            }
+            "controls" => {
+                Val::Num(k.honour_range(self.others_honours(seat), crate::honours::controls))
+            }
+            "quality" => match self.suit_arg(seg.args.as_deref().unwrap_or(&[]), 0, b)? {
+                Some(s) => Val::Num(
+                    k.honour_range(self.others_honours(seat), |h| crate::honours::quality(h, s))
+                        .intersect(Range::new(0, k.len[s].hi.max(0))),
+                ),
+                None => Val::Num(Range::point(0)),
+            },
+            "stop" | "semibalanced" | "bare" => Val::Bool(Tri::Unknown),
             // Support points are known when a raise showed them.
             "tp" => match self.suit_arg(seg.args.as_deref().unwrap_or(&[]), 0, b)? {
                 Some(t) => Val::Num(k.tp[t]),
                 None => Val::Num(k.hcp),
             },
-            "keycards" | "controls" | "losers" | "quality" | "top5" | "quick_tricks" => {
-                Val::Num(Range::new(0, 40))
-            }
+            "losers" | "top5" | "quick_tricks" => Val::Num(Range::new(0, 40)),
             "bare_suits" => Val::Num(Range::new(0, 4)),
             // BBA's fitted counts (Facts::bba_named) are about the actor's
             // own hand; for anyone else they are unknown.
@@ -1252,19 +1290,44 @@ impl<'a> Ctx<'a> {
         })
     }
 
+    /// The cards of the top honours (A, K, Q) another seat cannot hold
+    /// because my own hand holds them, when I am choosing and `seat` is
+    /// not me (bits as in `honours`).
+    fn others_honours(&self, seat: Direction) -> u16 {
+        match self.hand {
+            Some(f) if seat != self.actor => {
+                let mut m = 0;
+                for s in 0..4 {
+                    for (r, rank) in [ACE, KING, QUEEN].into_iter().enumerate() {
+                        if f.has(s, rank) {
+                            m |= crate::honours::card_bit(s, r);
+                        }
+                    }
+                }
+                m
+            }
+            _ => 0,
+        }
+    }
+
     fn seat_attr(&self, d: Direction, seg: &Segment, b: &mut Bindings) -> R<Val> {
+        self.with_seat(d, |k| self.knowledge_attr(k, d, seg, b))
+    }
+
+    /// `f` of seat `d`'s knowledge as the actor reads it (`seat_attr`).
+    fn with_seat<T>(&self, d: Direction, f: impl FnOnce(&SeatKnowledge) -> R<T>) -> R<T> {
         // Choosing a call, I also know my own HCP: another seat holds at
         // most 40 minus mine and the other two seats' minimums. Narrowing a
         // copy lets that seat's earlier disjunctions collapse too (partner's
         // takeout double is the shape one when he cannot hold 17).
-        if let (Some(f), true) = (self.hand, d != self.actor) {
+        if let (Some(hand), true) = (self.hand, d != self.actor) {
             let k = self.pos.knowledge(d);
             let others: i32 = Direction::ALL
                 .iter()
                 .filter(|&&t| t != d && t != self.actor)
                 .map(|&t| self.pos.knowledge(t).hcp.lo)
                 .sum();
-            let bound = 40 - f.hcp - others;
+            let bound = 40 - hand.hcp - others;
             if bound < k.hcp.hi {
                 let capped = || Rc::new(k.narrowed_view(&hcp_at_most(bound)));
                 let private = match self.private {
@@ -1279,10 +1342,10 @@ impl<'a> Ctx<'a> {
                     }
                     None => capped(),
                 };
-                return self.knowledge_attr(&private, d, seg, b);
+                return f(&private);
             }
         }
-        self.knowledge_attr(self.pos.knowledge(d), d, seg, b)
+        f(self.pos.knowledge(d))
     }
 
     /// A strain argument: a suit, a suit variable, `N` or `trump`.
@@ -1558,7 +1621,15 @@ impl<'a> Ctx<'a> {
     /// cannot be resolved to a number are dropped (treated as true), which
     /// loses information but never excludes a possible hand.
     pub fn resolve(&self, e: &Expr, b: &mut Bindings) -> Expr {
-        simplify(self.resolve_with(e, b, true))
+        simplify(self.resolve_with(e, b, true, false))
+    }
+
+    /// `resolve`, keeping the honour terms (`has(Q,S)`, `quality(H) >=
+    /// good`) that `resolve` drops: what the seat's honour set is narrowed
+    /// by (`SeatKnowledge::add_honours`). The ranges and the sample of
+    /// consistent hands keep reading `resolve`'s form.
+    pub fn resolve_honours(&self, e: &Expr, b: &mut Bindings) -> Expr {
+        simplify(self.resolve_with(e, b, true, true))
     }
 
     /// `e` resolved for a denial: the result is to be negated, so a term
@@ -1567,36 +1638,41 @@ impl<'a> Ctx<'a> {
     /// then implied by `not e`: weaker, never more than is known. "Not (A
     /// or B)" with B unknown keeps "not A"; "not (A and B)" keeps nothing.
     pub fn resolve_denied(&self, e: &Expr, b: &mut Bindings) -> Expr {
-        simplify(self.resolve_with(e, b, false))
+        simplify(self.resolve_with(e, b, false, false))
+    }
+
+    /// `resolve_denied`, keeping the honour terms (`resolve_honours`).
+    pub fn resolve_denied_honours(&self, e: &Expr, b: &mut Bindings) -> Expr {
+        simplify(self.resolve_with(e, b, false, true))
     }
 
     /// `positive`: whether `e` stands where weakening it weakens the
     /// whole (`resolve`), or under a negation, where strengthening it does.
     /// A dropped term is replaced by whichever constant weakens the whole.
-    fn resolve_with(&self, e: &Expr, b: &mut Bindings, positive: bool) -> Expr {
+    fn resolve_with(&self, e: &Expr, b: &mut Bindings, positive: bool, keep: bool) -> Expr {
         let dropped = || konst(positive);
         match e {
             Expr::And { all } => Expr::And {
                 all: all
                     .iter()
-                    .map(|x| self.resolve_with(x, b, positive))
+                    .map(|x| self.resolve_with(x, b, positive, keep))
                     .collect(),
             },
             Expr::Or { any } => Expr::Or {
                 any: any
                     .iter()
-                    .map(|x| self.resolve_with(x, b, positive))
+                    .map(|x| self.resolve_with(x, b, positive, keep))
                     .collect(),
             },
             // A term dropped inside the negation becomes the constant that
             // makes the negation weaker.
             Expr::Not { expr } => Expr::Not {
-                expr: Box::new(self.resolve_with(expr, b, !positive)),
+                expr: Box::new(self.resolve_with(expr, b, !positive, keep)),
             },
             Expr::Shape { .. } => e.clone(),
             Expr::Cmp { cmp, lhs, rhs } => {
                 if let Ok(Some(e)) = self.strength_as_points(*cmp, lhs, rhs) {
-                    return self.resolve_with(&e, b, positive);
+                    return self.resolve_with(&e, b, positive, keep);
                 }
                 // A comparison that does not involve the actor's own hand is
                 // a fact about the auction: fold it to a constant if known.
@@ -1607,7 +1683,7 @@ impl<'a> Ctx<'a> {
                         _ => {}
                     }
                 }
-                match (self.term(lhs, b), self.term(rhs, b)) {
+                match (self.term(lhs, b, keep), self.term(rhs, b, keep)) {
                     (Some(l), Some(r)) => Expr::Cmp {
                         cmp: *cmp,
                         lhs: Box::new(l),
@@ -1617,7 +1693,11 @@ impl<'a> Ctx<'a> {
                 }
             }
             Expr::InRange { expr, lo, hi } => {
-                match (self.term(expr, b), self.term(lo, b), self.term(hi, b)) {
+                match (
+                    self.term(expr, b, keep),
+                    self.term(lo, b, keep),
+                    self.term(hi, b, keep),
+                ) {
                     (Some(x), Some(l), Some(h)) => Expr::InRange {
                         expr: Box::new(x),
                         lo: Box::new(l),
@@ -1626,7 +1706,7 @@ impl<'a> Ctx<'a> {
                     _ => dropped(),
                 }
             }
-            Expr::InSet { expr, values } => match self.term(expr, b) {
+            Expr::InSet { expr, values } => match self.term(expr, b, keep) {
                 Some(x) => Expr::InSet {
                     expr: Box::new(x),
                     values: values.clone(),
@@ -1640,6 +1720,17 @@ impl<'a> Ctx<'a> {
             {
                 e.clone()
             }
+            // An honour held (`has(Q,t)`): kept, with its suit resolved, for
+            // the honour set; dropped for the ranges (as an unknown).
+            Expr::Path { path }
+                if path.len() == 1 && path[0].name == "has" && path[0].args.is_some() =>
+            {
+                if keep {
+                    self.term(e, b, keep).unwrap_or_else(dropped)
+                } else {
+                    dropped()
+                }
+            }
             _ => match self.cond(e, b) {
                 Ok(Tri::False) => konst(false),
                 Ok(Tri::True) => konst(true),
@@ -1649,7 +1740,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// A term of a comparison, resolved (see `resolve`).
-    fn term(&self, e: &Expr, b: &mut Bindings) -> Option<Expr> {
+    fn term(&self, e: &Expr, b: &mut Bindings, keep: bool) -> Option<Expr> {
         match e {
             Expr::Int { .. } => Some(e.clone()),
             Expr::Path { path } if path.len() == 1 => {
@@ -1680,6 +1771,10 @@ impl<'a> Ctx<'a> {
                 }
                 match self.eval(e, b).ok()? {
                     Val::Suit(s) => Some(path_expr(SUITS[s])),
+                    // A suit quality (`quality(S) >= good`) as its number.
+                    Val::Sym(w) if keep && quality_level(&w).is_some() => {
+                        quality_level(&w).map(|v| Expr::Int { value: v as i64 })
+                    }
                     // `trump`: the agreed suit, a length like a suit letter.
                     Val::Strain(st) => suit_of_strain(st).map(|s| path_expr(SUITS[s])),
                     Val::Num(r) => r.as_point().map(|v| Expr::Int { value: v as i64 }),
@@ -1689,7 +1784,7 @@ impl<'a> Ctx<'a> {
                 }
             }
             Expr::Arith { arith, lhs, rhs } => {
-                let (l, r) = (self.term(lhs, b)?, self.term(rhs, b)?);
+                let (l, r) = (self.term(lhs, b, keep)?, self.term(rhs, b, keep)?);
                 match (&l, &r) {
                     (Expr::Int { value: a }, Expr::Int { value: c }) => Some(Expr::Int {
                         value: if *arith == ArithOp::Add { a + c } else { a - c },
@@ -1701,7 +1796,7 @@ impl<'a> Ctx<'a> {
                     }),
                 }
             }
-            Expr::Neg { expr } => match self.term(expr, b)? {
+            Expr::Neg { expr } => match self.term(expr, b, keep)? {
                 Expr::Int { value } => Some(Expr::Int { value: -value }),
                 other => Some(Expr::Neg {
                     expr: Box::new(other),
@@ -2328,7 +2423,11 @@ const SEAT_ATTRS: &[Term] = &[
         "(x)",
         "that seat has made a natural bid in x (a suit or N) at any point; calls a rule marks artificial do not count (`me.named(x)`: I have)",
     ),
-    f("has", "(rank, x)", "not tracked: unknown"),
+    f(
+        "has",
+        "(rank, x)",
+        "A, K or Q in x as the calls show it (an answer to an ask, a quality), less my own cards; J and T unknown",
+    ),
     f("stop", "(x)", "not tracked: unknown"),
     t("semibalanced", "not tracked: unknown"),
     f(
@@ -2336,14 +2435,18 @@ const SEAT_ATTRS: &[Term] = &[
         "(x)",
         "support points with x as trump, when a raise showed them; else HCP",
     ),
-    f("keycards", "(x)", "not tracked: 0..40 (see `we.keycards`)"),
-    t("controls", "not tracked: 0..40"),
+    f(
+        "keycards",
+        "(x)",
+        "aces plus the king of x as shown (\"1 or 4\" reads 1-4 publicly, exact once my own keycards are out)",
+    ),
+    t("controls", "ace 2, king 1, as the honours shown allow"),
     t("losers", "not tracked: 0..40"),
     t("quick_tricks", "not tracked: 0..40"),
     t("bare_suits", "not tracked: 0..4"),
     f("bare", "(x)", "not tracked: unknown"),
     t("trump", "length in our agreed suit (`partner.trump.min`)"),
-    f("quality", "(x)", "not tracked: 0..40"),
+    f("quality", "(x)", "A, K, Q in x as the honours shown allow"),
     f("top5", "(x)", "not tracked: 0..40"),
 ];
 /// `we.`: our partnership, my hand and partner's range together.
@@ -3093,6 +3196,87 @@ mod term_tests {
         assert_eq!(pos.knowledge[south].len[3].lo, 0);
     }
 
+    /// An answer to an ask is known exactly: "1 or 4 keycards" resolves
+    /// by my own keycards, and "the trump queen or ten trumps between
+    /// us" facing my queen is ten trumps (Rick, 2026-12-09).
+    #[test]
+    fn answers_resolve_by_my_own_honours() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        let south = Direction::South.to_index();
+        // South's 5♣ to 4NT, then his queen answer: the queen, or six
+        // spades facing North's public four.
+        for e in ["keycards(S) in 1|4", "has(Q,S) | S >= 6, has(K,C)"] {
+            assert!(pos.knowledge[south].add(when_of(e)));
+            pos.knowledge[south].add_honours(when_of(e));
+        }
+        let params = Params::default();
+        let mut b = Bindings::default();
+        // Publicly: one or four, the queen or six spades.
+        let public = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: None,
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        assert_eq!(
+            public.cond(&when_of("partner.keycards(S) = 1..4"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            public.cond(&when_of("partner.keycards(S) = 1"), &mut b),
+            Ok(Tri::Unknown)
+        );
+        assert_eq!(
+            public.cond(&when_of("partner.has(K,C)"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            public.cond(&when_of("partner.has(Q,S)"), &mut b),
+            Ok(Tri::Unknown)
+        );
+        assert_eq!(
+            public.cond(&when_of("partner.S >= 6"), &mut b),
+            Ok(Tri::Unknown)
+        );
+        // North holds the ♠A K Q and the ♥A: three keycards, so South's
+        // answer is one, and South's "queen" is six spades.
+        let hand = Facts::new(&Hand::from_pbn("AKQ5.A42.8765.32").unwrap());
+        let ctx = Ctx {
+            hand: Some(&hand),
+            ..public
+        };
+        assert_eq!(
+            ctx.cond(&when_of("partner.keycards(S) = 1"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("we.keycards(S) = 4"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("partner.has(Q,S)"), &mut b),
+            Ok(Tri::False)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("partner.controls >= 3"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("partner.quality(S) = 0"), &mut b),
+            Ok(Tri::True)
+        );
+        // Publicly still open.
+        assert!(pos.knowledge[south].len[3].lo < 6);
+    }
+
     /// A context's `when` is judged before the hand is known: terms about
     /// my own hand there are reported, public ones are not.
     #[test]
@@ -3508,6 +3692,24 @@ mod knowledge_soundness {
         );
         assert!(contains(k.length_points(), f.length_points()), "{what}: lp");
         assert!(k.balanced != Tri::from_bool(!f.balanced), "{what}: balance");
+        assert!(
+            k.honours(0).contains(holding(f)),
+            "{what}: honours {} not allowed",
+            crate::honours::cards_text(holding(f))
+        );
+    }
+
+    /// The hand's top honours as an `honours` holding.
+    fn holding(f: &Facts) -> u16 {
+        let mut m = 0;
+        for s in 0..4 {
+            for (r, rank) in [ACE, KING, QUEEN].into_iter().enumerate() {
+                if f.has(s, rank) {
+                    m |= crate::honours::card_bit(s, r);
+                }
+            }
+        }
+        m
     }
 
     const SHOWS: &[&str] = &[
@@ -3545,6 +3747,17 @@ mod knowledge_soundness {
         "C>D, H<=4, S<=4",
         "!(S>=H, S>=D | C>=5)",
         "H>S | D=0",
+        // Honours (answers to asks), alone and beside lengths and HCP.
+        "keycards(S) in 1|4",
+        "keycards(H) in 0|3, !has(Q,H)",
+        "keycards(N) = 0, hcp >= 12",
+        "has(Q,S), has(K,C), !has(K,D)",
+        "controls - keycards(N) - keycards(N) - has(K,S) = 1",
+        "has(Q,S) | S >= 6",
+        "!has(Q,H), H <= 4",
+        "quality(D) >= 2, D >= 6, hcp <= 10",
+        "!(quality(S) >= 2, S >= 5)",
+        "controls >= 5 | hcp <= 8",
     ];
 
     fn holds(f: &Facts, v: Valuation, e: &Expr) -> bool {
@@ -3591,12 +3804,14 @@ mod knowledge_soundness {
             for (i, e) in exprs.iter().enumerate() {
                 let mut k = SeatKnowledge::with_valuation(v);
                 assert!(k.add(e.clone()), "{} contradicts nothing", SHOWS[i]);
+                k.add_honours(e.clone());
                 for (f, _) in hands.iter().zip(&fits[i]).filter(|(_, &fit)| fit) {
                     check(&k, f, v, SHOWS[i]);
                 }
                 for (j, e2) in exprs.iter().enumerate() {
                     let both = |h: usize| fits[i][h] && fits[j][h];
                     let mut k2 = k.clone();
+                    k2.add_honours(e2.clone());
                     if !k2.add(e2.clone()) {
                         // Rejected as a contradiction: no hand may hold both.
                         assert!(

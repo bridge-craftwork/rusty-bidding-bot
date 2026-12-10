@@ -56,6 +56,8 @@ pub struct Narrowed {
     pub points: bool,
     /// Support points with each suit as trump, C D H S.
     pub tp: [bool; 4],
+    /// The honours known (`SeatKnowledge::hon`).
+    pub honours: bool,
     /// New lines in `shown` (constraints the ranges may not capture).
     pub shown: usize,
 }
@@ -67,6 +69,7 @@ impl Narrowed {
             || self.balanced
             || self.points
             || self.tp.iter().any(|&b| b)
+            || self.honours
             || self.shown > 0
     }
 
@@ -77,6 +80,7 @@ impl Narrowed {
             balanced: a.balanced != b.balanced,
             points: a.pts != b.pts || a.dp != b.dp,
             tp: std::array::from_fn(|i| a.tp[i] != b.tp[i]),
+            honours: a.hon != b.hon,
             shown: b.shown.len().saturating_sub(a.shown.len()),
         }
     }
@@ -324,6 +328,9 @@ pub fn knowledge_parts(k: &SeatKnowledge, n: &Narrowed) -> Vec<Part> {
                 n.tp[s],
             );
         }
+    }
+    if let Some(h) = &k.hon {
+        push(crate::knowledge::honours_summary(h), n.honours);
     }
     parts
 }
