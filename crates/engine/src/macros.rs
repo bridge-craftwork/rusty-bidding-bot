@@ -13,7 +13,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bidspec::ast::{ArithOp, AuctionAlt, CallSpec, Expr, Module, PatternCall, Segment, StrainSpec};
+use bidspec::ast::{
+    ArithOp, AuctionAlt, CallSpec, CmpOp, Expr, Module, PatternCall, Segment, StrainSpec,
+};
 
 /// A definition, its body's card parameters already qualified with the
 /// defining module's name (`control-bids::style`).
@@ -105,6 +107,24 @@ impl Defines {
                 expr: rec(expr, errors),
                 values: values.clone(),
             },
+            // `strength is invite`: the band, as `strength = invite` reads it.
+            Expr::Is { expr, what, not }
+                if matches!(&**expr, Expr::Path { path } if path.len() == 1
+                    && path[0].args.is_none()
+                    && matches!(path[0].name.as_str(), "strength" | "suit_strength"))
+                    && crate::eval::BANDS.contains(&what.as_str()) =>
+            {
+                Expr::Cmp {
+                    cmp: if *not { CmpOp::Ne } else { CmpOp::Eq },
+                    lhs: expr.clone(),
+                    rhs: Box::new(Expr::Path {
+                        path: vec![Segment {
+                            name: what.clone(),
+                            args: None,
+                        }],
+                    }),
+                }
+            }
             Expr::Is { expr, what, not } => Expr::Is {
                 expr: rec(expr, errors),
                 what: what.clone(),

@@ -35,6 +35,9 @@ pub struct Valuation {
     pub game: [i32; 3],
     /// Where invitations start (see `tuning::INVITE_MP`), same order.
     pub invite: [i32; 3],
+    /// The combined total points of a small slam for the strength bands
+    /// (`tuning::SLAM_POINTS`; 33 without the key).
+    pub slam: i32,
 }
 
 impl Default for Valuation {
@@ -45,6 +48,7 @@ impl Default for Valuation {
             nt_length: 4,
             game: [25; 3],
             invite: [25; 3],
+            slam: 33,
         }
     }
 }
@@ -91,6 +95,9 @@ impl Valuation {
             if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
                 v.invite[i] = *n as i32;
             }
+        }
+        if let Some(bridge_card::Value::Int(n)) = tuning.get(crate::tuning::SLAM_POINTS) {
+            v.slam = *n as i32;
         }
         v
     }
