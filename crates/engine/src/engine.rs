@@ -980,6 +980,30 @@ impl Engine {
                     k = again;
                 }
             }
+            // The same meanings with their honour terms kept, for the
+            // honour set (`SeatKnowledge::add_honours`), when any names one.
+            let honour_meanings: Option<Vec<Expr>> = matching
+                .iter()
+                .any(|c| {
+                    sys.rules[c.entry]
+                        .rule
+                        .shows
+                        .as_ref()
+                        .is_some_and(crate::honours::names_honours)
+                })
+                .then(|| {
+                    matching
+                        .iter()
+                        .filter_map(|c| {
+                            let e = &sys.rules[c.entry];
+                            let ctx = self.ctx(pos, caller, None, e);
+                            e.rule
+                                .shows
+                                .as_ref()
+                                .map(|s| ctx.resolve_honours(s, &mut c.b.clone()))
+                        })
+                        .collect()
+                });
             if meanings.len() == matching.len() && !meanings.is_empty() {
                 let meaning = if meanings.len() == 1 {
                     meanings.into_iter().next().unwrap()
@@ -989,9 +1013,22 @@ impl Engine {
                 if !k.add_meaning(meaning, pos.calls.len()) {
                     warnings.push(format!("{call} contradicts what {caller:?} showed before"));
                 }
+                if let Some(hm) = honour_meanings.filter(|hm| hm.len() == matching.len()) {
+                    k.add_honours(if hm.len() == 1 {
+                        hm.into_iter().next().unwrap()
+                    } else {
+                        Expr::Or { any: hm }
+                    });
+                }
             }
             if let Some(d) = &entry.rule.denies {
                 let denied = ctx.resolve_denied(d, &mut b);
+                if crate::honours::names_honours(d) {
+                    let dh = ctx.resolve_denied_honours(d, &mut b.clone());
+                    if !is_const(&dh) {
+                        k.add_honours(Expr::Not { expr: Box::new(dh) });
+                    }
+                }
                 if !is_const(&denied) {
                     k.add(Expr::Not {
                         expr: Box::new(denied),
@@ -1015,12 +1052,25 @@ impl Engine {
                 // conjunct denies nothing. Resolved part by part, which is
                 // what resolving their conjunction does, without copying
                 // the rule's trees first.
+                let honours = parts.iter().any(|p| crate::honours::names_honours(p));
+                let mut hb = honours.then(|| ob.clone());
                 let resolved = crate::eval::simplify(Expr::And {
                     all: parts
                         .iter()
                         .map(|p| ctx.resolve_denied(p, &mut ob))
                         .collect(),
                 });
+                if let Some(hb) = &mut hb {
+                    let rh = crate::eval::simplify(Expr::And {
+                        all: parts
+                            .iter()
+                            .map(|p| ctx.resolve_denied_honours(p, hb))
+                            .collect(),
+                    });
+                    if !is_const(&rh) {
+                        k.add_honours(Expr::Not { expr: Box::new(rh) });
+                    }
+                }
                 if !is_const(&resolved) {
                     k.add(Expr::Not {
                         expr: Box::new(resolved),

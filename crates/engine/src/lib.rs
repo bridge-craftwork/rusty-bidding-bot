@@ -13,6 +13,7 @@ mod engine;
 mod eval;
 pub mod explain;
 mod facts;
+mod honours;
 mod knowledge;
 mod macros;
 pub mod meanings;

@@ -341,6 +341,30 @@ B)" denies nothing. `denies` adds one by hand. What a reading knows is
 **sound**: the ranges (`partner.hcp`, `partner.points`, suit lengths,
 support and declarer points) never exclude a hand the calls allow.
 
+**Honours** are known exactly, not as ranges: each seat carries the set
+of holdings of the twelve top honours (A, K, Q of each suit) its calls
+allow. A `shows` (or a denial) written in honour terms, `keycards(x)`,
+`has(rank,x)` for A K Q, `controls`, `quality(x)` and arithmetic over
+them (`controls - keycards(N) - keycards(N) - has(K,t) = 1`), filters
+that set; "1 or 4" stays 1 or 4. The set is read within the seat's HCP
+range (A 4, K 3, Q 2; the jacks add at most 4) and suit lengths (no
+more of a suit's honours than its length). `partner.keycards(x)`,
+`partner.has(rank,x)`, `partner.controls` and `partner.quality(x)` read
+it, and when I am choosing a call the cards I hold are out of it: the
+"1 or 4" facing my three keycards reads 1. The ranges themselves are
+narrowed only by what they always read (an honour term inside a range
+condition counts as unknown there, as above), so tracking honours
+changes no public range. Two things read the honours into a decision:
+`we.keycards(x)` counts partner's keycards from the set (his answer, my
+own keycards, and his HCP: "0 or 3" from a 15-17 notrump that would
+hold at most 13 without an ace or the trump king is 3); and when I am
+choosing, a seat whose calls spoke of honours is read again with my
+honours out and its honour conditions narrowing the ranges too, so a
+condition mixing honours and lengths settles (his "trump queen or ten
+trumps between us", `has(Q,t) | t >= 10 - my shown length`, facing my
+queen says ten trumps). Jacks and tens are not tracked (`has(J,x)` is
+unknown).
+
 ### State: `sets` and questions
 
 `sets` changes the calling side's state when the call is made (chosen or
@@ -581,6 +605,16 @@ These are the habits the rule set in bridge-common-conventions follows
   not, write the trade in the notes and ask. **Par decides, BBA teaches**
   (DESIGN.md): where agreeing with BBA and par disagree, par wins. Restrict
   corpus tables to one card when cards differ.
+- **An answer shows what it tells the asker, in honour terms.** A
+  keycard, queen, king or control answer writes its meaning in `shows`
+  (`keycards(t) in 1|4`, `has(Q,t), has(K,C)`, `!has(K,t)`), not only in
+  its text or its `when`: a `when` is the condition for choosing the
+  call, and is never recorded as what partner learns. Where the answer
+  can come from more than the honour (a queen answer made on ten trumps
+  between us), the `shows` says so: `shows has(Q,t) | we.fit(t).min >=
+  10` (the partnership sum resolves to the answerer's own length against
+  the asker's shown minimum), so that the asker holding the queen reads
+  the trump length instead.
 - **Find what a decision turns on by making hands** (`rbb grid` specs in
   `probes/`), not by searching the corpus.
 - **Name the teaching skills.** A module lists the skills it implements
@@ -801,18 +835,18 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `partner.cued(x)` | in the control-bid dialogue that seat has shown a control in x |
 | `partner.bypassed(x[, call])` | that seat's last bid went past an available bid in x (above `call` when given) |
 | `partner.named(x)` | that seat has made a natural bid in x (a suit or N) at any point; calls a rule marks artificial do not count (`me.named(x)`: I have) |
-| `partner.has(rank, x)` | not tracked: unknown |
+| `partner.has(rank, x)` | A, K or Q in x as the calls show it (an answer to an ask, a quality), less my own cards; J and T unknown |
 | `partner.stop(x)` | not tracked: unknown |
 | `partner.semibalanced` | not tracked: unknown |
 | `partner.tp(x)` | support points with x as trump, when a raise showed them; else HCP |
-| `partner.keycards(x)` | not tracked: 0..40 (see `we.keycards`) |
-| `partner.controls` | not tracked: 0..40 |
+| `partner.keycards(x)` | aces plus the king of x as shown ("1 or 4" reads 1-4 publicly, exact once my own keycards are out) |
+| `partner.controls` | ace 2, king 1, as the honours shown allow |
 | `partner.losers` | not tracked: 0..40 |
 | `partner.quick_tricks` | not tracked: 0..40 |
 | `partner.bare_suits` | not tracked: 0..4 |
 | `partner.bare(x)` | not tracked: unknown |
 | `partner.trump` | length in our agreed suit (`partner.trump.min`) |
-| `partner.quality(x)` | not tracked: 0..40 |
+| `partner.quality(x)` | A, K, Q in x as the honours shown allow |
 | `partner.top5(x)` | not tracked: 0..40 |
 
 ### Our partnership
