@@ -161,7 +161,7 @@ fn call_filter_keeps_one_call() {
 
 #[test]
 fn all_shows_a_failed_when_with_its_reason() {
-    // Under BBA's style the standard Stayman rule's `style is not bba`
+    // Under BBA's style the standard Stayman rule's `stay_ask is shape`
     // fails; the BBA one applies.
     let v = rules_json(&[
         "-a",
@@ -183,7 +183,7 @@ fn all_shows_a_failed_when_with_its_reason() {
         failed["reason"]
             .as_str()
             .unwrap()
-            .contains("`style is not bba` is false"),
+            .contains("`stay_ask is shape` is false"),
         "{failed}"
     );
     // A rule whose `after` does not match says which line.
@@ -364,7 +364,7 @@ fn rule_rejected_by_when_names_the_conjunct() {
         "--set",
         "general.style=bba",
         "--rule",
-        "stayman.bid:37",
+        "stayman.bid:42",
     ]);
     let s = &selection(&v)[0];
     assert_eq!(s["verdict"], "fails");
@@ -372,7 +372,7 @@ fn rule_rejected_by_when_names_the_conjunct() {
     assert!(s["reasons"][0]
         .as_str()
         .unwrap()
-        .contains("`style is not bba` is false"));
+        .contains("`stay_ask is shape` is false"));
     // Without --all, the text form still reports it.
     let text = rbb(&[
         "bid",
@@ -385,7 +385,7 @@ fn rule_rejected_by_when_names_the_conjunct() {
         "general.style=bba",
         "--no-knowledge",
         "--rule",
-        "stayman.bid:37",
+        "stayman.bid:42",
     ]);
     assert!(text.contains("DOES NOT APPLY"), "{text}");
 }
