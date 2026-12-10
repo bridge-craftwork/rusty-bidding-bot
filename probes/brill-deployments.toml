@@ -179,3 +179,16 @@ confidence = "recorded"
 started_at = "2026-12-07T22:34:11Z"
 recorded_id = 6
 ben = "0.9.0.7"
+
+[[deployment]]
+date = "2026-12-10"
+kind = "bidding"
+label = "seat v0.7.0-3-g97b4c53 / rbb v0.22.0"
+what = "Recorded: pack_id 38-0c6e98772da2c2ad -> 39-f15dd194ed579329; rbb_tag v0.21.0 -> v0.22.0; git_describe v0.7.0 -> v0.7.0-3-g97b4c53"
+evidence = "rusty-seat-service deployments row 7, started 2026-12-10T00:55:20Z: seat v0.7.0-3-g97b4c53 (image :main), rbb v0.22.0 (4541ba6), convention-card v0.62.0, pack 39-f15dd194ed579329, card Brill, BEN 0.9.0.7"
+confidence = "recorded"
+started_at = "2026-12-10T00:55:20Z"
+recorded_id = 7
+rbb = "v0.22.0"
+seat = "v0.7.0-3-g97b4c53"
+card = "Brill"
