@@ -1595,6 +1595,21 @@ impl<'a> Ctx<'a> {
                 Some(t) => Val::Num(k.tp[t]),
                 None => Val::Num(k.hcp),
             },
+            // Another seat's losing-trick count: what its honours and
+            // lengths allow, at its likely ends. My own, while my call is
+            // being read, stays open: a rule's `losers` gate tells partner
+            // nothing he can count on.
+            "losers" if seat != self.actor => Val::Num(k.losers(self.others_honours(seat))),
+            // A control in x (P6, Rick 2026-11-24 and 12-10): second round or
+            // better (A, K, a singleton or void; a control bid in x shows at
+            // least that in every style), or first round (A or void; a
+            // control bid that skipped x denies it in every style).
+            "control" | "first_control" => {
+                match self.suit_arg(seg.args.as_deref().unwrap_or(&[]), 0, b)? {
+                    Some(s) => Val::Bool(self.seat_control(k, seat, s, n == "first_control")),
+                    None => Val::Bool(Tri::False),
+                }
+            }
             "losers" | "top5" | "quick_tricks" => Val::Num(Range::new(0, 40)),
             "bare_suits" => Val::Num(Range::new(0, 4)),
             // BBA's fitted counts (Facts::bba_named) are about the actor's
@@ -1607,6 +1622,38 @@ impl<'a> Ctx<'a> {
     /// The cards of the top honours (A, K, Q) another seat cannot hold
     /// because my own hand holds them, when I am choosing and `seat` is
     /// not me (bits as in `honours`).
+    /// Does `seat` control suit `s`, as its calls show it: second round
+    /// or better (`first` false) or first round. From the control-bid
+    /// dialogue (a cue shows a control, a skip denies a first-round one)
+    /// and from its honours and lengths (an ace or a void; a king or a
+    /// singleton for the second round).
+    fn seat_control(&self, k: &SeatKnowledge, seat: Direction, s: usize, first: bool) -> Tri {
+        let st = &self.pos.sides[crate::position::side(seat)];
+        let bit = 1 << s;
+        let h = k.honours(self.others_honours(seat));
+        let ace = h.card(crate::honours::card_bit(s, 0));
+        let king = h.card(crate::honours::card_bit(s, 1));
+        let len = k.len[s];
+        let short = if first { 0 } else { 1 };
+        if ace == Tri::True
+            || len.hi <= short
+            || (!first && (king == Tri::True || st.cued[seat.to_index()] & bit != 0))
+        {
+            return Tri::True;
+        }
+        let no_short = len.lo > short;
+        let none = if first {
+            st.denied[seat.to_index()] & bit != 0 || (ace == Tri::False && no_short)
+        } else {
+            ace == Tri::False && king == Tri::False && no_short
+        };
+        if none {
+            Tri::False
+        } else {
+            Tri::Unknown
+        }
+    }
+
     fn others_honours(&self, seat: Direction) -> u16 {
         match self.hand {
             Some(f) if seat != self.actor => {
@@ -1762,8 +1809,55 @@ impl<'a> Ctx<'a> {
                     _ => Val::Num(Range::new(mine.lo, deck)),
                 }
             }
+            // A control in x between us (second round or better): mine, or
+            // partner's as his calls show it (`partner.control(x)`).
+            "control" => {
+                let s = self
+                    .suit_arg(seg.args.as_deref().unwrap_or(&[]), 0, b)?
+                    .ok_or("we.control(x): x is a suit")?;
+                Val::Bool(self.we_control(s))
+            }
+            // The side suits (all four with no suit agreed) neither of us
+            // controls: slam is off with one (Rick 2026-11-24).
+            "uncontrolled" => {
+                let trump = side.trump.and_then(suit_of_strain);
+                let (mut lo, mut hi) = (0, 0);
+                for s in (0..4).filter(|&s| Some(s) != trump) {
+                    match self.we_control(s) {
+                        Tri::False => {
+                            lo += 1;
+                            hi += 1;
+                        }
+                        Tri::Unknown => hi += 1,
+                        Tri::True => {}
+                    }
+                }
+                Val::Num(Range::new(lo, hi))
+            }
+            // My losers plus partner's (`partner.losers`).
+            "losers" => {
+                let mine = self.num(&self.name(&plain("losers"), b)?)?;
+                let theirs = self.num(&self.seat_attr(self.partner(), &plain("losers"), b)?)?;
+                Val::Num(Range::new(mine.lo + theirs.lo, mine.hi + theirs.hi))
+            }
             n => return Err(format!("unknown attribute `we.{n}`")),
         })
+    }
+
+    /// `we.control(x)`: my second-round control in suit `s` (exact while I
+    /// choose: an ace, a king, a singleton or void), or partner's.
+    fn we_control(&self, s: usize) -> Tri {
+        let mine = match self.hand {
+            Some(f) => Tri::from_bool(f.has(s, ACE) || f.has(s, KING) || f.len[s] <= 1),
+            None => self.seat_control(self.self_knowledge(), self.actor, s, false),
+        };
+        let partner = self.partner();
+        let theirs = self.seat_control(self.pos.knowledge(partner), partner, s, false);
+        match (mine, theirs) {
+            (Tri::True, _) | (_, Tri::True) => Tri::True,
+            (Tri::False, Tri::False) => Tri::False,
+            _ => Tri::Unknown,
+        }
     }
 
     fn they_attr(&self, seg: &Segment, b: &mut Bindings) -> R<Val> {
@@ -2823,7 +2917,20 @@ const SEAT_ATTRS: &[Term] = &[
         "aces plus the king of x as shown (\"1 or 4\" reads 1-4 publicly, exact once my own keycards are out)",
     ),
     t("controls", "ace 2, king 1, as the honours shown allow"),
-    t("losers", "not tracked: 0..40"),
+    t(
+        "losers",
+        "losing-trick count: what that seat's honours and lengths allow, at its likely ends (5% cut from each end of the hands its calls allow); my own while my call is read: 0..40",
+    ),
+    f(
+        "control",
+        "(x)",
+        "a second-round control in x or better, as the calls show it: an ace, a king, a singleton or void, or a control bid in x",
+    ),
+    f(
+        "first_control",
+        "(x)",
+        "a first-round control in x (an ace or void) as the calls show it; a control bid that skipped x denies it",
+    ),
     t("quick_tricks", "not tracked: 0..40"),
     t("bare_suits", "not tracked: 0..4"),
     f("bare", "(x)", "not tracked: unknown"),
@@ -2875,6 +2982,16 @@ const WE_ATTRS: &[Term] = &[
         "(x)",
         "my keycards plus partner's answer, within the deck's five",
     ),
+    f(
+        "control",
+        "(x)",
+        "a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`)",
+    ),
+    t(
+        "uncontrolled",
+        "how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one",
+    ),
+    t("losers", "my losing-trick count plus partner's (`partner.losers`)"),
 ];
 /// `they.`: the opponents.
 const THEY_ATTRS: &[Term] = &[
@@ -4214,6 +4331,71 @@ mod term_tests {
         assert_eq!(holds(&north, "!bare(C), bare_suits = 1"), Ok(Tri::True));
     }
 
+    /// P6: partner's controls from his honours, lengths and the control-bid
+    /// dialogue; ours together; the side suits nobody controls.
+    #[test]
+    fn controls_and_losers_between_us() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        pos.sides[0].trump = Some(Strain::Spades);
+        let south = Direction::South.to_index();
+        // South has shown the club ace, a heart void, no diamond A or K in
+        // three or more; he cued spades (the trump; ignored) and skipped
+        // nothing.
+        assert!(pos.knowledge[south].add(when_of("H = 0, D >= 3")));
+        pos.knowledge[south].add_honours(when_of("has(A,C), !has(A,D), !has(K,D)"));
+        pos.sides[0].cued[south] |= 1 << 3;
+        let params = Params::default();
+        // North: KQx in diamonds would cover them; here three small.
+        let hand = Facts::new(&Hand::from_pbn("AKQ52.876.432.K2").unwrap());
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&hand),
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        let holds = |e: &str, b: &mut Bindings| ctx.cond(&when_of(e), b);
+        assert_eq!(
+            holds("partner.control(C), partner.first_control(C)", &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(holds("partner.first_control(H)", &mut b), Ok(Tri::True));
+        assert_eq!(holds("partner.control(D)", &mut b), Ok(Tri::False));
+        assert_eq!(holds("partner.first_control(D)", &mut b), Ok(Tri::False));
+        assert_eq!(holds("partner.control(S)", &mut b), Ok(Tri::True));
+        // Between us: clubs (my king, his ace), hearts (his void); diamonds
+        // nobody: one uncontrolled side suit, and slam is off.
+        assert_eq!(
+            holds("we.control(C), we.control(H), !we.control(D)", &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(holds("we.uncontrolled = 1", &mut b), Ok(Tri::True));
+        // A skipped suit denies the first-round control.
+        let mut skipped = pos.clone();
+        skipped.sides[0].denied[south] |= 1;
+        let ctx2 = Ctx {
+            pos: &skipped,
+            ..ctx
+        };
+        assert_eq!(
+            ctx2.cond(&when_of("partner.first_control(C)"), &mut b),
+            Ok(Tri::True)
+        );
+        // Losers: his heart void and club ace cap them; mine are exact.
+        assert_eq!(
+            holds("partner.losers <= 8, losers = 7", &mut b),
+            Ok(Tri::True)
+        );
+    }
+
     /// `rho.last_artificial`: their last bid, not natural by the rule
     /// that read it or by their announcement (`Position::last_artificial`).
     #[test]
@@ -4332,7 +4514,7 @@ mod term_tests {
             "has" => "(A, S)",
             "bypassed" | "denied" | "cued" | "tp" | "keycards" | "stop" | "quality" | "top5"
             | "under_game" | "cheapest_rank" | "bare" | "safe_level" | "fit" | "named"
-            | "seat_vul" => "(S)",
+            | "seat_vul" | "control" | "first_control" => "(S)",
             _ => "",
         };
         let mut exprs: Vec<String> = Vec::new();
