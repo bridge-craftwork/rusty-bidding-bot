@@ -329,7 +329,7 @@ pub fn define_head(c: &mut Cursor) -> Result<(String, Vec<String>), PError> {
 /// Words that cannot name an auction pattern: the keywords that may
 /// follow one, and the relative calls.
 const NOT_AUCTION_NAMES: &[&str] = &[
-    "when", "after", "auction", "systems", "cheapest", "jump", "step", "raise", "new_suit",
+    "when", "after", "auction", "systems", "cheapest", "jump", "step", "raise", "new_suit", "any",
 ];
 
 /// `systems 2N` at the start of an `after` alternative: the level of our
