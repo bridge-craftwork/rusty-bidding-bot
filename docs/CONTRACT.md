@@ -770,6 +770,7 @@ Bare or with `me.`. `x` is a suit, a suit variable or `trump`.
 
 | Term | Meaning |
 |---|---|
+| `power[(measure)]` | the balance of power in a measure (`power(points) is ours`); bare `power` is HCP |
 | `maximum[(measure)]` | my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points, the top one in a three-point range |
 | `minimum[(measure)]` | my hand in the bottom of the range my own calls have shown: the bottom two points, one in a three-point range |
 | `strength(mine, his[, at])` | a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring. A third argument reads him elsewhere: `top` his likely top (game opposite his maximum), or a nominal floor, a number or parameter (the card's minimum for his call, `strength(points, hcp, min_open)`), never below his honest floor |
@@ -899,6 +900,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `NT` | notrump, as a strain |
 | `strength` | my total points as a band against partner's likely range (5% cut from each end of the hands his calls allow): `strength=invite`, `strength>=game`, `strength is game`; game from `valuation.game_points.*`, slam from `valuation.slam_points` (33) |
 | `suit_strength` | the same with suit points |
+| `power` | the balance of power: `power is ours` (our likely combined HCP, my own and partner's likely range, at least `valuation.power_majority`, 21), `power is theirs` (at most 40 less that), `power is even`; theirs narrowed by their shown floors and tops; `power(points)` with total points |
 
 ### Words
 

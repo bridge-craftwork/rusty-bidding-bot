@@ -38,6 +38,9 @@ pub struct Valuation {
     /// The combined total points of a small slam for the strength bands
     /// (`tuning::SLAM_POINTS`; 33 without the key).
     pub slam: i32,
+    /// The combined strength at which one side owns the hand
+    /// (`tuning::POWER_MAJORITY`; 21 without the key).
+    pub power_majority: i32,
 }
 
 impl Default for Valuation {
@@ -49,6 +52,7 @@ impl Default for Valuation {
             game: [25; 3],
             invite: [25; 3],
             slam: 33,
+            power_majority: 21,
         }
     }
 }
@@ -98,6 +102,9 @@ impl Valuation {
         }
         if let Some(bridge_card::Value::Int(n)) = tuning.get(crate::tuning::SLAM_POINTS) {
             v.slam = *n as i32;
+        }
+        if let Some(bridge_card::Value::Int(n)) = tuning.get(crate::tuning::POWER_MAJORITY) {
+            v.power_majority = *n as i32;
         }
         v
     }

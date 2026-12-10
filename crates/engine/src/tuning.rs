@@ -35,6 +35,7 @@ pub const ENGINE_TUNING: &[&str] = &[
     INVITE_IMPS_NONVUL,
     INVITE_IMPS_VUL,
     SLAM_POINTS,
+    POWER_MAJORITY,
 ];
 
 /// Total points in notrump count length from this length (0: none).
@@ -60,6 +61,10 @@ pub const INVITE_IMPS_VUL: &str = "valuation.invite_points.imps_vul";
 /// (`strength=slam`, the top of `slam_invite`): one slam value for the
 /// engine and the rules (Rick, 2026-12-09, ruling c). Without the key, 33.
 pub const SLAM_POINTS: &str = "valuation.slam_points";
+
+/// The combined strength at which one side owns the hand (`power is
+/// ours`; Rick 2026-12-10). Without the key, 21.
+pub const POWER_MAJORITY: &str = "valuation.power_majority";
 
 /// A side's explicit tuning choice: the profile it names, and values set
 /// over it (`--set tuning.<key>=v`).

@@ -331,6 +331,11 @@ const SELF_ATTRS: &[Term] = &[
 /// Functions of my own hand (bare, or `me.`).
 const SELF_FUNCS: &[Term] = &[
     f(
+        "power",
+        "[(measure)]",
+        "the balance of power in a measure (`power(points) is ours`); bare `power` is HCP",
+    ),
+    f(
         "maximum",
         "[(measure)]",
         "my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points, the top one in a three-point range",
@@ -474,6 +479,11 @@ impl<'a> Ctx<'a> {
                     (Some(_), _) => Tri::True,
                     _ => Tri::Unknown,
                 })
+            }
+            Expr::Is { expr, what, not } if is_power(expr) => {
+                let p = self.power_cond(expr, what)?;
+                let t = self.cond(&p, b)?;
+                Val::Bool(if *not { t.negate() } else { t })
             }
             Expr::Is { expr, what, not } => {
                 let v = self.eval(expr, b)?;
@@ -670,6 +680,74 @@ impl<'a> Ctx<'a> {
             CmpOp::Le => at_most(hi),
             CmpOp::Lt => at_most(lo - 1),
         }))
+    }
+
+    /// `power is ours | theirs | even` (`power(points) is ...`): the
+    /// balance of power, our likely combined strength against theirs
+    /// (Rick 2026-12-10). Ours is my measure plus partner's likely range;
+    /// theirs is 40 less ours, narrowed by what they have shown (their
+    /// floors added cap ours from above, their tops added from below).
+    /// We own the hand when ours is at least `valuation.power_majority`
+    /// (21), they do when ours is at most 40 less that, and it is even
+    /// otherwise. As a condition on my own measure, so a call that shows
+    /// it narrows the reader's ranges.
+    fn power_cond(&self, expr: &Expr, what: &str) -> R<Expr> {
+        let measure = power_measure(expr).ok_or("`power(x)`: x is hcp or points")?;
+        let kind = if measure == "points" { Some(0) } else { None };
+        let range_of = |d: Direction, likely: bool| -> Range {
+            let k = self.pos.knowledge(d);
+            match (kind, likely) {
+                (Some(i), true) => k.likely_points(i),
+                (Some(i), false) => k.whole_points(i),
+                (None, true) => k.likely_hcp(),
+                (None, false) => k.hcp,
+            }
+        };
+        let p = range_of(self.partner(), true);
+        let (l, r) = (self.actor.next(), self.actor.prev());
+        let (ll, rr) = (range_of(l, true), range_of(r, true));
+        let their_lo = ll.lo + rr.lo;
+        let their_hi = (ll.hi + rr.hi).min(40);
+        let major = self.valuation.power_majority;
+        let minor = 40 - major;
+        let mine = || Box::new(path_expr(measure));
+        let int = |v: i32| Box::new(Expr::Int { value: v as i64 });
+        // ours.lo = max(mine + p.lo, 40 - their_hi); ours.hi = min(mine + p.hi, 40 - their_lo).
+        let ours = Expr::Or {
+            any: vec![
+                Expr::Cmp {
+                    cmp: CmpOp::Ge,
+                    lhs: mine(),
+                    rhs: int(major - p.lo),
+                },
+                konst(40 - their_hi >= major),
+            ],
+        };
+        let theirs = Expr::Or {
+            any: vec![
+                Expr::Cmp {
+                    cmp: CmpOp::Le,
+                    lhs: mine(),
+                    rhs: int(minor - p.hi),
+                },
+                konst(40 - their_lo <= minor),
+            ],
+        };
+        Ok(match what {
+            "ours" => ours,
+            "theirs" => theirs,
+            "even" => Expr::And {
+                all: vec![
+                    Expr::Not {
+                        expr: Box::new(ours),
+                    },
+                    Expr::Not {
+                        expr: Box::new(theirs),
+                    },
+                ],
+            },
+            w => return Err(format!("`power is {w}`: ours, theirs or even")),
+        })
     }
 
     /// `maximum` / `minimum` (`maximum(points)`): my hand in the top or
@@ -1032,6 +1110,9 @@ impl<'a> Ctx<'a> {
         if n == "N" || n == "NT" {
             return Ok(Val::Strain(Strain::NoTrump));
         }
+        if n == "power" {
+            return Err("`power` is compared with `is`: power is ours | theirs | even".into());
+        }
         if n == "strength" || n == "suit_strength" {
             return Err(format!(
                 "`strength` is compared with a band: strength=invite, strength>=game ({})",
@@ -1213,6 +1294,9 @@ impl<'a> Ctx<'a> {
                 )));
             }
             _ => {}
+        }
+        if n == "power" {
+            return Err("`power(x)` is compared with `is`: power(points) is ours".into());
         }
         if n == "strength" {
             return Err(
@@ -1876,6 +1960,17 @@ impl<'a> Ctx<'a> {
                 expr: Box::new(self.resolve_with(expr, b, !positive, keep)),
             },
             Expr::Shape { .. } => e.clone(),
+            Expr::Is { expr, what, not } if is_power(expr) => match self.power_cond(expr, what) {
+                Ok(p) => {
+                    let p = if *not {
+                        Expr::Not { expr: Box::new(p) }
+                    } else {
+                        p
+                    };
+                    self.resolve_with(&p, b, positive, keep)
+                }
+                Err(_) => dropped(),
+            },
             Expr::Cmp { cmp, lhs, rhs } => {
                 if let Ok(Some(e)) = self.strength_as_points(*cmp, lhs, rhs) {
                     return self.resolve_with(&e, b, positive, keep);
@@ -2022,6 +2117,24 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// `power`, `power(points)`: the balance of power (`Ctx::power_cond`).
+fn is_power(e: &Expr) -> bool {
+    power_measure(e).is_some()
+}
+
+fn power_measure(e: &Expr) -> Option<&'static str> {
+    let Expr::Path { path } = e else { return None };
+    if path.len() != 1 || path[0].name != "power" {
+        return None;
+    }
+    match path[0].args.as_deref() {
+        None => Some("hcp"),
+        Some([Expr::Path { path: m }]) if m.len() == 1 && m[0].name == "hcp" => Some("hcp"),
+        Some([Expr::Path { path: m }]) if m.len() == 1 && m[0].name == "points" => Some("points"),
+        _ => None,
+    }
+}
+
 /// `maximum`, `minimum`, `maximum(points)`: my place in my shown range
 /// (`Ctx::range_position`).
 fn is_range_position(path: &[Segment]) -> bool {
@@ -2058,6 +2171,8 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
         Expr::InSet { expr, .. } => hand_dependent(expr, b),
         Expr::Arith { lhs, rhs, .. } => hand_dependent(lhs, b) || hand_dependent(rhs, b),
         Expr::Shape { .. } => true,
+        // The balance of power reads my own measure.
+        Expr::Is { expr, .. } if is_power(expr) => true,
         Expr::Is { .. } | Expr::Asked { .. } | Expr::Answered { .. } => false,
         Expr::Int { .. } | Expr::Call { .. } => false,
         Expr::Path { path } => {
@@ -2742,6 +2857,10 @@ const BARE_NAMES: &[Term] = &[
         "my total points as a band against partner's likely range (5% cut from each end of the hands his calls allow): `strength=invite`, `strength>=game`, `strength is game`; game from `valuation.game_points.*`, slam from `valuation.slam_points` (33)",
     ),
     t("suit_strength", "the same with suit points"),
+    t(
+        "power",
+        "the balance of power: `power is ours` (our likely combined HCP, my own and partner's likely range, at least `valuation.power_majority`, 21), `power is theirs` (at most 40 less that), `power is even`; theirs narrowed by their shown floors and tops; `power(points)` with total points",
+    ),
 ];
 /// Names accepted by pattern rather than by list: documented here, checked
 /// by `bare_name_ok` and `seat_attr_ok`.
@@ -3444,6 +3563,10 @@ mod term_tests {
         assert!(errors("partner.hcp.min>=15, x>=4, M is not x").is_empty());
         assert!(errors("me.opened, me.named(S), we.systems_on").is_empty());
         assert!(errors("maximum, minimum, maximum(points)").is_empty());
+        assert!(
+            errors("power is ours, power is theirs | power is even, power(points) is ours")
+                .is_empty()
+        );
         assert_eq!(errors("me.jumped"), ["unknown term `me.jumped`"]);
         assert_eq!(errors("opened"), ["unknown term `opened`"]);
         assert_eq!(errors("partner.hpc>=10"), ["unknown term `partner.hpc`"]);
@@ -3681,6 +3804,53 @@ mod term_tests {
         // Never below his honest floor (12).
         assert_eq!(
             ctx.cond(&when_of("strength(hcp, hcp, 10) = invite"), &mut b),
+            Ok(Tri::True)
+        );
+    }
+
+    /// `power is ours / theirs / even`: our likely combined HCP against 21.
+    #[test]
+    fn power_is_the_balance_of_strength() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        // Partner opened 1NT, 15-17; I hold 6: ours 21-23, ours.
+        assert!(pos.knowledge[Direction::South.to_index()].add(when_of("hcp >= 15, hcp <= 17")));
+        let params = Params::default();
+        let six = Facts::new(&Hand::from_pbn("KJ54.Q32.854.976").unwrap());
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&six),
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        assert_eq!(ctx.cond(&when_of("power is ours"), &mut b), Ok(Tri::True));
+        assert_eq!(ctx.cond(&when_of("power is even"), &mut b), Ok(Tri::False));
+        // Partner showed 0-4: with my 6, at most 10 between us, theirs.
+        let mut weak = pos.clone();
+        weak.knowledge[Direction::South.to_index()] = SeatKnowledge::default();
+        assert!(weak.knowledge[Direction::South.to_index()].add(when_of("hcp <= 4")));
+        let ctx2 = Ctx { pos: &weak, ..ctx };
+        assert_eq!(
+            ctx2.cond(&when_of("power is theirs"), &mut b),
+            Ok(Tri::True)
+        );
+        // Their shown floors decide it too: they opened and overcalled
+        // with 12 and 10 or more, so ours is at most 18: theirs.
+        let mut shown = weak.clone();
+        shown.knowledge[Direction::South.to_index()] = SeatKnowledge::default();
+        assert!(shown.knowledge[Direction::East.to_index()].add(when_of("hcp >= 12")));
+        assert!(shown.knowledge[Direction::West.to_index()].add(when_of("hcp >= 10")));
+        let ctx3 = Ctx { pos: &shown, ..ctx };
+        assert_eq!(
+            ctx3.cond(&when_of("power is theirs"), &mut b),
             Ok(Tri::True)
         );
     }
