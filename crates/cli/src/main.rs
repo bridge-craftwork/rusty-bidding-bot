@@ -374,6 +374,48 @@ enum Command {
         #[arg(long, default_value = ".rbb-cache/dd.jsonl")]
         dd_cache: PathBuf,
     },
+    /// Paired rescoring of `compare --json` runs under several yardsticks
+    /// (docs/ADOPT.md): the actor's contract errors p-weighted by a model
+    /// (`p:default`, `p:natural`, `p:one`, `p=0.03`), plain DD IMPs
+    /// (`ddimps`), distance from par (`par`), expected IMPs under the expert trick-offset
+    /// lookup (`pmake`), sliced by opening and grouped by vulnerability,
+    /// side or scoring. Replaces the per-question audit scripts. Prints one
+    /// table and a `VERDICT:` line (sign stable across yardsticks, or where
+    /// it splits).
+    ///
+    /// Example: rbb rescore i1-base.json i1-new.json i2-base.json i2-new.json
+    /// --yardstick p:default,p:natural,p=0.03,ddimps,par --slice open=1N --by vul
+    Rescore {
+        /// BASE VARIANT [BASE2 VARIANT2 ...] run files.
+        #[arg(required = true, num_args = 2..)]
+        runs: Vec<PathBuf>,
+        /// Yardsticks, comma separated: p:NAME, p=0.5, ddimps, par, pmake[:FILE].
+        #[arg(long, value_delimiter = ',', default_value = "p:default")]
+        yardstick: Vec<String>,
+        /// Keep boards matching key=value: open=1N (a trailing * matches a
+        /// prefix), vul=nv|vul (the actor's), actor=NS|EW, scoring=, scenario=.
+        #[arg(long)]
+        slice: Vec<String>,
+        /// Group the rows by: vul, actor, scoring, open, scenario.
+        #[arg(long, value_delimiter = ',')]
+        by: Vec<String>,
+        /// Score the p: yardsticks on DD tricks, the expert as-played
+        /// distribution, or both.
+        #[arg(long, default_value = "dd", value_parser = ["dd", "expert", "both"])]
+        target: String,
+        /// The internal expert lookup (offsets from DD tricks by class, strain, doubled, DD margin).
+        #[arg(long, default_value = rbb_compare::errors::DEFAULT_LOOKUP)]
+        lookup: PathBuf,
+        /// A doubling-p-model.json instead of the compiled-in one.
+        #[arg(long)]
+        model_file: Option<PathBuf>,
+        /// Judge the actor's contract or doubling errors.
+        #[arg(long, default_value = "contract", value_parser = ["contract", "doubling"])]
+        judge: String,
+        /// Write the rows as JSON.
+        #[arg(long)]
+        json: Option<PathBuf>,
+    },
     /// The adoption rule (docs/WORKFLOW.md 5) in one command (docs/ADOPT.md):
     /// bid test and the `compare --limit 50` tripwire, the 100k sets before
     /// and after (`--rules-at`, one binary, base runs cached by rules
@@ -1380,6 +1422,42 @@ fn run(cli: Cli) -> Result<()> {
             if let Some(p) = tsv {
                 std::fs::write(&p, out)?;
             }
+            Ok(())
+        }
+        Command::Rescore {
+            runs,
+            yardstick,
+            slice,
+            by,
+            target,
+            lookup,
+            model_file,
+            judge,
+            json,
+        } => {
+            let pairs = runs
+                .chunks(2)
+                .map(|c| (c[0].clone(), c.get(1).cloned().unwrap_or_default()))
+                .collect::<Vec<_>>();
+            if runs.len() % 2 != 0 {
+                return Err("rescore: runs come in BASE VARIANT pairs".into());
+            }
+            let out = rbb_compare::rescore::run(&rbb_compare::rescore::RescoreOpts {
+                pairs,
+                yardsticks: yardstick,
+                slices: slice,
+                by,
+                target,
+                lookup,
+                model_file,
+                judge: if judge == "doubling" {
+                    rbb_compare::errors::Judge::Doubling
+                } else {
+                    rbb_compare::errors::Judge::Contract
+                },
+                json,
+            })?;
+            print!("{out}");
             Ok(())
         }
         Command::Adopt {
