@@ -273,50 +273,6 @@ const SELF_ATTRS: &[Term] = &[
         "length_points",
         "one for each card beyond four in every suit",
     ),
-    t(
-        "bba_nt_points",
-        "deprecated (use `hand_quality(<table>)`): BBA's count opposite 1NT, scaled so it invites from 8 (matchpoints)",
-    ),
-    t(
-        "bba_nt_game_points",
-        "deprecated (use `hand_quality(<table>)`): BBA's count opposite 1NT, scaled so it bids game from 10 (matchpoints)",
-    ),
-    t("bba_nt_imp_points", "deprecated: `bba_nt_points` at IMPs"),
-    t("bba_nt_imp_game_points", "deprecated: `bba_nt_game_points` at IMPs"),
-    t(
-        "bba_stay_nt_points",
-        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, no fit: 3NT rather than 2NT from 10 (matchpoints)",
-    ),
-    t("bba_stay_nt_imp_points", "deprecated: `bba_stay_nt_points` at IMPs"),
-    t(
-        "bba_stay_raise_points",
-        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, heart fit: invite rather than pass from 8 (matchpoints)",
-    ),
-    t(
-        "bba_stay_raise_imp_points",
-        "deprecated: `bba_stay_raise_points` at IMPs",
-    ),
-    t(
-        "bba_stay_game_points",
-        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, heart fit: game rather than invite from 10 (matchpoints)",
-    ),
-    t("bba_stay_game_imp_points", "deprecated: `bba_stay_game_points` at IMPs"),
-    t(
-        "bba_stay_sraise_points",
-        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, spade fit: invite rather than pass from 8 (matchpoints)",
-    ),
-    t(
-        "bba_stay_sraise_imp_points",
-        "deprecated: `bba_stay_sraise_points` at IMPs",
-    ),
-    t(
-        "bba_stay_sgame_points",
-        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints)",
-    ),
-    t(
-        "bba_stay_sgame_imp_points",
-        "deprecated: `bba_stay_sgame_points` at IMPs",
-    ),
     t("controls", "controls: ace 2, king 1"),
     t(
         "hand_quality",
@@ -1638,10 +1594,6 @@ impl<'a> Ctx<'a> {
             }
             "losers" | "top5" | "quick_tricks" => Val::Num(Range::new(0, 40)),
             "bare_suits" => Val::Num(Range::new(0, 4)),
-            // BBA's fitted counts (Facts::bba_named; deprecated, see
-            // `hand_quality(<table>)`) are about the actor's own hand; for
-            // anyone else they are unknown.
-            n if n.starts_with("bba_") => Val::Num(Range::new(0, 40)),
             _ => return Err(format!("unknown attribute `{n}`")),
         })
     }
@@ -2614,7 +2566,6 @@ fn exact_attr(f: &Facts, n: &str, v: Valuation) -> Val {
         "longest" => Val::Num(Range::point(f.dist[0])),
         "second_longest" => Val::Num(Range::point(f.second_longest())),
         "length_points" => Val::Num(Range::point(f.length_points())),
-        n if n.starts_with("bba_") => Val::Num(Range::point(f.bba_named(n).unwrap_or(0))),
         "controls" => Val::Num(Range::point(f.controls())),
         "losers" => Val::Num(Range::point(f.losers())),
         "quick_tricks" => Val::Num(Range::point(f.quick_trick_halves().div_euclid(2))),
@@ -2878,7 +2829,7 @@ pub fn seat_vul_covers(text: &str, seat: i32, vul: bool) -> bool {
     })
 }
 /// What `partner.`, `lho.`, `rho.` and `shown.` take (`knowledge_attr`),
-/// besides suits, variables and the deprecated `bba_*`. Values are ranges: a comparison
+/// besides suits and variables. Values are ranges: a comparison
 /// holds when it is known (`maybe` for "not ruled out").
 const SEAT_ATTRS: &[Term] = &[
     t("hcp", "HCP shown"),
@@ -3085,7 +3036,6 @@ const PATTERN_NAMES: &[Term] = &[
     t("S H D C", "a suit: its length in a comparison (`S>=5`), else the suit (`stop(S)`)"),
     t("M, m, x, y, z, t, ...", "suit variables, bound by a pattern (`after 1M (P)`) or a question; `M` a major, `m` a minor"),
     t("<param>", "a module `param`, the card value it names"),
-    t("partner.bba_*", "deprecated: any `bba_` count of another seat: unknown (0..40)"),
     t(".min / .max", "the ends of a range: `partner.hcp.min`"),
 ];
 
@@ -3187,7 +3137,7 @@ fn bare_name_ok(n: &str, params: &[&str]) -> bool {
 }
 
 fn seat_attr_ok(n: &str) -> bool {
-    suit_index(n).is_some() || is_variable(n) || n.starts_with("bba_") || named(SEAT_ATTRS, n)
+    suit_index(n).is_some() || is_variable(n) || named(SEAT_ATTRS, n)
 }
 
 fn check_path(path: &[Segment], params: &[&str], out: &mut Vec<String>) {
