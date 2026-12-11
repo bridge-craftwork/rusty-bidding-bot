@@ -769,20 +769,20 @@ Exact while I choose a call; what I have shown when my call is being read. Bare 
 | `longest` | length of the longest suit |
 | `second_longest` | length of the second-longest suit |
 | `length_points` | one for each card beyond four in every suit |
-| `bba_nt_points` | BBA's count opposite 1NT, scaled so it invites from 8 (matchpoints) |
-| `bba_nt_game_points` | BBA's count opposite 1NT, scaled so it bids game from 10 (matchpoints) |
-| `bba_nt_imp_points` | `bba_nt_points` at IMPs |
-| `bba_nt_imp_game_points` | `bba_nt_game_points` at IMPs |
-| `bba_stay_nt_points` | BBA's count after Stayman, no fit: 3NT rather than 2NT from 10 (matchpoints) |
-| `bba_stay_nt_imp_points` | `bba_stay_nt_points` at IMPs |
-| `bba_stay_raise_points` | BBA's count after Stayman, heart fit: invite rather than pass from 8 (matchpoints) |
-| `bba_stay_raise_imp_points` | `bba_stay_raise_points` at IMPs |
-| `bba_stay_game_points` | BBA's count after Stayman, heart fit: game rather than invite from 10 (matchpoints) |
-| `bba_stay_game_imp_points` | `bba_stay_game_points` at IMPs |
-| `bba_stay_sraise_points` | BBA's count after Stayman, spade fit: invite rather than pass from 8 (matchpoints) |
-| `bba_stay_sraise_imp_points` | `bba_stay_sraise_points` at IMPs |
-| `bba_stay_sgame_points` | BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints) |
-| `bba_stay_sgame_imp_points` | `bba_stay_sgame_points` at IMPs |
+| `bba_nt_points` | deprecated (use `hand_quality(<table>)`): BBA's count opposite 1NT, scaled so it invites from 8 (matchpoints) |
+| `bba_nt_game_points` | deprecated (use `hand_quality(<table>)`): BBA's count opposite 1NT, scaled so it bids game from 10 (matchpoints) |
+| `bba_nt_imp_points` | deprecated: `bba_nt_points` at IMPs |
+| `bba_nt_imp_game_points` | deprecated: `bba_nt_game_points` at IMPs |
+| `bba_stay_nt_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, no fit: 3NT rather than 2NT from 10 (matchpoints) |
+| `bba_stay_nt_imp_points` | deprecated: `bba_stay_nt_points` at IMPs |
+| `bba_stay_raise_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, heart fit: invite rather than pass from 8 (matchpoints) |
+| `bba_stay_raise_imp_points` | deprecated: `bba_stay_raise_points` at IMPs |
+| `bba_stay_game_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, heart fit: game rather than invite from 10 (matchpoints) |
+| `bba_stay_game_imp_points` | deprecated: `bba_stay_game_points` at IMPs |
+| `bba_stay_sraise_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, spade fit: invite rather than pass from 8 (matchpoints) |
+| `bba_stay_sraise_imp_points` | deprecated: `bba_stay_sraise_points` at IMPs |
+| `bba_stay_sgame_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints) |
+| `bba_stay_sgame_imp_points` | deprecated: `bba_stay_sgame_points` at IMPs |
 | `controls` | controls: ace 2, king 1 |
 | `hand_quality` | what the hand is worth beyond its HCP, in hundredths of a point: each honour against 4-3-2-1, tens and nines with an honour or four cards, length beyond four, unguarded honours (tuning `valuation.hand_quality.*`) |
 | `good_hand` | a hand that plays better than its HCP: `hand_quality` at or above the cut for the scoring and my vulnerability (tuning `valuation.good_hand.*`) |
@@ -807,6 +807,7 @@ Bare or with `me.`. `x` is a suit, a suit variable or `trump`.
 | `top5(x)` | how many of A K Q J T are held in x |
 | `stop(x)` | a stopper in x: A, Kx, Qxx or Jxxx |
 | `bare(x)` | x is a side suit (not the agreed trump) of 2+ cards without the ace or king |
+| `hand_quality(table)` | a fitted count's margin, in hundredths: the hand's count by the fitted table `tuning.valuation.hand_quality.fitted.<table>` (weights by shape for honours, tens, short majors without A or K, shape and short suits) less the table's threshold; 0 or more reaches it. Unknown for another seat |
 | `safe_level(x)` | the level our trumps make safe, the Law of Total Tricks: `we.fit(x).min - 6` |
 
 ### Auction state
@@ -970,7 +971,7 @@ Checked by shape rather than listed.
 | `S H D C` | a suit: its length in a comparison (`S>=5`), else the suit (`stop(S)`) |
 | `M, m, x, y, z, t, ...` | suit variables, bound by a pattern (`after 1M (P)`) or a question; `M` a major, `m` a minor |
 | `<param>` | a module `param`, the card value it names |
-| `partner.bba_*` | any `bba_` count of another seat: unknown (0..40) |
+| `partner.bba_*` | deprecated: any `bba_` count of another seat: unknown (0..40) |
 | `.min / .max` | the ends of a range: `partner.hcp.min` |
 
 ### State set by `sets`
