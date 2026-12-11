@@ -1,4 +1,4 @@
-# `rbb adopt`
+# `rbb adopt` and `rbb rescore`
 
 One-shot measurement commands (design: the index-design note, Part 2). Rust
 does the arithmetic; each prints one table and one `VERDICT:` line and exits 0.
@@ -59,6 +59,20 @@ Runs go through `cpu-gate.sh -c 4`. Base runs are cached in
 second variant against the same base runs only the variant. A `WORKTREE`
 variant is never cached.
 
+## `rbb rescore`
+
+```
+rbb rescore BASE.json VARIANT.json [BASE2.json VARIANT2.json ...] \
+     --yardstick p:default,p:natural,p:one,p=0.03,ddimps,par,pmake \
+     [--slice open=1N] [--by vul,actor] [--target dd|expert|both]
+```
+
+One row per (target, yardstick, group): changed boards, gain per board, sum,
+even/odd board halves and the sum of each pair (the audit scripts' `[i1 / i2 |
+even / odd]`). `pmake[:FILE]` is the expected IMPs under the expert
+trick-offset distribution. The `VERDICT:` line says whether the sign is stable
+across the yardsticks in every group, and where it splits.
+
 ## Parity
 
 `rbb_compare::errors` against `errors_diff.py` on `floor-runs/c50-base.json`
@@ -67,3 +81,9 @@ vs `c50-tp.json` (46 changed boards): the same VERDICT figures, +271.0 IMPs
 (+116 / +151) at p one, and +0 doubling errors. The models only differ on
 boards with a failing contract above par; the run that exercises them (the
 `audit1.py` cells of 1NT openings on the i1/i2 slices) is in the rescore PR.
+
+`audit1.py` against `rbb rescore` on the rd-runs grid pair (i1, i2 base vs
+good_eight-top, slice 1N openings, by actor vulnerability): every figure
+agrees, e.g. IMP vul p default +364.5 ([i1 +140 / i2 +225 | even +129 / odd
++236]), nv +11.4; natural +364.2 / +23.9; one +1141 / +723; p=0.03 +378.6 /
++3.3; plain DD IMPs +516 / +324; distance from par +392 / -150.

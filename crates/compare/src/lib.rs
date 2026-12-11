@@ -11,6 +11,7 @@ pub mod par;
 pub mod parclass;
 pub mod probe;
 mod report;
+pub mod rescore;
 mod scenario;
 pub mod simulate;
 
