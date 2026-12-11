@@ -10,6 +10,10 @@ no engine or rule code. It sits beside docs/phase-b/decision-points.md
 competitive decision points, and the `compete` band (§9) is where a
 simulation may overrule it near its edges.
 
+**Added 2026-12-11 (proposal, for Rick's review): §13, `we.game`**, the
+game-level sibling (`bid | try | stop`), on the same machinery. It does
+not change §0-§12.
+
 Rule positions are from `rbb bid rules` (rbb 0.22.0, rule language 4)
 on the pack's `bottom-review` branch (`--rules-at origin/bottom-review`).
 Double-dummy results are from `rbb dd`.
@@ -754,9 +758,302 @@ questions in the first draft of this note.
 **Schedule.** The build starts after the 1NT invite × accept grid and
 the item 4 adoption. Engine PRs go to Rick for merge.
 
+## 13. `we.game`: the game decision (proposal, 2026-12-11)
+
+Status: **proposal, for Rick's review.** Sections 0-12 are the agreed
+`we.compete` design, and this section does not change them. Where
+sharing the machinery would change a step of §11, §13.7 says what
+changes. Rick asked for it after Brill 2026-12-10 board 4, which he
+wants decided by `we.game` in the end: "ultimately use we.game to
+decide to bid on".
+
+### 13.1 The board that asks for it
+
+Brill daily 2026-12-10, IMPs, board 4. Dealer West, all vulnerable.
+`N:QJT54.Q63.JT3.AT K982..AK84.J7632 A63.AKJ9852.Q5.K 7.T74.9762.Q9854`.
+The auction was `P P 1♣ X(S) P 3♠(N) P P(S) P`. South held
+A63.AKJ9852.Q5.K, 20 support points in spades, and stopped in 3♠. North-South
+make 11 tricks in spades, hearts or notrump, and 28 of 30 tables bid
+game.
+
+- **Why South passed (pack `bottom-review`).** North's 3♠ was read as
+  the Law's compete (total-tricks.bid:116: 5-6 HCP, six spades, `sets
+  ask=signoff`). Under `when asked signoff, !partner.opened`
+  (rebids.bid:911), the game rules wanted `suit_points>=19`
+  (rebids.bid:936-937), the read pass `suit_points<=15` (:916), and
+  there was no try below 3♠. So 16-18 points fell into a gap that only
+  the unread fallback passes (:919, −6) covered.
+- **The interim fix is pack #199.** It is open, on `brill-b4-hole`. The
+  4M rules there read `strength(hcp+length_points, hcp) >= game` and
+  `strength(tp(M), hcp) >= game` (`rbb bid rules -a "P P 1C X P 3S P"
+  -d W` on that branch: rebids.bid:942-943, read as 20+). That is a band
+  measured against partner's *likely floor* (`Ctx::band`:
+  `game − p.lo`). The pass reading at :916 is unchanged, so the "not
+  game" reading is still open. Section 13.2 closes it.
+
+### 13.2 Interface and semantics
+
+`we.game(x) is bid | try | stop` answers "is game in `x` worth bidding
+from here?", where `x` is a suit or N. `we.game is bid` means "for some
+`x`". The term is hand-dependent and resolves to a condition on the
+bidder's hand, as `we.compete` does (§2.3). The grid is my measure (HCP,
+or points with a fit) × my length in `x`.
+
+- **The quantity:** P(game in `x` makes), integrated over partner's
+  whole range (§13.4), compared with the **break-even** for the scoring
+  and our vulnerability (§13.4, table).
+  - `bid`: P ≥ break-even, and it still is at the bottom of partner's
+    range.
+  - `stop`: P < break-even, and it still is at the top of partner's
+    range.
+  - `try`: the answer differs between the bottom and the top of
+    partner's range, so his cards decide it. This is the same edge test
+    as `defer` (§5.2).
+- **The cheapest try.** `try` makes partner the judge. The engine picks
+  the cheapest call among the candidates at the position whose rule
+  invites game: a rule that sets `ask=` with an invitation kind
+  (`nt_invite`, `help_try`, `short_try`, a re-raise that reads
+  `strength=invite`). The rule must be the one partner reads the call
+  by (the reader check, §3.2). It must also leave a part score below
+  game: a try at or above the safe level of a contested auction is not
+  a try.
+- **No room for a try.** If no try call exists, `try` collapses to
+  `bid` or `stop` by the integrated P against the break-even, which is
+  the whole-range expected value with no second look. Board 4 is this
+  case: after 3♠ there is no try below 4♠ (3NT would be to play).
+- **The answers act as `we.compete`'s do (§3).** With `bid`, every pass
+  is removed (a self-imposed force, as in §3.2), the game calls the
+  rules offer pick the strain, and if none admits the hand I pass
+  (never misdescribe). With `stop`, game calls in the judgment and
+  keep-alive bands are removed, unless I am forced; sequence rules join
+  only by `decide game` (as decision 3 of §12 for `compete`). With
+  `try`, the pass is removed and the try call wins over bids at game.
+- **Scope:** `game when <context>` declarations in the pack, as
+  `compete when` (§3.1). There is none at first, so it starts at
+  identity.
+
+**How a `stop` pass reads.** As in §4.1, the pass keeps today's reading
+and adds:
+
+```
+not ( (bid ∧ any(admits(c) for c in game calls))
+    ∨ (try ∧ any(admits(c) for c in try calls)) )
+```
+
+On board 4 this is the "not game" reading #199 left open. South's pass
+of 3♠ is read as "game was below the break-even for my hand opposite
+your range", the complement of the bid cells. That is a continuous
+bound, with no 16-19 gap between a `suit_points<=15` pass and a 19+
+game, so nothing falls to the unread fallback. A sound shortcut exists
+as in §4.4.
+
+### 13.3 Board 4 under `we.game`
+
+These are version 0 numbers (§13.4: 3 points a trick, σ 1.25, 10 tricks
+at 25 combined total points in a major fit). North is read as #199
+reads him: 5-6 HCP and six spades (declarer points 7-8).
+
+- **Hearts:** South's 17 + 3 length = 20, and North's likely 5.5 makes
+  25.5. That gives 10.2 tricks, so P(4♥) ≈ 0.70.
+- **Spades:** 20 support points + 7.5 makes 27.5. That gives 10.8
+  tricks, so P(4♠) ≈ 0.86.
+- Both are above the IMP-vulnerable break-even of 37.5%, there is no
+  try left, and the answer is **bid**. The rules pick the strain as
+  today: 4♥ (#199's test).
+
+**Where range and floor differ.** Take #199's own gap hand, 18 suit
+points. Against the likely floor the band gives 18 + 5 = 23 < 24, so it
+stops. Integrated over the range: 23.5 points, 9.5 tricks, P ≈ 0.50.
+That is above 37.5% vulnerable and above 45% not vulnerable, so **bid**
+at IMPs. At matchpoints (50%) it is the edge. The floor is the wrong
+yardstick whenever partner's range is wide: a passed hand, a 6-10
+response, a takeout double's advance.
+
+Once the advances PR stacked on #199 reads North's 3♠ as what a passed
+hand's jump shows (North had 10 HCP), every count above rises and
+nothing changes in the answer.
+
+### 13.4 Machinery shared with `we.compete`
+
+There is one model module, used by both primitives:
+
+1. **The partner-range model.** Partner's hand is a distribution, not a
+   point. The engine's fixed hand sample (`sample.rs`, the 20,000 hands
+   behind descriptiveness) is filtered by partner's knowledge at the
+   position and cached with `cands_at`. It gives the joint distribution
+   of his measure and his lengths. `we.game` integrates over it, and
+   its edges (the 10th and 90th percentiles) are the edge test for
+   `try` and `defer`. `we.compete` §2 uses partner's likely midpoint
+   and edges. With the module shared, it reads the same distribution
+   (§13.7, and question 1).
+2. **The trick model.** It gives the mean tricks for our side in a
+   strain, with a normal spread σ:
+   - *contested*, the Law's split of §2.2 (T/2 + (H − 20)/3);
+   - *uncontested*, by combined points: 10 tricks at 25 total points in
+     a major fit, 9 at 25 HCP in notrump, 11 at 28 in a minor fit, 3
+     points a trick;
+   - *version 1* (decision 1 of §12) fits one model for both, P(tricks
+     ≥ k) by combined points, fit, T and level, on the 100k DD tables
+     at the decision points, with halves;
+   - *later*, the simulation (decision-points §2.3) or the as-played
+     ruler, if bridge-solver's steps 0-1 pan out. These would replace DD
+     with tricks at real play. The interface does not change: a
+     distribution of tricks for a strain from a position.
+
+   The trick model is scoring-free. Today's `valuation.game_points.*`
+   (25 / 25 / 24) mixes the break-even into the count: 24 at
+   IMP-vulnerable is "bid a point lighter because the break-even is
+   lower". Under `we.game` the count stays at the DD 50% point and the
+   break-even moves instead. The rules' `strength` bands keep reading
+   `game_points` until their family adopts `we.game`.
+3. **The break-even table and the expected-score code.** The scores
+   come from the scoring table (the code of §2.2). The break-evens fall
+   out of it and are printed for the trace and `bid rules`:
+
+| scoring, our vulnerability | game against a part score making one over | break-even P(game) |
+|---|---|---|
+| IMPs, vulnerable | +10 IMPs when it makes (620 against 170), −6 when it fails (−100 against +140) | 37.5% |
+| IMPs, not vulnerable | +6 against −5 (420 against 170; −50 against +140) | 45% |
+| Matchpoints | frequency: game is right when it makes more often than not | 50% |
+
+   The minor games (5m) and 3NT come out within a point or two of the
+   same figures (vulnerable 600 against 150, −100 against 130: 37.5%).
+   Slam break-evens are the same table one level up, for a later
+   `we.slam`. The table is derived, not tuned. The only tuning is σ
+   and the trick model's fit.
+4. **The grid resolution and the pass denial** (§2.3, §4.1): written
+   once, generic over the primitive.
+
+### 13.5 Where it replaces cuts
+
+Counts come from the rule text on pack `bottom-review` 3fd10b6:
+conditions that read `strength … game|invite`, `game_points` or
+`invite_points`, comment lines excluded. There are **252 such
+conditions in 28 files**. The positions below are from `rbb bid rules`.
+
+| family | sites | today | what `we.game` replaces |
+|---|---|---|---|
+| **Signoff then game** (#199) | rebids.bid: the two 4M rules and two passes under `asked signoff, !partner.opened` (:936-937, :916, :919) and opener's block under `asked signoff, partner.opened` (:945), of the file's 12 sites; responder-rebids.bid:1718 (`asked signoff` in competition); 6 `asked signoff` contexts in the pack in all | `suit_points>=19` (#199: a band against the likely floor); the pass reads `<=15` | the band becomes `we.game is bid`, a one-line rewrite; the pass reads by §13.2 |
+| **1NT invite and accept** (ruling d) | one-nt.bid 29, stayman.bid 33, jacoby-transfers.bid 15, minor-transfers 6, smolen 4, nt-splinter 3, puppet, range and minor-suit Stayman 1 each; the six ruling-d params `invite_answer.{mp, imps_nonvul, imps_vul}` and `invite_floor.{…}` (one-nt.bid:36-41), the three `good_hand.*` cuts, and the switch `one_nt.responder_values` | per-scoring switches: the answer (maximum / maximum / **top** at IMP-vulnerable), the floor (band / good eight / good eight), and good_hand 33 / 33 / −8 | the switches become one break-even lookup. At `1N P 2N P` (one-nt.bid:416-417) accept is `we.game(N) is bid` |
+| **Game tries after a raise** | game-tries.bid 5 (help-suit, short-suit and two-way tries, card fields off by default); opener's re-raise at `1S P 2S P` (rebids.bid:560 3♠, :564 4♠, :556 pass) | the re-raise and 4M by total points | `try` picks the re-raise or the card's try; `bid` / `stop` the rest |
+| **2NT invites and their accept** | responder-rebids.bid 33 (`1D P 1S P 1N P`: 2NT :97, 3NT :99, pass :91), new-minor-forcing.bid 6, two-nt-responses.bid 11, two-nt-minors 2; opener's accept at `1D P 1S P 1N P 2N P` (one-nt.bid:416-417 again: the same notrump-base rules) | the strength bands | as the 1NT accept |
+| **Competitive game, shared with `we.compete`** | total-tricks.bid 7, after-interference.bid 8, advances.bid 5, two-suited-overcalls.bid 9, vs-preempts.bid 3, takeout-double.bid 2, balancing.bid 2, their-1nt-overcall 1, nt-interference.bid 12, lebensohl.bid 20 | game by bands or the Law's 4-level count | where we have the balance and a game is on, `we.game` decides game against a part score, and `we.compete` decides against their contract. Section 13.6 says which one asks |
+
+The rest (rebids.bid outside the signoff context, responses.bid,
+fit.bid, reverse-flannery) are invitations inside sequences. They join
+by `decide game` one by one, as decision 3 of §12 for the ceiling.
+
+**The audit of ruling d's IMP-vulnerable pick belongs here.** At
+IMP-vulnerable the accept of a 1NT invitation is set to "top" (accept
+only with 17), while the break-even there is the lowest of the three
+(37.5%). A lower break-even should accept *more* hands, not fewer. The
+pick came from the invite × accept grid by scoring, so it may be noise
+in that grid, or a wrong break-even in how the grid was scored. It is
+an open audit. `we.game` in shadow mode answers it directly: on every
+`1N P 2N P` position, the integrated P against 37.5%, by opener's
+point count, beside the grid's choice. *Recommendation: re-score the
+grid's IMP-vulnerable cell against the table above before the next
+pack release, whatever happens to `we.game`.*
+
+### 13.6 Who asks: `we.game` and `we.compete` together
+
+- **No contract of theirs to beat** (uncontested, or they have passed
+  and the last bid is ours): `we.game` alone.
+- **They are bidding, and we are below game:** `we.compete` first. If
+  its answer is `act` and the act level is at or past game in `x`,
+  `we.game(x)` decides whether we bid the game (`bid`), make the
+  cheapest try (`try`), or act only to the safe part-score level.
+- **Over our game** (§5): `we.compete` with `defer`. `we.game` is not
+  asked.
+
+The two share the trick model and the partner range, so their answers
+cannot contradict each other on the same numbers. Where both are in
+scope, the trace prints both.
+
+### 13.7 Order, schedule and estimates
+
+**Order:** as `we.compete` (decision 7 of §12).
+1. The engine at identity (no `game when` declared).
+2. Shadow mode (`tuning.game.enforce = false`): every position in the
+   families of §13.5 where `we.game`'s answer differs from today's call,
+   by family. This is the work queue and the ruling-d audit.
+3. One family at a time under the adoption rule (WORKFLOW 5):
+   signoff-then-game first (#199 becomes the one-line rewrite), then the
+   1NT accept, then the rest.
+
+The yardsticks are the uncontested ones in CLAUDE.md "Judging a
+change": contract errors and distance from par on both 100k sets with
+halves; the par classes "short of game" and "overbid (the side with
+par)" as the pair; the BEN check, paired. Nothing is adopted before
+version 1 of the trick model (decision 1 of §12, which covers both).
+
+**Schedule:** one combined build of the shared machinery. Another agent
+is building `we.compete` E1-E7 now. What changes there if the
+machinery is shared:
+
+| step | change | extra hours |
+|---|---|---|
+| E1 | split into **E1a**, the model module (partner-range distribution from the filtered sample, trick model by strain and level, contested and uncontested forms, scores and break-evens), and **E1b**, `we.compete`'s answers on top. `we.compete`'s inputs read the distribution's midpoint and edges, so §2's numbers are unchanged (question 1 asks whether to integrate instead) | +2 |
+| E2 | the declaration grammar generalises to `compete when` / `game when` (one parser, a kind); shadow mode per kind | +0.5 |
+| E4 | the grid resolution and the pass denial become generic over the primitive (§13.4 item 4) | +1 |
+| E6 | `call --json` / `bid rules` print a `game` block beside `compete` | +0.5 |
+| E3, E5, E7 | unchanged (E7's identity run covers both kinds at once) | 0 |
+
+If E1 has already merged without the split, a refactor PR (identity)
+moves the model into its own module first, for about the same 2 hours.
+
+**`we.game` itself, after the shared build:**
+
+| step | where | hours |
+|---|---|---|
+| G1. The term, the answers per strain, the try selection and the no-room collapse | rbb engine | 3 |
+| G2. The `stop` pass reading and the `bid` force, reusing E3/E4 | rbb engine | 1.5 |
+| G3. Tools, CONTRACT.md and LANGUAGE.md text, `bid terms --doc` | rbb | 1 |
+| G4. Identity and shadow runs; the ruling-d audit read from shadow | rbb | 1.5 |
+| **Engine** (plus 4 for the shared changes above) | | **7 + 4** |
+| P-G1. Signoff then game (#199 → `we.game is bid`, the pass reading) | pack | 1.5 |
+| P-G2. The 1NT accept and invite (ruling d's switches retire) | pack | 3 |
+| P-G3. Game tries, 2NT invites, the competitive game hand-off | pack | 4 |
+| Calibration: the uncontested positions added to version 1's fit | rbb probes | 2 |
+| Measurement per family PR | | 1 each, about 4 |
+| **Total** | | **about 25** |
+
+Engine PRs go to Rick for merge, as for `we.compete`. The build starts
+after `we.compete`'s E1-E7 (with the split above), and so after the 1NT
+invite × accept grid and the item 4 adoption, as §12 schedules.
+
+### 13.8 Questions for Rick
+
+1. **Partner's range as a distribution.** `we.game` integrates over
+   the hands consistent with partner's calls (the filtered sample,
+   uniform over them). Should `we.compete` read the same distribution
+   (the E1a change), or keep its likely midpoint and edges as approved?
+   *Recommended: share the distribution, keep §2's midpoint and edge
+   formulas as its summaries for now, and switch `we.compete` to the
+   integral only with version 1.*
+2. **`try` by the edge test.** Is "the answer differs between the
+   bottom and the top of partner's range, and a try call fits" the
+   right test, with the no-room case collapsing to the whole-range
+   expected value? *Recommended: yes.*
+3. **The matchpoint basis.** Is 50% by frequency (game against the
+   field's part score) right for now, with no field model?
+   *Recommended: yes, revisited if the Brill MP dailies say otherwise.*
+4. **`game_points` and the break-even.** Under `we.game` the trick
+   count stays at the DD 50% point and the break-even moves, while the
+   bands keep 24 at IMP-vulnerable until their family adopts.
+   *Recommended: yes, and retire `game_points.imps_vul` once every
+   family that reads it has moved.*
+5. **The ruling-d audit.** Re-score the IMP-vulnerable "accept only
+   with 17" cell against 37.5% now, independent of `we.game`?
+   *Recommended: yes.*
+
 ## Sources
 
 - Rick, 2026-12-10: the seven decisions of §12 and the schedule.
+- Rick, 2026-12-11: `we.game` requested for Brill 2026-12-10 board 4
+  ("ultimately use we.game to decide to bid on"); pack #199
+  (`brill-b4-hole`) as the interim fix; §13 counts from pack
+  `bottom-review` 3fd10b6; positions from `rbb bid rules` (rbb 0.22.0).
 - Rick, 2026-12-10: the `we.compete` model (three answers, inputs,
   act as a self-imposed force, stop as a ceiling, the pass's reading,
   floors to move) and the two additions (forcing pass; each seat's own
