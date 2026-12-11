@@ -254,6 +254,33 @@ pub fn text(l: &RuleListing, only: Option<&Call>) -> String {
         if l.candidates.len() == 1 { "" } else { "s" },
         only.map(|c| format!(" for {c}")).unwrap_or_default(),
     );
+    if let Some(c) = &l.compete {
+        let _ = writeln!(
+            out,
+            "compete: scope {} ({}:{}), {}{}",
+            c.scope,
+            c.source.file,
+            c.source.line,
+            if c.enforced {
+                "enforced"
+            } else {
+                "shadow mode"
+            },
+            if c.pass_forcing {
+                ", my pass is forcing"
+            } else {
+                ""
+            },
+        );
+        for (a, cond) in &c.answers {
+            if let Some(cond) = cond.as_ref().filter(|t| t.as_str() != "false") {
+                let _ = writeln!(out, "  {a} if {cond}");
+            }
+        }
+        if c.answers.iter().all(|(_, c)| c.is_none()) {
+            let _ = writeln!(out, "  no answer: their contract is not a suit bid");
+        }
+    }
     for c in &l.candidates {
         out.push_str(&option_text(c));
     }
