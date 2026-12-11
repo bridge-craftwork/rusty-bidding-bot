@@ -521,6 +521,9 @@ pub fn review_text(rows: &[ReviewRow]) -> String {
         if let Some(h) = &s.heard {
             let _ = writeln!(out, "      heard: {}", heard_text(h));
         }
+        if let Some(c) = &s.compete {
+            let _ = writeln!(out, "      compete: {c}");
+        }
         for (i, seat) in SEATS.iter().enumerate() {
             // The caller always, the others when this call moved them.
             if *seat != s.caller && !r.narrowed[i].any() {

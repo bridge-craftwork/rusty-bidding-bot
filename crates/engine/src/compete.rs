@@ -409,11 +409,23 @@ impl Setting {
     /// `we.compete(x) is answer` (or, with `x` `None`, `we.compete is
     /// answer`) as a condition on the hand of a seat that has shown `me`:
     /// a disjunction of boxes in HCP, my length in x and my length in
-    /// their suit. Without a strain: act in some strain is the disjunction
-    /// over strains; another answer is the conjunction of "not act" in
-    /// every strain with the answer in some strain, looser than the
-    /// hand's own evaluation and so a sound reading.
+    /// their suit. Without a strain, act in some strain is the disjunction
+    /// over strains, exactly. Another answer depends on every length, so
+    /// it is bounded: "not act" in every strain with the answer in some
+    /// strain (`loose`, a superset of the hands: for a reading) or in
+    /// every strain (tight, a subset: for a denial).
     pub fn condition(&self, me: &SeatKnowledge, x: Option<usize>, answer: Answer) -> Expr {
+        self.condition_bounded(me, x, answer, true)
+    }
+
+    /// `condition`, `loose` (a superset of the hands) or tight (a subset).
+    pub fn condition_bounded(
+        &self,
+        me: &SeatKnowledge,
+        x: Option<usize>,
+        answer: Answer,
+        loose: bool,
+    ) -> Expr {
         match x {
             Some(x) => self.strain_condition(me, x, answer),
             None => {
@@ -424,8 +436,16 @@ impl Setting {
                     let not_act = xs.iter().map(|&x| Expr::Not {
                         expr: Box::new(self.strain_condition(me, x, Answer::Act)),
                     });
-                    let some =
-                        simplify_or(xs.iter().map(|&x| self.strain_condition(me, x, answer)));
+                    let each = xs.iter().map(|&x| self.strain_condition(me, x, answer));
+                    let some = if loose {
+                        simplify_or(each)
+                    } else if xs.is_empty() {
+                        konst(false)
+                    } else {
+                        crate::eval::simplify(Expr::And {
+                            all: each.collect(),
+                        })
+                    };
                     crate::eval::simplify(Expr::And {
                         all: not_act.chain(std::iter::once(some)).collect(),
                     })
@@ -593,9 +613,50 @@ pub fn over_our_game(pos: &Position, actor: Direction) -> bool {
 }
 
 /// §5.1: is `actor`'s pass forcing? Public: both partners compute it from
-/// the auction alone. Not yet built (step E5): never.
-pub fn pass_forcing(_pos: &Position, _actor: Direction) -> bool {
-    false
+/// the auction alone, never from a hand. Partner still has a call to come
+/// (RHO made the last bid, so my pass does not end the auction, partner
+/// has not called over it, and our side has not doubled it), and one of:
+///
+/// 1. a game force: our side is in `forcing = game`;
+/// 2. our hand by the balance of power: the shown likely strength of us
+///    both (the middles of our likely HCP) is at least `majority`, and
+///    their bid, at the three level or higher, was made over our part
+///    score;
+/// 3. their bid over our game, where the game was not a sacrifice: the
+///    shown power is not theirs.
+pub fn pass_forcing(pos: &Position, actor: Direction, majority: i32) -> bool {
+    let Some((i, level, _)) = (0..pos.calls.len()).rev().find_map(|i| match pos.calls[i] {
+        Call::Bid { level, strain } => Some((i, level, strain)),
+        _ => None,
+    }) else {
+        return false;
+    };
+    if pos.caller(i) != actor.prev() || i + 1 != pos.calls.len() {
+        return false;
+    }
+    if pos.side_state(actor).forcing == crate::position::Forcing::Game {
+        return true;
+    }
+    let mid = |d: Direction| {
+        let r = pos.knowledge(d).likely_hcp();
+        (r.lo + r.hi) as f64 / 2.0
+    };
+    let ours = mid(actor) + mid(actor.partner());
+    let before = (0..i).rev().find_map(|j| match pos.calls[j] {
+        Call::Bid { level, strain } => Some((pos.caller(j), level, strain)),
+        _ => None,
+    });
+    let Some((by, our_level, our_strain)) = before else {
+        return false;
+    };
+    if side(by) != side(actor) {
+        return false;
+    }
+    if is_game_bid(our_level, our_strain) {
+        ours > (40 - majority) as f64
+    } else {
+        level >= 3 && ours >= majority as f64
+    }
 }
 
 #[cfg(test)]
