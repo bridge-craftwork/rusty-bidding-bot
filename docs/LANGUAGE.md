@@ -269,6 +269,27 @@ compete balancing when they.bid, !game_reached, partner.last=P, rho.last=P, !lho
 compete over_our_game when they.bid, they.over_our_game, !asked
 ```
 
+Where a scope is enforced, act removes my pass (a pass a rule marks
+`artificial` survives) when a bid or double partner reads by its own rule
+admits the hand, double does the same for a double, and stop removes
+natural judgment and keep-alive bids (priority -4 and below) above the
+strain's safe level; a pass there also denies the hands a call would have
+carried (docs/phase-b/we-compete.md §3, §4).
+
+**The forcing pass** (§5). `pass_forcing` is true where my pass would be
+forcing: RHO's bid holds the contract, partner has not called over it,
+and we are in a game force, or the shown power is ours and they bid at
+the three level or higher over our part score, or they bid over our game
+and the shown power is not theirs. A pass rule may `sets forcing=round`
+only under a context or `when` that names `pass_forcing` (`rbb bid check`
+refuses it elsewhere); partner must then call if RHO passes, and in a
+game force such a pass survives where every other pass is removed.
+
+```
+when pass_forcing, !asked
+  P  "Forcing pass: double or bid on"  shows we.compete is defer  sets forcing=round
+```
+
 **Opening meanings** (rule language 4; docs/BIDDING-MODEL.md 3.19). An
 opening has a standard meaning, and a system may override it:
 
