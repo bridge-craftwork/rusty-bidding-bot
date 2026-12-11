@@ -374,6 +374,79 @@ enum Command {
         #[arg(long, default_value = ".rbb-cache/dd.jsonl")]
         dd_cache: PathBuf,
     },
+    /// The adoption rule (docs/WORKFLOW.md 5) in one command (docs/ADOPT.md):
+    /// bid test and the `compare --limit 50` tripwire, the 100k sets before
+    /// and after (`--rules-at`, one binary, base runs cached by rules
+    /// commit), the acting side's errors gain with both halves agreeing,
+    /// the BEN paired check. Prints one table per scoring target (dd, and
+    /// expert by the trick-offset lookup) and a mechanical `VERDICT:` line that
+    /// names the target(s) passed. Thresholds and sets: probes/adopt-sets.toml.
+    /// Heavy jobs run through cpu-gate.sh.
+    ///
+    /// Example: rbb adopt --rules ../bridge-common-conventions --base main
+    /// --variant my-branch --expect 'Weak_*'
+    Adopt {
+        /// The rules checkout (the pack).
+        #[arg(long)]
+        rules: PathBuf,
+        /// The base: a git ref of the rules checkout.
+        #[arg(long, default_value = "main")]
+        base: String,
+        /// The variant: a git ref, or WORKTREE for the files as they are.
+        #[arg(long, default_value = "HEAD")]
+        variant: String,
+        /// Thresholds and sets.
+        #[arg(long, default_value = "probes/adopt-sets.toml")]
+        config: PathBuf,
+        /// Only these sets (default: all of the config's).
+        #[arg(long, value_delimiter = ',')]
+        sets: Vec<String>,
+        /// The doubling-p model: default, brill, bba, natural, one, p=0.5.
+        #[arg(long, default_value = "default")]
+        p_model: String,
+        /// Judge the actor's contract errors (a bidding change) or doubling errors.
+        #[arg(long, default_value = "contract", value_parser = ["contract", "doubling"])]
+        judge: String,
+        /// Scoring target: dd, expert or both (default).
+        #[arg(long, default_value = "both", value_parser = ["dd", "expert", "both"])]
+        target: String,
+        /// The internal expert lookup.
+        #[arg(long, default_value = rbb_compare::errors::DEFAULT_LOOKUP)]
+        lookup: PathBuf,
+        #[arg(long)]
+        model_file: Option<PathBuf>,
+        /// Scenarios (globs) the change is meant to alter; the tripwire is
+        /// clean when no board changes outside them.
+        #[arg(long)]
+        expect: Vec<String>,
+        /// The BEN check: a `match.py` run of the variant (NEW)...
+        #[arg(long, requires = "ben_old")]
+        ben_new: Option<PathBuf>,
+        /// ... paired against this run of the base (OLD).
+        #[arg(long, requires = "ben_new")]
+        ben_old: Option<PathBuf>,
+        /// A refactor: everything must come out identical.
+        #[arg(long)]
+        refactor: bool,
+        /// Do not run `bid test`.
+        #[arg(long)]
+        no_bid_test: bool,
+        /// Write the results as JSON.
+        #[arg(long)]
+        json: Option<PathBuf>,
+        /// The main checkout (cwd of the jobs; holds .rbb-cache and cpu-gate.sh).
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// The directory holding the bcc-worktrees data the sets name.
+        #[arg(long)]
+        worktrees: Option<PathBuf>,
+        /// Where base runs are cached.
+        #[arg(long)]
+        cache: Option<PathBuf>,
+        /// Cores to ask the gate for each job.
+        #[arg(long, default_value_t = 4)]
+        cpus: usize,
+    },
     /// Simulate a decision (docs/SIM.md): deal hands consistent with what
     /// the auction has shown (the engine's knowledge, as a dealer3 script),
     /// solve them double dummy, and score each candidate final contract by
@@ -1307,6 +1380,71 @@ fn run(cli: Cli) -> Result<()> {
             if let Some(p) = tsv {
                 std::fs::write(&p, out)?;
             }
+            Ok(())
+        }
+        Command::Adopt {
+            rules,
+            base,
+            variant,
+            config,
+            sets,
+            p_model,
+            judge,
+            target,
+            lookup,
+            model_file,
+            expect,
+            ben_new,
+            ben_old,
+            refactor,
+            no_bid_test,
+            json,
+            root,
+            worktrees,
+            cache,
+            cpus,
+        } => {
+            let root = fs::canonicalize(&root).unwrap_or(root);
+            let gate = root.join("cpu-gate.sh");
+            let out = rbb_compare::adopt::run(&rbb_compare::adopt::AdoptOpts {
+                rules: fs::canonicalize(&rules).unwrap_or(rules),
+                base,
+                variant,
+                config: if config.is_relative() && !config.exists() {
+                    root.join(&config)
+                } else {
+                    config
+                },
+                sets,
+                p_model,
+                judge: if judge == "doubling" {
+                    rbb_compare::errors::Judge::Doubling
+                } else {
+                    rbb_compare::errors::Judge::Contract
+                },
+                target,
+                lookup: if lookup.is_relative() {
+                    root.join(&lookup)
+                } else {
+                    lookup
+                },
+                model_file,
+                expect,
+                ben: ben_new.zip(ben_old),
+                refactor,
+                skip_bid_test: no_bid_test,
+                json,
+                worktrees: worktrees
+                    .or_else(|| std::env::var_os("RBB_WORKTREES").map(PathBuf::from))
+                    .unwrap_or_else(|| root.join("../bcc-worktrees")),
+                cache: cache.unwrap_or_else(|| root.join(".rbb-cache/adopt")),
+                workdir: root.join(".rbb-cache/adopt/work"),
+                gate: gate.exists().then_some(gate),
+                cpus,
+                match_py: root.join("probes/tools/match.py"),
+                root,
+            })?;
+            print!("{out}");
             Ok(())
         }
         Command::Dd { inputs, dd_cache } => Ok(dd::run(&inputs, &dd_cache)?),
