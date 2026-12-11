@@ -275,47 +275,47 @@ const SELF_ATTRS: &[Term] = &[
     ),
     t(
         "bba_nt_points",
-        "BBA's count opposite 1NT, scaled so it invites from 8 (matchpoints)",
+        "deprecated (use `hand_quality(<table>)`): BBA's count opposite 1NT, scaled so it invites from 8 (matchpoints)",
     ),
     t(
         "bba_nt_game_points",
-        "BBA's count opposite 1NT, scaled so it bids game from 10 (matchpoints)",
+        "deprecated (use `hand_quality(<table>)`): BBA's count opposite 1NT, scaled so it bids game from 10 (matchpoints)",
     ),
-    t("bba_nt_imp_points", "`bba_nt_points` at IMPs"),
-    t("bba_nt_imp_game_points", "`bba_nt_game_points` at IMPs"),
+    t("bba_nt_imp_points", "deprecated: `bba_nt_points` at IMPs"),
+    t("bba_nt_imp_game_points", "deprecated: `bba_nt_game_points` at IMPs"),
     t(
         "bba_stay_nt_points",
-        "BBA's count after Stayman, no fit: 3NT rather than 2NT from 10 (matchpoints)",
+        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, no fit: 3NT rather than 2NT from 10 (matchpoints)",
     ),
-    t("bba_stay_nt_imp_points", "`bba_stay_nt_points` at IMPs"),
+    t("bba_stay_nt_imp_points", "deprecated: `bba_stay_nt_points` at IMPs"),
     t(
         "bba_stay_raise_points",
-        "BBA's count after Stayman, heart fit: invite rather than pass from 8 (matchpoints)",
+        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, heart fit: invite rather than pass from 8 (matchpoints)",
     ),
     t(
         "bba_stay_raise_imp_points",
-        "`bba_stay_raise_points` at IMPs",
+        "deprecated: `bba_stay_raise_points` at IMPs",
     ),
     t(
         "bba_stay_game_points",
-        "BBA's count after Stayman, heart fit: game rather than invite from 10 (matchpoints)",
+        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, heart fit: game rather than invite from 10 (matchpoints)",
     ),
-    t("bba_stay_game_imp_points", "`bba_stay_game_points` at IMPs"),
+    t("bba_stay_game_imp_points", "deprecated: `bba_stay_game_points` at IMPs"),
     t(
         "bba_stay_sraise_points",
-        "BBA's count after Stayman, spade fit: invite rather than pass from 8 (matchpoints)",
+        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, spade fit: invite rather than pass from 8 (matchpoints)",
     ),
     t(
         "bba_stay_sraise_imp_points",
-        "`bba_stay_sraise_points` at IMPs",
+        "deprecated: `bba_stay_sraise_points` at IMPs",
     ),
     t(
         "bba_stay_sgame_points",
-        "BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints)",
+        "deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints)",
     ),
     t(
         "bba_stay_sgame_imp_points",
-        "`bba_stay_sgame_points` at IMPs",
+        "deprecated: `bba_stay_sgame_points` at IMPs",
     ),
     t("controls", "controls: ace 2, king 1"),
     t(
@@ -380,6 +380,11 @@ const SELF_FUNCS: &[Term] = &[
         "bare",
         "(x)",
         "x is a side suit (not the agreed trump) of 2+ cards without the ace or king",
+    ),
+    f(
+        "hand_quality",
+        "(table)",
+        "a fitted count's margin, in hundredths: the hand's count by the fitted table `tuning.valuation.hand_quality.fitted.<table>` (weights by shape for honours, tens, short majors without A or K, shape and short suits) less the table's threshold; 0 or more reaches it. Unknown for another seat",
     ),
     f(
         "safe_level",
@@ -1352,6 +1357,27 @@ impl<'a> Ctx<'a> {
         if !named(SELF_FUNCS, n) {
             return Err(format!("unknown function `{n}`"));
         }
+        if n == "hand_quality" {
+            let name = fitted_arg(args)?;
+            let Some(f) = self.hand else {
+                // Nobody can read a fitted count from the calls alone.
+                return Ok(Val::Num(Range::new(-FITTED_SPAN, FITTED_SPAN)));
+            };
+            let t = self
+                .valuation
+                .fitted
+                .and_then(|t| t.get(name))
+                .ok_or_else(|| {
+                    format!(
+                        "hand_quality({name}): no fitted table tuning.{}{name}",
+                        crate::tuning::FITTED_PREFIX
+                    )
+                })?;
+            let m = f.fitted_margin(t).ok_or_else(|| {
+                format!("hand_quality({name}): no row for this shape and no `any` row")
+            })?;
+            return Ok(Val::Num(Range::point(m)));
+        }
         if n == "safe_level" {
             let e = crate::macros::sugar(&[Segment {
                 name: n.into(),
@@ -1612,8 +1638,9 @@ impl<'a> Ctx<'a> {
             }
             "losers" | "top5" | "quick_tricks" => Val::Num(Range::new(0, 40)),
             "bare_suits" => Val::Num(Range::new(0, 4)),
-            // BBA's fitted counts (Facts::bba_named) are about the actor's
-            // own hand; for anyone else they are unknown.
+            // BBA's fitted counts (Facts::bba_named; deprecated, see
+            // `hand_quality(<table>)`) are about the actor's own hand; for
+            // anyone else they are unknown.
             n if n.starts_with("bba_") => Val::Num(Range::new(0, 40)),
             _ => return Err(format!("unknown attribute `{n}`")),
         })
@@ -2435,6 +2462,8 @@ pub fn hand_only(e: &Expr, b: &Bindings, params: &Params) -> bool {
             };
             match &seg.args {
                 None => pure_name(&seg.name),
+                // A fitted count reads the hand and the side's tables.
+                Some(args) if seg.name == "hand_quality" => fitted_arg(args).is_ok(),
                 Some(args) => {
                     matches!(
                         seg.name.as_str(),
@@ -2537,6 +2566,28 @@ fn compare_ranges(op: CmpOp, a: Range, b: Range) -> Tri {
         CmpOp::Lt => cmp3(a.hi < b.lo, a.lo >= b.hi),
         CmpOp::Eq => cmp3(a.as_point().is_some() && a == b, a.hi < b.lo || a.lo > b.hi),
         CmpOp::Ne => cmp3(a.hi < b.lo || a.lo > b.hi, a.as_point().is_some() && a == b),
+    }
+}
+
+/// What a fitted count of another seat, or of mine read from my calls,
+/// may be: anything (a margin in hundredths).
+const FITTED_SPAN: i32 = 100_000;
+
+/// The table name of `hand_quality(<table>)`: one plain name, not a suit
+/// or suit variable.
+fn fitted_arg(args: &[Expr]) -> R<&str> {
+    match args {
+        [Expr::Path { path }]
+            if path.len() == 1
+                && path[0].args.is_none()
+                && suit_index(&path[0].name).is_none()
+                && !is_variable(&path[0].name) =>
+        {
+            Ok(path[0].name.as_str())
+        }
+        _ => Err(
+            "hand_quality(table): one table name, as in `hand_quality(nt_invite_mp) >= 0`".into(),
+        ),
     }
 }
 
@@ -2827,9 +2878,7 @@ pub fn seat_vul_covers(text: &str, seat: i32, vul: bool) -> bool {
     })
 }
 /// What `partner.`, `lho.`, `rho.` and `shown.` take (`knowledge_attr`),
-/// besides suits, variables and `bba_*`.
-/// What `partner.`, `lho.`, `rho.` and `shown.` take (`knowledge_attr`),
-/// besides suits, variables and `bba_*`. Values are ranges: a comparison
+/// besides suits, variables and the deprecated `bba_*`. Values are ranges: a comparison
 /// holds when it is known (`maybe` for "not ruled out").
 const SEAT_ATTRS: &[Term] = &[
     t("hcp", "HCP shown"),
@@ -3036,7 +3085,7 @@ const PATTERN_NAMES: &[Term] = &[
     t("S H D C", "a suit: its length in a comparison (`S>=5`), else the suit (`stop(S)`)"),
     t("M, m, x, y, z, t, ...", "suit variables, bound by a pattern (`after 1M (P)`) or a question; `M` a major, `m` a minor"),
     t("<param>", "a module `param`, the card value it names"),
-    t("partner.bba_*", "any `bba_` count of another seat: unknown (0..40)"),
+    t("partner.bba_*", "deprecated: any `bba_` count of another seat: unknown (0..40)"),
     t(".min / .max", "the ends of a range: `partner.hcp.min`"),
 ];
 
@@ -3180,8 +3229,15 @@ fn check_path(path: &[Segment], params: &[&str], out: &mut Vec<String>) {
         }
         (first, &path[1..])
     };
-    for a in head.args.iter().flatten() {
-        check_expr(a, params, out);
+    if head.name == "hand_quality" && head.args.is_some() {
+        // The argument names a table, not a term.
+        if let Err(e) = fitted_arg(head.args.as_deref().unwrap_or(&[])) {
+            out.push(e);
+        }
+    } else {
+        for a in head.args.iter().flatten() {
+            check_expr(a, params, out);
+        }
     }
     for seg in rest {
         if !matches!(seg.name.as_str(), "min" | "max") {
@@ -4147,6 +4203,90 @@ mod term_tests {
             ctx.cond(&when_of("good_hand"), &mut Bindings::default()),
             Ok(Tri::True)
         );
+    }
+
+    /// A fitted count (`hand_quality(<table>)`): the shape's row, else the
+    /// `any` row, weighted, less the threshold; unknown without the hand.
+    #[test]
+    fn fitted_hand_quality() {
+        use crate::facts::{Facts, FittedTable, FittedTables};
+        use bridge_types::Hand;
+        let table = |rows: Vec<(Option<[i32; 4]>, Vec<i32>)>| FittedTable { rows };
+        let tables = FittedTables(
+            [
+                (
+                    "inv".to_string(),
+                    table(vec![
+                        // 3-3-3-4: aces 4.0, kings 3.0, tens 0.76, threshold 8.25.
+                        (Some([3, 3, 3, 4]), vec![825, 400, 300, 200, 100, 76]),
+                        // Anything else: HCP and half a ten against 8.
+                        (None, vec![800, 400, 300, 200, 100, 50]),
+                    ]),
+                ),
+                (
+                    // Shape terms only: a doubleton spade without A or K
+                    // -200, each doubleton +50, 4-4-3-2 -100.
+                    "lin".to_string(),
+                    table(vec![(
+                        None,
+                        vec![0, 0, 0, 0, 0, 0, -200, 0, 0, -100, 0, 0, 0, 50],
+                    )]),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        )
+        .intern();
+        let v = Valuation {
+            fitted: Some(tables),
+            ..Valuation::default()
+        };
+        // 8 HCP and a ten, 3-3-3-4: 800 + 76 - 825.
+        let flat = Facts::new(&Hand::from_pbn("A54.K32.T32.J654").unwrap());
+        assert_eq!(flat.fitted_margin(tables.get("inv").unwrap()), Some(51));
+        // 8 HCP and a ten, 4-3-3-3 (the `any` row): 800 + 50 - 800.
+        let other = Facts::new(&Hand::from_pbn("A543.K32.T32.J65").unwrap());
+        assert_eq!(other.fitted_margin(tables.get("inv").unwrap()), Some(50));
+        // 4-4-3-2 with a bare spade doubleton: -200 - 100 + 50.
+        let short = Facts::new(&Hand::from_pbn("54.KJ32.A432.765").unwrap());
+        assert_eq!(short.fitted_margin(tables.get("lin").unwrap()), Some(-250));
+        let params = Params::default();
+        let pos = Position::new(Direction::North, Vulnerability::None, ScoringMethod::IMP);
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&flat),
+            params: &params,
+            valuation: v,
+            private: None,
+        };
+        let mut b = Bindings::default();
+        assert_eq!(
+            ctx.cond(&when_of("hand_quality(inv) >= 0"), &mut b),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("hand_quality(inv) = 51"), &mut b),
+            Ok(Tri::True)
+        );
+        assert!(ctx
+            .cond(&when_of("hand_quality(nope) >= 0"), &mut b)
+            .is_err());
+        assert!(hand_only(&when_of("hand_quality(inv) >= 0"), &b, &params));
+        // Read from the calls, it is unknown either way.
+        let ctx = Ctx { hand: None, ..ctx };
+        assert_eq!(
+            ctx.cond(&when_of("hand_quality(inv) >= 0"), &mut b),
+            Ok(Tri::Unknown)
+        );
+        assert_eq!(
+            ctx.cond(&when_of("hand_quality(inv) <= -1"), &mut b),
+            Ok(Tri::Unknown)
+        );
+        // The argument is a table name.
+        assert!(errors("hand_quality(nt_invite_mp) >= 0").is_empty());
+        assert!(!errors("hand_quality(S) >= 0").is_empty());
+        assert!(!errors("hand_quality(1) >= 0").is_empty());
     }
 
     /// A context's `when` is judged before the hand is known: terms about
