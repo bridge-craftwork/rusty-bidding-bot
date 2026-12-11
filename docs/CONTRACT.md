@@ -234,6 +234,10 @@ declares them; where it does not, the built-in behaviour applies and
 | `tuning.valuation.nt_length_points` | int | total points in notrump count length from this length (0: none) | 4, or 0 under `general.style = bba` |
 | `tuning.valuation.hand_quality.{ace,king,queen,jack,ten,nine,length,length_honours,unguarded}` | int | `hand_quality`, in hundredths of a point: each honour's deviation from 4-3-2-1; a ten, a nine in a suit with an honour or four cards; a card beyond four; more for such a card in a suit with two of A, K, Q; an unguarded honour (singleton K/Q/J, Qx, QJ, Jx) | the double-dummy fit (Rick 2026-12-10, ruling d): +8, -9, -7, +8, +37, +18, +25, 0, -36 |
 | `tuning.valuation.good_hand.{mp,imps_nonvul,imps_vul}` | int | `good_hand` (and the middle point of a three-point range for `maximum` / `minimum`): `hand_quality` at or above this cut, by scoring and the bidder's vulnerability | 60, 32, -11 |
+| `tuning.compete.enforce` | bool | act on `we.compete` in every `compete when` scope (a scope may say `enforce` for itself); off, shadow mode: the answer is reported in `call --json` (`compete`) and nothing else changes | false |
+| `tuning.compete.{hcp_per_trick,spread}` | int | `we.compete`'s trick model, version 0: HCP of power a trick and the spread of the split, in hundredths | 300, 125 |
+| `tuning.compete.{margin,leave_to_partner}` | int | act must beat stop by `margin` (points at IMPs, percent at matchpoints); in the direct seat with partner still to call, `leave_to_partner` more | 0, 0 |
+| `tuning.compete.{p_partscore,p_high}` | int | their chance of doubling a failing contract of ours, percent: below the five level, and from it | 30, 50 |
 
 ### Tuning
 
@@ -889,6 +893,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.control(x)` | a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`) |
 | `we.uncontrolled` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one |
 | `we.losers` | my losing-trick count plus partner's (`partner.losers`) |
+| `we.compete(x)` | the competitive answer (docs/phase-b/we-compete.md), compared with `is`: `we.compete(x) is act` in our strain x (or `stop`, `double`, `defer`), bare `we.compete is act` for some strain; from the trick model (the Law's total split by power, `tuning.compete.*`), my HCP and my lengths in x and their suit, partner's shown ranges, vulnerability and scoring; false where their contract is not a suit bid; `defer` only where my pass is forcing |
 
 ### The opponents
 
@@ -902,6 +907,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `they.strain` | the strain of the opponents' last bid, usable as a suit |
 | `they.still_bidding` | one of the opponents' last calls is not a pass (or one has not called yet) |
 | `they.game_reached` | the opponents' last bid is game or higher and it is their contract |
+| `they.over_our_game` | their last bid holds the contract and was made over our bid of game or higher |
 
 ### Other names
 

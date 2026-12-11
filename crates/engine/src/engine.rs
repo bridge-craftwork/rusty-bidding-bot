@@ -167,6 +167,31 @@ pub struct Choice {
     /// Every candidate considered, best-ranked first.
     pub candidates: Vec<CandidateTrace>,
     pub warnings: Vec<String>,
+    /// `we.compete` where a `compete when` scope holds (absent outside).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<CompeteTrace>,
+}
+
+/// `we.compete` at the position of a choice (docs/phase-b/we-compete.md
+/// §3.6): the scope that holds, whether the engine acts on it, and the
+/// model's answer for the hand.
+#[derive(Debug, Clone, Serialize)]
+pub struct CompeteTrace {
+    /// The scope's name (`compete <name> when ...`), else its module.
+    pub scope: String,
+    pub source: RuleRef,
+    /// The engine acts on the answer here (`enforce`); false: shadow mode.
+    pub enforced: bool,
+    /// The answer in the strain reported (null where the question does not
+    /// arise: their contract is not a suit bid).
+    pub eval: Option<crate::compete::StrainEval>,
+    /// Where the call made differs from the answer: `act, passed`,
+    /// `double, passed`, `stop, bid`, `stop, doubled`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub differs: Option<&'static str>,
+    /// What the engine did when no call fitted the answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
 }
 
 /// The engine's call, with everything needed to explain it.
@@ -181,6 +206,9 @@ pub struct Decision {
     /// The auction as interpreted up to this call.
     pub auction: Interpretation,
     pub warnings: Vec<String>,
+    /// `we.compete` where a scope holds (`Choice::compete`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<CompeteTrace>,
 }
 
 /// The sample hands consistent with what a seat has shown (indices into
@@ -896,6 +924,7 @@ impl Engine {
             candidates: c.candidates,
             auction,
             warnings: c.warnings,
+            compete: c.compete,
         }
     }
 
@@ -1360,6 +1389,7 @@ impl Engine {
             }
             None => (Call::Pass, "No rule applies".into(), None, None),
         };
+        let compete = self.compete_trace(pos, actor, &facts, &call);
         Choice {
             call,
             explanation,
@@ -1367,7 +1397,73 @@ impl Engine {
             rule,
             candidates: traces,
             warnings,
+            compete,
         }
+    }
+
+    /// The `compete when` scope of `actor`'s side that holds at `pos`, if
+    /// any (the first in file order).
+    fn compete_scope(
+        &self,
+        pos: &Position,
+        actor: Direction,
+    ) -> Option<&crate::system::CompeteEntry> {
+        let sys = &self.systems[side(actor)];
+        sys.competes.iter().find(|c| {
+            let ctx = Ctx {
+                pos,
+                actor,
+                hand: None,
+                params: &sys.params[c.module],
+                valuation: self.valuation[side(actor)],
+                private: None,
+            };
+            ctx.cond(&c.when, &mut Bindings::default()) == Ok(Tri::True)
+        })
+    }
+
+    /// `we.compete` for `facts` at `pos`, where a scope holds, and how
+    /// `call` compares with it.
+    fn compete_trace(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        facts: &Facts,
+        call: &Call,
+    ) -> Option<CompeteTrace> {
+        let scope = self.compete_scope(pos, actor)?;
+        let tuning = self.valuation[side(actor)].compete;
+        let eval = crate::compete::Setting::new(
+            pos,
+            actor,
+            tuning,
+            crate::compete::pass_forcing(pos, actor),
+        )
+        .and_then(|s| {
+            s.eval_hand(crate::compete::Hand {
+                hcp: facts.hcp,
+                len: facts.len,
+            })
+        });
+        use crate::compete::Answer;
+        let differs = eval.as_ref().and_then(|e| match (e.answer, call) {
+            (Answer::Act, Call::Pass) => Some("act, passed"),
+            (Answer::Double, Call::Pass) => Some("double, passed"),
+            (Answer::Stop, Call::Bid { .. }) => Some("stop, bid"),
+            (Answer::Stop, Call::Double) => Some("stop, doubled"),
+            _ => None,
+        });
+        Some(CompeteTrace {
+            scope: scope
+                .name
+                .clone()
+                .unwrap_or_else(|| scope.source.module.clone()),
+            source: scope.source.clone(),
+            enforced: scope.enforce || tuning.enforce,
+            eval,
+            differs,
+            fallback: None,
+        })
     }
 
     /// Bid a whole deal: `prefix` first (forced calls), then the engine's

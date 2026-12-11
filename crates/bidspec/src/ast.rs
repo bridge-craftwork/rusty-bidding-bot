@@ -48,6 +48,9 @@ pub struct Module {
     /// Where our notrump system comes on (`systems on when ...`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub systems: Vec<SystemsOn>,
+    /// Where `we.compete` is in scope (`compete [name] [enforce] when ...`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub competes: Vec<CompeteScope>,
     /// What openings mean (rule language 4): the standard meanings
     /// (`standard opening 1C = natural`) and this module's overrides when
     /// it is active (`opening 1C = strong_club`).
@@ -119,6 +122,22 @@ impl ModuleKind {
 /// system with `systems 1N` / `systems 2N`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SystemsOn {
+    pub when: Expr,
+    pub line: usize,
+}
+
+/// `compete [<name>] [enforce] when <condition>`: where the condition
+/// holds for the seat to call, `we.compete` is in scope
+/// (docs/phase-b/we-compete.md §3.1): the engine evaluates the answer and,
+/// when the scope is enforced (`enforce` here, or `tuning.compete.enforce`),
+/// acts on it. The condition is public, judged on the auction alone. The
+/// name labels the scope in traces and counts (a family: `balancing`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompeteScope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enforce: bool,
     pub when: Expr,
     pub line: usize,
 }

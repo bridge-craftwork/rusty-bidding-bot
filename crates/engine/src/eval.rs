@@ -493,6 +493,11 @@ impl<'a> Ctx<'a> {
                 let t = self.cond(&p, b)?;
                 Val::Bool(if *not { t.negate() } else { t })
             }
+            Expr::Is { expr, what, not } if is_compete(expr) => {
+                let p = self.compete_cond(expr, what, b)?;
+                let t = self.cond(&p, b)?;
+                Val::Bool(if *not { t.negate() } else { t })
+            }
             Expr::Is { expr, what, not } => {
                 let v = self.eval(expr, b)?;
                 let t = match (what.as_str(), &v) {
@@ -756,6 +761,48 @@ impl<'a> Ctx<'a> {
             },
             w => return Err(format!("`power is {w}`: ours, theirs or even")),
         })
+    }
+
+    /// `we.compete is act | stop | double | defer` (`we.compete(x) is
+    /// ...`): the static answer of the trick model (`crate::compete`). As a
+    /// condition on my HCP and my lengths in x and their suit, so a call
+    /// that shows it narrows the reader's ranges; with the hand known,
+    /// judged on the hand directly. False where the question does not
+    /// arise (the contract is not theirs, or not in a suit).
+    fn compete_cond(&self, expr: &Expr, what: &str, b: &mut Bindings) -> R<Expr> {
+        let answer = crate::compete::Answer::parse(what)
+            .ok_or_else(|| format!("`we.compete is {what}`: act, stop, double or defer"))?;
+        let x = match compete_arg(expr) {
+            None => None,
+            Some(a) => match self.eval(a, b)? {
+                Val::Suit(s) => Some(s),
+                Val::Strain(st) => match suit_of_strain(st) {
+                    Some(s) => Some(s),
+                    None => return Ok(konst(false)),
+                },
+                Val::Nothing => return Ok(konst(false)),
+                v => return Err(format!("`we.compete({a})`: not a suit ({v:?})")),
+            },
+        };
+        let Some(setting) = crate::compete::Setting::new(
+            self.pos,
+            self.actor,
+            self.valuation.compete,
+            crate::compete::pass_forcing(self.pos, self.actor),
+        ) else {
+            return Ok(konst(false));
+        };
+        if let Some(f) = self.hand {
+            let got = match x {
+                Some(x) => setting.eval_strain(f.hcp, f.len[x], f.len[setting.their_suit], x),
+                None => setting.eval_hand(crate::compete::Hand {
+                    hcp: f.hcp,
+                    len: f.len,
+                }),
+            };
+            return Ok(konst(got.is_some_and(|e| e.answer == answer)));
+        }
+        Ok(setting.condition(self.self_knowledge(), x, answer))
     }
 
     /// `maximum` / `minimum` (`maximum(points)`): my hand in the top or
@@ -1761,6 +1808,10 @@ impl<'a> Ctx<'a> {
                 .into(),
             ),
             "gf" => Val::Bool(Tri::from_bool(side.forcing == Forcing::Game)),
+            "compete" => return Err(
+                "`we.compete` is compared with `is`: we.compete(x) is act | stop | double | defer"
+                    .into(),
+            ),
             "systems_on" => {
                 let n = self.pos.calls.len();
                 Val::Bool(Tri::from_bool(n >= 2 && side.systems == Some(n - 2)))
@@ -1921,6 +1972,9 @@ impl<'a> Ctx<'a> {
             "game_reached" => Val::Bool(Tri::from_bool(
                 self.pos.side_acted(opp) && !self.pos.below_game(opp),
             )),
+            "over_our_game" => Val::Bool(Tri::from_bool(crate::compete::over_our_game(
+                self.pos, self.actor,
+            ))),
             n => return Err(format!("unknown attribute `they.{n}`")),
         })
     }
@@ -2113,6 +2167,19 @@ impl<'a> Ctx<'a> {
                 }
                 Err(_) => dropped(),
             },
+            Expr::Is { expr, what, not } if is_compete(expr) => {
+                match self.compete_cond(expr, what, b) {
+                    Ok(p) => {
+                        let p = if *not {
+                            Expr::Not { expr: Box::new(p) }
+                        } else {
+                            p
+                        };
+                        self.resolve_with(&p, b, positive, keep)
+                    }
+                    Err(_) => dropped(),
+                }
+            }
             Expr::Cmp { cmp, lhs, rhs } => {
                 if let Ok(Some(e)) = self.strength_as_points(*cmp, lhs, rhs) {
                     return self.resolve_with(&e, b, positive, keep);
@@ -2264,6 +2331,22 @@ fn is_power(e: &Expr) -> bool {
     power_measure(e).is_some()
 }
 
+/// `we.compete`, `we.compete(x)`: the competitive answer
+/// (`Ctx::compete_cond`).
+fn is_compete(e: &Expr) -> bool {
+    let Expr::Path { path } = e else { return false };
+    path.len() == 2 && path[0].name == "we" && path[0].args.is_none() && path[1].name == "compete"
+}
+
+/// The strain argument of `we.compete(x)`, if any.
+fn compete_arg(e: &Expr) -> Option<&Expr> {
+    let Expr::Path { path } = e else { return None };
+    match path.get(1)?.args.as_deref() {
+        Some([x]) => Some(x),
+        _ => None,
+    }
+}
+
 fn power_measure(e: &Expr) -> Option<&'static str> {
     let Expr::Path { path } = e else { return None };
     if path.len() != 1 || path[0].name != "power" {
@@ -2315,6 +2398,8 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
         Expr::Shape { .. } => true,
         // The balance of power reads my own measure.
         Expr::Is { expr, .. } if is_power(expr) => true,
+        // So does the competitive answer.
+        Expr::Is { expr, .. } if is_compete(expr) => true,
         Expr::Is { .. } | Expr::Asked { .. } | Expr::Answered { .. } => false,
         Expr::Int { .. } | Expr::Call { .. } => false,
         Expr::Path { path } => {
@@ -2992,6 +3077,11 @@ const WE_ATTRS: &[Term] = &[
         "how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one",
     ),
     t("losers", "my losing-trick count plus partner's (`partner.losers`)"),
+    f(
+        "compete",
+        "(x)",
+        "the competitive answer (docs/phase-b/we-compete.md), compared with `is`: `we.compete(x) is act` in our strain x (or `stop`, `double`, `defer`), bare `we.compete is act` for some strain; from the trick model (the Law's total split by power, `tuning.compete.*`), my HCP and my lengths in x and their suit, partner's shown ranges, vulnerability and scoring; false where their contract is not a suit bid; `defer` only where my pass is forcing",
+    ),
 ];
 /// `they.`: the opponents.
 const THEY_ATTRS: &[Term] = &[
@@ -3014,6 +3104,10 @@ const THEY_ATTRS: &[Term] = &[
     t(
         "game_reached",
         "the opponents' last bid is game or higher and it is their contract",
+    ),
+    t(
+        "over_our_game",
+        "their last bid holds the contract and was made over our bid of game or higher",
     ),
 ];
 /// Other bare names (`name`).
@@ -3474,6 +3568,34 @@ pub fn check_terms(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
                     .map(|message| bidspec::Diagnostic {
                         file: m.file.clone(),
                         line: s.line,
+                        col: 0,
+                        message,
+                    }),
+            );
+        }
+        // `compete when` is public, judged on the auction for the seat to call.
+        for c in &m.competes {
+            let mut errors = Vec::new();
+            let w = defines.expand(&c.when, &mut errors);
+            let mut msgs = Vec::new();
+            check_expr(&w, &params, &mut msgs);
+            let mut terms = Vec::new();
+            hand_terms(&w, &mut terms);
+            terms.dedup();
+            if !terms.is_empty() {
+                msgs.push(format!(
+                    "{} in `compete when` depends on the caller's hand: a scope is public, \
+                     judged the same by everyone who reads the auction",
+                    terms.join(", ")
+                ));
+            }
+            out.extend(
+                errors
+                    .into_iter()
+                    .chain(msgs)
+                    .map(|message| bidspec::Diagnostic {
+                        file: m.file.clone(),
+                        line: c.line,
                         col: 0,
                         message,
                     }),
