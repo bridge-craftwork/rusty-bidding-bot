@@ -5,7 +5,12 @@
 //!
 //! - `tuning/common.toml` declares every value, with its default (today's
 //!   literal), its kind and bounds: one table per section, one key per
-//!   line, the name `tuning.<section>.<key>`;
+//!   line, the name `tuning.<section>.<key>`. A value is a whole number,
+//!   true or false, an option of an enum, or a **table keyed by shape**
+//!   (`{ "2-2-4-5" = [738, 425, 300], any = [800, 400] }`: a list of whole
+//!   numbers per hand shape, spades-hearts-diamonds-clubs, and `any` for
+//!   the other shapes), which the engine reads by name, not a rule's
+//!   `param` ([`table_rows`]);
 //! - `tuning/<profile>.toml` holds a profile's overrides (`[tuning]`), the
 //!   card-field values it plays where a card is silent (`[card]`), and
 //!   metadata (`[profile]`).
@@ -43,6 +48,8 @@ pub enum Kind {
     Int,
     Bool,
     Enum,
+    /// A table keyed by shape: rows of whole numbers ([`TableRow`]).
+    Table,
 }
 
 impl Kind {
@@ -51,6 +58,7 @@ impl Kind {
             Kind::Int => "int",
             Kind::Bool => "bool",
             Kind::Enum => "enum",
+            Kind::Table => "table",
         }
     }
 }
@@ -85,6 +93,7 @@ impl Key {
             ),
             (Kind::Bool, Json::Bool(b)) => Value::Bool(*b),
             (Kind::Enum, Json::String(s)) => Value::Text(s.clone()),
+            (Kind::Table, v @ Json::Object(_)) => table_value(&table_from_json(v)?),
             (k, v) => return Err(format!("expected {}, got {v}", k.as_str())),
         };
         self.check(v)
@@ -104,6 +113,13 @@ impl Key {
                 _ => return Err(format!("expected true or false, got {text:?}")),
             },
             Kind::Enum => Value::Text(text.trim().to_string()),
+            // An inline TOML table: `{ any = [800, 400, 300, 200, 100] }`.
+            Kind::Table => {
+                let doc: Json = toml::from_str(&format!("v = {}", text.trim())).map_err(|_| {
+                    format!("expected a table such as {{ any = [800, 400] }}, got {text:?}")
+                })?;
+                table_value(&table_from_json(&doc["v"])?)
+            }
         };
         self.check(v)
     }
@@ -140,7 +156,12 @@ impl Key {
                     ));
                 }
             }
-            Value::Ints(_) => return Err("a list is not a tuning value".into()),
+            Value::Ints(l) => {
+                if self.kind != Kind::Table {
+                    return Err("a list is not a tuning value".into());
+                }
+                table_rows(l).ok_or("not a table keyed by shape")?;
+            }
             Value::Bool(_) => {}
         }
         Ok(v)
@@ -481,9 +502,16 @@ impl TuningSet {
                 }
             },
             Some(Json::String(s)) => (Kind::Enum, Some(Value::Text(s.clone()))),
+            Some(v @ Json::Object(_)) => match table_from_json(v) {
+                Ok(rows) => (Kind::Table, Some(table_value(&rows))),
+                Err(e) => {
+                    fail(format!("value: {e}"));
+                    return;
+                }
+            },
             Some(v) => {
                 fail(format!(
-                    "value {v}: a whole number, true or false, or an option"
+                    "value {v}: a whole number, true or false, an option, or a table keyed by shape"
                 ));
                 return;
             }
@@ -559,7 +587,9 @@ impl TuningSet {
                 },
                 "tuning" => {
                     let mut flat = Vec::new();
-                    flatten("", t, &mut flat);
+                    // A table value is one leaf, not more keys.
+                    let table = |k: &str| self.keys.get(k).is_some_and(|k| k.kind == Kind::Table);
+                    flatten_until("", t, &mut flat, &table);
                     for (k, v) in flat {
                         match self.keys.get(&k) {
                             None => {
@@ -618,7 +648,8 @@ impl TuningSet {
 
     /// Advice, not errors (`rbb bid check`): profile values equal to the
     /// common one (dead weight), and declared keys no rule in `modules`
-    /// and no name in `engine_names` reads.
+    /// and no name in `engine_names` reads (a name ending in `.` reads
+    /// every key under it).
     pub fn warnings(&self, modules: &[Module], engine_names: &[&str]) -> Vec<String> {
         let mut out = Vec::new();
         for p in self.profiles.values() {
@@ -635,7 +666,10 @@ impl TuningSet {
             .chain(engine_names.iter().copied())
             .collect();
         for (k, key) in &self.keys {
-            if key.graduated.is_none() && !read.contains(k.as_str()) {
+            let by_engine = engine_names
+                .iter()
+                .any(|n| n.ends_with('.') && k.starts_with(n));
+            if key.graduated.is_none() && !read.contains(k.as_str()) && !by_engine {
                 out.push(format!("tuning/{COMMON}: tuning.{k} is read by no rule"));
             }
         }
@@ -649,6 +683,16 @@ fn flatten<'a>(
     t: &'a serde_json::Map<String, Json>,
     out: &mut Vec<(String, &'a Json)>,
 ) {
+    flatten_until(prefix, t, out, &|_| false);
+}
+
+/// [`flatten`], keeping a table whole where `leaf` says its path is one.
+fn flatten_until<'a>(
+    prefix: &str,
+    t: &'a serde_json::Map<String, Json>,
+    out: &mut Vec<(String, &'a Json)>,
+    leaf: &dyn Fn(&str) -> bool,
+) {
     for (k, v) in t {
         let path = if prefix.is_empty() {
             k.clone()
@@ -656,10 +700,120 @@ fn flatten<'a>(
             format!("{prefix}.{k}")
         };
         match v.as_object() {
-            Some(sub) => flatten(&path, sub, out),
-            None => out.push((path, v)),
+            Some(sub) if !leaf(&path) => flatten_until(&path, sub, out, leaf),
+            _ => out.push((path, v)),
         }
     }
+}
+
+/// The row key of a table that applies to every shape without a row of its own.
+pub const ANY_SHAPE: &str = "any";
+
+/// One row of a table keyed by shape: the shape (spades, hearts,
+/// diamonds, clubs), `None` for [`ANY_SHAPE`], and its numbers.
+pub type TableRow = (Option<[u8; 4]>, Vec<i64>);
+
+/// `"2-2-4-5"` as lengths (spades, hearts, diamonds, clubs; 13 cards).
+pub fn parse_shape(text: &str) -> Option<[u8; 4]> {
+    let parts: Vec<u8> = text
+        .split('-')
+        .map(|p| p.parse().ok())
+        .collect::<Option<_>>()?;
+    let shape: [u8; 4] = parts.try_into().ok()?;
+    (shape.iter().map(|&n| n as u32).sum::<u32>() == 13).then_some(shape)
+}
+
+fn shape_key(shape: Option<[u8; 4]>) -> String {
+    match shape {
+        Some([s, h, d, c]) => format!("{s}-{h}-{d}-{c}"),
+        None => ANY_SHAPE.to_string(),
+    }
+}
+
+/// A table as JSON reads it: `{"2-2-4-5": [738, 425], "any": [800, 400]}`.
+fn table_from_json(v: &Json) -> Result<Vec<TableRow>, String> {
+    let Some(t) = v.as_object() else {
+        return Err(format!("expected a table keyed by shape, got {v}"));
+    };
+    if t.is_empty() {
+        return Err("a table needs at least one row".into());
+    }
+    t.iter()
+        .map(|(k, row)| {
+            let shape = if k == ANY_SHAPE {
+                None
+            } else {
+                Some(parse_shape(k).ok_or_else(|| {
+                    format!("row {k:?}: a shape such as \"2-2-4-5\" (spades-hearts-diamonds-clubs, 13 cards) or \"{ANY_SHAPE}\"")
+                })?)
+            };
+            let nums = row
+                .as_array()
+                .filter(|a| !a.is_empty())
+                .and_then(|a| a.iter().map(Json::as_i64).collect::<Option<Vec<_>>>())
+                .ok_or_else(|| format!("row {k:?}: a list of whole numbers"))?;
+            Ok((shape, nums))
+        })
+        .collect()
+}
+
+/// A table's value as a card value holds it: [`Value::Ints`], each row
+/// written as its shape code (`-1` for [`ANY_SHAPE`], else the lengths
+/// as base-14 digits), its length, then its numbers. [`table_rows`] reads
+/// it back.
+pub fn table_value(rows: &[TableRow]) -> Value {
+    let mut out = Vec::new();
+    for (shape, nums) in rows {
+        out.push(match shape {
+            Some(s) => s.iter().fold(0i64, |a, &n| a * 14 + n as i64),
+            None => -1,
+        });
+        out.push(nums.len() as i64);
+        out.extend(nums);
+    }
+    Value::Ints(out)
+}
+
+/// The rows of a table value ([`table_value`]); `None` if `ints` is not one.
+pub fn table_rows(ints: &[i64]) -> Option<Vec<TableRow>> {
+    let mut rows = Vec::new();
+    let mut i = 0;
+    while i < ints.len() {
+        let code = ints[i];
+        let n = usize::try_from(*ints.get(i + 1)?).ok()?;
+        let nums = ints.get(i + 2..i + 2 + n)?.to_vec();
+        let shape = if code == -1 {
+            None
+        } else {
+            let mut s = [0u8; 4];
+            let mut c = code;
+            for slot in s.iter_mut().rev() {
+                *slot = u8::try_from(c.rem_euclid(14)).ok()?;
+                c = c.div_euclid(14);
+            }
+            if c != 0 || s.iter().map(|&n| n as u32).sum::<u32>() != 13 {
+                return None;
+            }
+            Some(s)
+        };
+        if nums.is_empty() {
+            return None;
+        }
+        rows.push((shape, nums));
+        i += 2 + n;
+    }
+    (!rows.is_empty()).then_some(rows)
+}
+
+/// A table value as JSON (`rbb tuning show --json`): `{"2-2-4-5": [...], "any": [...]}`.
+pub fn table_json(ints: &[i64]) -> Json {
+    Json::Object(
+        table_rows(ints)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(s, nums)| (shape_key(s), Json::from(nums)))
+            .collect(),
+    )
 }
 
 /// The tuning files of the rule set in `dir` (`tuning/common.toml` and
@@ -740,6 +894,16 @@ pub fn check_module(module: &Module, registry: &Registry, tuning: &TuningSet) ->
                 p.line,
                 format!(
                     "param {}: unknown tuning value `{}` (not in tuning/{COMMON})",
+                    p.name, p.path
+                ),
+            ),
+            Some(Key {
+                kind: Kind::Table,
+                ..
+            }) => report(
+                p.line,
+                format!(
+                    "param {}: `{}` is a table, which the engine reads by name (`hand_quality(<name>)`), not a param",
                     p.name, p.path
                 ),
             ),
@@ -925,6 +1089,63 @@ weak_two.jack_rule = { value = true, kind = "switch" }
         let m = crate::parse(src, "t.bid").unwrap();
         let d = check_module(&m, reg(), &TuningSet::empty());
         assert!(d[0].message.contains("no tuning/common.toml"), "{d:?}");
+    }
+
+    #[test]
+    fn tables_keyed_by_shape() {
+        let common = format!(
+            "{COMMON_TOML}[valuation]\n\"fit.x\" = {{ value = {{ any = [800, 400, 300] }}, desc = \"a fit\" }}\n"
+        );
+        let prof =
+            "[tuning.\"valuation.fit.x\"]\n\"2-2-4-5\" = [738, 425, -18]\nany = [800, 400]\n";
+        let s = TuningSet::from_sources(
+            Some(("common.toml", &common)),
+            &[("bba", "bba.toml", prof)],
+            reg(),
+        )
+        .unwrap();
+        let k = s.key("valuation.fit.x").unwrap();
+        assert_eq!(k.kind, Kind::Table);
+        let Some(Value::Ints(l)) = &k.value else {
+            panic!("{k:?}")
+        };
+        assert_eq!(table_rows(l), Some(vec![(None, vec![800, 400, 300])]));
+        let Value::Ints(l) = &s.profiles["bba"].tuning["valuation.fit.x"] else {
+            panic!()
+        };
+        let rows = table_rows(l).unwrap();
+        assert!(rows.contains(&(Some([2, 2, 4, 5]), vec![738, 425, -18])));
+        assert!(rows.contains(&(None, vec![800, 400])));
+        assert_eq!(
+            table_json(l),
+            serde_json::json!({"2-2-4-5": [738, 425, -18], "any": [800, 400]})
+        );
+        // --set reads an inline table.
+        assert_eq!(
+            k.parse_text("{ \"3-3-3-4\" = [1, 2] }").unwrap(),
+            table_value(&[(Some([3, 3, 3, 4]), vec![1, 2])])
+        );
+        assert!(k.parse_text("[1, 2]").is_err());
+        let bad = |row: &str| {
+            let c = format!("[a]\nx = {{ value = {{ {row} }} }}\n");
+            TuningSet::from_sources(Some(("common.toml", &c)), &[], reg())
+                .unwrap_err()
+                .iter()
+                .map(|d| d.message.clone())
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        assert!(bad("\"2-2-4-4\" = [1]").contains("13 cards"));
+        assert!(bad("any = []").contains("list of whole numbers"));
+        assert!(bad("any = [1.5]").contains("list of whole numbers"));
+        // A table is the engine's to read, not a param's.
+        let m = crate::parse(
+            "module t \"t\"\n  param f = tuning.valuation.fit.x\n",
+            "t.bid",
+        )
+        .unwrap();
+        let d = check_module(&m, reg(), &s);
+        assert!(d[0].message.contains("is a table"), "{d:?}");
     }
 
     #[test]
