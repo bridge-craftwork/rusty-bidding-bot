@@ -3,12 +3,15 @@
 //! first divergence, final contract, and on differing contracts, which one
 //! is closer to double-dummy par.
 
+pub mod adopt;
 mod board;
+pub mod errors;
 pub mod grid;
 pub mod par;
 pub mod parclass;
 pub mod probe;
 mod report;
+pub mod rescore;
 mod scenario;
 pub mod simulate;
 
