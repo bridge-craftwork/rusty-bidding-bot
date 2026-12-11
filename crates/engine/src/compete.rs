@@ -93,128 +93,8 @@ impl Default for CompeteTuning {
     }
 }
 
-/// Duplicate score of `level strain` with `dbl` (0, 1 doubled, 2
-/// redoubled), taking `tricks`, for the declaring side. `strain`: 0 clubs
-/// to 3 spades, 4 notrump.
-pub fn score(level: u8, strain: usize, dbl: u8, tricks: i32, vul: bool) -> i32 {
-    let level = level as i32;
-    let need = level + 6;
-    if tricks < need {
-        let down = need - tricks;
-        return -match dbl {
-            0 => down * if vul { 100 } else { 50 },
-            _ => {
-                let doubled = if vul {
-                    200 + (down - 1) * 300
-                } else {
-                    match down {
-                        1 => 100,
-                        2 => 300,
-                        3 => 500,
-                        n => 500 + (n - 3) * 300,
-                    }
-                };
-                doubled * if dbl == 2 { 2 } else { 1 }
-            }
-        };
-    }
-    let per = match strain {
-        0 | 1 => 20,
-        2 | 3 => 30,
-        _ => 30,
-    };
-    let mult = match dbl {
-        0 => 1,
-        1 => 2,
-        _ => 4,
-    };
-    let base = (per * level + if strain == 4 { 10 } else { 0 }) * mult;
-    let mut s = base;
-    s += if base >= 100 {
-        if vul {
-            500
-        } else {
-            300
-        }
-    } else {
-        50
-    };
-    s += match level {
-        6 => {
-            if vul {
-                750
-            } else {
-                500
-            }
-        }
-        7 => {
-            if vul {
-                1500
-            } else {
-                1000
-            }
-        }
-        _ => 0,
-    };
-    s += match dbl {
-        0 => 0,
-        1 => 50,
-        _ => 100,
-    };
-    let over = tricks - need;
-    s += over
-        * match dbl {
-            0 => per,
-            1 => {
-                if vul {
-                    200
-                } else {
-                    100
-                }
-            }
-            _ => {
-                if vul {
-                    400
-                } else {
-                    200
-                }
-            }
-        };
-    s
-}
-
-/// The standard normal distribution function (Abramowitz and Stegun
-/// 7.1.26, error below 1.5e-7).
-fn phi(x: f64) -> f64 {
-    let z = x.abs() / std::f64::consts::SQRT_2;
-    let t = 1.0 / (1.0 + 0.3275911 * z);
-    let y = 1.0
-        - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t
-            + 0.254829592)
-            * t
-            * (-z * z).exp();
-    let erf = if x >= 0.0 { y } else { -y };
-    0.5 * (1.0 + erf)
-}
-
-/// The chance of each whole number of our tricks, 0 to 13, around `mu`.
-fn trick_weights(mu: f64, sigma: f64) -> [f64; 14] {
-    let mut w = [0.0; 14];
-    for (k, slot) in w.iter_mut().enumerate() {
-        let lo = if k == 0 {
-            0.0
-        } else {
-            phi((k as f64 - 0.5 - mu) / sigma)
-        };
-        let hi = if k == 13 {
-            1.0
-        } else {
-            phi((k as f64 + 0.5 - mu) / sigma)
-        };
-        *slot = (hi - lo).max(0.0);
-    }
-    w
-}
+pub use crate::model::score;
+use crate::model::{PartnerModel, TrickModel};
 
 /// What the position gives the model, my hand aside.
 #[derive(Debug, Clone)]
@@ -227,16 +107,10 @@ pub struct Setting {
     pub our_vul: bool,
     pub their_vul: bool,
     pub imps: bool,
-    /// Partner's shown length ranges, by suit.
-    partner_len: [Range; 4],
+    /// Partner's whole range (`model::PartnerModel`).
+    partner: PartnerModel,
     /// The opponents' shown floors added, by suit.
     they_min: [i32; 4],
-    /// Partner's likely HCP, as its middle, and its ends.
-    partner_hcp: f64,
-    partner_hcp_ends: (f64, f64),
-    /// Our combined strength's bounds from their likely ranges.
-    ours_lo: f64,
-    ours_hi: f64,
     /// The cheapest legal level in each suit (0: none).
     cheapest: [u8; 4],
     /// Partner forced me (`Position::must_bid`): no stop.
@@ -320,18 +194,12 @@ impl Setting {
         let doubled = pos.calls[i + 1..]
             .iter()
             .any(|c| matches!(c, Call::Double | Call::Redouble));
-        let partner = actor.partner();
-        let pk = pos.knowledge(partner);
         let (l, r) = (actor.next(), actor.prev());
         let (lk, rk) = (pos.knowledge(l), pos.knowledge(r));
         let mut they_min = [0; 4];
         for (s, m) in they_min.iter_mut().enumerate() {
             *m = lk.len[s].lo + rk.len[s].lo;
         }
-        let (ll, rr) = (lk.likely_hcp(), rk.likely_hcp());
-        let their_lo = (ll.lo + rr.lo) as f64;
-        let their_hi = ((ll.hi + rr.hi).min(40)) as f64;
-        let ph = pk.likely_hcp();
         let mut cheapest = [0u8; 4];
         for (s, c) in cheapest.iter_mut().enumerate() {
             *c = pos.cheapest_rank(s).map_or(0, |r| (r / 5) as u8);
@@ -343,12 +211,8 @@ impl Setting {
             our_vul: pos.is_vulnerable(actor),
             their_vul: pos.is_vulnerable(l),
             imps: pos.is_imps(),
-            partner_len: pk.len,
+            partner: PartnerModel::new(pos, actor),
             they_min,
-            partner_hcp: (ph.lo + ph.hi) as f64 / 2.0,
-            partner_hcp_ends: (ph.lo as f64, ph.hi as f64),
-            ours_lo: 40.0 - their_hi,
-            ours_hi: 40.0 - their_lo,
             cheapest,
             forced: pos.must_bid(actor),
             pass_forcing,
@@ -363,32 +227,20 @@ impl Setting {
         (0..4).filter(move |&s| s != self.their_suit && self.cheapest[s] != 0)
     }
 
-    /// Partner's likely length in their suit: his shown floor there plus
-    /// an even share of the cards his calls leave unplaced (13 less his
-    /// floors), shared over the suits he has not shown four or more in,
-    /// rounded; capped by the cards left for him (13 less mine and their
-    /// shown floors). §7.1: a 1♥ opener's likely spades are 3.
+    /// Partner's likely length in their suit
+    /// (`PartnerModel::likely_length`).
     fn partner_likely(&self, my_y: i32) -> i32 {
         let y = self.their_suit;
-        let r = self.partner_len[y];
-        let hi = r.hi.min(13 - my_y - self.they_min[y]).max(r.lo);
-        let free = 13 - self.partner_len.iter().map(|l| l.lo).sum::<i32>();
-        let open = self.partner_len.iter().filter(|l| l.lo < 4).count() as i32;
-        let share = if r.lo < 4 && open > 0 {
-            (2 * free + open) / (2 * open)
-        } else {
-            0
-        };
-        (r.lo + share).clamp(r.lo, hi)
+        self.partner.likely_length(y, my_y, self.they_min[y])
     }
 
     /// The model for strain `x` with my `hcp`, my length `lx` in x and
     /// `ly` in their suit, at our `level` in x.
     fn inputs(&self, hcp: i32, lx: i32, ly: i32, x: usize, level: u8) -> Inputs {
         let y = self.their_suit;
-        let f = lx + self.partner_len[x].lo;
+        let f = lx + self.partner.len[x].lo;
         let g = self.they_min[y].max(13 - ly - self.partner_likely(ly));
-        let h = (hcp as f64 + self.partner_hcp).clamp(self.ours_lo.min(self.ours_hi), self.ours_hi);
+        let h = self.partner.combined_hcp(hcp);
         let p = if level >= 5 {
             self.tuning.p_high
         } else {
@@ -425,33 +277,13 @@ impl Setting {
     }
 
     fn weights(&self, inp: &Inputs) -> [f64; 14] {
-        let c = self.tuning.hcp_per_trick.max(1) as f64 / 100.0;
-        let sigma = self.tuning.spread.max(1) as f64 / 100.0;
-        let mu = inp.t as f64 / 2.0 + (inp.h - 20.0) / c;
-        trick_weights(mu, sigma)
+        TrickModel::from_hundredths(self.tuning.hcp_per_trick, self.tuning.spread)
+            .weights(inp.t as f64, inp.h)
     }
 
-    /// The options' metrics: expected points at IMPs; at matchpoints the
-    /// percent chance of the best score among `live` (ties shared).
+    /// The options' metrics (`model::compare`).
     fn metrics(&self, w: &[f64; 14], s: &[[f64; 14]; 3], live: [bool; 3]) -> [f64; 3] {
-        let mut m = [0.0; 3];
-        if self.imps {
-            for o in 0..3 {
-                m[o] = (0..14).map(|k| w[k] * s[o][k]).sum();
-            }
-            return m;
-        }
-        for k in 0..14 {
-            let best = (0..3)
-                .filter(|&o| live[o])
-                .map(|o| s[o][k])
-                .fold(f64::NEG_INFINITY, f64::max);
-            let winners: Vec<usize> = (0..3).filter(|&o| live[o] && s[o][k] == best).collect();
-            for &o in &winners {
-                m[o] += 100.0 * w[k] / winners.len() as f64;
-            }
-        }
-        m
+        crate::model::compare(self.imps, w, s, live)
     }
 
     /// Act at `level` against stop alone (the safe level's test): does act
@@ -526,14 +358,14 @@ impl Setting {
             return centre;
         }
         let y = self.their_suit;
-        let r = self.partner_len[y];
+        let r = self.partner.len[y];
         let hi_len = r.hi.min(13 - ly - self.they_min[y]).max(r.lo);
         let mut seen: Option<Answer> = None;
         for py in [r.lo, hi_len] {
-            for ph in [self.partner_hcp_ends.0, self.partner_hcp_ends.1] {
+            for ph in [self.partner.hcp_ends.0, self.partner.hcp_ends.1] {
                 let mut s = self.clone();
-                s.partner_len[y] = Range::new(py, py);
-                s.partner_hcp = ph;
+                s.partner.len[y] = Range::new(py, py);
+                s.partner.hcp = ph;
                 let level = s.cheapest[x];
                 let inp = s.inputs(hcp, lx, ly, x, level);
                 let w = s.weights(&inp);
@@ -770,34 +602,6 @@ pub fn pass_forcing(_pos: &Position, _actor: Direction) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn scores_match_the_table() {
-        // 2S making 9 not vulnerable: 110; 4H vul making: 620; 3NT nv: 400.
-        assert_eq!(score(2, 3, 0, 9, false), 140);
-        assert_eq!(score(2, 3, 0, 8, false), 110);
-        assert_eq!(score(4, 2, 0, 10, true), 620);
-        assert_eq!(score(3, 4, 0, 9, false), 400);
-        assert_eq!(score(5, 1, 0, 11, false), 400);
-        // Doubled down: nv 1/2/3/4 = 100/300/500/800, vul 200/500/800.
-        assert_eq!(score(4, 2, 1, 9, false), -100);
-        assert_eq!(score(4, 2, 1, 8, false), -300);
-        assert_eq!(score(4, 2, 1, 7, false), -500);
-        assert_eq!(score(4, 2, 1, 6, false), -800);
-        assert_eq!(score(4, 2, 1, 8, true), -500);
-        // 2H doubled making: 470 nv (game by the double).
-        assert_eq!(score(2, 2, 1, 8, false), 470);
-        assert_eq!(score(2, 3, 0, 7, true), -100);
-        assert_eq!(score(6, 3, 0, 12, false), 980);
-    }
-
-    #[test]
-    fn weights_sum_to_one() {
-        let w = trick_weights(7.3, 1.25);
-        let s: f64 = w.iter().sum();
-        assert!((s - 1.0).abs() < 1e-9);
-        assert!(w[7] > w[5] && w[7] > w[9]);
-    }
-
     /// §7.1, South in the pass-out seat: `1♥ (1♠) 2♥ (2♠) P (P) ?`,
     /// North-South vulnerable, IMPs; North's 1♥ and the 2♥ raise.
     fn south_7_1() -> Setting {
@@ -809,12 +613,14 @@ mod tests {
             our_vul: true,
             their_vul: false,
             imps: true,
-            partner_len: [r(0, 8), r(0, 8), r(5, 13), r(0, 4)],
+            partner: PartnerModel {
+                len: [r(0, 8), r(0, 8), r(5, 13), r(0, 4)],
+                hcp: 12.0,
+                hcp_ends: (11.0, 14.0),
+                ours_lo: 0.0,
+                ours_hi: 40.0,
+            },
             they_min: [0, 0, 0, 8],
-            partner_hcp: 12.0,
-            partner_hcp_ends: (11.0, 14.0),
-            ours_lo: 0.0,
-            ours_hi: 40.0,
             cheapest: [3, 3, 3, 0],
             forced: false,
             pass_forcing: false,

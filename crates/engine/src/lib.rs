@@ -18,6 +18,7 @@ mod honours;
 mod knowledge;
 mod macros;
 pub mod meanings;
+pub mod model;
 mod position;
 mod review;
 mod sample;
