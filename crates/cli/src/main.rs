@@ -2357,6 +2357,38 @@ fn compare(
         );
     }
 
+    // `we.compete` at our own decisions (docs/phase-b/we-compete.md §3.6,
+    // §10): only where the rules declare a scope.
+    if !t.compete.is_empty() {
+        println!("\nwe.compete at our own calls, by scope (positions; answers; where the call differs; enforced: changed, no call fits):");
+        let map = |m: &std::collections::BTreeMap<String, usize>| {
+            m.iter()
+                .map(|(k, v)| format!("{k} {v}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        for (scope, c) in &t.compete {
+            println!(
+                "  {scope:16} {:>7}; {}; differs: {}{}",
+                c.positions,
+                map(&c.answers),
+                if c.differs.is_empty() {
+                    "none".into()
+                } else {
+                    map(&c.differs)
+                },
+                if c.enforced > 0 {
+                    format!(
+                        "; enforced {}: changed {}, no call fits {}",
+                        c.enforced, c.changed, c.no_call_fits
+                    )
+                } else {
+                    String::new()
+                }
+            );
+        }
+    }
+
     // Our calls partner reads by a higher rule than the one that chose
     // them (docs/JUDGMENT-LAYER.md, "Reading partner's judgment call").
     println!(

@@ -20,7 +20,7 @@ mod heard;
 pub use heard::condition as heard_condition;
 mod listing;
 use listing::{alts_text, public_failure, tri_word, Rejected};
-pub use listing::{RuleListing, RuleOption, RuleRejection};
+pub use listing::{CompeteListing, RuleListing, RuleOption, RuleRejection};
 
 /// A candidate: one rule, one concrete call, and the variable bindings that
 /// produced it.
