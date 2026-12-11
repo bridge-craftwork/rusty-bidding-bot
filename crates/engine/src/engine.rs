@@ -192,6 +192,33 @@ pub struct CompeteTrace {
     /// What the engine did when no call fitted the answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
+    /// How the enforced answer changed the choice (a pass lifted, a bid
+    /// above the ceiling removed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<CompeteEffect>,
+}
+
+/// How an enforced `we.compete` changed a choice.
+#[derive(Debug, Clone, Serialize)]
+pub struct CompeteEffect {
+    pub text: String,
+    /// The outcome given the candidates it set aside.
+    #[serde(skip)]
+    pub reason: String,
+    #[serde(skip)]
+    pub removed: Vec<usize>,
+}
+
+/// Where the call made differs from the answer (`CompeteTrace::differs`).
+pub(crate) fn compete_differs(ct: &CompeteTrace, call: &Call) -> Option<&'static str> {
+    use crate::compete::Answer;
+    match (ct.eval.as_ref()?.answer, call) {
+        (Answer::Act, Call::Pass) => Some("act, passed"),
+        (Answer::Double, Call::Pass) => Some("double, passed"),
+        (Answer::Stop, Call::Bid { .. }) => Some("stop, bid"),
+        (Answer::Stop, Call::Double) => Some("stop, doubled"),
+        _ => None,
+    }
 }
 
 /// The engine's call, with everything needed to explain it.
@@ -1356,7 +1383,21 @@ impl Engine {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then(a.idx.cmp(&b.idx))
         });
-        let chosen = eligible.first().map(|e| e.idx);
+        let mut chosen = eligible.first().map(|e| e.idx);
+        // `we.compete` where a scope holds (§3): reported always, acted on
+        // where the scope is enforced.
+        let mut compete = self.compete_trace(pos, actor, &facts);
+        if let Some(ct) = compete.as_mut().filter(|c| c.enforced) {
+            let order: Vec<usize> = eligible.iter().map(|e| e.idx).collect();
+            chosen = self.compete_choose(pos, actor, &facts, cands, &order, chosen, forced, ct);
+            if let Some(why) = &ct.effect {
+                for &i in &order {
+                    if Some(i) != chosen && why.removed.contains(&i) {
+                        traces[i].outcome = why.reason.clone();
+                    }
+                }
+            }
+        }
         for (idx, t) in traces.iter_mut().enumerate() {
             if Some(idx) == chosen {
                 t.outcome = "chosen".into();
@@ -1389,7 +1430,9 @@ impl Engine {
             }
             None => (Call::Pass, "No rule applies".into(), None, None),
         };
-        let compete = self.compete_trace(pos, actor, &facts, &call);
+        if let Some(ct) = compete.as_mut() {
+            ct.differs = crate::engine::compete_differs(ct, &call);
+        }
         Choice {
             call,
             explanation,
@@ -1422,14 +1465,12 @@ impl Engine {
         })
     }
 
-    /// `we.compete` for `facts` at `pos`, where a scope holds, and how
-    /// `call` compares with it.
+    /// `we.compete` for `facts` at `pos`, where a scope holds.
     fn compete_trace(
         &self,
         pos: &Position,
         actor: Direction,
         facts: &Facts,
-        call: &Call,
     ) -> Option<CompeteTrace> {
         let scope = self.compete_scope(pos, actor)?;
         let tuning = self.valuation[side(actor)].compete;
@@ -1445,14 +1486,6 @@ impl Engine {
                 len: facts.len,
             })
         });
-        use crate::compete::Answer;
-        let differs = eval.as_ref().and_then(|e| match (e.answer, call) {
-            (Answer::Act, Call::Pass) => Some("act, passed"),
-            (Answer::Double, Call::Pass) => Some("double, passed"),
-            (Answer::Stop, Call::Bid { .. }) => Some("stop, bid"),
-            (Answer::Stop, Call::Double) => Some("stop, doubled"),
-            _ => None,
-        });
         Some(CompeteTrace {
             scope: scope
                 .name
@@ -1461,9 +1494,169 @@ impl Engine {
             source: scope.source.clone(),
             enforced: scope.enforce || tuning.enforce,
             eval,
-            differs,
+            differs: None,
             fallback: None,
+            effect: None,
         })
+    }
+
+    /// The priority partner reads `call` by at `pos`: the highest of the
+    /// rules that make it whose public parts hold (`advance_from`).
+    fn reader_priority(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        cands: &[Cand],
+        call: &Call,
+    ) -> Option<i64> {
+        let sys = &self.systems[side(actor)];
+        cands
+            .iter()
+            .filter(|c| &c.call == call)
+            .filter(|c| {
+                let e = &sys.rules[c.entry];
+                let ctx = self.ctx(pos, actor, None, e);
+                e.rule
+                    .when
+                    .as_ref()
+                    .is_none_or(|w| !crate::eval::publicly_impossible(&ctx, w, &c.b))
+            })
+            .map(|c| c.priority)
+            .max()
+    }
+
+    /// The choice under an enforced `we.compete` (§3.2 to §3.4). `order`
+    /// is the eligible candidates, best first; `chosen` today's pick.
+    /// - act: a pass on top gives way to the best eligible bid or double
+    ///   that partner reads by its own rule (the reader check); none, and
+    ///   the pass stands with its rule (never misdescribe);
+    /// - double: the same, for the best double and any call ranked with
+    ///   or above it;
+    /// - stop (not forced): natural judgment and keep-alive bids
+    ///   (priority -4 and below) above the strain's safe level are removed.
+    #[allow(clippy::too_many_arguments)]
+    fn compete_choose(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        facts: &Facts,
+        cands: &[Cand],
+        order: &[usize],
+        chosen: Option<usize>,
+        forced: bool,
+        ct: &mut CompeteTrace,
+    ) -> Option<usize> {
+        use crate::compete::Answer;
+        let sys = &self.systems[side(actor)];
+        let Some(ev) = ct.eval.clone() else {
+            return chosen;
+        };
+        let is_plain_pass =
+            |i: usize| cands[i].call == Call::Pass && !sys.rules[cands[i].entry].rule.artificial;
+        let read_ok = |i: usize| {
+            self.reader_priority(pos, actor, cands, &cands[i].call) == Some(cands[i].priority)
+        };
+        let removed: Vec<usize>;
+        let pick = match ev.answer {
+            Answer::Act | Answer::Double if chosen.is_some_and(is_plain_pass) => {
+                let floor = if ev.answer == Answer::Double {
+                    let best_double = order
+                        .iter()
+                        .find(|&&i| cands[i].call == Call::Double && read_ok(i));
+                    match best_double {
+                        Some(&d) => Some(cands[d].priority),
+                        None => {
+                            ct.fallback = Some("double; no double admits the hand: pass".into());
+                            return chosen;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let p = order.iter().copied().find(|&i| {
+                    cands[i].call != Call::Pass
+                        && floor
+                            .is_none_or(|f| cands[i].call == Call::Double || cands[i].priority >= f)
+                        && read_ok(i)
+                });
+                match p {
+                    Some(i) => {
+                        removed = order.iter().copied().take_while(|&j| j != i).collect();
+                        ct.effect = Some(CompeteEffect {
+                            text: format!(
+                                "{}: {} over the pass",
+                                ev.answer.as_str(),
+                                cands[i].call.to_pbn()
+                            ),
+                            reason: format!("compete: {}", ev.answer.as_str()),
+                            removed,
+                        });
+                        Some(i)
+                    }
+                    None => {
+                        ct.fallback = Some(format!(
+                            "{}; no call admits the hand: pass",
+                            ev.answer.as_str()
+                        ));
+                        chosen
+                    }
+                }
+            }
+            Answer::Stop if !forced => {
+                let setting = crate::compete::Setting::new(
+                    pos,
+                    actor,
+                    self.valuation[side(actor)].compete,
+                    crate::compete::pass_forcing(pos, actor),
+                );
+                let Some(setting) = setting else {
+                    return chosen;
+                };
+                let y = setting.their_suit;
+                let capped = |i: usize| {
+                    let c = &cands[i];
+                    let Call::Bid { level, strain } = c.call else {
+                        return false;
+                    };
+                    let Some(x) = suit_of_strain(strain) else {
+                        return false;
+                    };
+                    let rule = &sys.rules[c.entry].rule;
+                    if c.priority > -4 || rule.artificial || x == y {
+                        return false;
+                    }
+                    let forces_or_asks = rule.sets.iter().any(|a| match a.name.as_str() {
+                        "forcing" => true,
+                        "ask" => !matches!(&a.value, Expr::Path { path }
+                            if path.len() == 1 && path[0].name == "signoff"),
+                        _ => false,
+                    });
+                    if forces_or_asks {
+                        return false;
+                    }
+                    let safe = setting
+                        .eval_strain(facts.hcp, facts.len[x], facts.len[y], x)
+                        .map_or(0, |e| e.safe_level);
+                    level > safe
+                };
+                let cut: Vec<usize> = order.iter().copied().filter(|&i| capped(i)).collect();
+                if cut.is_empty() {
+                    return chosen;
+                }
+                let p = order.iter().copied().find(|i| !cut.contains(i));
+                if p != chosen {
+                    let first = chosen.map(|i| cands[i].call.to_pbn()).unwrap_or_default();
+                    ct.effect = Some(CompeteEffect {
+                        text: format!("stop: {first} above the safe level removed"),
+                        reason: "compete: stop, above the safe level".into(),
+                        removed: cut,
+                    });
+                }
+                p
+            }
+            _ => chosen,
+        };
+        pick
     }
 
     /// Bid a whole deal: `prefix` first (forced calls), then the engine's
