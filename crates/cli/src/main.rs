@@ -1582,7 +1582,8 @@ fn tuning_command(cmd: TuningCommand) -> Result<()> {
         bridge_card::Value::Int(n) => n.to_string(),
         bridge_card::Value::Bool(b) => b.to_string(),
         bridge_card::Value::Text(t) => t.clone(),
-        bridge_card::Value::Ints(l) => format!("{l:?}"),
+        // Only a table keyed by shape is a list among tuning values.
+        bridge_card::Value::Ints(l) => bidspec::tuning::table_json(l).to_string(),
     };
     match cmd {
         TuningCommand::Show {
@@ -1603,7 +1604,9 @@ fn tuning_command(cmd: TuningCommand) -> Result<()> {
                     .filter(|m| m.params.iter().any(|p| p.path == path))
                     .map(|m| m.name.clone())
                     .collect();
-                if rbb_engine::tuning::ENGINE_TUNING.contains(&key) {
+                if rbb_engine::tuning::ENGINE_TUNING.contains(&key)
+                    || key.starts_with(rbb_engine::tuning::FITTED_PREFIX)
+                {
                     v.push("(engine)".into());
                 }
                 v
@@ -1618,11 +1621,16 @@ fn tuning_command(cmd: TuningCommand) -> Result<()> {
                             Some((v, o)) => (Some(v), Some(*o)),
                             None => (None, None),
                         };
+                        // A table as its rows by shape, not the packed list.
+                        let shown = |v: Option<&bridge_card::Value>| match v {
+                            Some(bridge_card::Value::Ints(l)) => bidspec::tuning::table_json(l),
+                            v => serde_json::json!(v),
+                        };
                         serde_json::json!({
                             "key": format!("tuning.{}", k.name),
-                            "value": v,
+                            "value": shown(v),
                             "origin": origin,
-                            "common": k.value,
+                            "common": shown(k.value.as_ref()),
                             "kind": k.kind.as_str(),
                             "class": k.class,
                             "min": k.min,
@@ -2666,7 +2674,12 @@ fn bid(cmd: BidCommand) -> Result<()> {
                 eprintln!("{e}");
                 errors += 1;
             }
-            for w in tuning.warnings(&modules, rbb_engine::tuning::ENGINE_TUNING) {
+            let engine_names: Vec<&str> = rbb_engine::tuning::ENGINE_TUNING
+                .iter()
+                .copied()
+                .chain([rbb_engine::tuning::FITTED_PREFIX])
+                .collect();
+            for w in tuning.warnings(&modules, &engine_names) {
                 eprintln!("warning: {w}");
                 warnings += 1;
             }
