@@ -1047,6 +1047,16 @@ invite × accept grid and the item 4 adoption, as §12 schedules.
    with 17" cell against 37.5% now, independent of `we.game`?
    *Recommended: yes.*
 
+### 13.9 Rick's rulings (2026-12-11)
+
+Rick accepted all five recommendations of §13.8:
+
+1. The partner-range distribution is shared. §2's midpoint and edge formulas stay as its summaries, and `we.compete` moves to the integral only with version 1.
+2. `try` is chosen by the edge test.
+3. The matchpoint basis is 50% by frequency, with no field model, to be revisited if the Brill MP dailies say otherwise.
+4. Under `we.game` the trick count stays at the DD 50% point and the break-even moves. The bands keep 24 at IMP-vulnerable until their family adopts, and `game_points.imps_vul` retires once every family that reads it has moved.
+5. The IMP-vulnerable "accept only with 17" cell is re-scored now, independently of `we.game`. That audit is done and the rerun on a million deals is under way.
+
 ## Sources
 
 - Rick, 2026-12-10: the seven decisions of §12 and the schedule.
