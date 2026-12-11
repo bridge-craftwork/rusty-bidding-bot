@@ -248,6 +248,48 @@ after nt2 3D (P)                    # opener completes the transfer, after
 `we.systems_on` is true while answering partner's notrump at the system
 point (so another module can stand aside there). Engine 0.5.0.
 
+**Compete scopes** (docs/phase-b/we-compete.md §3.1). `compete [<name>]
+[enforce] when <condition>` at the left margin says where `we.compete` is
+in scope: for the seat to call, where the condition holds (public, judged
+on the auction alone; it may continue on indented lines, joined like
+`,`), the engine evaluates the competitive answer (act, stop, double)
+with the hand and reports it (`call --json`: `compete`, with the scope,
+the answer in a strain, its inputs and scores, and where the call made
+differs from it). The first scope that holds names the family. A scope
+the engine acts on is `enforce`d, by the word here or by
+`tuning.compete.enforce`; otherwise it is shadow mode, and bidding,
+reading and explanations are exactly as without the declaration. With no
+`compete` declaration the engine never evaluates the answer for its own
+calls. The term `we.compete(x) is act` (or `stop`, `double`, `defer`;
+bare `we.compete is act` for some strain) may be read anywhere: it is
+false where their contract is not a suit bid.
+
+```
+compete balancing when they.bid, !game_reached, partner.last=P, rho.last=P, !lho.last=P, !asked
+compete over_our_game when they.bid, they.over_our_game, !asked
+```
+
+Where a scope is enforced, act removes my pass (a pass a rule marks
+`artificial` survives) when a bid or double partner reads by its own rule
+admits the hand, double does the same for a double, and stop removes
+natural judgment and keep-alive bids (priority -4 and below) above the
+strain's safe level; a pass there also denies the hands a call would have
+carried (docs/phase-b/we-compete.md §3, §4).
+
+**The forcing pass** (§5). `pass_forcing` is true where my pass would be
+forcing: RHO's bid holds the contract, partner has not called over it,
+and we are in a game force, or the shown power is ours and they bid at
+the three level or higher over our part score, or they bid over our game
+and the shown power is not theirs. A pass rule may `sets forcing=round`
+only under a context or `when` that names `pass_forcing` (`rbb bid check`
+refuses it elsewhere); partner must then call if RHO passes, and in a
+game force such a pass survives where every other pass is removed.
+
+```
+when pass_forcing, !asked
+  P  "Forcing pass: double or bid on"  shows we.compete is defer  sets forcing=round
+```
+
 **Opening meanings** (rule language 4; docs/BIDDING-MODEL.md 3.19). An
 opening has a standard meaning, and a system may override it:
 

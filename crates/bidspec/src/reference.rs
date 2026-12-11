@@ -220,6 +220,16 @@ pub fn entries_filled(modules: &[Module], value: Option<ParamText>) -> Vec<Modul
                             .iter()
                             .map(|s| format!("systems on when {}", s.when)),
                     )
+                    .chain(m.competes.iter().map(|c| {
+                        let mut t = "compete".to_string();
+                        if let Some(n) = &c.name {
+                            t.push_str(&format!(" {n}"));
+                        }
+                        if c.enforce {
+                            t.push_str(" enforce");
+                        }
+                        format!("{t} when {}", c.when)
+                    }))
                     .collect(),
                 rules,
             }

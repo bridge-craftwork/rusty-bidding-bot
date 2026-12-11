@@ -233,7 +233,12 @@ declares them; where it does not, the built-in behaviour applies and
 |---|---|---|---|
 | `tuning.valuation.nt_length_points` | int | total points in notrump count length from this length (0: none) | 4, or 0 under `general.style = bba` |
 | `tuning.valuation.hand_quality.{ace,king,queen,jack,ten,nine,length,length_honours,unguarded}` | int | `hand_quality`, in hundredths of a point: each honour's deviation from 4-3-2-1; a ten, a nine in a suit with an honour or four cards; a card beyond four; more for such a card in a suit with two of A, K, Q; an unguarded honour (singleton K/Q/J, Qx, QJ, Jx) | the double-dummy fit (Rick 2026-12-10, ruling d): +8, -9, -7, +8, +37, +18, +25, 0, -36 |
+| `tuning.valuation.hand_quality.fitted.<name>` | table | a fitted count, `hand_quality(<name>)`: rows keyed by shape (spades-hearts-diamonds-clubs, `any` for the rest), each the threshold then weights in hundredths for aces, kings, queens, jacks, tens, a spade and a heart holding of two or fewer cards without A or K, the shapes 4-3-3-3, 4-4-3-2, 5-3-3-2, 5-4-2-2, a five-card or longer minor, each doubleton, singleton and void (16 numbers at most; weights left off are 0). `hand_quality(<name>)` is the hand's weighted count less the threshold, so `>= 0` reaches the fit. BBA's counts opposite 1NT and after Stayman live in the pack's `bba` profile this way (they were the engine terms `bba_nt_*` and `bba_stay_*`, deprecated 2026-12-10) | `hand_quality(<name>)` is an error when a rule reaches it |
 | `tuning.valuation.good_hand.{mp,imps_nonvul,imps_vul}` | int | `good_hand` (and the middle point of a three-point range for `maximum` / `minimum`): `hand_quality` at or above this cut, by scoring and the bidder's vulnerability | 60, 32, -11 |
+| `tuning.compete.enforce` | bool | act on `we.compete` in every `compete when` scope (a scope may say `enforce` for itself); off, shadow mode: the answer is reported in `call --json` (`compete`) and nothing else changes | false |
+| `tuning.compete.{hcp_per_trick,spread}` | int | `we.compete`'s trick model, version 0: HCP of power a trick and the spread of the split, in hundredths | 300, 125 |
+| `tuning.compete.{margin,leave_to_partner}` | int | act must beat stop by `margin` (points at IMPs, percent at matchpoints); in the direct seat with partner still to call, `leave_to_partner` more | 0, 0 |
+| `tuning.compete.{p_partscore,p_high}` | int | their chance of doubling a failing contract of ours, percent: below the five level, and from it | 30, 50 |
 
 ### Tuning
 
@@ -249,7 +254,14 @@ docs/phase-a/tuning-layer.md.
   section, one key per line, `"<key>" = { value = 19, min = 15, max = 22,
   kind = "agreement", desc = "..." }`. The value's type gives its kind
   (int, bool, or an enum with `options`); `min`/`max` bound an int; `kind`
-  is Phase A's class (`agreement`, `judgment`, `switch`). A key that
+  is Phase A's class (`agreement`, `judgment`, `switch`). A value may also
+  be a **table keyed by shape**, `value = { "2-2-4-5" = [738, 425, 300],
+  any = [800, 400, 300] }`: a list of whole numbers per hand shape
+  (spades-hearts-diamonds-clubs, 13 cards) and `any` for the other shapes,
+  written in a profile as `[tuning."<key>"]` with one row a line. The
+  engine reads tables by name (today the fitted counts,
+  `valuation.hand_quality.fitted.*`); a rule's `param` cannot read one
+  (`bidspec::tuning::Kind::Table`, `table_rows`). A key that
   became a card setting is a tombstone, `{ graduated = "<setting>" }`:
   reading or setting it is refused with that name. A dotted key written
   unquoted (TOML nested tables) names the same key.
@@ -531,6 +543,20 @@ language version; so did, 2026-10-15, suit lengths shaved through the
 deck, so that a 1♣ opening's `C>D | (C=3, D=3)` with no major above four
 reads as three or more clubs.)
 
+**Deprecated, to be removed without a new version: the fourteen
+`bba_nt_*` and `bba_stay_*` terms** (BBA's fitted counts opposite 1NT and
+after Stayman; 2026-12-10). Their tables are now the tuning tables
+`valuation.hand_quality.fitted.*`, read by `hand_quality(<table>)`, which
+the pack's `bba` profile supplies. The old terms stay readable until the
+release after next: the compiled-in snapshot (`pack/pack.json`) still uses
+them, and they go once a release sync brings a pack that does not.
+Strictly a term leaving the vocabulary needs a new language version; it
+goes without one because a bump would not help: a language-4 file that
+uses them fails on that engine either way, and the only rules that did
+(the pack's `one-nt.bid` and `stayman.bid`) move with the engine. An older
+engine refuses the new pack too: `hand_quality(x)` is an unknown function
+there, and a table an unreadable tuning value.
+
 Additions that no existing file can notice may come without a new version:
 a new term, a new function, a new tool or option. A rule set that uses one
 does not load on an older engine (the unknown-term check refuses it), so
@@ -747,20 +773,20 @@ Exact while I choose a call; what I have shown when my call is being read. Bare 
 | `longest` | length of the longest suit |
 | `second_longest` | length of the second-longest suit |
 | `length_points` | one for each card beyond four in every suit |
-| `bba_nt_points` | BBA's count opposite 1NT, scaled so it invites from 8 (matchpoints) |
-| `bba_nt_game_points` | BBA's count opposite 1NT, scaled so it bids game from 10 (matchpoints) |
-| `bba_nt_imp_points` | `bba_nt_points` at IMPs |
-| `bba_nt_imp_game_points` | `bba_nt_game_points` at IMPs |
-| `bba_stay_nt_points` | BBA's count after Stayman, no fit: 3NT rather than 2NT from 10 (matchpoints) |
-| `bba_stay_nt_imp_points` | `bba_stay_nt_points` at IMPs |
-| `bba_stay_raise_points` | BBA's count after Stayman, heart fit: invite rather than pass from 8 (matchpoints) |
-| `bba_stay_raise_imp_points` | `bba_stay_raise_points` at IMPs |
-| `bba_stay_game_points` | BBA's count after Stayman, heart fit: game rather than invite from 10 (matchpoints) |
-| `bba_stay_game_imp_points` | `bba_stay_game_points` at IMPs |
-| `bba_stay_sraise_points` | BBA's count after Stayman, spade fit: invite rather than pass from 8 (matchpoints) |
-| `bba_stay_sraise_imp_points` | `bba_stay_sraise_points` at IMPs |
-| `bba_stay_sgame_points` | BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints) |
-| `bba_stay_sgame_imp_points` | `bba_stay_sgame_points` at IMPs |
+| `bba_nt_points` | deprecated (use `hand_quality(<table>)`): BBA's count opposite 1NT, scaled so it invites from 8 (matchpoints) |
+| `bba_nt_game_points` | deprecated (use `hand_quality(<table>)`): BBA's count opposite 1NT, scaled so it bids game from 10 (matchpoints) |
+| `bba_nt_imp_points` | deprecated: `bba_nt_points` at IMPs |
+| `bba_nt_imp_game_points` | deprecated: `bba_nt_game_points` at IMPs |
+| `bba_stay_nt_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, no fit: 3NT rather than 2NT from 10 (matchpoints) |
+| `bba_stay_nt_imp_points` | deprecated: `bba_stay_nt_points` at IMPs |
+| `bba_stay_raise_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, heart fit: invite rather than pass from 8 (matchpoints) |
+| `bba_stay_raise_imp_points` | deprecated: `bba_stay_raise_points` at IMPs |
+| `bba_stay_game_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, heart fit: game rather than invite from 10 (matchpoints) |
+| `bba_stay_game_imp_points` | deprecated: `bba_stay_game_points` at IMPs |
+| `bba_stay_sraise_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, spade fit: invite rather than pass from 8 (matchpoints) |
+| `bba_stay_sraise_imp_points` | deprecated: `bba_stay_sraise_points` at IMPs |
+| `bba_stay_sgame_points` | deprecated (use `hand_quality(<table>)`): BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints) |
+| `bba_stay_sgame_imp_points` | deprecated: `bba_stay_sgame_points` at IMPs |
 | `controls` | controls: ace 2, king 1 |
 | `hand_quality` | what the hand is worth beyond its HCP, in hundredths of a point: each honour against 4-3-2-1, tens and nines with an honour or four cards, length beyond four, unguarded honours (tuning `valuation.hand_quality.*`) |
 | `good_hand` | a hand that plays better than its HCP: `hand_quality` at or above the cut for the scoring and my vulnerability (tuning `valuation.good_hand.*`) |
@@ -785,6 +811,7 @@ Bare or with `me.`. `x` is a suit, a suit variable or `trump`.
 | `top5(x)` | how many of A K Q J T are held in x |
 | `stop(x)` | a stopper in x: A, Kx, Qxx or Jxxx |
 | `bare(x)` | x is a side suit (not the agreed trump) of 2+ cards without the ace or king |
+| `hand_quality(table)` | a fitted count's margin, in hundredths: the hand's count by the fitted table `tuning.valuation.hand_quality.fitted.<table>` (weights by shape for honours, tens, short majors without A or K, shape and short suits) less the table's threshold; 0 or more reaches it. Unknown for another seat |
 | `safe_level(x)` | the level our trumps make safe, the Law of Total Tricks: `we.fit(x).min - 6` |
 
 ### Auction state
@@ -803,6 +830,7 @@ Bare or with `me.`. Public, so fine in a context's `when`, except the judgment h
 | `invite_points` | the combined total points from which a hand invites game rather than signing off, at this scoring and my side's vulnerability (tuning `valuation.invite_points.*`, 25 unless a profile moves it) |
 | `vul` | my side is vulnerable |
 | `game_reached` | our side's last bid is game or higher and it is our contract |
+| `pass_forcing` | my pass would be forcing (docs/phase-b/we-compete.md §5.1): RHO's bid holds the contract, partner has not called over it, and we are in a game force, or the shown power is ours and they bid at the three level or higher over our part score, or they bid over our game and the shown power is not theirs; a pass rule here may `sets forcing=round` (a forcing pass), and survives a game force |
 | `artificial_contract` | our side made the auction's last bid, a rule marks it artificial, and it answered no question of partner's (relay completions and keycard answers are left out): passing it out plays a contract nobody chose |
 | `imps` | IMPs or other total-point scoring |
 | `matchpoints` | matchpoints or board-a-match |
@@ -889,6 +917,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.control(x)` | a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`) |
 | `we.uncontrolled` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one |
 | `we.losers` | my losing-trick count plus partner's (`partner.losers`) |
+| `we.compete(x)` | the competitive answer (docs/phase-b/we-compete.md), compared with `is`: `we.compete(x) is act` in our strain x (or `stop`, `double`, `defer`), bare `we.compete is act` for some strain; from the trick model (the Law's total split by power, `tuning.compete.*`), my HCP and my lengths in x and their suit, partner's shown ranges, vulnerability and scoring; false where their contract is not a suit bid; `defer` only where my pass is forcing |
 
 ### The opponents
 
@@ -902,6 +931,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `they.strain` | the strain of the opponents' last bid, usable as a suit |
 | `they.still_bidding` | one of the opponents' last calls is not a pass (or one has not called yet) |
 | `they.game_reached` | the opponents' last bid is game or higher and it is their contract |
+| `they.over_our_game` | their last bid holds the contract and was made over our bid of game or higher |
 
 ### Other names
 
@@ -948,7 +978,7 @@ Checked by shape rather than listed.
 | `S H D C` | a suit: its length in a comparison (`S>=5`), else the suit (`stop(S)`) |
 | `M, m, x, y, z, t, ...` | suit variables, bound by a pattern (`after 1M (P)`) or a question; `M` a major, `m` a minor |
 | `<param>` | a module `param`, the card value it names |
-| `partner.bba_*` | any `bba_` count of another seat: unknown (0..40) |
+| `partner.bba_*` | deprecated: any `bba_` count of another seat: unknown (0..40) |
 | `.min / .max` | the ends of a range: `partner.hcp.min` |
 
 ### State set by `sets`

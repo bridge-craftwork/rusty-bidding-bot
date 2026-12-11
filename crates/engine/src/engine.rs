@@ -20,7 +20,7 @@ mod heard;
 pub use heard::condition as heard_condition;
 mod listing;
 use listing::{alts_text, public_failure, tri_word, Rejected};
-pub use listing::{RuleListing, RuleOption, RuleRejection};
+pub use listing::{CompeteListing, RuleListing, RuleOption, RuleRejection};
 
 /// A candidate: one rule, one concrete call, and the variable bindings that
 /// produced it.
@@ -70,6 +70,10 @@ pub struct Step {
     /// (`Engine::interpret_with`); `None` when nothing was heard.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heard: Option<Heard>,
+    /// What a pass denied by `we.compete` (docs/phase-b/we-compete.md
+    /// §4), where an enforced scope held: absent elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<String>,
 }
 
 /// An opponent's announced meaning of one call, and what the engine made
@@ -167,6 +171,58 @@ pub struct Choice {
     /// Every candidate considered, best-ranked first.
     pub candidates: Vec<CandidateTrace>,
     pub warnings: Vec<String>,
+    /// `we.compete` where a `compete when` scope holds (absent outside).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<CompeteTrace>,
+}
+
+/// `we.compete` at the position of a choice (docs/phase-b/we-compete.md
+/// §3.6): the scope that holds, whether the engine acts on it, and the
+/// model's answer for the hand.
+#[derive(Debug, Clone, Serialize)]
+pub struct CompeteTrace {
+    /// The scope's name (`compete <name> when ...`), else its module.
+    pub scope: String,
+    pub source: RuleRef,
+    /// The engine acts on the answer here (`enforce`); false: shadow mode.
+    pub enforced: bool,
+    /// The answer in the strain reported (null where the question does not
+    /// arise: their contract is not a suit bid).
+    pub eval: Option<crate::compete::StrainEval>,
+    /// Where the call made differs from the answer: `act, passed`,
+    /// `double, passed`, `stop, bid`, `stop, doubled`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub differs: Option<&'static str>,
+    /// What the engine did when no call fitted the answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    /// How the enforced answer changed the choice (a pass lifted, a bid
+    /// above the ceiling removed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<CompeteEffect>,
+}
+
+/// How an enforced `we.compete` changed a choice.
+#[derive(Debug, Clone, Serialize)]
+pub struct CompeteEffect {
+    pub text: String,
+    /// The outcome given the candidates it set aside.
+    #[serde(skip)]
+    pub reason: String,
+    #[serde(skip)]
+    pub removed: Vec<usize>,
+}
+
+/// Where the call made differs from the answer (`CompeteTrace::differs`).
+pub(crate) fn compete_differs(ct: &CompeteTrace, call: &Call) -> Option<&'static str> {
+    use crate::compete::Answer;
+    match (ct.eval.as_ref()?.answer, call) {
+        (Answer::Act, Call::Pass) => Some("act, passed"),
+        (Answer::Double, Call::Pass) => Some("double, passed"),
+        (Answer::Stop, Call::Bid { .. }) => Some("stop, bid"),
+        (Answer::Stop, Call::Double) => Some("stop, doubled"),
+        _ => None,
+    }
 }
 
 /// The engine's call, with everything needed to explain it.
@@ -181,6 +237,9 @@ pub struct Decision {
     /// The auction as interpreted up to this call.
     pub auction: Interpretation,
     pub warnings: Vec<String>,
+    /// `we.compete` where a scope holds (`Choice::compete`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<CompeteTrace>,
 }
 
 /// The sample hands consistent with what a seat has shown (indices into
@@ -896,6 +955,7 @@ impl Engine {
             candidates: c.candidates,
             auction,
             warnings: c.warnings,
+            compete: c.compete,
         }
     }
 
@@ -946,6 +1006,7 @@ impl Engine {
             announced: Default::default(),
             warnings: Vec::new(),
             heard: None,
+            compete: None,
         };
         let best = matching.first().copied();
         // What the table is told the call is: every rule that reads it
@@ -1118,6 +1179,17 @@ impl Engine {
                 k.add(e);
             }
         }
+        // A pass where an enforced `we.compete` scope holds also denies
+        // the hands it would have lifted over the pass (§4): act with a
+        // call that admits the hand, double with a double that does.
+        if call.is_pass() {
+            if let Some(denial) = self.compete_pass_denial(pos, caller, cands) {
+                k.add(Expr::Not {
+                    expr: Box::new(denial.clone()),
+                });
+                step.compete = Some(format!("pass denies {denial}"));
+            }
+        }
         // State: questions answered, forcing satisfied, then this call's effects.
         let answers_partner = pos.sides[side(caller)]
             .ask
@@ -1261,6 +1333,10 @@ impl Engine {
         let facts = Facts::new(hand);
         let sys = &self.systems[side(actor)];
         let forced = pos.must_bid(actor);
+        // A forcing pass (a pass rule that `sets forcing`) survives a force
+        // where my pass is forcing (§5.3).
+        let pass_forcing = forced
+            && crate::compete::pass_forcing(pos, actor, self.valuation[side(actor)].power_majority);
 
         struct Eligible {
             idx: usize,
@@ -1300,7 +1376,12 @@ impl Engine {
             // A pass a rule marks `artificial` carries a conventional
             // meaning (DOPI's pass over their bid: "0 or 3 keycards"),
             // so a force does not rule it out.
-            if outcome.is_empty() && forced && c.call == Call::Pass && !entry.rule.artificial {
+            if outcome.is_empty()
+                && forced
+                && c.call == Call::Pass
+                && !entry.rule.artificial
+                && !(pass_forcing && sets_forcing(&entry.rule))
+            {
                 outcome = "partner's call is forcing".into();
             }
             let prefer = entry
@@ -1339,7 +1420,21 @@ impl Engine {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then(a.idx.cmp(&b.idx))
         });
-        let chosen = eligible.first().map(|e| e.idx);
+        let mut chosen = eligible.first().map(|e| e.idx);
+        // `we.compete` where a scope holds (§3): reported always, acted on
+        // where the scope is enforced.
+        let mut compete = self.compete_trace(pos, actor, &facts);
+        if let Some(ct) = compete.as_mut().filter(|c| c.enforced) {
+            let order: Vec<usize> = eligible.iter().map(|e| e.idx).collect();
+            chosen = self.compete_choose(pos, actor, &facts, cands, &order, chosen, forced, ct);
+            if let Some(why) = &ct.effect {
+                for &i in &order {
+                    if Some(i) != chosen && why.removed.contains(&i) {
+                        traces[i].outcome = why.reason.clone();
+                    }
+                }
+            }
+        }
         for (idx, t) in traces.iter_mut().enumerate() {
             if Some(idx) == chosen {
                 t.outcome = "chosen".into();
@@ -1372,6 +1467,9 @@ impl Engine {
             }
             None => (Call::Pass, "No rule applies".into(), None, None),
         };
+        if let Some(ct) = compete.as_mut() {
+            ct.differs = crate::engine::compete_differs(ct, &call);
+        }
         Choice {
             call,
             explanation,
@@ -1379,7 +1477,292 @@ impl Engine {
             rule,
             candidates: traces,
             warnings,
+            compete,
         }
+    }
+
+    /// The `compete when` scope of `actor`'s side that holds at `pos`, if
+    /// any (the first in file order).
+    fn compete_scope(
+        &self,
+        pos: &Position,
+        actor: Direction,
+    ) -> Option<&crate::system::CompeteEntry> {
+        let sys = &self.systems[side(actor)];
+        sys.competes.iter().find(|c| {
+            let ctx = Ctx {
+                pos,
+                actor,
+                hand: None,
+                params: &sys.params[c.module],
+                valuation: self.valuation[side(actor)],
+                private: None,
+            };
+            ctx.cond(&c.when, &mut Bindings::default()) == Ok(Tri::True)
+        })
+    }
+
+    /// `we.compete` for `facts` at `pos`, where a scope holds.
+    fn compete_trace(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        facts: &Facts,
+    ) -> Option<CompeteTrace> {
+        let scope = self.compete_scope(pos, actor)?;
+        let tuning = self.valuation[side(actor)].compete;
+        let eval = crate::compete::Setting::new(
+            pos,
+            actor,
+            tuning,
+            crate::compete::pass_forcing(pos, actor, self.valuation[side(actor)].power_majority),
+        )
+        .and_then(|s| {
+            s.eval_hand(crate::compete::Hand {
+                hcp: facts.hcp,
+                len: facts.len,
+            })
+        });
+        Some(CompeteTrace {
+            scope: scope
+                .name
+                .clone()
+                .unwrap_or_else(|| scope.source.module.clone()),
+            source: scope.source.clone(),
+            enforced: scope.enforce || tuning.enforce,
+            eval,
+            differs: None,
+            fallback: None,
+            effect: None,
+        })
+    }
+
+    /// What `caller`'s pass at `pos` denies under an enforced `we.compete`
+    /// scope (§4.1): `(act and some bid or double admits the hand) or
+    /// (double and some double admits it)`, the candidates after the
+    /// reader check, each resolved for a denial. `act` is exact; `double`
+    /// is its tight bound, so the denial stays sound. `None` outside an
+    /// enforced scope, where the question does not arise, or where it
+    /// denies nothing.
+    fn compete_pass_denial(
+        &self,
+        pos: &Position,
+        caller: Direction,
+        cands: &[Cand],
+    ) -> Option<Expr> {
+        let scope = self.compete_scope(pos, caller)?;
+        let tuning = self.valuation[side(caller)].compete;
+        if !(scope.enforce || tuning.enforce) {
+            return None;
+        }
+        let setting = crate::compete::Setting::new(
+            pos,
+            caller,
+            tuning,
+            crate::compete::pass_forcing(pos, caller, self.valuation[side(caller)].power_majority),
+        )?;
+        use crate::compete::Answer;
+        let me = pos.knowledge(caller);
+        let sys = &self.systems[side(caller)];
+        let admits = |doubles_only: bool| -> Expr {
+            let any: Vec<Expr> = cands
+                .iter()
+                .filter(|c| c.call != Call::Pass && c.call != Call::Redouble)
+                .filter(|c| !doubles_only || c.call == Call::Double)
+                .filter(|c| self.reader_priority(pos, caller, cands, &c.call) == Some(c.priority))
+                .map(|c| {
+                    let e = &sys.rules[c.entry];
+                    let ctx = self.ctx(pos, caller, None, e);
+                    let mut b = c.b.clone();
+                    crate::eval::simplify(Expr::And {
+                        all: e
+                            .rule
+                            .shows
+                            .iter()
+                            .chain(e.rule.when.iter())
+                            .map(|p| ctx.resolve_denied(p, &mut b))
+                            .collect(),
+                    })
+                })
+                .collect();
+            crate::eval::simplify(Expr::Or { any })
+        };
+        let act = setting.condition_bounded(me, None, Answer::Act, false);
+        let dbl = setting.condition_bounded(me, None, Answer::Double, false);
+        let denial = crate::eval::simplify(Expr::Or {
+            any: vec![
+                Expr::And {
+                    all: vec![act, admits(false)],
+                },
+                Expr::And {
+                    all: vec![dbl, admits(true)],
+                },
+            ],
+        });
+        (!is_const(&denial)).then_some(denial)
+    }
+
+    /// The priority partner reads `call` by at `pos`: the highest of the
+    /// rules that make it whose public parts hold (`advance_from`).
+    fn reader_priority(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        cands: &[Cand],
+        call: &Call,
+    ) -> Option<i64> {
+        let sys = &self.systems[side(actor)];
+        cands
+            .iter()
+            .filter(|c| &c.call == call)
+            .filter(|c| {
+                let e = &sys.rules[c.entry];
+                let ctx = self.ctx(pos, actor, None, e);
+                e.rule
+                    .when
+                    .as_ref()
+                    .is_none_or(|w| !crate::eval::publicly_impossible(&ctx, w, &c.b))
+            })
+            .map(|c| c.priority)
+            .max()
+    }
+
+    /// The choice under an enforced `we.compete` (§3.2 to §3.4). `order`
+    /// is the eligible candidates, best first; `chosen` today's pick.
+    /// - act: a pass on top gives way to the best eligible bid or double
+    ///   that partner reads by its own rule (the reader check); none, and
+    ///   the pass stands with its rule (never misdescribe);
+    /// - double: the same, for the best double and any call ranked with
+    ///   or above it;
+    /// - stop (not forced): natural judgment and keep-alive bids
+    ///   (priority -4 and below) above the strain's safe level are removed.
+    #[allow(clippy::too_many_arguments)]
+    fn compete_choose(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        facts: &Facts,
+        cands: &[Cand],
+        order: &[usize],
+        chosen: Option<usize>,
+        forced: bool,
+        ct: &mut CompeteTrace,
+    ) -> Option<usize> {
+        use crate::compete::Answer;
+        let sys = &self.systems[side(actor)];
+        let Some(ev) = ct.eval.clone() else {
+            return chosen;
+        };
+        let is_plain_pass =
+            |i: usize| cands[i].call == Call::Pass && !sys.rules[cands[i].entry].rule.artificial;
+        let read_ok = |i: usize| {
+            self.reader_priority(pos, actor, cands, &cands[i].call) == Some(cands[i].priority)
+        };
+        let removed: Vec<usize>;
+        let pick = match ev.answer {
+            Answer::Act | Answer::Double if chosen.is_some_and(is_plain_pass) => {
+                let floor = if ev.answer == Answer::Double {
+                    let best_double = order
+                        .iter()
+                        .find(|&&i| cands[i].call == Call::Double && read_ok(i));
+                    match best_double {
+                        Some(&d) => Some(cands[d].priority),
+                        None => {
+                            ct.fallback = Some("double; no double admits the hand: pass".into());
+                            return chosen;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let p = order.iter().copied().find(|&i| {
+                    cands[i].call != Call::Pass
+                        && floor
+                            .is_none_or(|f| cands[i].call == Call::Double || cands[i].priority >= f)
+                        && read_ok(i)
+                });
+                match p {
+                    Some(i) => {
+                        removed = order.iter().copied().take_while(|&j| j != i).collect();
+                        ct.effect = Some(CompeteEffect {
+                            text: format!(
+                                "{}: {} over the pass",
+                                ev.answer.as_str(),
+                                cands[i].call.to_pbn()
+                            ),
+                            reason: format!("compete: {}", ev.answer.as_str()),
+                            removed,
+                        });
+                        Some(i)
+                    }
+                    None => {
+                        ct.fallback = Some(format!(
+                            "{}; no call admits the hand: pass",
+                            ev.answer.as_str()
+                        ));
+                        chosen
+                    }
+                }
+            }
+            Answer::Stop if !forced => {
+                let setting = crate::compete::Setting::new(
+                    pos,
+                    actor,
+                    self.valuation[side(actor)].compete,
+                    crate::compete::pass_forcing(
+                        pos,
+                        actor,
+                        self.valuation[side(actor)].power_majority,
+                    ),
+                );
+                let Some(setting) = setting else {
+                    return chosen;
+                };
+                let y = setting.their_suit;
+                let capped = |i: usize| {
+                    let c = &cands[i];
+                    let Call::Bid { level, strain } = c.call else {
+                        return false;
+                    };
+                    let Some(x) = suit_of_strain(strain) else {
+                        return false;
+                    };
+                    let rule = &sys.rules[c.entry].rule;
+                    if c.priority > -4 || rule.artificial || x == y {
+                        return false;
+                    }
+                    let forces_or_asks = rule.sets.iter().any(|a| match a.name.as_str() {
+                        "forcing" => true,
+                        "ask" => !matches!(&a.value, Expr::Path { path }
+                            if path.len() == 1 && path[0].name == "signoff"),
+                        _ => false,
+                    });
+                    if forces_or_asks {
+                        return false;
+                    }
+                    let safe = setting
+                        .eval_strain(facts.hcp, facts.len[x], facts.len[y], x)
+                        .map_or(0, |e| e.safe_level);
+                    level > safe
+                };
+                let cut: Vec<usize> = order.iter().copied().filter(|&i| capped(i)).collect();
+                if cut.is_empty() {
+                    return chosen;
+                }
+                let p = order.iter().copied().find(|i| !cut.contains(i));
+                if p != chosen {
+                    let first = chosen.map(|i| cands[i].call.to_pbn()).unwrap_or_default();
+                    ct.effect = Some(CompeteEffect {
+                        text: format!("stop: {first} above the safe level removed"),
+                        reason: "compete: stop, above the safe level".into(),
+                        removed: cut,
+                    });
+                }
+                p
+            }
+            _ => chosen,
+        };
+        pick
     }
 
     /// Bid a whole deal: `prefix` first (forced calls), then the engine's
@@ -1774,9 +2157,44 @@ fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
 /// value of the right form. Errors name the file and the rule's line:
 /// otherwise a misspelt state is only a warning in the trace when the
 /// rule is used, and the state is silently not set.
+/// The rule sets a force (`sets forcing=...`).
+fn sets_forcing(rule: &bidspec::ast::Rule) -> bool {
+    rule.sets.iter().any(|a| a.name == "forcing")
+}
+
+/// Does `e` name `pass_forcing`?
+fn names_pass_forcing(e: &Expr) -> bool {
+    match e {
+        Expr::And { all } => all.iter().any(names_pass_forcing),
+        Expr::Or { any } => any.iter().any(names_pass_forcing),
+        Expr::Not { expr } | Expr::Maybe { expr } => names_pass_forcing(expr),
+        Expr::Path { path } => path.len() == 1 && path[0].name == "pass_forcing",
+        _ => false,
+    }
+}
+
 pub fn check_sets(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
-    fn walk(m: &bidspec::Module, c: &bidspec::ast::Context, out: &mut Vec<bidspec::Diagnostic>) {
+    fn walk(
+        m: &bidspec::Module,
+        c: &bidspec::ast::Context,
+        under: bool,
+        out: &mut Vec<bidspec::Diagnostic>,
+    ) {
+        let under = under || c.when.as_ref().is_some_and(names_pass_forcing);
         for r in &c.rules {
+            // A forcing pass belongs where a pass is forcing (§5.3).
+            if matches!(r.call, CallSpec::Pass)
+                && sets_forcing(r)
+                && !under
+                && !r.when.as_ref().is_some_and(names_pass_forcing)
+            {
+                out.push(bidspec::Diagnostic {
+                    file: m.file.clone(),
+                    line: r.line,
+                    col: 0,
+                    message: "a pass that `sets forcing` (a forcing pass) needs a context or `when` with `pass_forcing`".into(),
+                });
+            }
             for a in &r.sets {
                 if let Some(message) = check_assign(a) {
                     out.push(bidspec::Diagnostic {
@@ -1789,13 +2207,13 @@ pub fn check_sets(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
             }
         }
         for inner in &c.contexts {
-            walk(m, inner, out);
+            walk(m, inner, under, out);
         }
     }
     let mut out = Vec::new();
     for m in modules {
         for c in &m.contexts {
-            walk(m, c, &mut out);
+            walk(m, c, false, &mut out);
         }
     }
     out

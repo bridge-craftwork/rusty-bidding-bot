@@ -109,6 +109,24 @@ pub struct RuleListing {
     /// Modules this seat's card leaves off, and why (with `all`).
     pub inactive: Vec<(String, String)>,
     pub warnings: Vec<String>,
+    /// `we.compete` here, where a `compete when` scope holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<CompeteListing>,
+}
+
+/// The `compete when` scope that holds for the seat to call, and the
+/// answer resolved for the position as a condition on the hand
+/// (docs/phase-b/we-compete.md §3.6).
+#[derive(Debug, Clone, Serialize)]
+pub struct CompeteListing {
+    pub scope: String,
+    pub source: RuleRef,
+    pub enforced: bool,
+    /// My pass would be forcing (§5.1).
+    pub pass_forcing: bool,
+    /// Each answer as a condition on the hand (null where their contract
+    /// is not a suit bid): act, stop, double, defer.
+    pub answers: Vec<(String, Option<String>)>,
 }
 
 impl Engine {
@@ -208,9 +226,36 @@ impl Engine {
                 }
             })
             .collect();
+        let compete = self.compete_scope(pos, actor).map(|scope| {
+            let tuning = self.valuation[side(actor)].compete;
+            let majority = self.valuation[side(actor)].power_majority;
+            let pf = crate::compete::pass_forcing(pos, actor, majority);
+            let setting = crate::compete::Setting::new(pos, actor, tuning, pf);
+            CompeteListing {
+                scope: scope
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| scope.source.module.clone()),
+                source: scope.source.clone(),
+                enforced: scope.enforce || tuning.enforce,
+                pass_forcing: pf,
+                answers: crate::compete::Answer::ALL
+                    .iter()
+                    .map(|a| {
+                        (
+                            a.as_str().to_string(),
+                            setting
+                                .as_ref()
+                                .map(|s| expr_text(&s.condition(pos.knowledge(actor), None, *a))),
+                        )
+                    })
+                    .collect(),
+            }
+        });
         RuleListing {
             seat: actor,
             forced,
+            compete,
             candidates: out,
             rejected,
             inactive: if all {

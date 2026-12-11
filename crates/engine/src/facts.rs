@@ -44,6 +44,50 @@ pub struct Valuation {
     /// The hand-quality weights and the cuts for `good_hand`
     /// ([`HandQuality`], `tuning::HAND_QUALITY_*`).
     pub quality: HandQuality,
+    /// `we.compete`'s tuning (`tuning::COMPETE_*`).
+    pub compete: crate::compete::CompeteTuning,
+    /// The fitted counts the side's tuning supplies, by name
+    /// (`hand_quality(<name>)`, `tuning::FITTED_PREFIX`); `None` without.
+    pub fitted: Option<&'static FittedTables>,
+}
+
+/// A fitted count (`hand_quality(<name>)`, `tuning::FITTED_PREFIX`): rows
+/// keyed by shape (spades, hearts, diamonds, clubs; `None` for any other
+/// shape), each the threshold then weights in hundredths for aces, kings,
+/// queens, jacks, tens, a spade and a heart holding of two or fewer cards
+/// without the ace or king, the shapes 4-3-3-3, 4-4-3-2, 5-3-3-2, 5-4-2-2,
+/// a five-card or longer minor, each doubleton, singleton and void
+/// (weights left off are 0; [`Facts::fitted_margin`]). BBA's counts
+/// opposite 1NT and after Stayman (the `bba` tuning profile; one-nt.notes.md
+/// and stayman.notes.md in the pack) are such tables.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FittedTable {
+    pub rows: Vec<(Option<[i32; 4]>, Vec<i32>)>,
+}
+
+/// A side's fitted counts by name. Shared for the life of the process
+/// ([`FittedTables::intern`]): a [`Valuation`] stays `Copy`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FittedTables(pub std::collections::BTreeMap<String, FittedTable>);
+
+impl FittedTables {
+    pub fn get(&self, name: &str) -> Option<&FittedTable> {
+        self.0.get(name)
+    }
+
+    /// One shared copy of each distinct set: engines built again and again
+    /// (a comparison builds one per scenario) leak nothing new.
+    pub fn intern(self) -> &'static FittedTables {
+        static SEEN: std::sync::Mutex<Vec<&'static FittedTables>> =
+            std::sync::Mutex::new(Vec::new());
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = seen.iter().find(|t| ***t == self) {
+            return t;
+        }
+        let t: &'static FittedTables = Box::leak(Box::new(self));
+        seen.push(t);
+        t
+    }
 }
 
 /// Hand quality (Rick 2026-12-10, ruling d): what a hand is worth beyond
@@ -114,6 +158,8 @@ impl Default for Valuation {
             slam: 33,
             power_majority: 21,
             quality: HandQuality::default(),
+            compete: crate::compete::CompeteTuning::default(),
+            fitted: None,
         }
     }
 }
@@ -187,6 +233,45 @@ impl Valuation {
             if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
                 *slot = *n as i32;
             }
+        }
+        let c = &mut v.compete;
+        if let Some(bridge_card::Value::Bool(b)) = tuning.get(t::COMPETE_ENFORCE) {
+            c.enforce = *b;
+        }
+        for (key, slot) in [
+            (t::COMPETE_HCP_PER_TRICK, &mut c.hcp_per_trick),
+            (t::COMPETE_SPREAD, &mut c.spread),
+            (t::COMPETE_MARGIN, &mut c.margin),
+            (t::COMPETE_LEAVE_TO_PARTNER, &mut c.leave_to_partner),
+            (t::COMPETE_P_PARTSCORE, &mut c.p_partscore),
+            (t::COMPETE_P_HIGH, &mut c.p_high),
+        ] {
+            if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
+                *slot = *n as i32;
+            }
+        }
+        let fitted: std::collections::BTreeMap<String, FittedTable> = tuning
+            .values
+            .iter()
+            .filter_map(|(k, (val, _))| {
+                let name = k.strip_prefix(t::FITTED_PREFIX)?;
+                let bridge_card::Value::Ints(l) = val else {
+                    return None;
+                };
+                let rows = bidspec::tuning::table_rows(l)?
+                    .into_iter()
+                    .map(|(shape, nums)| {
+                        (
+                            shape.map(|s| s.map(i32::from)),
+                            nums.into_iter().map(|n| n as i32).collect(),
+                        )
+                    })
+                    .collect();
+                Some((name.to_string(), FittedTable { rows }))
+            })
+            .collect();
+        if !fitted.is_empty() {
+            v.fitted = Some(FittedTables(fitted).intern());
         }
         v
     }
@@ -263,6 +348,12 @@ impl Facts {
         }
     }
 
+    /// Deprecated (2026-12-10): the `bba_nt_*` and `bba_stay_*` terms below
+    /// are the tables the pack's `bba` profile now supplies as tuning
+    /// (`hand_quality(<table>)`, [`Facts::fitted_margin`]). They stay only
+    /// while the compiled-in pack/pack.json still reads them; delete them
+    /// after the next release sync (TODO, follow-up branch `bba-fold-delete`).
+    ///
     /// BBA's notrump counts for responding to a 15-17 1NT at matchpoints,
     /// fitted per shape to random 7-11 HCP hands BBA bid
     /// (conventions/notrump/one-nt.notes.md, "BBA's count"): weights for
@@ -519,6 +610,44 @@ impl Facts {
             None => 100 * self.hcp + 50 * self.tens,
         };
         hundredths.div_euclid(100)
+    }
+
+    /// A fitted count's margin (`hand_quality(<table>)`, [`FittedTable`]),
+    /// in hundredths: the weighted features of the row for this hand's
+    /// shape (else the `any` row) less the row's threshold, so the hand
+    /// reaches the fit at 0 or more. `None` when no row applies.
+    pub fn fitted_margin(&self, t: &FittedTable) -> Option<i32> {
+        let shape = [self.len[3], self.len[2], self.len[1], self.len[0]];
+        let row = t
+            .rows
+            .iter()
+            .find(|(s, _)| *s == Some(shape))
+            .or_else(|| t.rows.iter().find(|(s, _)| s.is_none()))
+            .map(|(_, w)| w)?;
+        let count = |r: u8| (0..4).filter(|&s| self.has(s, r)).count() as i32;
+        let short = |s: usize| (self.len[s] <= 2 && !self.has(s, ACE) && !self.has(s, KING)) as i32;
+        let is = |d: [i32; 4]| (self.dist == d) as i32;
+        let lengths = |n: i32| self.len.iter().filter(|&&l| l == n).count() as i32;
+        let features = [
+            count(ACE),
+            count(KING),
+            count(QUEEN),
+            count(JACK),
+            self.tens,
+            short(3),
+            short(2),
+            is([4, 3, 3, 3]),
+            is([4, 4, 3, 2]),
+            is([5, 3, 3, 2]),
+            is([5, 4, 2, 2]),
+            (self.len[0].max(self.len[1]) >= 5) as i32,
+            lengths(2),
+            lengths(1),
+            lengths(0),
+        ];
+        let (threshold, weights) = row.split_first()?;
+        let sum: i32 = weights.iter().zip(features).map(|(w, x)| w * x).sum();
+        Some(sum - threshold)
     }
 
     pub fn has(&self, suit: usize, rank: u8) -> bool {

@@ -1,0 +1,48 @@
+# The adoption rule's thresholds and sets for `rbb adopt` (docs/ADOPT.md).
+# The rule itself is docs/WORKFLOW.md section 5 (Rick 2026-12-05); there is
+# no threshold here that it does not state. Paths: {root} is the main
+# checkout, {worktrees} the directory of bcc-worktrees (RBB_WORKTREES or
+# <root>/../bcc-worktrees).
+
+[rule]
+# The acting side's errors gain must exceed this (IMPs), both halves positive.
+gain_min = 0.0
+# Every set with changed boards must pass on its own, as well as pooled.
+each_set = true
+# Boards that may change outside --expect in the compare --limit 50 tripwire.
+tripwire_outside_max = 0
+# BEN check: the paired interval's upper bound above this, the mean not below
+# ben_mean_min.
+ben_upper_min = 0.0
+ben_mean_min = -0.005
+
+[tripwire]
+pbs = "{root}/../Practice-Bidding-Scenarios"
+limit = 50
+
+# The four 100k sets: the Pavlicek random deals bid by us (EW with the
+# preempt style of the Brill card), the second 100k, and the IMP-scored
+# copies of both.
+[[set]]
+name = "o1"
+pbs = "{root}/.rbb-cache/random/pbs"
+scenario = "Random_Pavlicek_21GF"
+ew_set = ["preempts.vul_one_honour=true"]
+
+[[set]]
+name = "o2"
+pbs = "{worktrees}/rkcb-o2/pbs"
+scenario = "Random_Pavlicek_21GF_o2"
+ew_set = ["preempts.vul_one_honour=true"]
+
+[[set]]
+name = "i1"
+pbs = "{worktrees}/floor-runs/imp"
+scenario = "Random_Pavlicek_21GF_imp"
+ew_set = ["preempts.vul_one_honour=true"]
+
+[[set]]
+name = "i2"
+pbs = "{worktrees}/floor-runs/imp"
+scenario = "Random_Pavlicek_21GF_o2imp"
+ew_set = ["preempts.vul_one_honour=true"]

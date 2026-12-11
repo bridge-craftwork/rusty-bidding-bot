@@ -48,7 +48,40 @@ pub const ENGINE_TUNING: &[&str] = &[
     GOOD_MP,
     GOOD_IMPS_NONVUL,
     GOOD_IMPS_VUL,
+    COMPETE_ENFORCE,
+    COMPETE_HCP_PER_TRICK,
+    COMPETE_SPREAD,
+    COMPETE_MARGIN,
+    COMPETE_LEAVE_TO_PARTNER,
+    COMPETE_P_PARTSCORE,
+    COMPETE_P_HIGH,
 ];
+
+/// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
+/// (a yes/no): the engine acts on the answer in every `compete when` scope;
+/// off, shadow mode (reported only). The trick model, version 0: HCP of
+/// power a trick, hundredths (300); the spread of the trick split,
+/// hundredths of a trick (125); act's margin over stop (0) and, in the
+/// direct seat with partner to call, `leave_to_partner` added to it (0);
+/// their chance of doubling a failing contract of ours, percent, below the
+/// five level (30) and from it (50). Without the keys, those values.
+pub const COMPETE_ENFORCE: &str = "compete.enforce";
+pub const COMPETE_HCP_PER_TRICK: &str = "compete.hcp_per_trick";
+pub const COMPETE_SPREAD: &str = "compete.spread";
+pub const COMPETE_MARGIN: &str = "compete.margin";
+pub const COMPETE_LEAVE_TO_PARTNER: &str = "compete.leave_to_partner";
+pub const COMPETE_P_PARTSCORE: &str = "compete.p_partscore";
+pub const COMPETE_P_HIGH: &str = "compete.p_high";
+
+/// The kind the engine reads an engine tuning name as: a yes/no for
+/// `compete.enforce`, a whole number for the rest.
+pub fn engine_kind(name: &str) -> Kind {
+    if name == COMPETE_ENFORCE {
+        Kind::Bool
+    } else {
+        Kind::Int
+    }
+}
 
 /// Total points in notrump count length from this length (0: none).
 /// Without the key, the built-in rule: 4, or 0 under `general.style = bba`.
@@ -100,6 +133,20 @@ pub const HAND_QUALITY_UNGUARDED: &str = "valuation.hand_quality.unguarded";
 pub const GOOD_MP: &str = "valuation.good_hand.mp";
 pub const GOOD_IMPS_NONVUL: &str = "valuation.good_hand.imps_nonvul";
 pub const GOOD_IMPS_VUL: &str = "valuation.good_hand.imps_vul";
+
+/// Fitted counts (`hand_quality(<name>)`; `facts::FittedTable`): every
+/// table under this prefix, `tuning.valuation.hand_quality.fitted.<name>`,
+/// keyed by shape. A row is the threshold, then weights in hundredths for
+/// aces, kings, queens, jacks, tens, a spade and a heart holding of two or
+/// fewer cards without the ace or king, the shapes 4-3-3-3, 4-4-3-2,
+/// 5-3-3-2 and 5-4-2-2, a five-card or longer minor, each doubleton, each
+/// singleton and each void; weights left off are 0. The shape's own row
+/// counts, else the `any` row. The engine reads them by name; a rule set
+/// that declares none has none.
+pub const FITTED_PREFIX: &str = "valuation.hand_quality.fitted.";
+
+/// The most numbers a fitted row holds: the threshold and 15 weights.
+pub const FITTED_ROW_MAX: usize = 16;
 
 /// A side's explicit tuning choice: the profile it names, and values set
 /// over it (`--set tuning.<key>=v`).
@@ -372,11 +419,53 @@ pub fn param_text(p: &bidspec::ast::Param, card: &Card, tuning: &SideTuning) -> 
 /// built-in behaviour applies.)
 pub fn check_engine_names(set: &TuningSet) -> Vec<String> {
     let mut out = Vec::new();
+    for (name, k) in set.keys.range(FITTED_PREFIX.to_string()..) {
+        if !name.starts_with(FITTED_PREFIX) {
+            break;
+        }
+        let rows = match (&k.kind, &k.value) {
+            (Kind::Table, Some(Value::Ints(l))) => bidspec::tuning::table_rows(l),
+            _ => None,
+        };
+        match rows {
+            None if k.graduated.is_none() => out.push(format!(
+                "tuning/common.toml: tuning.{name} is read by the engine as a fitted table keyed by shape, not {}",
+                k.kind.as_str()
+            )),
+            Some(rows) if rows.iter().any(|(_, r)| r.len() > FITTED_ROW_MAX) => out.push(format!(
+                "tuning/common.toml: tuning.{name}: a fitted row holds at most {FITTED_ROW_MAX} numbers (the threshold and 15 weights)"
+            )),
+            _ => {}
+        }
+    }
+    for p in set.profiles.values() {
+        for (name, v) in p.tuning.range(FITTED_PREFIX.to_string()..) {
+            if !name.starts_with(FITTED_PREFIX) {
+                break;
+            }
+            if let Value::Ints(l) = v {
+                if bidspec::tuning::table_rows(l)
+                    .is_some_and(|rows| rows.iter().any(|(_, r)| r.len() > FITTED_ROW_MAX))
+                {
+                    out.push(format!(
+                        "{}: tuning.{name}: a fitted row holds at most {FITTED_ROW_MAX} numbers (the threshold and 15 weights)",
+                        p.file
+                    ));
+                }
+            }
+        }
+    }
     for name in ENGINE_TUNING {
         if let Some(k) = set.keys.get(*name) {
-            if k.graduated.is_none() && k.kind != Kind::Int {
+            let want = engine_kind(name);
+            if k.graduated.is_none() && k.kind != want {
                 out.push(format!(
-                    "tuning/common.toml: tuning.{name} is read by the engine as a whole number, not {}",
+                    "tuning/common.toml: tuning.{name} is read by the engine as {}, not {}",
+                    if want == Kind::Bool {
+                        "a yes/no"
+                    } else {
+                        "a whole number"
+                    },
                     k.kind.as_str()
                 ));
             }

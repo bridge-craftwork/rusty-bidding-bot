@@ -8,6 +8,7 @@
 
 pub mod alerting;
 pub mod cases;
+pub mod compete;
 mod contract;
 mod engine;
 mod eval;
@@ -17,6 +18,7 @@ mod honours;
 mod knowledge;
 mod macros;
 pub mod meanings;
+pub mod model;
 mod position;
 mod review;
 mod sample;
@@ -43,9 +45,9 @@ pub fn cpu_budget() -> usize {
 
 pub use alerting::{AlertTable, Regulator};
 pub use engine::{
-    check_sets, heard_condition, CandidateTrace, Choice, DealAuction, DealCall, Decision, Engine,
-    Heard, HeardRead, Interpretation, OnNoRule, RuleListing, RuleOption, RuleRejection, Step,
-    StopReason, Table, TableAuction, TableStop, SET_KEYS,
+    check_sets, heard_condition, CandidateTrace, Choice, CompeteListing, CompeteTrace, DealAuction,
+    DealCall, Decision, Engine, Heard, HeardRead, Interpretation, OnNoRule, RuleListing,
+    RuleOption, RuleRejection, Step, StopReason, Table, TableAuction, TableStop, SET_KEYS,
 };
 pub use explain::Audience;
 pub use facts::{Facts, Valuation};

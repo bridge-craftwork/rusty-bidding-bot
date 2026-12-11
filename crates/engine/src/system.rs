@@ -48,6 +48,8 @@ pub struct System {
     pub forces: Vec<ForceEntry>,
     /// The active modules' `systems on` declarations, expanded.
     pub systems_on: Vec<SystemsEntry>,
+    /// The active modules' `compete when` scopes, expanded, in file order.
+    pub competes: Vec<CompeteEntry>,
     /// What the active modules make the openings mean (`opening 1C =
     /// strong_club`), by level and strain (`crate::eval::strain_index`);
     /// an opening not here has its standard meaning.
@@ -72,6 +74,16 @@ pub struct ForceEntry {
 /// A `systems on when ...` declaration of an active module.
 #[derive(Debug, Clone)]
 pub struct SystemsEntry {
+    pub when: Expr,
+    pub module: usize,
+    pub source: RuleRef,
+}
+
+/// A `compete [name] [enforce] when ...` scope of an active module.
+#[derive(Debug, Clone)]
+pub struct CompeteEntry {
+    pub name: Option<String>,
+    pub enforce: bool,
     pub when: Expr,
     pub module: usize,
     pub source: RuleRef,
@@ -228,6 +240,19 @@ impl System {
                         module: m.name.clone(),
                         file: m.file.clone(),
                         line: s.line,
+                    },
+                });
+            }
+            for c in &m.competes {
+                sys.competes.push(CompeteEntry {
+                    name: c.name.clone(),
+                    enforce: c.enforce,
+                    when: defines.expand(&c.when, &mut Vec::new()),
+                    module: idx,
+                    source: RuleRef {
+                        module: m.name.clone(),
+                        file: m.file.clone(),
+                        line: c.line,
                     },
                 });
             }
