@@ -1,7 +1,10 @@
 # `we.compete`: act, stop, double (design)
 
-Status: **proposal, not built** (2026-12-10). Rick asked for it on
-2026-12-10, with the model below agreed beforehand. This is design only:
+Status: **design accepted, not built** (2026-12-10). Rick asked for it
+on 2026-12-10, with the model below agreed beforehand, and accepted the
+seven recommendations the same day (§12, "Rick 2026-12-10"). The build
+starts after the 1NT invite × accept grid and the item 4 adoption;
+engine PRs go to Rick for merge. This is design only:
 no engine or rule code. It sits beside docs/phase-b/decision-points.md
 (bands), which it feeds: `we.compete` is the static answer at the
 competitive decision points, and the `compete` band (§9) is where a
@@ -236,7 +239,7 @@ Sequence rules at priority ≥ 0 are not capped in the first version.
 They describe values and shape that the trick model does not see (game
 tries, cue bids, opener's seven-card rebid). Whether a sequence rule
 joins the ceiling is decided family by family, with its measurement
-(open question 3).
+(§12, decision 3: only by `decide compete`).
 
 ### 3.4 `double`
 
@@ -399,7 +402,7 @@ when partner.last=P, partner_forcing_pass, rho.last=P
 Partner's answer to a forcing pass is to double or bid on. Then the
 forcing passer may **pull** the double. Expert standard: a direct bid
 of 5x is "to play", while pass followed by pulling partner's double is
-stronger, a slam try. That convention is open question 4.
+stronger, a slam try (§12, decision 4).
 
 Over the passed-round sacrifice rules that exist today
 (penalty-doubles.bid:404-413, "partner's pass is not forcing"): where
@@ -717,40 +720,43 @@ decision points, even half fitted, odd half checked; `cpu-gate -c 6`.
 About 58 Claude hours over 15-20 PRs, plus CPU. By the 12-09 note on
 actuals, that is probably an overestimate.
 
-## 12. Open questions for Rick
+## 12. Decisions (Rick 2026-12-10)
 
-1. **The trick model.** Version 0 splits the Law's total by power at 3
-   HCP a trick, and version 1 fits P(make) / P(set) on the 100k DD
-   tables. *Recommended: build version 0 to get the machinery and the
-   readings in, and adopt no family until version 1 is fitted.*
-2. **`pass_forcing` item 2** (power ours, their bid over our part score
-   at the three level or higher). Some partnerships play forcing passes
-   only after a game force or over our game. *Recommended: all three
-   items, item 2 measured separately; drop it if its doubling errors
-   lose.*
-3. **The ceiling on sequence rules.** First version: `stop` caps only
-   the judgment and keep-alive bands. *Recommended: a sequence rule
-   joins only by `decide compete` in its own measured PR.*
-4. **Pass and pull.** After my forcing pass and partner's double, is my
-   pull to 5x a slam try (expert standard: the direct 5x is "to play")?
-   *Recommended: yes, and in the first version the forcing passer pulls
-   only with the slam try (otherwise he sits).*
-5. **The direct-seat margin** (`leave_to_partner`): close cases stop
-   when partner will speak after me. *Recommended: fitted with the band
-   (decision-points §3), default 0 until then.*
-6. **Their unread calls.** East's 5♥ in §7.2 is "(no rule)", so their
-   fit's floor comes only from earlier calls. *Recommended: an unread
-   natural suit bid at the three level or higher reads as five or more
-   in that suit (a generic reading, opponents only), a small separate
-   PR, since G drives the double/act split.*
-7. **Scope of the first PR.** *Recommended: the engine with no scope
-   declared (identity); then the whole scope in shadow mode, whose
-   disagreement counts rank the families; then family 1 (balancing) as
-   the first enforced scope, unless the shadow counts put another first
-   ("did not compete" was largest there in JUDGMENT-LAYER §1).*
+Rick accepted all seven recommendations on 2026-12-10. They were open
+questions in the first draft of this note.
+
+1. **The trick model.** Build version 0 now, which splits the Law's
+   total by power at 3 HCP a trick, so the machinery and the readings
+   go in. Adopt no family until version 1 (P(make) / P(set) by T, power
+   margin and level) is fitted on the 100k DD tables (§2.2, §10).
+2. **`pass_forcing` item 2 stays.** Power ours, with their bid over our
+   part score at the three level or higher, makes a pass forcing. It is
+   measured separately from items 1 and 3 (§5.1, §10).
+3. **The ceiling on sequence rules.** `stop` caps only the judgment and
+   keep-alive bands. A sequence rule joins the ceiling only through
+   `decide compete`, opted in family by family, each in its own
+   measured PR (§3.3).
+4. **Pass and pull is a slam try.** After my forcing pass and partner's
+   double, my pull to 5x is a slam try. Bidding on directly means no
+   defence and no slam interest. In the first version the forcing
+   passer pulls only with the slam try, and otherwise sits (§5.4).
+5. **`leave_to_partner`** is fitted along with the band
+   (decision-points §3). Its default is 0 until then (§2.2, §6).
+6. **Their unread calls.** An opponent's natural suit bid at the three
+   level or higher that no rule reads is read as five or more cards in
+   that suit. This is a generic reading, for the opponents only, in a
+   small separate PR. Preempts keep their own reading (§2.1, §7.2).
+7. **Order.** First the engine at identity (no scope declared). Then the
+   whole scope in shadow mode, whose disagreement counts rank the
+   families. Then balancing (family 1) is the first enforced scope
+   (§10).
+
+**Schedule.** The build starts after the 1NT invite × accept grid and
+the item 4 adoption. Engine PRs go to Rick for merge.
 
 ## Sources
 
+- Rick, 2026-12-10: the seven decisions of §12 and the schedule.
 - Rick, 2026-12-10: the `we.compete` model (three answers, inputs,
   act as a self-imposed force, stop as a ceiling, the pass's reading,
   floors to move) and the two additions (forcing pass; each seat's own
