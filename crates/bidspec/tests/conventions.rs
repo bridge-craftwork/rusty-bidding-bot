@@ -217,6 +217,47 @@ after systems 1N (P) 2C (P) | nt2
 }
 
 #[test]
+fn compete_scopes_parse() {
+    let src = "\
+module demo \"Demo\"
+
+compete when they.bid, !asked
+compete balancing enforce when they.bid
+  partner.last=P
+compete opening_side when they.bid
+";
+    let m = bidspec::compile(src, "t.bid", vocab().registry()).unwrap();
+    assert_eq!(m.competes.len(), 3);
+    assert_eq!(m.competes[0].name, None);
+    assert!(!m.competes[0].enforce);
+    assert_eq!(m.competes[1].name.as_deref(), Some("balancing"));
+    assert!(m.competes[1].enforce);
+    assert_eq!(m.competes[1].line, 4);
+    assert!(matches!(&m.competes[1].when, Expr::And { all } if all.len() == 2));
+    assert_eq!(m.competes[2].name.as_deref(), Some("opening_side"));
+    let r = bidspec::reference::entries(std::slice::from_ref(&m));
+    assert!(
+        r[0].forces
+            .iter()
+            .any(|f| f.starts_with("compete balancing enforce when ")),
+        "{:?}",
+        r[0].forces
+    );
+    let json = serde_json::to_string(&m).unwrap();
+    let back: bidspec::Module = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, m);
+    // A module without scopes serializes as before (no `competes` key).
+    let plain = bidspec::compile("module demo \"Demo\"\n", "t.bid", vocab().registry()).unwrap();
+    assert!(!serde_json::to_string(&plain).unwrap().contains("competes"));
+
+    let head = "module demo \"Demo\"\n";
+    let e = errors(&format!("{head}compete they.bid\n"));
+    assert!(e[0].contains("compete [<name>] [enforce] when"), "{e:?}");
+    let e = errors(&format!("{head}compete when\n"));
+    assert!(e[0].contains("needs a condition"), "{e:?}");
+}
+
+#[test]
 fn named_auction_pattern_errors() {
     let head = "module demo \"Demo\"\n";
     // After the name, our call comes next: the pattern ends with theirs.

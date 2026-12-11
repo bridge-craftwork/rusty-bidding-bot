@@ -580,6 +580,7 @@ impl Engine {
             candidates: c.candidates,
             auction,
             warnings,
+            compete: c.compete,
         }
     }
 

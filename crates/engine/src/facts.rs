@@ -44,6 +44,8 @@ pub struct Valuation {
     /// The hand-quality weights and the cuts for `good_hand`
     /// ([`HandQuality`], `tuning::HAND_QUALITY_*`).
     pub quality: HandQuality,
+    /// `we.compete`'s tuning (`tuning::COMPETE_*`).
+    pub compete: crate::compete::CompeteTuning,
     /// The fitted counts the side's tuning supplies, by name
     /// (`hand_quality(<name>)`, `tuning::FITTED_PREFIX`); `None` without.
     pub fitted: Option<&'static FittedTables>,
@@ -156,6 +158,7 @@ impl Default for Valuation {
             slam: 33,
             power_majority: 21,
             quality: HandQuality::default(),
+            compete: crate::compete::CompeteTuning::default(),
             fitted: None,
         }
     }
@@ -226,6 +229,22 @@ impl Valuation {
             (t::GOOD_MP, c_mp),
             (t::GOOD_IMPS_NONVUL, c_nonvul),
             (t::GOOD_IMPS_VUL, c_vul),
+        ] {
+            if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
+                *slot = *n as i32;
+            }
+        }
+        let c = &mut v.compete;
+        if let Some(bridge_card::Value::Bool(b)) = tuning.get(t::COMPETE_ENFORCE) {
+            c.enforce = *b;
+        }
+        for (key, slot) in [
+            (t::COMPETE_HCP_PER_TRICK, &mut c.hcp_per_trick),
+            (t::COMPETE_SPREAD, &mut c.spread),
+            (t::COMPETE_MARGIN, &mut c.margin),
+            (t::COMPETE_LEAVE_TO_PARTNER, &mut c.leave_to_partner),
+            (t::COMPETE_P_PARTSCORE, &mut c.p_partscore),
+            (t::COMPETE_P_HIGH, &mut c.p_high),
         ] {
             if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
                 *slot = *n as i32;
