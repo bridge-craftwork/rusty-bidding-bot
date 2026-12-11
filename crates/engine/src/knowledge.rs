@@ -294,6 +294,8 @@ pub struct Likely {
     pub hcp: Range,
     /// Total points, whole, [notrump, suit] (as `whole_points`).
     pub pts: [Range; 2],
+    /// The losing-trick count (as `Facts::losers`).
+    pub losers: Range,
 }
 
 impl SeatKnowledge {
@@ -302,6 +304,51 @@ impl SeatKnowledge {
         match &self.likely {
             Some(l) if !l.hcp.intersect(self.hcp).is_empty() => l.hcp.intersect(self.hcp),
             _ => self.hcp,
+        }
+    }
+
+    /// The losing-trick count the calls allow, honestly: per suit, over
+    /// its lengths and the A, K, Q holdings left there (less `others`, the
+    /// cards another hand is known to hold), counted as `Facts::losers`.
+    /// Suits are taken one by one, so the bounds are safe, not tight.
+    pub fn honest_losers(&self, others: u16) -> Range {
+        let h = self.honours(others);
+        let mut pats = [0u8; 4];
+        for x in h.iter() {
+            for (s, p) in pats.iter_mut().enumerate() {
+                *p |= 1 << ((x >> (3 * s)) & 7);
+            }
+        }
+        let (mut lo, mut hi) = (0, 0);
+        for (s, p) in pats.iter().enumerate() {
+            let (mut a, mut b) = (i32::MAX, i32::MIN);
+            for l in self.len[s].lo.max(0)..=self.len[s].hi.min(13) {
+                for bits in 0..8u16 {
+                    if p & (1 << bits) != 0 {
+                        if let Some(v) = suit_losers(l, bits) {
+                            a = a.min(v);
+                            b = b.max(v);
+                        }
+                    }
+                }
+            }
+            if a > b {
+                return Range::new(0, 12);
+            }
+            lo += a;
+            hi += b;
+        }
+        Range::new(lo, hi)
+    }
+
+    /// The losing-trick count at its likely ends (5% cut from each end
+    /// over the sample hands consistent with the calls), within the honest
+    /// range; the honest range without a sample.
+    pub fn losers(&self, others: u16) -> Range {
+        let honest = self.honest_losers(others);
+        match &self.likely {
+            Some(l) if !l.losers.intersect(honest).is_empty() => l.losers.intersect(honest),
+            _ => honest,
         }
     }
 
@@ -327,6 +374,19 @@ impl SeatKnowledge {
             r
         }
     }
+}
+
+/// Losing tricks in a suit of `l` cards holding the honours `bits` (A 1,
+/// K 2, Q 4), as `Facts::losers`; `None` when they do not fit in `l` cards.
+fn suit_losers(l: i32, bits: u16) -> Option<i32> {
+    if bits.count_ones() as i32 > l {
+        return None;
+    }
+    let n = l.min(3);
+    let won = (bits & 1 != 0) as i32
+        + (n >= 2 && bits & 2 != 0) as i32
+        + (n >= 3 && bits & 4 != 0) as i32;
+    Some(n - won)
 }
 
 /// `5+` for a range open at the top, `0-3`, `4`.
@@ -1629,6 +1689,27 @@ mod tests {
             .shows
             .clone()
             .unwrap()
+    }
+
+    #[test]
+    fn losers_from_honours_and_lengths() {
+        // Nothing known: anything from no loser to three a suit.
+        let k = SeatKnowledge::default();
+        assert_eq!(k.honest_losers(0), Range::new(0, 12));
+        // All four aces: at most two losers a suit, none in a singleton.
+        let mut k = SeatKnowledge::default();
+        k.add_honours(expr("keycards(N) = 4"));
+        assert_eq!(k.honest_losers(0), Range::new(0, 8));
+        // AKQ of spades: no spade loser.
+        k.add_honours(expr("has(K,S), has(Q,S)"));
+        assert_eq!(k.honest_losers(0).hi, 6);
+        // The likely ends narrow it, within the honest range.
+        k.likely = Some(Likely {
+            hcp: Range::new(0, 40),
+            pts: [Range::new(0, 40); 2],
+            losers: Range::new(3, 9),
+        });
+        assert_eq!(k.losers(0), Range::new(3, 6));
     }
 
     #[test]

@@ -861,7 +861,9 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `partner.tp(x)` | support points with x as trump, when a raise showed them; else HCP |
 | `partner.keycards(x)` | aces plus the king of x as shown ("1 or 4" reads 1-4 publicly, exact once my own keycards are out) |
 | `partner.controls` | ace 2, king 1, as the honours shown allow |
-| `partner.losers` | not tracked: 0..40 |
+| `partner.losers` | losing-trick count: what that seat's honours and lengths allow, at its likely ends (5% cut from each end of the hands its calls allow); my own while my call is read: 0..40 |
+| `partner.control(x)` | a second-round control in x or better, as the calls show it: an ace, a king, a singleton or void, or a control bid in x |
+| `partner.first_control(x)` | a first-round control in x (an ace or void) as the calls show it; a control bid that skipped x denies it |
 | `partner.quick_tricks` | not tracked: 0..40 |
 | `partner.bare_suits` | not tracked: 0..4 |
 | `partner.bare(x)` | not tracked: unknown |
@@ -884,6 +886,9 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.fit(x)` | my length in x plus partner's range: `x + partner.x`; `.min` is the known fit |
 | `we.tp(x)` | my support points with x as trump plus partner's: `tp(x) + partner.tp(x)` |
 | `we.keycards(x)` | my keycards plus partner's answer, within the deck's five |
+| `we.control(x)` | a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`) |
+| `we.uncontrolled` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one |
+| `we.losers` | my losing-trick count plus partner's (`partner.losers`) |
 
 ### The opponents
 

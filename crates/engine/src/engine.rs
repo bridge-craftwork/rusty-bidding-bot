@@ -728,6 +728,7 @@ impl Engine {
                 ends(hands().map(|f| f.points_q(v).div_euclid(4)).collect()),
                 ends(hands().map(|f| f.suit_points_q(v).div_euclid(4)).collect()),
             ],
+            losers: ends(hands().map(|f| f.losers()).collect()),
         })
     }
 
