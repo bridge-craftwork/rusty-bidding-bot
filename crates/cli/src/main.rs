@@ -14,6 +14,8 @@ use bid_rules::{bid_rules, BidRulesArgs};
 mod coverage;
 mod dd;
 mod deal;
+mod index;
+mod select;
 mod sim;
 
 #[derive(Parser)]
@@ -357,6 +359,69 @@ enum Command {
         /// Double-dummy cache file (shared with compare).
         #[arg(long, default_value = ".rbb-cache/dd.jsonl")]
         dd_cache: PathBuf,
+    },
+    /// Build and inspect the hand index (docs/INDEX.md): `pavlicek` builds
+    /// the features sidecar of Pavlicek's rpdd.zrd, `expert` the expert deal
+    /// store from bridge_deals_db (internal only), `load-dd` fills the
+    /// expert store's missing tables from `rbb dd` output, `info` says what
+    /// is built. Files go under `.rbb-cache/index/` of the main checkout
+    /// (`RBB_INDEX` overrides).
+    #[command(subcommand)]
+    Index(IndexCommand),
+    /// Deals of the index that satisfy a dealer3 condition (docs/INDEX.md).
+    /// `tricks()`, `dds()` and `par()` read the stored double-dummy table.
+    /// Outputs: `--count`, `--rate EXPR [--by EXPR]` (rate with 95%
+    /// interval and halves), `--pbn FILE` (PBN 2.1 with
+    /// OptimumResultTable, Source, DealKey, RecordIndex, Rotation), `--ids
+    /// FILE` (`index rotation` lines, or u32 LE `index << 2 | rotation`
+    /// for a `.bin`), `--json FILE|-` (JSON lines).
+    ///
+    /// Example: rbb select --rotate --where 'hcp(north) >= 15 &&
+    /// hcp(north) <= 17' --rate 'tricks(north, notrumps) >= 9' --by
+    /// 'hcp(north) + hcp(south)'
+    Select {
+        /// Source: `pavlicek`, `pavlicek:1M@3` (every ~10th deal from
+        /// index 3) or `expert`.
+        #[arg(long, default_value = "pavlicek")]
+        from: String,
+        /// A dealer3 condition (default: every deal).
+        #[arg(long = "where", default_value = "1")]
+        where_: String,
+        /// Evaluate each deal in all four rotations (every seat takes
+        /// every role).
+        #[arg(long)]
+        rotate: bool,
+        /// Stop after this many matches (in index order).
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Print the number of matches.
+        #[arg(long)]
+        count: bool,
+        /// A dealer3 expression: print how often it is true among the
+        /// matches.
+        #[arg(long)]
+        rate: Option<String>,
+        /// A dealer3 expression to group `--rate` by.
+        #[arg(long, requires = "rate")]
+        by: Option<String>,
+        /// Write the matches as PBN 2.1.
+        #[arg(long)]
+        pbn: Option<PathBuf>,
+        /// Write the matches' index numbers.
+        #[arg(long)]
+        ids: Option<PathBuf>,
+        /// Write the matches as JSON lines (`-` for standard output).
+        #[arg(long)]
+        json: Option<PathBuf>,
+        /// Vulnerability for `par()`: none, ns, ew, all.
+        #[arg(long, default_value = "none")]
+        vul: String,
+        /// Do not use the features file to skip deals.
+        #[arg(long)]
+        no_prefilter: bool,
+        /// The `[Source]` tag of written deals (default: rpdd, bddb).
+        #[arg(long)]
+        source_tag: Option<String>,
     },
     /// Double-dummy tables and par for the deals of PBN files: one JSON
     /// line per distinct (deal, vulnerability), with the tricks by declarer
@@ -975,6 +1040,31 @@ enum TuningCommand {
 }
 
 #[derive(Subcommand)]
+enum IndexCommand {
+    /// Build the features sidecar (all four rotations) of Pavlicek's
+    /// rpdd.zrd, which is not modified.
+    Pavlicek {
+        /// Pavlicek's file (default: ../rpdd-library/rpdd.zrd).
+        #[arg(long)]
+        zrd: Option<PathBuf>,
+    },
+    /// Build the expert deal store from bridge_deals_db (internal only).
+    Expert {
+        /// A bridge_deals_db release folder (default: releases/current).
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Fill the expert store's missing tables from `rbb dd` output or
+    /// the cache `.rbb-cache/dd.jsonl`.
+    LoadDd {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// What is built.
+    Info,
+}
+
+#[derive(Subcommand)]
 enum DealCommand {
     /// Parse dealer scripts (directories are searched recursively for
     /// .dlr files) with dealer3's parser, the one that deals from them.
@@ -1013,6 +1103,32 @@ enum DealCommand {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn index_command(cmd: IndexCommand) -> Result<()> {
+    let dir = index::index_dir();
+    match cmd {
+        IndexCommand::Pavlicek { zrd } => {
+            let zrd = zrd.unwrap_or_else(index::default_zrd);
+            let out = dir.join(index::FEAT_FILE);
+            let n = index::build_features(&zrd, &out)?;
+            println!("{}: {n} deals, 4 rotations", out.display());
+        }
+        IndexCommand::Expert { db } => {
+            let db = db.unwrap_or_else(index::default_deals_db);
+            let out = dir.join(index::XDD_FILE);
+            let r = index::build_expert(&db, &out)?;
+            println!("{}: {r:#?}", out.display());
+        }
+        IndexCommand::LoadDd { files } => {
+            let (filled, had, absent) = index::load_dd(&dir.join(index::XDD_FILE), &files)?;
+            println!(
+                "{filled} tables filled, {had} deals already had one, {absent} not in the store"
+            );
+        }
+        IndexCommand::Info => print!("{}", index::info()?),
+    }
+    Ok(())
+}
 
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
@@ -1310,6 +1426,36 @@ fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         Command::Dd { inputs, dd_cache } => Ok(dd::run(&inputs, &dd_cache)?),
+        Command::Index(cmd) => index_command(cmd),
+        Command::Select {
+            from,
+            where_,
+            rotate,
+            limit,
+            count,
+            rate,
+            by,
+            pbn,
+            ids,
+            json,
+            vul,
+            no_prefilter,
+            source_tag,
+        } => select::run(select::Args {
+            from,
+            where_,
+            rotate,
+            limit,
+            count,
+            rate,
+            by,
+            pbn,
+            ids,
+            json,
+            vul,
+            no_prefilter,
+            source_tag,
+        }),
         Command::BidPbn {
             input,
             output,
