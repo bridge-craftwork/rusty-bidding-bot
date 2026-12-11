@@ -770,6 +770,19 @@ impl<'a> Ctx<'a> {
     /// judged on the hand directly. False where the question does not
     /// arise (the contract is not theirs, or not in a suit).
     fn compete_cond(&self, expr: &Expr, what: &str, b: &mut Bindings) -> R<Expr> {
+        self.compete_cond_bounded(expr, what, b, true)
+    }
+
+    /// `compete_cond`, bounded from above (`loose`) or below where the
+    /// answer depends on more than one strain's lengths
+    /// (`compete::Setting::condition_bounded`).
+    fn compete_cond_bounded(
+        &self,
+        expr: &Expr,
+        what: &str,
+        b: &mut Bindings,
+        loose: bool,
+    ) -> R<Expr> {
         let answer = crate::compete::Answer::parse(what)
             .ok_or_else(|| format!("`we.compete is {what}`: act, stop, double or defer"))?;
         let x = match compete_arg(expr) {
@@ -788,7 +801,7 @@ impl<'a> Ctx<'a> {
             self.pos,
             self.actor,
             self.valuation.compete,
-            crate::compete::pass_forcing(self.pos, self.actor),
+            crate::compete::pass_forcing(self.pos, self.actor, self.valuation.power_majority),
         ) else {
             return Ok(konst(false));
         };
@@ -802,7 +815,7 @@ impl<'a> Ctx<'a> {
             };
             return Ok(konst(got.is_some_and(|e| e.answer == answer)));
         }
-        Ok(setting.condition(self.self_knowledge(), x, answer))
+        Ok(setting.condition_bounded(self.self_knowledge(), x, answer, loose))
     }
 
     /// `maximum` / `minimum` (`maximum(points)`): my hand in the top or
@@ -1267,6 +1280,12 @@ impl<'a> Ctx<'a> {
             "game_reached" => Val::Bool(Tri::from_bool(
                 self.pos.side_acted(self.actor) && !self.pos.below_game(self.actor),
             )),
+            // My pass is forcing here (docs/phase-b/we-compete.md §5.1).
+            "pass_forcing" => Val::Bool(Tri::from_bool(crate::compete::pass_forcing(
+                self.pos,
+                self.actor,
+                self.valuation.power_majority,
+            ))),
             // Our side's last bid is the contract so far and a rule marked
             // it artificial: passing it out plays a contract nobody chose.
             "artificial_contract" => {
@@ -2168,7 +2187,9 @@ impl<'a> Ctx<'a> {
                 Err(_) => dropped(),
             },
             Expr::Is { expr, what, not } if is_compete(expr) => {
-                match self.compete_cond(expr, what, b) {
+                // Inside a denial (or a `not`), the bound that keeps the
+                // whole sound is the tight one.
+                match self.compete_cond_bounded(expr, what, b, positive != *not) {
                     Ok(p) => {
                         let p = if *not {
                             Expr::Not { expr: Box::new(p) }
@@ -2786,6 +2807,9 @@ const STATE_TERMS: &[Term] = &[
         "game_reached",
         "our side's last bid is game or higher and it is our contract",
     ),
+    t(
+        "pass_forcing",
+        "my pass would be forcing (docs/phase-b/we-compete.md §5.1): RHO's bid holds the contract, partner has not called over it, and we are in a game force, or the shown power is ours and they bid at the three level or higher over our part score, or they bid over our game and the shown power is not theirs; a pass rule here may `sets forcing=round` (a forcing pass), and survives a game force"),
     t(
         "artificial_contract",
         "our side made the auction's last bid, a rule marks it artificial, and it answered no question of partner's (relay completions and keycard answers are left out): passing it out plays a contract nobody chose",
@@ -4817,6 +4841,11 @@ mod knowledge_soundness {
         "quality(D) >= 2, D >= 6, hcp <= 10",
         "!(quality(S) >= 2, S >= 5)",
         "controls >= 5 | hcp <= 8",
+        // `we.compete`'s readings and a pass's denial: boxes in HCP, my
+        // length in our strain and in theirs (compete::Setting::condition).
+        "(hcp=7..12, H=4..6, S<=2) | (hcp>=13, H>=3)",
+        "!((hcp=8..20, H=4) | (hcp>=10, H>=5, S=1..2))",
+        "!((hcp=7..11, H>=4, S<=1) | (hcp=12..14, H=3, S=0..2)), !(hcp>=15, S>=4)",
     ];
 
     fn holds(f: &Facts, v: Valuation, e: &Expr) -> bool {
