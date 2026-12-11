@@ -1297,14 +1297,16 @@ def heard_report(a, run, settings, top=25):
             print(f"    {v:6}  {k}")
 
 
-def paired(run1, run2):
-    """Two runs of the same deals against the same B: RUN2's A minus RUN1's
-    A in IMPs a board (one number a deal, so the deals' luck cancels), and
-    the boards where either table's auction changed."""
-    s1 = json.load(open(os.path.join(run1, "match.json")))
-    s2 = json.load(open(os.path.join(run2, "match.json")))
-    b1 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(run1).values()}
-    b2 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(run2).values()}
+def paired(run, base):
+    """Two runs of the same deals against the same B: RUN's A minus BASE's A
+    in IMPs a board (one number a deal, so the deals' luck cancels), and the
+    boards where either table's auction changed. `--run NEW --paired OLD`
+    gives NEW - OLD. Before 2026-12-10 this printed BASE - RUN (OLD - NEW
+    for that call): figures quoted before then have the opposite sign."""
+    s1 = json.load(open(os.path.join(base, "match.json")))
+    s2 = json.load(open(os.path.join(run, "match.json")))
+    b1 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(base).values()}
+    b2 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(run).values()}
     keys = sorted(set(b1) & set(b2), key=lambda k: b1[k]["board"])
     d = [b2[k]["imps_a"] - b1[k]["imps_a"] for k in keys]
     changed = [k for k in keys if any(t1["calls"] != t2["calls"] for t1, t2 in zip(b1[k]["tables"], b2[k]["tables"]))]
@@ -1313,12 +1315,22 @@ def paired(run1, run2):
     for k in changed:
         kk = b2[k]["kind"]
         by.setdefault(kk, []).append(b2[k]["imps_a"] - b1[k]["imps_a"])
-    out = {"run1": s1["names"]["A"], "run2": s2["names"]["A"], "b": [s1["names"]["B"], s2["names"]["B"]],
+    name_run, name_base = os.path.basename(run.rstrip("/")), os.path.basename(base.rstrip("/"))
+    out = {"diff": f"{name_run} - {name_base}", "diff_direction": "run_minus_paired",
+           "run": run, "paired": base,
+           "run_a": s2["names"]["A"], "paired_a": s1["names"]["A"], "b": [s2["names"]["B"], s1["names"]["B"]],
            "boards": len(keys), "diff_imps_a": stats(d), "changed_boards": len(changed),
            "diff_on_changed": stats(dc),
-           "mp_a": [round(100 * sum(b1[k]["mp_a"] for k in keys) / max(1, len(keys)), 1),
-                    round(100 * sum(b2[k]["mp_a"] for k in keys) / max(1, len(keys)), 1)],
-           "changed_by_kind_in_run2": {k: {"boards": len(v), "imps": sum(v)} for k, v in by.items()}}
+           "mp_a": {"run": round(100 * sum(b2[k]["mp_a"] for k in keys) / max(1, len(keys)), 1),
+                    "paired": round(100 * sum(b1[k]["mp_a"] for k in keys) / max(1, len(keys)), 1)},
+           "changed_by_kind_in_run": {k: {"boards": len(v), "imps": sum(v)} for k, v in by.items()}}
+    dd, dch = out["diff_imps_a"], out["diff_on_changed"]
+    print(f"A's IMPs, {name_run} ({out['run_a']}) - {name_base} ({out['paired_a']}), "
+          f"positive = --run better:")
+    if dd.get("n"):
+        print(f"  all {dd['n']} boards: {dd['sum']:+} IMPs, {dd['mean']:+.3f} a board, 95% {dd['ci95']}")
+    if dch.get("n"):
+        print(f"  {dch['n']} changed boards: {dch['sum']:+} IMPs, {dch['mean']:+.3f} a board")
     print(json.dumps(out, indent=1))
     return out
 
@@ -1507,8 +1519,9 @@ def main():
     ap.add_argument("--bench", choices=["A", "B"], help="replay a robot's recorded positions, timed")
     ap.add_argument("--heard", action="store_true",
                     help="how much of the opponents' explanations a robot with meanings read")
-    ap.add_argument("--paired", metavar="RUN2",
-                    help="RUN2's A against this run's A on the deals both played (same B)")
+    ap.add_argument("--paired", metavar="BASE",
+                    help="this run's A minus BASE's A on the deals both played (same B): "
+                         "--run NEW --paired OLD gives NEW - OLD (BASE - RUN before 2026-12-10)")
     ap.add_argument("--bench-workers", type=int, default=1)
     ap.add_argument("--bench-positions", type=int,
                     help="positions to replay (--bench: a random 300 by default; --bench-diff: all)")
