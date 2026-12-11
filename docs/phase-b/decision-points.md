@@ -46,6 +46,20 @@ It builds on two branches that are not on main yet:
   readings and traces byte for byte (§2.8).
 - **First families:** competing with a known fit (`compete_fit`, the
   LoTT rules), then the accept of a 1NT invitation (`game_accept`).
+- **The competitive decision points have a static answer of their own:**
+  `we.compete(x) is act | stop | double` (and `defer`, the forcing
+  pass), designed in [we-compete.md](we-compete.md) (Rick, 2026-12-10).
+  Once it lands, `compete_fit` is centred on its act margin instead of
+  `lott_shift` (§1.5, we-compete.md §9).
+
+**The decision points designed so far:**
+
+| family | decision | static answer | centre | design |
+|---|---|---|---|---|
+| `compete_fit` → `compete` | compete, stop or double in a part-score battle | the Law today; `we.compete` | `lott_shift`; then `tuning.compete.margin` | §1.5; we-compete.md §2, §9 |
+| (none yet) | over our game, or in a force: double, bid on, or a forcing pass | `we.compete` with `defer` | (the edge test, no band) | we-compete.md §5 |
+| `game_accept` | accept a 1NT invitation | `strength>=game` | `valuation.game_points` | §1.6 |
+| (later) | responder's invitation over 1NT, the raises | the game ladder | `valuation.game_points` / `invite_points` | §1.6, §5 stage 4 |
 
 ## 1. Syntax
 
@@ -178,6 +192,16 @@ simulation scores vulnerability and scoring itself. Deleting them is
 the family's complexity gain (5.6 step 4), measured separately once the
 band is adopted.
 
+**With `we.compete`** ([we-compete.md](we-compete.md), 2026-12-10) the
+order changes. The hedge and the "not clearly our hand" cap move into
+the static model (its vulnerability, scoring and balance of power)
+before any band, the Law's calls become descriptions (`shows
+lott_trumps(x) = ...` stays as what partner reads), and the family's
+centre becomes the model's act-versus-stop margin
+(`tuning.compete.margin`, `band compete = ...`). The sweep, the
+candidates and the decider are unchanged: the centre is still one
+number.
+
 ### 1.6 Case 2: accepting a 1NT invitation (`game_accept`)
 
 Today (`rbb bid rules -a "1N P 2N P" -d N`): opener answers
@@ -238,7 +262,9 @@ cached by position) and `choose_from` (filter by the hand, rank). Then:
    never picks a call partner would read by another rule (review
    2026-12-06-readings-competitive).
 6. **Forcing** is already applied: a pass a force forbids never wins
-   at any centre.
+   at any centre. That includes `we.compete`'s self-imposed force
+   (`act`, `double`) and its ceiling (`stop`), which are evaluated at
+   each swept centre (we-compete.md §3, §9).
 
 The static winner (at `c`) is always a candidate and is the fallback.
 
@@ -565,7 +591,10 @@ Every stage is an rbb or pack PR; identity per WORKFLOW 5a.
    `cpu-gate -c 6`); the 100k replay check of the fitted width and
    margin with the opponents bidding on (§3), and the one-round rollout
    only if it fails; the width PR judged by the adoption rule; then the
-   hedge-deletion PR, measured on its own. The 100k with a decider costs
+   hedge-deletion PR, measured on its own. If `we.compete`
+   (we-compete.md §11) lands first, the hedge deletion comes with its
+   family 2, and this stage bands `tuning.compete.margin` instead of
+   `lott_shift`. The 100k with a decider costs
    roughly a decision every few boards at ~0.2-0.4 s on one thread: a
    few core-hours per run, so it runs in the periodic batch.
 4. **Second family: `game_accept`**, the same way; then responder's
@@ -628,3 +657,6 @@ Every stage is an rbb or pack PR; identity per WORKFLOW 5a.
 - WORKFLOW 5 (adoption), 5a (identity), TOOLS 4 (simulation,
   triggers, deals against quality), 6.3 (results registry).
 - Rule positions from `rbb bid rules` (rbb 0.20.0, rules number 37).
+- [we-compete.md](we-compete.md): the static competitive answer the
+  `compete` family is centred on, the forcing pass, and the reading of a
+  pass (Rick, 2026-12-10).
