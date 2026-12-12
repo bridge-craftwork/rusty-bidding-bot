@@ -19,7 +19,10 @@ pub struct LruMap<K, V> {
 
 /// The entry cap of the candidate-list cache, and the unit the engine's
 /// other caches are sized by (see `Caps`): `RBB_CAND_CACHE` overrides it.
-pub const DEFAULT_CAP: usize = 50_000;
+pub const DEFAULT_CAP: usize = 3_000;
+
+/// Variant engines kept (`Engine::variant`).
+pub const VARIANT_LIMIT: usize = 4;
 
 pub fn base_cap() -> usize {
     std::env::var("RBB_CAND_CACHE")

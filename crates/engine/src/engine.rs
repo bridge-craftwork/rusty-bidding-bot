@@ -332,7 +332,7 @@ pub fn oracle() -> Option<i32> {
 
 pub struct Engine {
     /// By side: 0 = North-South, 1 = East-West.
-    systems: [System; 2],
+    systems: [Arc<System>; 2],
     /// By side: how each side counts points (its tuning's
     /// `valuation.nt_length_points`, else its card's `general.style`).
     valuation: [Valuation; 2],
@@ -344,7 +344,7 @@ pub struct Engine {
     rules: Arc<crate::RuleSet>,
     /// Engines whose cards carry what the opponents announced, by the
     /// changes made (`variant`).
-    variants: Mutex<HashMap<String, Arc<Engine>>>,
+    variants: Mutex<LruMap<String, Arc<Engine>>>,
     pool: Arc<Vec<Facts>>,
     consistent: Mutex<IndexCache>,
     /// Serial numbers of the distinct consistent sets (`Consistent`).
@@ -419,8 +419,8 @@ impl Engine {
         let (ew, ew_tuning) = side(ew, &choices[1], "East-West")?;
         Ok(Engine {
             systems: [
-                System::new_tuned(&ns, modules, &ns_tuning),
-                System::new_tuned(&ew, modules, &ew_tuning),
+                Arc::new(System::new_tuned(&ns, modules, &ns_tuning)),
+                Arc::new(System::new_tuned(&ew, modules, &ew_tuning)),
             ],
             valuation: [
                 Valuation::for_side(&ns, &ns_tuning),
@@ -429,7 +429,7 @@ impl Engine {
             tuning: [Arc::new(ns_tuning), Arc::new(ew_tuning)],
             cards: [ns, ew],
             rules: Arc::new(rules.clone()),
-            variants: Mutex::default(),
+            variants: Mutex::new(LruMap::with_cap(crate::lru::VARIANT_LIMIT)),
             pool: Arc::new(sample::pool()),
             consistent: Mutex::new(LruMap::with_cap(base_cap())),
             interned: Mutex::new(LruMap::with_cap(base_cap())),
