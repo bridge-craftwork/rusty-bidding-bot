@@ -118,6 +118,18 @@ pub fn suit_index(name: &str) -> Option<usize> {
     SUITS.iter().position(|s| *s == name)
 }
 
+/// A number for an expression, the same for equal expressions (equal
+/// printed forms): what `Engine`'s caches key constraint lists by.
+pub fn intern_expr(e: &Expr) -> u32 {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static IDS: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
+    let key = format!("{e:?}");
+    let mut m = IDS.get_or_init(Default::default).lock().unwrap();
+    let next = m.len() as u32;
+    *m.entry(key).or_insert(next)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SeatKnowledge {
     pub hcp: Range,
@@ -173,6 +185,11 @@ pub struct SeatKnowledge {
     pub shown: Vec<String>,
     #[serde(skip)]
     pub constraints: Vec<Expr>,
+    /// `constraints`, each as its interned number (`intern_expr`): equal
+    /// expressions have equal numbers, so a list of numbers names a list
+    /// of constraints without printing it.
+    #[serde(skip)]
+    pub constraint_ids: Vec<u32>,
     /// Which constraints are the meaning of which call (the index of the
     /// call in the auction, the index into `constraints`), so a later call
     /// can convert an earlier one (`converts`, `without_meaning_of`).
@@ -204,6 +221,7 @@ impl SeatKnowledge {
             likely: None,
             shown: Vec::new(),
             constraints: Vec::new(),
+            constraint_ids: Vec::new(),
             meanings: Vec::new(),
         }
     }
@@ -464,6 +482,7 @@ impl SeatKnowledge {
         });
         k.shown = self.shown.clone();
         k.constraints = self.constraints.clone();
+        k.constraint_ids = self.constraint_ids.clone();
         k.meanings = self.meanings.clone();
         if k.is_contradiction() {
             return self.clone();
@@ -598,10 +617,17 @@ impl SeatKnowledge {
     /// narrow the ranges by it. Returns false if it contradicts what was
     /// known, in which case the ranges are left unchanged.
     pub fn add(&mut self, e: Expr) -> bool {
+        let id = intern_expr(&e);
+        self.add_with_id(e, id)
+    }
+
+    /// `add(e)` where `id` is `intern_expr(&e)` already.
+    fn add_with_id(&mut self, e: Expr, id: u32) -> bool {
         match self.added(&e) {
             Some(b) => {
                 self.shown.push(e.to_string());
                 self.constraints.push(e);
+                self.constraint_ids.push(id);
                 self.set_bounds(b);
                 true
             }
@@ -677,7 +703,7 @@ impl SeatKnowledge {
                 continue;
             }
             let at = k.constraints.len();
-            if k.add(c.clone()) {
+            if k.add_with_id(c.clone(), self.constraint_ids[i]) {
                 if let Some((call, _)) = self.meanings.iter().find(|(_, j)| *j == i) {
                     k.meanings.push((*call, at));
                 }
@@ -796,8 +822,8 @@ impl SeatKnowledge {
     /// other seats: the same ranges whenever the constraints are the same.
     pub fn from_constraints(&self) -> SeatKnowledge {
         let mut k = SeatKnowledge::with_valuation(self.valuation);
-        for c in &self.constraints {
-            k.add(c.clone());
+        for (c, &id) in self.constraints.iter().zip(&self.constraint_ids) {
+            k.add_with_id(c.clone(), id);
         }
         k.hon = self.hon.clone();
         k.honours_mentioned = self.honours_mentioned;

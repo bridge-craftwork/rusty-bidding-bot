@@ -253,6 +253,8 @@ impl Engine {
             pool: self.pool.clone(),
             consistent: Mutex::default(),
             interned: Mutex::default(),
+            atoms: Mutex::default(),
+            shows_verdicts: Mutex::default(),
             descriptiveness: Mutex::default(),
             cands: Mutex::default(),
         });
