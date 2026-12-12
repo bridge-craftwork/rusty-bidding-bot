@@ -428,7 +428,8 @@ type R<T> = Result<T, String>;
 /// `Ctx::keycard_odds_inputs`.
 struct KcInputs {
     t: usize,
-    n: usize,
+    /// My keycards; partner lacks `5 - m` of them at most.
+    m: usize,
     fits: Vec<usize>,
     lo: i32,
     hi: i32,
@@ -1778,13 +1779,15 @@ impl<'a> Ctx<'a> {
         if fits.is_empty() {
             return Ok(None);
         }
+        // Combined HCP: mine and partner's range, whose top `with_seat` has
+        // already cut to 40 less mine and the opponents' shown minimums.
         let hcp = self.with_seat(self.partner(), |k| Ok(k.hcp))?;
         Ok(Some(KcInputs {
             t,
-            n: (5 - mine) as usize,
+            m: mine as usize,
             fits,
-            lo: hcp.lo,
-            hi: hcp.hi,
+            lo: hand.hcp + hcp.lo,
+            hi: hand.hcp + hcp.hi,
         }))
     }
 
@@ -1794,8 +1797,8 @@ impl<'a> Ctx<'a> {
             return Ok(None);
         };
         let hand = self.hand.expect("keycard_odds_inputs needs the hand");
-        let all = [k.n];
-        let Some(five) = crate::keycards::share(k.n, k.lo, k.hi, &all, &k.fits) else {
+        let all = [5 - k.m];
+        let Some(five) = crate::keycards::share(k.m, k.lo, k.hi, &all, &k.fits) else {
             return Ok(None);
         };
         // The losing-trick count of the two hands on partner's best case.
@@ -1975,8 +1978,8 @@ impl<'a> Ctx<'a> {
                 }
             }
             // The odds between the keycard counts partner's answer leaves
-            // (`keycards::share`, a table over his HCP range, my own
-            // keycards and the deck's five): `we.keycards_high(x) >= 60`,
+            // (`keycards::share`, a table of deals by the combined HCP, my own
+            // keycards and partner's count): `we.keycards_high(x) >= 60`,
             // the share in percent of the hands holding the highest count
             // left. 100 when one count is left; unknown without the hand or
             // a trump suit.
@@ -1988,7 +1991,7 @@ impl<'a> Ctx<'a> {
                 if k.fits.len() == 1 {
                     return Ok(Val::Num(Range::point(100)));
                 }
-                match crate::keycards::share(k.n, k.lo, k.hi, &[top], &k.fits) {
+                match crate::keycards::share(k.m, k.lo, k.hi, &[top], &k.fits) {
                     Some(p) => Val::Num(Range::point(p)),
                     None => Val::Num(Range::new(0, 100)),
                 }
@@ -3259,7 +3262,7 @@ const WE_ATTRS: &[Term] = &[
     f(
         "keycards_high",
         "(x)",
-        "the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave (\"1 or 4\" facing my 1: 1 or 4), from his HCP range and my own keycards (a table of random deals); 100 when one count is left, unknown without the hand",
+        "the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave (\"1 or 4\" facing my 1: 1 or 4), from the combined HCP range and my own keycards (a table of random deals, the pack's dealer3 output); 100 when one count is left, unknown without the hand",
     ),
     f(
         "grand",
