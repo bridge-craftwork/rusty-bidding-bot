@@ -2806,6 +2806,62 @@ fn expand(
                 .map(|c| vec![(c, b)])
                 .unwrap_or_default()
         }
+        // `step(n skip ...)`: the n-th cheapest legal bid that is not one of
+        // the reserved calls or in a reserved strain.
+        CallSpec::Step { n, skip } => {
+            use bridge_types::Strain;
+            let mut b = b;
+            let mut calls: Vec<Call> = Vec::new();
+            let mut strains: Vec<Strain> = Vec::new();
+            for s in skip {
+                match s {
+                    bidspec::ast::StepSkip::Call { call } => {
+                        calls.extend(
+                            expand(call, ctx, b.clone(), auction)
+                                .into_iter()
+                                .map(|(c, _)| c),
+                        );
+                    }
+                    bidspec::ast::StepSkip::Strain { strain } => {
+                        let st = match strain {
+                            StrainSpec::Lit(x) => Some(crate::eval::strain_from_spec(*x)),
+                            StrainSpec::Var(v) => match b.get(v) {
+                                Some(Val::Suit(s)) => Some(strain_of_suit(*s)),
+                                _ => None,
+                            },
+                            StrainSpec::Interp(name) => {
+                                match ctx.eval(&crate::eval::path_expr(name), &mut b) {
+                                    Ok(Val::Strain(x)) => Some(x),
+                                    Ok(Val::Suit(x)) => Some(strain_of_suit(x)),
+                                    _ => None,
+                                }
+                            }
+                        };
+                        strains.extend(st);
+                    }
+                }
+            }
+            (1..=7u8)
+                .flat_map(|level| {
+                    [
+                        Strain::Clubs,
+                        Strain::Diamonds,
+                        Strain::Hearts,
+                        Strain::Spades,
+                        Strain::NoTrump,
+                    ]
+                    .map(|strain| Call::Bid { level, strain })
+                })
+                .filter(|c| auction.is_legal(c))
+                .filter(|c| match c {
+                    Call::Bid { strain, .. } => !strains.contains(strain),
+                    _ => true,
+                })
+                .filter(|c| !calls.contains(c))
+                .nth((*n as usize).saturating_sub(1))
+                .map(|c| vec![(c, b)])
+                .unwrap_or_default()
+        }
         // `cheapest(w)` with `w` not yet bound: one candidate per suit, as
         // `2x` expands (before, no call at all, so the rule never applied).
         CallSpec::Relative {

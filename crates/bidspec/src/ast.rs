@@ -304,6 +304,25 @@ pub enum CallSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         arg: Option<String>,
     },
+    /// `step(n skip 3N trump)` (rule language 5): the n-th cheapest legal
+    /// bid, any strain, not counting the bids the rule reserves. A plain
+    /// `step(n)` is a `Relative` (nothing reserved).
+    Step {
+        n: u8,
+        skip: Vec<StepSkip>,
+    },
+}
+
+/// What a skipping `step` passes over: a reserved call, or every bid in a
+/// reserved strain.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StepSkip {
+    /// One call: `3N`, `4x` (a bound suit), `6{trump}`.
+    Call { call: CallSpec },
+    /// Every bid in a strain at any level: `trump`, `N`, `H`, a suit
+    /// variable.
+    Strain { strain: StrainSpec },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

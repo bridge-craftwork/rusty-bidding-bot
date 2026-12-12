@@ -1,0 +1,8 @@
+module answers "Step answers with reserved bids"
+
+# After 1N (P) 4C (P) the legal bids run 4D 4H 4S 4N 5C 5D 5H 5S 5N 6C ...
+after 1N (P) 4C (P)
+  step(1)  "first step"  artificial  shows hcp = 15
+  step(1 skip 4D)  "first step, 4D reserved"  artificial  shows hcp = 16
+  step(3 skip N 4S)  "third step, no notrump, no 4S"  artificial  shows hcp = 17
+  step(2 skip 4H 4S 5C)  "second step past three reserved bids"  artificial  shows hcp = 18

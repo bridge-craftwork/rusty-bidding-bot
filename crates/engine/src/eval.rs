@@ -2052,7 +2052,8 @@ impl<'a> Ctx<'a> {
             CallSpec::Any
             | CallSpec::Named { .. }
             | CallSpec::Systems { .. }
-            | CallSpec::Relative { .. } => return Ok(None),
+            | CallSpec::Relative { .. }
+            | CallSpec::Step { .. } => return Ok(None),
         }))
     }
 
