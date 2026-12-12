@@ -1,7 +1,7 @@
 //! Replaying an auction (interpretation) and choosing a call (selection).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bidspec::ast::{Alert, CallSpec, Expr, PatternCall, StrainSpec};
 use bridge_card::Card;
@@ -248,10 +248,31 @@ pub struct Decision {
 /// whatever constraints produced them.
 struct Consistent {
     ids: Vec<u32>,
+    /// The same set as bits, one per pool hand.
+    bits: Vec<u64>,
     serial: usize,
+    /// The set's likely ranges by side (`Engine::likely_of`), counted once.
+    likely: [OnceLock<Option<crate::knowledge::Likely>>; 2],
 }
 
-type IndexCache = HashMap<String, Arc<Consistent>, FastHash>;
+/// What a consistent set is found from: the seat and the interned
+/// constraints it has shown (`Engine::consistent_hands`).
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct ConsistentKey {
+    actor: u8,
+    ids: Vec<u32>,
+}
+
+/// A condition's verdict on pool hands, worked out lazily: `computed` marks
+/// the hands judged so far, `value` those it held for.
+struct Verdicts {
+    computed: Vec<u64>,
+    value: Vec<u64>,
+}
+
+type VerdictMap<K> = Mutex<HashMap<K, Arc<Mutex<Verdicts>>, FastHash>>;
+
+type IndexCache = HashMap<ConsistentKey, Arc<Consistent>, FastHash>;
 
 /// The candidates at a position, with the warnings met finding them.
 type CandCache = HashMap<String, Arc<(Vec<Cand>, Vec<String>)>, FastHash>;
@@ -283,8 +304,11 @@ fn pos_key(pos: &Position) -> String {
 
 /// What the hands consistent with `actor`'s calls are found from: the
 /// constraints it has shown (`Engine::consistent_hands`).
-fn consistent_key(pos: &Position, actor: Direction) -> String {
-    format!("{:?}|{:?}", actor, pos.knowledge(actor).constraints)
+fn consistent_key(pos: &Position, actor: Direction) -> ConsistentKey {
+    ConsistentKey {
+        actor: actor.to_index() as u8,
+        ids: pos.knowledge(actor).constraint_ids.clone(),
+    }
 }
 
 /// TEST ONLY (the oracle study): the slack the oracle reads partner's hand
@@ -323,7 +347,13 @@ pub struct Engine {
     pool: Arc<Vec<Facts>>,
     consistent: Mutex<IndexCache>,
     /// Serial numbers of the distinct consistent sets (`Consistent`).
-    interned: Mutex<HashMap<Vec<u32>, usize, FastHash>>,
+    interned: Mutex<HashMap<Vec<u64>, usize, FastHash>>,
+    /// Residual constraints' verdicts on the pool, by seat and interned
+    /// constraint (`consistent_hands`).
+    atoms: VerdictMap<(u8, u32)>,
+    /// A hand-only `shows`' verdicts on the pool, by side, rule, call and
+    /// bindings (`descriptiveness_of`).
+    shows_verdicts: VerdictMap<String>,
     descriptiveness: Mutex<HashMap<String, f64, FastHash>>,
     cands: Mutex<CandCache>,
     /// Who `Step::announcement` is written for.
@@ -399,6 +429,8 @@ impl Engine {
             pool: Arc::new(sample::pool()),
             consistent: Mutex::default(),
             interned: Mutex::default(),
+            atoms: Mutex::default(),
+            shows_verdicts: Mutex::default(),
             descriptiveness: Mutex::default(),
             cands: Mutex::default(),
             audience: Default::default(),
@@ -719,7 +751,12 @@ impl Engine {
 
     /// The sample hands consistent with what `actor` has shown (all of
     /// them when none is). `key` is `consistent_key(pos, actor)`.
-    fn consistent_hands(&self, pos: &Position, actor: Direction, key: &str) -> Arc<Consistent> {
+    fn consistent_hands(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        key: &ConsistentKey,
+    ) -> Arc<Consistent> {
         if let Some(v) = self.consistent.lock().unwrap().get(key) {
             return v.clone();
         }
@@ -728,56 +765,100 @@ impl Engine {
         // (`Position::apply_deck_hcp`) must not decide which hands pass.
         let k = &pos.knowledge(actor).from_constraints();
         // Constraints the ranges hold exactly need no second look.
-        let residual: Vec<&Expr> = k
+        let residual: Vec<(u32, &Expr)> = k
             .constraints
             .iter()
-            .filter(|c| !crate::knowledge::held_by_ranges(c))
+            .zip(&k.constraint_ids)
+            .filter(|(c, _)| !crate::knowledge::held_by_ranges(c))
+            .map(|(c, &id)| (id, c))
             .collect();
+        let words = self.pool.len().div_ceil(64);
+        let v = self.valuation[side(actor)];
+        // The hands the ranges let through.
+        let mut bits = vec![0u64; words];
+        for (i, f) in self.pool.iter().enumerate() {
+            let q = [f.points_q(v), f.suit_points_q(v)];
+            let dp = f.hcp + f.length_points();
+            if !(k.hcp.lo <= f.hcp && f.hcp <= k.hcp.hi)
+                || (0..2).any(|i| !(k.pts[i].lo <= q[i] && q[i] <= k.pts[i].hi))
+                || (0..4).any(|s| !(k.len[s].lo <= f.len[s] && f.len[s] <= k.len[s].hi))
+                || !(k.dp.lo <= dp && dp <= k.dp.hi)
+            {
+                continue;
+            }
+            bits[i / 64] |= 1 << (i % 64);
+        }
+        // Each residual constraint is judged on the hands still in, once
+        // per hand for good (`atoms`): the verdict reads the hand alone.
         let params = crate::eval::Params::default();
-        let ids: Vec<u32> = self
-            .pool
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| {
-                let v = self.valuation[side(actor)];
-                let q = [f.points_q(v), f.suit_points_q(v)];
-                let dp = f.hcp + f.length_points();
-                if !(k.hcp.lo <= f.hcp && f.hcp <= k.hcp.hi)
-                    || (0..2).any(|i| !(k.pts[i].lo <= q[i] && q[i] <= k.pts[i].hi))
-                    || (0..4).any(|s| !(k.len[s].lo <= f.len[s] && f.len[s] <= k.len[s].hi))
-                    || !(k.dp.lo <= dp && dp <= k.dp.hi)
-                {
-                    return false;
+        for (id, c) in residual {
+            if bits.iter().all(|&w| w == 0) {
+                break;
+            }
+            let atom = self
+                .atoms
+                .lock()
+                .unwrap()
+                .entry((actor.to_index() as u8, id))
+                .or_insert_with(|| {
+                    Arc::new(Mutex::new(Verdicts {
+                        computed: vec![0; words],
+                        value: vec![0; words],
+                    }))
+                })
+                .clone();
+            let mut a = atom.lock().unwrap();
+            for w in 0..words {
+                let mut need = bits[w] & !a.computed[w];
+                while need != 0 {
+                    let bit = need.trailing_zeros() as usize;
+                    need &= need - 1;
+                    let ctx = Ctx {
+                        pos,
+                        actor,
+                        hand: Some(&self.pool[w * 64 + bit]),
+                        params: &params,
+                        valuation: v,
+                        private: None,
+                    };
+                    if ctx.cond(c, &mut Bindings::default()) != Ok(Tri::False) {
+                        a.value[w] |= 1 << bit;
+                    }
+                    a.computed[w] |= 1 << bit;
                 }
-                let ctx = Ctx {
-                    pos,
-                    actor,
-                    hand: Some(f),
-                    params: &params,
-                    valuation: v,
-                    private: None,
-                };
-                residual
-                    .iter()
-                    .all(|c| ctx.cond(c, &mut Bindings::default()) != Ok(Tri::False))
-            })
-            .map(|(i, _)| i as u32)
-            .collect();
-        let ids = if ids.is_empty() {
-            (0..self.pool.len() as u32).collect()
-        } else {
-            ids
-        };
+                bits[w] &= a.value[w];
+            }
+        }
+        if bits.iter().all(|&w| w == 0) {
+            // None consistent: all of them are.
+            bits = vec![0u64; words];
+            for i in 0..self.pool.len() {
+                bits[i / 64] |= 1 << (i % 64);
+            }
+        }
+        let mut ids = Vec::new();
+        for (w, &word) in bits.iter().enumerate() {
+            let mut x = word;
+            while x != 0 {
+                ids.push((w * 64 + x.trailing_zeros() as usize) as u32);
+                x &= x - 1;
+            }
+        }
         let serial = {
             let mut interned = self.interned.lock().unwrap();
             let next = interned.len();
-            *interned.entry(ids.clone()).or_insert(next)
+            *interned.entry(bits.clone()).or_insert(next)
         };
-        let ids = Arc::new(Consistent { ids, serial });
+        let ids = Arc::new(Consistent {
+            ids,
+            bits,
+            serial,
+            likely: Default::default(),
+        });
         self.consistent
             .lock()
             .unwrap()
-            .insert(key.to_string(), ids.clone());
+            .insert(key.clone(), ids.clone());
         ids
     }
 
@@ -791,6 +872,11 @@ impl Engine {
             return None;
         }
         let v = self.valuation[side(seat)];
+        // Counted once per set and side.
+        *cons.likely[side(seat)].get_or_init(|| self.likely_over(&cons, v))
+    }
+
+    fn likely_over(&self, cons: &Consistent, v: Valuation) -> Option<crate::knowledge::Likely> {
         let ends = |mut xs: Vec<i32>| {
             xs.sort_unstable();
             let n = xs.len();
@@ -817,7 +903,7 @@ impl Engine {
         pos: &Position,
         actor: Direction,
         c: &Cand,
-        shown: &str,
+        shown: &ConsistentKey,
         private: &PrivateCache,
     ) -> f64 {
         let entry = &self.systems[side(actor)].rules[c.entry];
@@ -841,6 +927,7 @@ impl Engine {
         // serial: different auctions that leave the same hands share it.
         let params = &self.systems[side(actor)].params[entry.module];
         let mut consistent = None;
+        let mut verdicts_key = None;
         let key = if crate::eval::hand_only(shows, &c.b, params) {
             let set = self.consistent_hands(pos, actor, shown);
             let key = format!(
@@ -852,6 +939,15 @@ impl Engine {
                 set.serial
             );
             consistent = Some(set);
+            if !entry.counts_conditions {
+                verdicts_key = Some(format!(
+                    "{}|{}|{}|{:?}",
+                    side(actor),
+                    c.entry,
+                    c.call,
+                    sorted(&c.b)
+                ));
+            }
             key
         } else {
             let board = (
@@ -874,6 +970,47 @@ impl Engine {
         }
         let set = consistent.unwrap_or_else(|| self.consistent_hands(pos, actor, shown));
         let ids = &set.ids;
+        if let Some(vk) = verdicts_key {
+            // The verdict on a hand reads the hand alone: each hand is
+            // judged once per rule and call, whatever sets it falls in.
+            let words = self.pool.len().div_ceil(64);
+            let atom = self
+                .shows_verdicts
+                .lock()
+                .unwrap()
+                .entry(vk)
+                .or_insert_with(|| {
+                    Arc::new(Mutex::new(Verdicts {
+                        computed: vec![0; words],
+                        value: vec![0; words],
+                    }))
+                })
+                .clone();
+            let mut a = atom.lock().unwrap();
+            let mut b = c.b.clone();
+            let mut pass = 0usize;
+            for w in 0..words {
+                let mut need = set.bits[w] & !a.computed[w];
+                while need != 0 {
+                    let bit = need.trailing_zeros() as usize;
+                    need &= need - 1;
+                    let mut ctx = self.ctx(pos, actor, Some(&self.pool[w * 64 + bit]), entry);
+                    ctx.private = Some(private);
+                    if ctx.cond(shows, &mut b) == Ok(Tri::True) {
+                        a.value[w] |= 1 << bit;
+                    }
+                    if b.len() != c.b.len() {
+                        b = c.b.clone();
+                    }
+                    a.computed[w] |= 1 << bit;
+                }
+                pass += (a.value[w] & set.bits[w]).count_ones() as usize;
+            }
+            drop(a);
+            let d = 1.0 - pass as f64 / ids.len() as f64;
+            self.descriptiveness.lock().unwrap().insert(key, d);
+            return d;
+        }
         // A condition counted in arithmetic (`+ doubler_four(x)`) would be
         // judged again for every hand: what the auction already settles is
         // settled once.
