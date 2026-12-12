@@ -17,6 +17,8 @@ mod facts;
 mod honours;
 mod keycard_table;
 mod keycards;
+pub mod slam;
+mod slam_table;
 mod knowledge;
 mod lru;
 mod macros;
