@@ -251,12 +251,13 @@ impl Engine {
             rules: self.rules.clone(),
             variants: Mutex::default(),
             pool: self.pool.clone(),
-            consistent: Mutex::default(),
-            interned: Mutex::default(),
-            atoms: Mutex::default(),
-            shows_verdicts: Mutex::default(),
-            descriptiveness: Mutex::default(),
-            cands: Mutex::default(),
+            consistent: Mutex::new(crate::lru::LruMap::with_cap(crate::lru::base_cap())),
+            interned: Mutex::new(crate::lru::LruMap::with_cap(crate::lru::base_cap())),
+            next_serial: Default::default(),
+            atoms: Mutex::new(crate::lru::LruMap::with_cap(crate::lru::base_cap())),
+            shows_verdicts: Mutex::new(crate::lru::LruMap::with_cap(crate::lru::base_cap())),
+            descriptiveness: Mutex::new(crate::lru::LruMap::with_cap(crate::lru::base_cap() * 4)),
+            cands: Mutex::new(crate::lru::LruMap::with_cap(crate::lru::base_cap())),
         });
         let mut variants = self.variants.lock().unwrap();
         if variants.len() >= VARIANT_LIMIT {

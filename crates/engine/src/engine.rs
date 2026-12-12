@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, FastHash, PrivateCache, Val};
 use crate::facts::{Facts, Valuation};
 use crate::knowledge::{SeatKnowledge, Tri};
+use crate::lru::{base_cap, LruMap};
 use crate::macros::Alt;
 use crate::position::{side, Ask, Forcing, Position, SideState};
 use crate::sample;
@@ -270,16 +271,16 @@ struct Verdicts {
     value: Vec<u64>,
 }
 
-type VerdictMap<K> = Mutex<HashMap<K, Arc<Mutex<Verdicts>>, FastHash>>;
+type VerdictMap<K> = Mutex<LruMap<K, Arc<Mutex<Verdicts>>>>;
 
-type IndexCache = HashMap<ConsistentKey, Arc<Consistent>, FastHash>;
+type IndexCache = LruMap<ConsistentKey, Arc<Consistent>>;
 
 /// The candidates at a position, with the warnings met finding them.
-type CandCache = HashMap<String, Arc<(Vec<Cand>, Vec<String>)>, FastHash>;
+type CandEntry = Arc<(Vec<Cand>, Vec<String>)>;
 
-/// Entries kept before the candidate cache is emptied and refilled, so a
-/// run over the whole corpus stays within memory.
-const CACHE_LIMIT: usize = 400_000;
+/// The candidate lists kept (about 160 KB each on a mixed corpus), least
+/// recently used first out (`LruMap`).
+type CandCache = LruMap<String, CandEntry>;
 
 /// What a position is made of: the calls so far and the board's
 /// conditions. The candidates at a position depend on nothing else (never
@@ -347,14 +348,17 @@ pub struct Engine {
     pool: Arc<Vec<Facts>>,
     consistent: Mutex<IndexCache>,
     /// Serial numbers of the distinct consistent sets (`Consistent`).
-    interned: Mutex<HashMap<Vec<u64>, usize, FastHash>>,
+    interned: Mutex<LruMap<Vec<u64>, usize>>,
+    /// The next serial number: they only go up, so one given after the
+    /// interned sets were trimmed is never one already used in a key.
+    next_serial: std::sync::atomic::AtomicUsize,
     /// Residual constraints' verdicts on the pool, by seat and interned
     /// constraint (`consistent_hands`).
     atoms: VerdictMap<(u8, u32)>,
     /// A hand-only `shows`' verdicts on the pool, by side, rule, call and
     /// bindings (`descriptiveness_of`).
     shows_verdicts: VerdictMap<String>,
-    descriptiveness: Mutex<HashMap<String, f64, FastHash>>,
+    descriptiveness: Mutex<LruMap<String, f64>>,
     cands: Mutex<CandCache>,
     /// Who `Step::announcement` is written for.
     audience: crate::explain::Audience,
@@ -427,12 +431,13 @@ impl Engine {
             rules: Arc::new(rules.clone()),
             variants: Mutex::default(),
             pool: Arc::new(sample::pool()),
-            consistent: Mutex::default(),
-            interned: Mutex::default(),
-            atoms: Mutex::default(),
-            shows_verdicts: Mutex::default(),
-            descriptiveness: Mutex::default(),
-            cands: Mutex::default(),
+            consistent: Mutex::new(LruMap::with_cap(base_cap())),
+            interned: Mutex::new(LruMap::with_cap(base_cap())),
+            next_serial: Default::default(),
+            atoms: Mutex::new(LruMap::with_cap(base_cap())),
+            shows_verdicts: Mutex::new(LruMap::with_cap(base_cap())),
+            descriptiveness: Mutex::new(LruMap::with_cap(base_cap() * 4)),
+            cands: Mutex::new(LruMap::with_cap(base_cap())),
             audience: Default::default(),
             regulator: Default::default(),
         })
@@ -570,17 +575,23 @@ impl Engine {
     /// The candidates at `pos`, computed once per position (`pos_key`).
     fn cands_at(&self, pos: &Position, key: &str) -> Arc<(Vec<Cand>, Vec<String>)> {
         if let Some(c) = self.cands.lock().unwrap().get(key) {
-            return c.clone();
+            return c;
         }
         let mut warnings = Vec::new();
         let cands = self.candidates(pos, pos.next_caller(), &mut warnings, None);
         let c = Arc::new((cands, warnings));
-        let mut cache = self.cands.lock().unwrap();
-        if cache.len() >= CACHE_LIMIT {
-            cache.clear();
-        }
-        cache.insert(key.to_string(), c.clone());
+        self.cands
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), c.clone());
         c
+    }
+
+    /// How the candidate-list cache has done: (hits, misses, lists kept).
+    pub fn cand_cache_stats(&self) -> (u64, u64, usize) {
+        let c = self.cands.lock().unwrap();
+        let (hits, misses) = c.stats();
+        (hits, misses, c.len())
     }
 
     pub fn system(&self, seat: Direction) -> &System {
@@ -795,18 +806,16 @@ impl Engine {
             if bits.iter().all(|&w| w == 0) {
                 break;
             }
-            let atom = self
-                .atoms
-                .lock()
-                .unwrap()
-                .entry((actor.to_index() as u8, id))
-                .or_insert_with(|| {
-                    Arc::new(Mutex::new(Verdicts {
-                        computed: vec![0; words],
-                        value: vec![0; words],
-                    }))
-                })
-                .clone();
+            let atom =
+                self.atoms
+                    .lock()
+                    .unwrap()
+                    .get_or_insert_with((actor.to_index() as u8, id), || {
+                        Arc::new(Mutex::new(Verdicts {
+                            computed: vec![0; words],
+                            value: vec![0; words],
+                        }))
+                    });
             let mut a = atom.lock().unwrap();
             for w in 0..words {
                 let mut need = bits[w] & !a.computed[w];
@@ -846,8 +855,10 @@ impl Engine {
         }
         let serial = {
             let mut interned = self.interned.lock().unwrap();
-            let next = interned.len();
-            *interned.entry(bits.clone()).or_insert(next)
+            interned.get_or_insert_with(bits.clone(), || {
+                self.next_serial
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            })
         };
         let ids = Arc::new(Consistent {
             ids,
@@ -966,7 +977,7 @@ impl Engine {
             )
         };
         if let Some(v) = self.descriptiveness.lock().unwrap().get(&key) {
-            return *v;
+            return v;
         }
         let set = consistent.unwrap_or_else(|| self.consistent_hands(pos, actor, shown));
         let ids = &set.ids;
@@ -978,14 +989,12 @@ impl Engine {
                 .shows_verdicts
                 .lock()
                 .unwrap()
-                .entry(vk)
-                .or_insert_with(|| {
+                .get_or_insert_with(vk, || {
                     Arc::new(Mutex::new(Verdicts {
                         computed: vec![0; words],
                         value: vec![0; words],
                     }))
-                })
-                .clone();
+                });
             let mut a = atom.lock().unwrap();
             let mut b = c.b.clone();
             let mut pass = 0usize;
