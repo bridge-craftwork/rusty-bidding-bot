@@ -72,6 +72,10 @@ pub struct SetSpec {
     pub ns_set: Vec<String>,
     #[serde(default)]
     pub ew_set: Vec<String>,
+    /// A set of the first stage: with the tripwire it screens a change before
+    /// the other sets, BEN and bid test run (skipped by `--full`).
+    #[serde(default)]
+    pub screen: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -102,6 +106,8 @@ pub struct AdoptOpts {
     /// (new run dir, old run dir) of `match.py`.
     pub ben: Option<(PathBuf, PathBuf)>,
     pub refactor: bool,
+    /// Skip the screen: run every step at once.
+    pub full: bool,
     /// Adopt over a failing mechanical verdict, on this reason (Rick's call):
     /// the VERDICT line says OVERRIDDEN and the reason goes in the JSON and
     /// the results record.
@@ -354,6 +360,19 @@ impl SetResult {
     }
 }
 
+/// The screen runs unless `--full` or a refactor (a refactor must be
+/// identical everywhere, so it runs every step).
+pub fn screen_enabled(full: bool, refactor: bool) -> bool {
+    !full && !refactor
+}
+
+/// The screen: the tripwire is clean and every scoring target the run scores
+/// passes every screened set (the pass test of the final verdict:
+/// `SetResult::ok`). A change that fails o1 on any target stops here.
+pub fn screen_passes(tripwire_ok: bool, targets: &[(&str, bool)]) -> bool {
+    tripwire_ok && targets.iter().all(|(_, ok)| *ok)
+}
+
 fn set_result(
     name: &str,
     target: &Target,
@@ -496,65 +515,87 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
         Some(v) => cache_name(name, v),
         None => o.workdir.join(format!("{name}-{wt_tag}.json")),
     };
-    struct Jobs {
+    type PathRes = Result<PathBuf, String>;
+    struct Phase {
         bt_base: Option<Result<(usize, usize, usize), String>>,
         bt_var: Option<Result<(usize, usize, usize), String>>,
-        tw: (Result<PathBuf, String>, Result<PathBuf, String>),
-        sets: Vec<(Result<PathBuf, String>, Result<PathBuf, String>)>,
+        tw: Option<(PathRes, PathRes)>,
+        sets: Vec<(usize, (PathRes, PathRes))>,
     }
-    let jobs = std::thread::scope(|sc| {
-        let bt_var = (!o.skip_bid_test).then(|| {
-            sc.spawn(|| {
-                bid_test(
-                    o,
-                    var_sha.as_deref(),
-                    &format!(
-                        "var-{}",
-                        var_sha.as_deref().map(short).unwrap_or(wt_tag.clone())
-                    ),
-                )
-            })
-        });
-        let bt_base = (!o.skip_bid_test && o.refactor).then(|| {
-            sc.spawn(|| bid_test(o, Some(&base_sha), &format!("base-{}", short(&base_sha))))
-        });
-        let tw_b = sc.spawn(|| {
-            compare_job(
-                o,
-                &tw_pbs,
-                None,
-                Some(cfg.tripwire.limit),
-                &[],
-                &[],
-                Some(&base_sha),
-                &cache_name("c50", &base_sha),
-                true,
-            )
-        });
-        let tw_v = sc.spawn(|| {
-            compare_job(
-                o,
-                &tw_pbs,
-                None,
-                Some(cfg.tripwire.limit),
-                &[],
-                &[],
-                var_sha.as_deref(),
-                &var_dest("c50"),
-                var_sha.is_some(),
-            )
-        });
-        let set_jobs: Vec<_> = sets
-            .iter()
-            .map(|st| {
-                let pbs = expand(&st.pbs, o);
-                let base_sha = &base_sha;
-                let var_sha = &var_sha;
-                let cache_name = &cache_name;
-                let var_dest = &var_dest;
-                let b = sc.spawn({
-                    let pbs = pbs.clone();
-                    move || {
+    // one phase of jobs, in parallel: the tripwire, the bid tests, and the
+    // sets at these indexes
+    let phase = |do_tw: bool, do_bt: bool, idx: &[usize]| -> Phase {
+        std::thread::scope(|sc| {
+            let bt_var = (do_bt && !o.skip_bid_test).then(|| {
+                sc.spawn(|| {
+                    bid_test(
+                        o,
+                        var_sha.as_deref(),
+                        &format!(
+                            "var-{}",
+                            var_sha.as_deref().map(short).unwrap_or(wt_tag.clone())
+                        ),
+                    )
+                })
+            });
+            let bt_base = (do_bt && !o.skip_bid_test && o.refactor).then(|| {
+                sc.spawn(|| bid_test(o, Some(&base_sha), &format!("base-{}", short(&base_sha))))
+            });
+            let tw = do_tw.then(|| {
+                let b = sc.spawn(|| {
+                    compare_job(
+                        o,
+                        &tw_pbs,
+                        None,
+                        Some(cfg.tripwire.limit),
+                        &[],
+                        &[],
+                        Some(&base_sha),
+                        &cache_name("c50", &base_sha),
+                        true,
+                    )
+                });
+                let v = sc.spawn(|| {
+                    compare_job(
+                        o,
+                        &tw_pbs,
+                        None,
+                        Some(cfg.tripwire.limit),
+                        &[],
+                        &[],
+                        var_sha.as_deref(),
+                        &var_dest("c50"),
+                        var_sha.is_some(),
+                    )
+                });
+                (b, v)
+            });
+            let set_jobs: Vec<_> = idx
+                .iter()
+                .map(|&i| {
+                    let st = sets[i];
+                    let pbs = expand(&st.pbs, o);
+                    let base_sha = &base_sha;
+                    let var_sha = &var_sha;
+                    let cache_name = &cache_name;
+                    let var_dest = &var_dest;
+                    let b = sc.spawn({
+                        let pbs = pbs.clone();
+                        move || {
+                            compare_job(
+                                o,
+                                &pbs,
+                                Some(&st.scenario),
+                                None,
+                                &st.ns_set,
+                                &st.ew_set,
+                                Some(base_sha),
+                                &cache_name(&st.name, base_sha),
+                                true,
+                            )
+                        }
+                    });
+                    let v = sc.spawn(move || {
                         compare_job(
                             o,
                             &pbs,
@@ -562,39 +603,25 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
                             None,
                             &st.ns_set,
                             &st.ew_set,
-                            Some(base_sha),
-                            &cache_name(&st.name, base_sha),
-                            true,
+                            var_sha.as_deref(),
+                            &var_dest(&st.name),
+                            var_sha.is_some(),
                         )
-                    }
-                });
-                let v = sc.spawn(move || {
-                    compare_job(
-                        o,
-                        &pbs,
-                        Some(&st.scenario),
-                        None,
-                        &st.ns_set,
-                        &st.ew_set,
-                        var_sha.as_deref(),
-                        &var_dest(&st.name),
-                        var_sha.is_some(),
-                    )
-                });
-                (b, v)
-            })
-            .collect();
-        Jobs {
-            bt_base: bt_base.map(|h| h.join().unwrap()),
-            bt_var: bt_var.map(|h| h.join().unwrap()),
-            tw: (tw_b.join().unwrap(), tw_v.join().unwrap()),
-            sets: set_jobs
-                .into_iter()
-                .map(|(b, v)| (b.join().unwrap(), v.join().unwrap()))
-                .collect(),
-        }
-    });
-
+                    });
+                    (i, b, v)
+                })
+                .collect();
+            Phase {
+                bt_base: bt_base.map(|h| h.join().unwrap()),
+                bt_var: bt_var.map(|h| h.join().unwrap()),
+                tw: tw.map(|(b, v)| (b.join().unwrap(), v.join().unwrap())),
+                sets: set_jobs
+                    .into_iter()
+                    .map(|(i, b, v)| (i, (b.join().unwrap(), v.join().unwrap())))
+                    .collect(),
+            }
+        })
+    };
     let mut fails: Vec<String> = Vec::new();
     let mut out = String::new();
     out.push_str(&format!(
@@ -614,10 +641,124 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
     ));
     out.push_str(&format!("{:<10} result\n", "step"));
 
+    // stage 1 (the screen, on by default): the tripwire and the sets that
+    // say `screen`; the rest only if the change gets through
+    let screen_on = screen_enabled(o.full, o.refactor);
+    let all_idx: Vec<usize> = (0..sets.len()).collect();
+    let screen_idx: Vec<usize> = if screen_on {
+        all_idx
+            .iter()
+            .copied()
+            .filter(|&i| sets[i].screen)
+            .collect()
+    } else {
+        all_idx.clone()
+    };
+    let p1 = phase(true, !screen_on, &screen_idx);
+    let (tw_b, tw_v) = p1.tw.unwrap();
+    let (tw_b, tw_v) = (tw_b?, tw_v?);
+    let (changed_scn, tw_total) = {
+        let (b, v) = rayon::join(|| errors::load_run(&tw_b), || errors::load_run(&tw_v));
+        let (b, v) = (b?, v?);
+        (changed_boards(&b, &v), v.len())
+    };
+    let outside: Vec<&String> = changed_scn
+        .iter()
+        .filter(|sc| !o.expect.iter().any(|g| glob_match(g, sc)))
+        .collect();
+    let tw_ok = if o.refactor {
+        changed_scn.is_empty()
+    } else {
+        outside.len() <= rule.tripwire_outside_max
+    };
+    let (mut bt_base, mut bt_var) = (p1.bt_base, p1.bt_var);
+    let mut set_paths = p1.sets;
+    let mut cached: std::collections::HashMap<usize, Vec<SetResult>> = Default::default();
+    if screen_on {
+        let mut screen_rows: Vec<SetResult> = Vec::new();
+        for (i, (b, v)) in &set_paths {
+            let (bp, vp) = (b.clone()?, v.clone()?);
+            let (base, var) = {
+                let (b, v) = rayon::join(|| errors::load_run(&bp), || errors::load_run(&vp));
+                (b?, v?)
+            };
+            let rs: Vec<SetResult> = targets
+                .iter()
+                .map(|t| set_result(&sets[*i].name, t, &base, &var, &pm, o.judge))
+                .collect();
+            screen_rows.extend(rs.iter().cloned());
+            cached.insert(*i, rs);
+        }
+        let target_ok = |tn: &str| {
+            screen_rows
+                .iter()
+                .filter(|r| r.target == tn)
+                .all(|r| r.ok(rule))
+        };
+        let passes = screen_passes(
+            tw_ok,
+            &targets
+                .iter()
+                .map(|t| (t.name(), target_ok(t.name())))
+                .collect::<Vec<_>>(),
+        );
+        if !passes {
+            out.push_str(&format!(
+                "{:<10} {} of {} boards changed, {} outside --expect{}\n",
+                "screen c50",
+                changed_scn.len(),
+                tw_total,
+                outside.len(),
+                if o.expect.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", o.expect.join(","))
+                }
+            ));
+            let mut why: Vec<String> = Vec::new();
+            if !tw_ok {
+                why.push(format!("tripwire: {} outside --expect", outside.len()));
+            }
+            for r in &screen_rows {
+                out.push_str(&format!(
+                    "{:<10} {} {}: changed {}, gain {:+.1} (halves {:+.1} / {:+.1}), p=1 {:+.1}, doubling {:+.1}\n",
+                    "screen",
+                    r.name,
+                    r.target,
+                    r.changed,
+                    r.gain,
+                    r.halves[0],
+                    r.halves[1],
+                    r.p1,
+                    r.doubling
+                ));
+                if !r.ok(rule) {
+                    why.push(r.why(rule));
+                }
+            }
+            let verdict = format!(
+                "VERDICT: SCREENED-OUT ({}); the other sets, BEN and bid test did not run (--full runs them)",
+                why.join("; ")
+            );
+            return finish(o, out, &screen_rows, verdict, &base_sha, var_sha.as_deref());
+        }
+        // through the screen: the rest
+        let rest: Vec<usize> = all_idx
+            .iter()
+            .copied()
+            .filter(|i| !screen_idx.contains(i))
+            .collect();
+        let p2 = phase(false, true, &rest);
+        bt_base = p2.bt_base;
+        bt_var = p2.bt_var;
+        set_paths.extend(p2.sets);
+        set_paths.sort_by_key(|(i, _)| *i);
+    }
+
     // --- bid test
     let mut bt_ok = true;
     let mut bt_text = "skipped".to_string();
-    if let Some(v) = &jobs.bt_var {
+    if let Some(v) = &bt_var {
         match v {
             Ok((cases, pass, fail)) => {
                 bt_text = format!("{pass} pass, {fail} fail ({cases} cases)");
@@ -625,7 +766,7 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
                     bt_ok = false;
                     fails.push(format!("bid test: {fail} fail"));
                 }
-                if let Some(Ok((c0, p0, f0))) = &jobs.bt_base {
+                if let Some(Ok((c0, p0, f0))) = &bt_base {
                     if (c0, p0, f0) != (cases, pass, fail) {
                         bt_ok = false;
                         bt_text.push_str(&format!(
@@ -646,17 +787,6 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
     let _ = bt_ok;
 
     // --- tripwire
-    let tw_b = jobs.tw.0?;
-    let tw_v = jobs.tw.1?;
-    let (changed_scn, tw_total) = {
-        let (b, v) = rayon::join(|| errors::load_run(&tw_b), || errors::load_run(&tw_v));
-        let (b, v) = (b?, v?);
-        (changed_boards(&b, &v), v.len())
-    };
-    let outside: Vec<&String> = changed_scn
-        .iter()
-        .filter(|sc| !o.expect.iter().any(|g| glob_match(g, sc)))
-        .collect();
     out.push_str(&format!(
         "{:<10} {} of {} boards changed, {} outside --expect{}\n",
         "tripwire",
@@ -669,11 +799,6 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
             format!(" ({})", o.expect.join(","))
         }
     ));
-    let tw_ok = if o.refactor {
-        changed_scn.is_empty()
-    } else {
-        outside.len() <= rule.tripwire_outside_max
-    };
     if !tw_ok {
         let mut by: BTreeMap<&String, usize> = BTreeMap::new();
         for s in if o.refactor {
@@ -704,7 +829,12 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
 
     // --- the sets
     let mut results: Vec<SetResult> = Vec::new();
-    for (st, (b, v)) in sets.iter().zip(jobs.sets) {
+    for (i, (b, v)) in set_paths {
+        let st = sets[i];
+        if let Some(rs) = cached.remove(&i) {
+            results.extend(rs);
+            continue;
+        }
         let (bp, vp) = (b?, v?);
         let (base, var) = {
             let (b, v) = rayon::join(|| errors::load_run(&bp), || errors::load_run(&vp));
@@ -889,8 +1019,9 @@ fn finish(
     out.push_str(&verdict);
     out.push('\n');
     write_json(o, results, &verdict, &mechanical)?;
+    let screened = mechanical.starts_with("VERDICT: SCREENED-OUT");
     let name = o.record.clone().or_else(|| {
-        o.override_reason.as_ref().map(|_| {
+        (o.override_reason.is_some() || screened).then(|| {
             format!(
                 "adopt-{}-over-{}",
                 var_sha.map(|v| &v[..12.min(v.len())]).unwrap_or("worktree"),
@@ -1000,6 +1131,26 @@ mod tests {
         );
         assert_eq!(apply_override(None, keep), keep);
         assert!(apply_override(Some("x"), "VERDICT: ADOPT dd (profile dd)").contains("not needed"));
+    }
+
+    #[test]
+    fn full_skips_the_screen() {
+        assert!(screen_enabled(false, false));
+        assert!(!screen_enabled(true, false));
+        assert!(!screen_enabled(false, true));
+    }
+
+    #[test]
+    fn screen_pass_and_fail() {
+        // clean tripwire, o1 passes on every target: through
+        assert!(screen_passes(true, &[("dd", true), ("expert", true)]));
+        assert!(screen_passes(true, &[("dd", true)]));
+        // passes on dd, fails on expert (--target both): out
+        assert!(!screen_passes(true, &[("dd", true), ("expert", false)]));
+        // o1 fails every target: out
+        assert!(!screen_passes(true, &[("dd", false), ("expert", false)]));
+        // a dirty tripwire stops it whatever o1 says
+        assert!(!screen_passes(false, &[("dd", true)]));
     }
 
     #[test]

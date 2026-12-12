@@ -28,6 +28,7 @@ name = "o1"
 pbs = "{root}/.rbb-cache/random/pbs"
 scenario = "Random_Pavlicek_21GF"
 ew_set = ["preempts.vul_one_honour=true"]
+screen = true   # stage 1 with the tripwire: a change that fails either stops here (--full skips it)
 
 [[set]]
 name = "o2"

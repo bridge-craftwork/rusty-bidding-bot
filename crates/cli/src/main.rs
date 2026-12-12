@@ -551,6 +551,11 @@ enum Command {
         /// A refactor: everything must come out identical.
         #[arg(long)]
         refactor: bool,
+        /// Skip the screen (the tripwire and o1 first; the rest only if the
+        /// change passes) and run every step at once. A screened-out change
+        /// stops with SCREENED-OUT and the numbers, recorded in the results.
+        #[arg(long)]
+        full: bool,
         /// Adopt over a failing mechanical verdict, on this reason (Rick's
         /// call). The VERDICT line says OVERRIDDEN with the reason and the
         /// mechanical result; the reason goes in the JSON and in a results
@@ -1618,6 +1623,7 @@ fn run(cli: Cli) -> Result<()> {
             ben_new,
             ben_old,
             refactor,
+            full,
             override_reason,
             record,
             no_bid_test,
@@ -1655,6 +1661,7 @@ fn run(cli: Cli) -> Result<()> {
                 expect,
                 ben: ben_new.zip(ben_old),
                 refactor,
+                full,
                 override_reason,
                 record,
                 skip_bid_test: no_bid_test,
