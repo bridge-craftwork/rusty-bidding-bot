@@ -14,6 +14,7 @@ mod eval;
 pub mod explain;
 mod facts;
 mod knowledge;
+mod lru;
 mod macros;
 pub mod meanings;
 mod position;
