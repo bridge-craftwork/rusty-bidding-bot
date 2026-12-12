@@ -244,6 +244,10 @@ fn alert_text(auction: &Auction, i: usize) -> Option<String> {
 
 /// Compare the engine with the reference auction on `board`. `None` when the
 /// board has no auction or dealer.
+fn partner_of(d: Direction) -> Direction {
+    Direction::ALL[(d.to_index() + 2) % 4]
+}
+
 pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardResult> {
     let auction = board.auction.as_ref()?;
     let dealer = board.dealer.unwrap_or(auction.dealer);
@@ -255,6 +259,7 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
         return None;
     }
     let hand = |d: Direction| board.deal.hand(d);
+    let oracle = rbb_engine::oracle();
 
     let scoring = board.extra_tag("Scoring").and_then(ScoringMethod::from_pbn);
     let mut pos = engine.start(dealer, board.vulnerable, scoring.unwrap_or_default());
@@ -278,7 +283,13 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
         let before = pos.clone();
         let seat = before.next_caller();
         let was_forced = is_forced(&before, seat);
-        let (choice, step) = engine.step(&mut pos, hand(seat), call);
+        let (choice, step) = match oracle {
+            None => engine.step(&mut pos, hand(seat), call),
+            Some(slack) => {
+                let c = engine.choose_oracle(&pos, hand(seat), hand(partner_of(seat)), slack);
+                (c, engine.advance(&mut pos, call))
+            }
+        };
         if at_divergence.is_none() && &choice.call == call {
             knowledge.count(&before);
         }
@@ -311,7 +322,10 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
             }
             let seat = p.next_caller();
             knowledge.count(&p);
-            let choice = engine.choose(&p, hand(seat));
+            let choice = match oracle {
+                None => engine.choose(&p, hand(seat)),
+                Some(slack) => engine.choose_oracle(&p, hand(seat), hand(partner_of(seat)), slack),
+            };
             let side = rbb_engine::side(seat);
             live.push(acted[side]);
             acted[side] |= !choice.call.is_pass();
