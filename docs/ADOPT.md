@@ -54,6 +54,14 @@ Both scoring targets print by default (`--target dd|expert|both`). The
 change belongs to (tuning profiles live in the pack, not here).
 `--refactor` requires everything identical (`VERDICT: IDENTICAL`).
 
+`--override "reason"` is Rick's call to adopt over a failing mechanical
+verdict (an automatic ADOPT needs `each_set = true`): the line reads
+`VERDICT: OVERRIDDEN (reason); mechanical: KEEP (...)`, the JSON carries
+`override` and `mechanical_verdict`, and a results record
+(`probes/results/adopt-VARIANT-over-BASE.toml`, via `results.py record`,
+written in `--root`) logs the reason with each set's gain. `--record NAME`
+writes a record without an override.
+
 Runs go through `cpu-gate.sh -c 4`. Base runs are cached in
 `<root>/.rbb-cache/adopt/` by rules commit (and binary fingerprint), so a
 second variant against the same base runs only the variant. A `WORKTREE`

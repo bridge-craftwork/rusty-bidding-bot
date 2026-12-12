@@ -102,6 +102,13 @@ pub struct AdoptOpts {
     /// (new run dir, old run dir) of `match.py`.
     pub ben: Option<(PathBuf, PathBuf)>,
     pub refactor: bool,
+    /// Adopt over a failing mechanical verdict, on this reason (Rick's call):
+    /// the VERDICT line says OVERRIDDEN and the reason goes in the JSON and
+    /// the results record.
+    pub override_reason: Option<String>,
+    /// Write a results record (probes/results/NAME.toml); with an override the
+    /// default name is adopt-<variant>-over-<base>.
+    pub record: Option<String>,
     pub skip_bid_test: bool,
     pub json: Option<PathBuf>,
     /// The main checkout (cwd of the jobs, home of `.rbb-cache`).
@@ -725,10 +732,7 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
         } else {
             format!("VERDICT: DIFFERS ({})", fails.join("; "))
         };
-        out.push_str(&verdict);
-        out.push('\n');
-        write_json(o, &results, &verdict)?;
-        return Ok(out);
+        return finish(o, out, &results, verdict, &base_sha, var_sha.as_deref());
     }
 
     // --- per target tables and verdicts
@@ -853,17 +857,114 @@ fn run_inner(o: &AdoptOpts) -> Result<String, String> {
             None => format!("VERDICT: PENDING-BEN {names} (profile {profile}; all else passes, BEN not run{extra})"),
         }
     };
+    finish(o, out, &results, verdict, &base_sha, var_sha.as_deref())
+}
+
+/// The mechanical verdict with an override applied: OVERRIDDEN names the
+/// reason and keeps the mechanical result; a passing verdict stays as it is.
+pub fn apply_override(reason: Option<&str>, mechanical: &str) -> String {
+    let passes =
+        mechanical.starts_with("VERDICT: ADOPT") || mechanical.starts_with("VERDICT: IDENTICAL");
+    match (reason, passes) {
+        (Some(r), false) => format!(
+            "VERDICT: OVERRIDDEN ({r}); mechanical: {}",
+            mechanical.trim_start_matches("VERDICT: ")
+        ),
+        (Some(r), true) => format!("{mechanical} [--override not needed: {r}]"),
+        (None, _) => mechanical.to_string(),
+    }
+}
+
+/// The override (if any) applied to the mechanical verdict; then the verdict
+/// line, the JSON and the results record.
+fn finish(
+    o: &AdoptOpts,
+    mut out: String,
+    results: &[SetResult],
+    mechanical: String,
+    base_sha: &str,
+    var_sha: Option<&str>,
+) -> Result<String, String> {
+    let verdict = apply_override(o.override_reason.as_deref(), &mechanical);
     out.push_str(&verdict);
     out.push('\n');
-    write_json(o, &results, &verdict)?;
+    write_json(o, results, &verdict, &mechanical)?;
+    let name = o.record.clone().or_else(|| {
+        o.override_reason.as_ref().map(|_| {
+            format!(
+                "adopt-{}-over-{}",
+                var_sha.map(|v| &v[..12.min(v.len())]).unwrap_or("worktree"),
+                &base_sha[..12.min(base_sha.len())]
+            )
+        })
+    });
+    if let Some(name) = name {
+        let mut a = vec![
+            "record".to_string(),
+            name,
+            "--title".into(),
+            format!("rbb adopt {} over {}", o.variant, o.base),
+            "--tool".into(),
+            "rbb adopt".into(),
+            "--command".into(),
+            format!(
+                "rbb adopt --base {} --variant {} --judge {}",
+                o.base,
+                o.variant,
+                o.judge.name()
+            ),
+            "--value".into(),
+            format!("verdict={verdict}"),
+            "--value".into(),
+            format!("mechanical={mechanical}"),
+            "--value".into(),
+            format!("base={base_sha}"),
+            "--value".into(),
+            format!("variant={}", var_sha.unwrap_or("WORKTREE")),
+        ];
+        if let Some(r) = &o.override_reason {
+            a.push("--value".into());
+            a.push(format!("override={r}"));
+        }
+        for r in results {
+            a.push("--value".into());
+            a.push(format!(
+                "{}_{}_gain={:+.1} (halves {:+.1} / {:+.1}, {} changed)",
+                r.name, r.target, r.gain, r.halves[0], r.halves[1], r.changed
+            ));
+        }
+        let rec = Command::new("python3")
+            .arg(o.root.join("probes/tools/results.py"))
+            .args(&a)
+            .current_dir(&o.root)
+            .output()
+            .map_err(|e| format!("results.py: {e}"))?;
+        if !rec.status.success() {
+            out.push_str(&format!(
+                "(results record not written: {})\n",
+                String::from_utf8_lossy(&rec.stderr)
+                    .lines()
+                    .last()
+                    .unwrap_or("")
+            ));
+        } else {
+            out.push_str("results record written\n");
+        }
+    }
     Ok(out)
 }
 
-fn write_json(o: &AdoptOpts, results: &[SetResult], verdict: &str) -> Result<(), String> {
+fn write_json(
+    o: &AdoptOpts,
+    results: &[SetResult],
+    verdict: &str,
+    mechanical: &str,
+) -> Result<(), String> {
     if let Some(p) = &o.json {
         let v = serde_json::json!({
             "base": o.base, "variant": o.variant, "judge": o.judge.name(),
             "p_model": o.p_model, "sets": results, "verdict": verdict,
+            "mechanical_verdict": mechanical, "override": o.override_reason,
         });
         std::fs::write(p, serde_json::to_string_pretty(&v).unwrap())
             .map_err(|e| format!("{}: {e}", p.display()))?;
@@ -888,6 +989,17 @@ mod tests {
         let t = "noise\n106 files, 4113 cases: 4113 passed, 0 failed\n";
         assert_eq!(parse_bid_test(t), Some((4113, 4113, 0)));
         assert_eq!(parse_bid_test("nothing"), None);
+    }
+
+    #[test]
+    fn override_line() {
+        let keep = "VERDICT: KEEP (dd: o2 halves differ)";
+        assert_eq!(
+            apply_override(Some("Rick: style"), keep),
+            "VERDICT: OVERRIDDEN (Rick: style); mechanical: KEEP (dd: o2 halves differ)"
+        );
+        assert_eq!(apply_override(None, keep), keep);
+        assert!(apply_override(Some("x"), "VERDICT: ADOPT dd (profile dd)").contains("not needed"));
     }
 
     #[test]
