@@ -535,6 +535,16 @@ enum Command {
         /// A refactor: everything must come out identical.
         #[arg(long)]
         refactor: bool,
+        /// Adopt over a failing mechanical verdict, on this reason (Rick's
+        /// call). The VERDICT line says OVERRIDDEN with the reason and the
+        /// mechanical result; the reason goes in the JSON and in a results
+        /// record (probes/results/adopt-VARIANT-over-BASE.toml).
+        #[arg(long = "override", value_name = "REASON")]
+        override_reason: Option<String>,
+        /// Write a results record of this name (default with --override:
+        /// adopt-VARIANT-over-BASE).
+        #[arg(long)]
+        record: Option<String>,
         /// Do not run `bid test`.
         #[arg(long)]
         no_bid_test: bool,
@@ -1591,6 +1601,8 @@ fn run(cli: Cli) -> Result<()> {
             ben_new,
             ben_old,
             refactor,
+            override_reason,
+            record,
             no_bid_test,
             json,
             root,
@@ -1626,6 +1638,8 @@ fn run(cli: Cli) -> Result<()> {
                 expect,
                 ben: ben_new.zip(ben_old),
                 refactor,
+                override_reason,
+                record,
                 skip_bid_test: no_bid_test,
                 json,
                 worktrees: worktrees
