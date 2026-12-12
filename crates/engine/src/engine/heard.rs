@@ -24,8 +24,14 @@ struct Plan {
     changes: [Vec<String>; 2],
 }
 
-/// How many variant engines one engine keeps before starting again.
-const VARIANT_LIMIT: usize = 64;
+/// How many variant engines one engine keeps (each is the rule system of
+/// a side with the announced convention switched on: tens of MB).
+const VARIANT_LIMIT: usize = crate::lru::VARIANT_LIMIT;
+
+/// The share of the cache bound a variant engine's caches get.
+fn variant_cap() -> usize {
+    (crate::lru::base_cap() / 8).max(256)
+}
 
 /// The engine to read with: this one, or a variant with the opponents'
 /// announced conventions on their card.
@@ -238,7 +244,7 @@ impl Engine {
             if changes[s].is_empty() {
                 self.systems[s].clone()
             } else {
-                System::new_tuned(&cards[s], modules, &self.tuning[s])
+                Arc::new(System::new_tuned(&cards[s], modules, &self.tuning[s]))
             }
         };
         let v = Arc::new(Engine {
@@ -249,18 +255,15 @@ impl Engine {
             regulator: self.regulator,
             cards,
             rules: self.rules.clone(),
-            variants: Mutex::default(),
+            variants: Mutex::new(crate::lru::LruMap::with_cap(VARIANT_LIMIT)),
             pool: self.pool.clone(),
-            consistent: Mutex::default(),
-            interned: Mutex::default(),
-            descriptiveness: Mutex::default(),
-            cands: Mutex::default(),
+            consistent: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
+            interned: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
+            next_serial: Default::default(),
+            descriptiveness: Mutex::new(crate::lru::LruMap::with_cap(variant_cap() * 4)),
+            cands: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
         });
-        let mut variants = self.variants.lock().unwrap();
-        if variants.len() >= VARIANT_LIMIT {
-            variants.clear();
-        }
-        variants.insert(key, v.clone());
+        self.variants.lock().unwrap().insert(key, v.clone());
         (v, warnings)
     }
 

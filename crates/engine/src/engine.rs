@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, FastHash, PrivateCache, Val};
 use crate::facts::{Facts, Valuation};
 use crate::knowledge::{SeatKnowledge, Tri};
+use crate::lru::{base_cap, LruMap};
 use crate::macros::Alt;
 use crate::position::{side, Ask, Forcing, Position, SideState};
 use crate::sample;
@@ -192,14 +193,10 @@ struct Consistent {
     serial: usize,
 }
 
-type IndexCache = HashMap<String, Arc<Consistent>, FastHash>;
+type IndexCache = LruMap<String, Arc<Consistent>>;
 
 /// The candidates at a position, with the warnings met finding them.
-type CandCache = HashMap<String, Arc<(Vec<Cand>, Vec<String>)>, FastHash>;
-
-/// Entries kept before the candidate cache is emptied and refilled, so a
-/// run over the whole corpus stays within memory.
-const CACHE_LIMIT: usize = 400_000;
+type CandCache = LruMap<String, Arc<(Vec<Cand>, Vec<String>)>>;
 
 /// What a position is made of: the calls so far and the board's
 /// conditions. The candidates at a position depend on nothing else (never
@@ -230,7 +227,7 @@ fn consistent_key(pos: &Position, actor: Direction) -> String {
 
 pub struct Engine {
     /// By side: 0 = North-South, 1 = East-West.
-    systems: [System; 2],
+    systems: [Arc<System>; 2],
     /// By side: how each side counts points (its tuning's
     /// `valuation.nt_length_points`, else its card's `general.style`).
     valuation: [Valuation; 2],
@@ -242,12 +239,15 @@ pub struct Engine {
     rules: Arc<crate::RuleSet>,
     /// Engines whose cards carry what the opponents announced, by the
     /// changes made (`variant`).
-    variants: Mutex<HashMap<String, Arc<Engine>>>,
+    variants: Mutex<LruMap<String, Arc<Engine>>>,
     pool: Arc<Vec<Facts>>,
     consistent: Mutex<IndexCache>,
     /// Serial numbers of the distinct consistent sets (`Consistent`).
-    interned: Mutex<HashMap<Vec<u32>, usize, FastHash>>,
-    descriptiveness: Mutex<HashMap<String, f64, FastHash>>,
+    interned: Mutex<LruMap<Vec<u32>, usize>>,
+    /// The next serial number: they only go up, so one given after the
+    /// interned sets were trimmed is never one already used in a key.
+    next_serial: std::sync::atomic::AtomicUsize,
+    descriptiveness: Mutex<LruMap<String, f64>>,
     cands: Mutex<CandCache>,
     /// Who `Step::announcement` is written for.
     audience: crate::explain::Audience,
@@ -308,8 +308,8 @@ impl Engine {
         let (ew, ew_tuning) = side(ew, &choices[1], "East-West")?;
         Ok(Engine {
             systems: [
-                System::new_tuned(&ns, modules, &ns_tuning),
-                System::new_tuned(&ew, modules, &ew_tuning),
+                Arc::new(System::new_tuned(&ns, modules, &ns_tuning)),
+                Arc::new(System::new_tuned(&ew, modules, &ew_tuning)),
             ],
             valuation: [
                 Valuation::for_side(&ns, &ns_tuning),
@@ -318,12 +318,13 @@ impl Engine {
             tuning: [Arc::new(ns_tuning), Arc::new(ew_tuning)],
             cards: [ns, ew],
             rules: Arc::new(rules.clone()),
-            variants: Mutex::default(),
+            variants: Mutex::new(LruMap::with_cap(crate::lru::VARIANT_LIMIT)),
             pool: Arc::new(sample::pool()),
-            consistent: Mutex::default(),
-            interned: Mutex::default(),
-            descriptiveness: Mutex::default(),
-            cands: Mutex::default(),
+            consistent: Mutex::new(LruMap::with_cap(base_cap())),
+            interned: Mutex::new(LruMap::with_cap(base_cap())),
+            next_serial: Default::default(),
+            descriptiveness: Mutex::new(LruMap::with_cap(base_cap() * 4)),
+            cands: Mutex::new(LruMap::with_cap(base_cap())),
             audience: Default::default(),
             regulator: Default::default(),
         })
@@ -461,16 +462,15 @@ impl Engine {
     /// The candidates at `pos`, computed once per position (`pos_key`).
     fn cands_at(&self, pos: &Position, key: &str) -> Arc<(Vec<Cand>, Vec<String>)> {
         if let Some(c) = self.cands.lock().unwrap().get(key) {
-            return c.clone();
+            return c;
         }
         let mut warnings = Vec::new();
         let cands = self.candidates(pos, pos.next_caller(), &mut warnings, None);
         let c = Arc::new((cands, warnings));
-        let mut cache = self.cands.lock().unwrap();
-        if cache.len() >= CACHE_LIMIT {
-            cache.clear();
-        }
-        cache.insert(key.to_string(), c.clone());
+        self.cands
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), c.clone());
         c
     }
 
@@ -644,7 +644,7 @@ impl Engine {
     /// them when none is). `key` is `consistent_key(pos, actor)`.
     fn consistent_hands(&self, pos: &Position, actor: Direction, key: &str) -> Arc<Consistent> {
         if let Some(v) = self.consistent.lock().unwrap().get(key) {
-            return v.clone();
+            return v;
         }
         // The ranges the constraints alone give: the cache is keyed by the
         // constraints, so what other seats' lengths add through the deck
@@ -693,8 +693,10 @@ impl Engine {
         };
         let serial = {
             let mut interned = self.interned.lock().unwrap();
-            let next = interned.len();
-            *interned.entry(ids.clone()).or_insert(next)
+            interned.get_or_insert_with(ids.clone(), || {
+                self.next_serial
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            })
         };
         let ids = Arc::new(Consistent { ids, serial });
         self.consistent
@@ -765,7 +767,7 @@ impl Engine {
             )
         };
         if let Some(v) = self.descriptiveness.lock().unwrap().get(&key) {
-            return *v;
+            return v;
         }
         let set = consistent.unwrap_or_else(|| self.consistent_hands(pos, actor, shown));
         let ids = &set.ids;
