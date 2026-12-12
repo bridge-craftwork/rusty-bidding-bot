@@ -1,0 +1,21 @@
+card = "Precision"
+set = []
+dealer = "S"
+prefix = "1C P 1D P"
+vuls = ["None"]
+scoring = ["MP"]
+our = []
+partner = ["853.9764.9832.76"]
+hands = [
+  "16 bal | AQ42.KJ3.QJ4.K54",
+  "17 bal | AKJ2.KJ3.QJ4.Q54",
+  "18 bal | AKJ2.KQ3.QJ4.Q54",
+  "19 bal | AKJ2.KQ3.QJ4.K54",
+  "20 bal | AKJ2.KQ3.KJ4.K54",
+  "21 bal | AKQ2.KQ3.KJ4.K54",
+  "22 bal | AKQ2.AQ3.KJ4.K54",
+  "23 bal | AKQ2.AQ3.AJ4.K54",
+  "24 bal | AKQ2.AQ3.AJ4.KJ4",
+  "25 bal | AKQ2.AQ3.AJ4.KQ4",
+  "26 bal | AKQ2.AQ3.AK4.KJ4",
+]
