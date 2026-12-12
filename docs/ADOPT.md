@@ -54,7 +54,7 @@ Both scoring targets print by default (`--target dd|expert|both`). The
 change belongs to (tuning profiles live in the pack, not here).
 **The screen** (default; `--full` skips it): stage 1 runs the tripwire and the
 sets marked `screen = true` (o1). A change that fails the tripwire, or fails o1
-on every scoring target, stops with `VERDICT: SCREENED-OUT (...)` and the
+on any scoring target of the run, stops with `VERDICT: SCREENED-OUT (...)` and the
 numbers, and the results record logs it; a change that passes goes on to the
 other sets, BEN and bid test. `each_set` still decides the final verdict.
 

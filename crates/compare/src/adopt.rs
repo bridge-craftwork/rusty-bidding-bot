@@ -366,10 +366,11 @@ pub fn screen_enabled(full: bool, refactor: bool) -> bool {
     !full && !refactor
 }
 
-/// The screen: the tripwire is clean and at least one scoring target passes
-/// every screened set (changed boards positive, both halves positive).
+/// The screen: the tripwire is clean and every scoring target the run scores
+/// passes every screened set (the pass test of the final verdict:
+/// `SetResult::ok`). A change that fails o1 on any target stops here.
 pub fn screen_passes(tripwire_ok: bool, targets: &[(&str, bool)]) -> bool {
-    tripwire_ok && targets.iter().any(|(_, ok)| *ok)
+    tripwire_ok && targets.iter().all(|(_, ok)| *ok)
 }
 
 fn set_result(
@@ -1141,8 +1142,11 @@ mod tests {
 
     #[test]
     fn screen_pass_and_fail() {
-        // clean tripwire, one target passes o1: through
-        assert!(screen_passes(true, &[("dd", true), ("expert", false)]));
+        // clean tripwire, o1 passes on every target: through
+        assert!(screen_passes(true, &[("dd", true), ("expert", true)]));
+        assert!(screen_passes(true, &[("dd", true)]));
+        // passes on dd, fails on expert (--target both): out
+        assert!(!screen_passes(true, &[("dd", true), ("expert", false)]));
         // o1 fails every target: out
         assert!(!screen_passes(true, &[("dd", false), ("expert", false)]));
         // a dirty tripwire stops it whatever o1 says
