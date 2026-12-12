@@ -63,9 +63,15 @@ fn range(text: &str) -> Result<(i32, i32), String> {
 }
 
 fn view_of(text: &str) -> Result<PartnerView, String> {
-    let mut v = PartnerView { len: (0, 13), dp: (0, 40), tp: (0, 40) };
+    let mut v = PartnerView {
+        len: (0, 13),
+        dp: (0, 40),
+        tp: (0, 40),
+    };
     for part in text.split(',').filter(|p| !p.is_empty()) {
-        let (k, r) = part.split_once('=').ok_or_else(|| format!("bad part {part}"))?;
+        let (k, r) = part
+            .split_once('=')
+            .ok_or_else(|| format!("bad part {part}"))?;
         match k {
             "len" => v.len = range(r)?,
             "dp" => v.dp = range(r)?,
@@ -92,19 +98,35 @@ fn state(mine: &Facts, t: usize, v: &PartnerView, c: i32) {
         pct(o.p13),
         o.n
     );
-    let top = PartnerView { dp: (v.dp.1, v.dp.1), tp: (v.tp.1, v.tp.1), ..*v };
+    let top = PartnerView {
+        dp: (v.dp.1, v.dp.1),
+        tp: (v.tp.1, v.tp.1),
+        ..*v
+    };
     let otop = slam::odds(mine, t, &top, [1.0, 0.0, 0.0, 0.0]);
     for (vul, imps) in [(false, true), (true, true), (false, false)] {
         for level in [6, 7] {
             let st = slam::stakes(level, t < 2, vul, imps);
             let p = if level == 7 { o.p13 } else { o.p12 };
             let ptop = otop.map_or(p, |x| if level == 7 { x.p13 } else { x.p12 });
-            let w = slam::worth(level, st, f64::from(c) / 100.0, p, ptop, &o.by_missing, false);
+            let w = slam::worth(
+                level,
+                st,
+                f64::from(c) / 100.0,
+                p,
+                ptop,
+                &o.by_missing,
+                false,
+            );
             println!(
                 "  {}{} {} {:?}   (break-even {:.0}%, G {} L {})",
                 level,
                 ["C", "D", "H", "S"][t],
-                format!("{} {}", if vul { "vul" } else { "nv " }, if imps { "IMPs" } else { "MP  " }),
+                format!(
+                    "{} {}",
+                    if vul { "vul" } else { "nv " },
+                    if imps { "IMPs" } else { "MP  " }
+                ),
                 w,
                 100.0 * slam::p_star(st, f64::from(c) / 100.0),
                 st.g,
@@ -130,7 +152,11 @@ fn parse(path: &PathBuf, limit: Option<usize>) -> Result<Vec<Board>, String> {
         if let Some(d) = deal.take() {
             if tricks.iter().all(|r| r.iter().all(|&t| t >= 0)) {
                 let index = out.len();
-                out.push(Board { deal: d, tricks: *tricks, index });
+                out.push(Board {
+                    deal: d,
+                    tricks: *tricks,
+                    index,
+                });
             }
         }
         *tricks = [[-1; 5]; 4];
@@ -217,8 +243,14 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
         let nl = north.len[tr];
         let view = PartnerView {
             len: ((nl - lp).max(0), nl + lp),
-            dp: (north.hcp + north.length_points() - pp, north.hcp + north.length_points() + pp),
-            tp: (north.total_points(Some(tr)) - pp, north.total_points(Some(tr)) + pp),
+            dp: (
+                north.hcp + north.length_points() - pp,
+                north.hcp + north.length_points() + pp,
+            ),
+            tp: (
+                north.total_points(Some(tr)) - pp,
+                north.total_points(Some(tr)) + pp,
+            ),
         };
         let Some(o) = slam::odds(&south, tr, &view, [1.0, 0.0, 0.0, 0.0]) else {
             thin += 1;
@@ -227,7 +259,10 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
         let t_n = b.tricks[0][tr]; // north declares
         let half = b.index % 2;
         n_states += 1;
-        for (p, makes, store) in [(o.p12, t_n >= 12, &mut bins), (o.p13, t_n >= 13, &mut bins13)] {
+        for (p, makes, store) in [
+            (o.p12, t_n >= 12, &mut bins),
+            (o.p13, t_n >= 13, &mut bins13),
+        ] {
             let bin = ((p * 20.0) as usize).min(19);
             store[bin][half][0] += 1;
             store[bin][half][1] += u64::from(makes);
@@ -236,9 +271,18 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
         // Layer 2 at the stated level over one lower.
         let level = a.level;
         let p = if level == 7 { o.p13 } else { o.p12 };
-        let top = PartnerView { dp: (view.dp.1, view.dp.1), tp: (view.tp.1, view.tp.1), ..view };
-        let ptop = slam::odds(&south, tr, &top, [1.0, 0.0, 0.0, 0.0])
-            .map_or(p, |x| if level == 7 { x.p13 } else { x.p12 });
+        let top = PartnerView {
+            dp: (view.dp.1, view.dp.1),
+            tp: (view.tp.1, view.tp.1),
+            ..view
+        };
+        let ptop = slam::odds(&south, tr, &top, [1.0, 0.0, 0.0, 0.0]).map_or(p, |x| {
+            if level == 7 {
+                x.p13
+            } else {
+                x.p12
+            }
+        });
         let missing = {
             let pair = south.keycards(Some(tr)) + north.keycards(Some(tr));
             (5 - pair).clamp(0, 2) as usize
@@ -269,7 +313,8 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
                 if !bid {
                     return 0.0;
                 }
-                let d = slam::score(level, t_n, vul, tr < 2) - slam::score(level - 1, t_n, vul, tr < 2);
+                let d =
+                    slam::score(level, t_n, vul, tr < 2) - slam::score(level - 1, t_n, vul, tr < 2);
                 if imps {
                     f64::from(slam::imps(d))
                 } else {
@@ -318,7 +363,13 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
             );
         }
     }
-    println!("\nLayer 2, level {} over {}: gain per deal against always stopping at {} (c = {}%)", a.level, a.level - 1, a.level - 1, a.c);
+    println!(
+        "\nLayer 2, level {} over {}: gain per deal against always stopping at {} (c = {}%)",
+        a.level,
+        a.level - 1,
+        a.level - 1,
+        a.c
+    );
     println!("  vul    scoring   worth's choice   always bid   bid rate");
     for vi in 0..4 {
         let n = counts[vi].max(1) as f64;

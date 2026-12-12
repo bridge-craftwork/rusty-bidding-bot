@@ -164,8 +164,8 @@ pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Optio
 // ---- Layer 2: the decision ---------------------------------------------
 
 const IMPT: [i32; 24] = [
-    20, 50, 90, 130, 170, 220, 270, 320, 370, 430, 500, 600, 750, 900, 1100, 1300, 1500, 1750, 2000,
-    2250, 2500, 3000, 3500, 4000,
+    20, 50, 90, 130, 170, 220, 270, 320, 370, 430, 500, 600, 750, 900, 1100, 1300, 1500, 1750,
+    2000, 2250, 2500, 3000, 3500, 4000,
 ];
 
 pub fn imps(d: i32) -> i32 {
@@ -318,12 +318,25 @@ mod tests {
             return;
         };
         let mut seen = 0;
-        for line in text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
+        for line in text
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        {
             let p: Vec<&str> = line.split_whitespace().collect();
             let cls = usize::from(p[0] == "m");
-            let kc = ["unknown", "m0", "m1", "m2"].iter().position(|k| *k == p[1]).unwrap();
+            let kc = ["unknown", "m0", "m1", "m2"]
+                .iter()
+                .position(|k| *k == p[1])
+                .unwrap();
             let v: Vec<u32> = p[2..].iter().map(|x| x.parse().unwrap()).collect();
-            let cell = SLAM_CELLS[index(cls, kc, (v[0] - 24) as usize, v[1] as usize, v[2] as usize, v[3] as usize)];
+            let cell = SLAM_CELLS[index(
+                cls,
+                kc,
+                (v[0] - 24) as usize,
+                v[1] as usize,
+                v[2] as usize,
+                v[3] as usize,
+            )];
             assert_eq!(cell.to_vec(), v[4..].to_vec(), "{line}");
             seen += 1;
         }
@@ -334,7 +347,11 @@ mod tests {
     fn a_big_fit_is_likelier_than_a_small_one() {
         // 17 HCP, five trumps and a void, facing a partner of 13-15 with 3-4 trumps.
         let me = Facts::new(&Hand::from_pbn("AKQ52.KQ5.A83.7").unwrap());
-        let p = PartnerView { len: (3, 4), dp: (13, 15), tp: (14, 17) };
+        let p = PartnerView {
+            len: (3, 4),
+            dp: (13, 15),
+            tp: (14, 17),
+        };
         let o = odds(&me, 3, &p, [1.0, 0.0, 0.0, 0.0]);
         assert!(o.is_some());
     }

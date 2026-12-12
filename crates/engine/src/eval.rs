@@ -1798,9 +1798,8 @@ impl<'a> Ctx<'a> {
         let Some(hand) = self.hand else {
             return Ok(None);
         };
-        let (len, dp, tp, hcp) = self.with_seat(self.partner(), |k| {
-            Ok((k.len[t], k.dp, k.tp[t], k.hcp))
-        })?;
+        let (len, dp, tp, hcp) =
+            self.with_seat(self.partner(), |k| Ok((k.len[t], k.dp, k.tp[t], k.hcp)))?;
         // A range the calls left open falls back on his HCP (support and declarer
         // points are at least HCP; shape adds a few).
         let dp = (dp.lo.max(hcp.lo), dp.hi.min(hcp.hi + 6));
@@ -1833,8 +1832,14 @@ impl<'a> Ctx<'a> {
         if !fits.is_empty() && fits.len() < possible.len() {
             kcw = [0.0; 4];
             for &v in &fits {
-                let w = crate::keycards::share(m as usize, hand.hcp + hcp.lo, hand.hcp + hcp.hi, &[v], &fits)
-                    .map_or(1.0, |p| f64::from(p) + 0.01);
+                let w = crate::keycards::share(
+                    m as usize,
+                    hand.hcp + hcp.lo,
+                    hand.hcp + hcp.hi,
+                    &[v],
+                    &fits,
+                )
+                .map_or(1.0, |p| f64::from(p) + 0.01);
                 let missing = (5 - m - v as i32).clamp(0, 2) as usize;
                 kcw[1 + missing] += w;
             }
@@ -1893,7 +1898,8 @@ impl<'a> Ctx<'a> {
         let m = hand.keycards(Some(t));
         let others = self.others_honours(self.partner());
         let Ok(theirs) = self.with_seat(self.partner(), |k| {
-            Ok(k.honours(others).values_of(|h| crate::honours::keycards(h, Some(t))))
+            Ok(k.honours(others)
+                .values_of(|h| crate::honours::keycards(h, Some(t))))
         }) else {
             return false;
         };
@@ -2102,19 +2108,17 @@ impl<'a> Ctx<'a> {
             // Layer 2 (`slam::worth`): is the slam (`worth_yes(6, x, c)`) or grand
             // (7) worth bidding now, worth asking for (`worth_ask`), or only with partner
             // at his top (`worth_try`). `c`: the percent chance partner corrects a wrong stop.
-            n @ ("worth_yes" | "worth_ask" | "worth_try") => {
-                match self.worth_of(seg, b)? {
-                    None => Val::Bool(Tri::Unknown),
-                    Some(w) => {
-                        let want = match n {
-                            "worth_yes" => crate::slam::Worth::Yes,
-                            "worth_ask" => crate::slam::Worth::Ask,
-                            _ => crate::slam::Worth::Try,
-                        };
-                        Val::Bool(Tri::from_bool(w == want))
-                    }
+            n @ ("worth_yes" | "worth_ask" | "worth_try") => match self.worth_of(seg, b)? {
+                None => Val::Bool(Tri::Unknown),
+                Some(w) => {
+                    let want = match n {
+                        "worth_yes" => crate::slam::Worth::Yes,
+                        "worth_ask" => crate::slam::Worth::Ask,
+                        _ => crate::slam::Worth::Try,
+                    };
+                    Val::Bool(Tri::from_bool(w == want))
                 }
-            }
+            },
             // A control in x between us (second round or better): mine, or
             // partner's as his calls show it (`partner.control(x)`).
             "control" => {
@@ -2674,8 +2678,10 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
                             | "keycards"
                             | "keycards_high"
                             | "grand"
-                            | "grand_ask"
-                            | "grand_bid"
+                            | "slam"
+                            | "worth_yes"
+                            | "worth_ask"
+                            | "worth_try"
                             | "points"
                             | "tp"
                             | "fit"
@@ -3391,87 +3397,6 @@ const WE_ATTRS: &[Term] = &[
     f(
         "control",
         "(x)",
-        "a second-round control in x or better, as the calls show it: an ace, a king, a singleton or void, or a control bid in x",
-    ),
-    f(
-        "first_control",
-        "(x)",
-        "a first-round control in x (an ace or void) as the calls show it; a control bid that skipped x denies it",
-    ),
-    t("quick_tricks", "not tracked: 0..40"),
-    t("bare_suits", "not tracked: 0..4"),
-    f("bare", "(x)", "not tracked: unknown"),
-    t("trump", "length in our agreed suit (`partner.trump.min`)"),
-    f("quality", "(x)", "A, K, Q in x as the honours shown allow"),
-    f("top5", "(x)", "not tracked: 0..40"),
-];
-/// `we.`: our partnership, my hand and partner's range together.
-const WE_ATTRS: &[Term] = &[
-    t(
-        "trump",
-        "the agreed strain (`is suit`, `is notrump`, `is none`), usable as a suit",
-    ),
-    t("forcing", "`none`, `round` or `game`"),
-    f(
-        "named",
-        "(x)",
-        "either of us has made a natural bid in x (a suit or N) at any point; artificial calls do not count",
-    ),
-    t("gf", "we are in a game force (`we.forcing = game`)"),
-    t(
-        "systems_on",
-        "partner's last call is the notrump where our notrump system came on (`systems on`): I am answering it",
-    ),
-    t(
-        "hcp",
-        "my HCP plus partner's range: `hcp + partner.hcp` (`.min`, `.max` are partner's ends)",
-    ),
-    t(
-        "points",
-        "my points plus partner's range: `points + partner.points`",
-    ),
-    t(
-        "working_hcp",
-        "my working HCP plus partner's: `working_hcp + partner.working_hcp` (his HCP shown while I have shown no shortness)",
-    ),
-    f(
-        "fit",
-        "(x)",
-        "my length in x plus partner's range: `x + partner.x`; `.min` is the known fit",
-    ),
-    f(
-        "tp",
-        "(x)",
-        "my support points with x as trump plus partner's: `tp(x) + partner.tp(x)`",
-    ),
-    f(
-        "keycards",
-        "(x)",
-        "my keycards plus partner's answer, within the deck's five",
-    ),
-    f(
-        "keycards_high",
-        "(x)",
-        "the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave (\"1 or 4\" facing my 1: 1 or 4), from the combined HCP range and my own keycards (a table of random deals, the pack's dealer3 output); 100 when one count is left, unknown without the hand",
-    ),
-    f(
-        "grand",
-        "(x)",
-        "the chance of thirteen tricks with x trumps, percent: partner holds every keycard I lack (the table), the trump queen is held, shown or ten trumps (else half), and the two hands' losing-trick counts, partner's at his best, are at most `grand.ltc` (11); 0 below an eight-card fit; unknown without the hand",
-    ),
-    f(
-        "grand_ask",
-        "(x)",
-        "`we.grand(x)` is at least the tuned `grand.p_ask` (35): the asker goes on to the queen ask and 5NT",
-    ),
-    f(
-        "grand_bid",
-        "(x)",
-        "`we.grand(x)` is at least the tuned `grand.p_bid` (60): bid seven",
-    ),
-    f(
-        "control",
-        "(x)",
         "a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`)",
     ),
     t(
@@ -3779,8 +3704,10 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
                             | "keycards"
                             | "keycards_high"
                             | "grand"
-                            | "grand_ask"
-                            | "grand_bid"
+                            | "slam"
+                            | "worth_yes"
+                            | "worth_ask"
+                            | "worth_try"
                             | "points"
                             | "tp"
                             | "fit"
