@@ -98,24 +98,48 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
                 continue;
             }
             let cnt = (cnt - 24) as usize;
-            let (mut n, mut k) = (0u64, [0u64; 3]);
+            // The trump queen: mine, or partner's with the chance of his holding it among
+            // the trumps I cannot see (a pair-level cell frequency would count the deals
+            // where I hold it, and overstate it).
+            let unseen = (13 - mylen).max(1);
+            let w1 = (f64::from(lp) / f64::from(unseen)).clamp(0.0, 1.0);
+            let mut per_q = [(0u64, [0u64; 3]); 2];
             for &sh in &shorts {
-                for &q in qs {
+                for q in 0..2 {
                     let c = SLAM_CELLS[index(cls, kc, cnt, fit, sh, q)];
-                    n += c[0] as u64;
+                    per_q[q].0 += c[0] as u64;
                     for i in 0..3 {
-                        k[i] += c[1 + i] as u64;
+                        per_q[q].1[i] += c[1 + i] as u64;
                     }
                 }
             }
-            if n == 0 {
+            let (qn, qk, qw): (u64, [f64; 3], f64) = if has_q {
+                let (n, k) = per_q[1];
+                (n, k.map(|x| x as f64 / n.max(1) as f64), 1.0)
+            } else {
+                // Weights of the queen cases that have deals behind them.
+                let a = (per_q[0].0 > 0, per_q[1].0 > 0);
+                let (w0, w1) = match a {
+                    (true, true) => (1.0 - w1, w1),
+                    (true, false) => (1.0, 0.0),
+                    (false, true) => (0.0, 1.0),
+                    _ => (0.0, 0.0),
+                };
+                let mut k = [0.0; 3];
+                for i in 0..3 {
+                    k[i] = w0 * per_q[0].1[i] as f64 / per_q[0].0.max(1) as f64
+                        + w1 * per_q[1].1[i] as f64 / per_q[1].0.max(1) as f64;
+                }
+                (per_q[0].0 + per_q[1].0, k, w0 + w1)
+            };
+            if qn == 0 || qw == 0.0 {
                 continue;
             }
-            out.n += n;
+            out.n += qn;
             out.w += weight;
-            out.wn += weight * n as f64;
+            out.wn += weight * qn as f64;
             for i in 0..3 {
-                out.k[i] += weight * k[i] as f64 / n as f64;
+                out.k[i] += weight * qk[i] / qw;
             }
         }
     }
