@@ -480,6 +480,11 @@ impl SeatKnowledge {
             ],
             losers: around(f.losers()),
         });
+        // What the calls showed of the honours (keycards, aces) stays:
+        // the hand does not change what an answer to an ask meant.
+        k.hon = self.hon.clone();
+        k.honours_mentioned = self.honours_mentioned;
+        k.honour_constraints = self.honour_constraints.clone();
         k.shown = self.shown.clone();
         k.constraints = self.constraints.clone();
         k.constraint_ids = self.constraint_ids.clone();
