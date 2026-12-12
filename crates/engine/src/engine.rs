@@ -1167,6 +1167,18 @@ impl Engine {
                 }
             }
         }
+        // An unread natural suit bid at the three level or higher shows
+        // five or more cards in the suit (Rick 2026-12-10,
+        // docs/phase-b/we-compete.md §12 decision 6): a generic reading
+        // of the opponents' calls our rules do not know (our own calls
+        // are read by the rule that chose them). Not a cue bid of a suit
+        // our side has named; preempts and every call a rule reads keep
+        // their own reading. The call stays `unread` for the rules.
+        if best.is_none() {
+            if let Some(e) = unread_natural_five(pos, caller, call, &k) {
+                k.add(e);
+            }
+        }
         // A pass where an enforced `we.compete` scope holds also denies
         // the hands it would have lifted over the pass (§4): act with a
         // call that admits the hand, double with a double that does.
@@ -2364,6 +2376,33 @@ fn apply_sets(
             n => warnings.push(format!("sets: unknown state `{n}`")),
         }
     }
+}
+
+/// The generic reading of an unread natural suit bid at the three level
+/// or higher (`advance_from`): five or more cards, unless the caller's
+/// opponents have named the suit (a cue bid) or the caller cannot hold
+/// five.
+fn unread_natural_five(
+    pos: &Position,
+    caller: Direction,
+    call: &Call,
+    k: &SeatKnowledge,
+) -> Option<Expr> {
+    let Call::Bid { level, strain } = call else {
+        return None;
+    };
+    let s = suit_of_strain(*strain)?;
+    if *level < 3 || k.len[s].hi < 5 || k.len[s].lo >= 5 {
+        return None;
+    }
+    if pos.named(caller.next(), *strain) || pos.named(caller.prev(), *strain) {
+        return None;
+    }
+    Some(Expr::Cmp {
+        cmp: bidspec::ast::CmpOp::Ge,
+        lhs: Box::new(crate::eval::path_expr(crate::knowledge::SUITS[s])),
+        rhs: Box::new(Expr::Int { value: 5 }),
+    })
 }
 
 /// Does the auction end with any of one `after` line's alternatives?
