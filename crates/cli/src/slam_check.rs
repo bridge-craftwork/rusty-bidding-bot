@@ -39,6 +39,12 @@ pub struct SlamCheckArgs {
     /// 6 (small slam over game) or 7 (grand over the small slam), for the scoring test.
     #[arg(long, default_value_t = 6)]
     level: i32,
+    /// Known-to-a-band states centred on partner's actual hand (the older test; biased,
+    /// because a window centred on one hand is a different population from the window it
+    /// states). Default: fixed windows (length pairs 0-1, 2-3, ...; points 0-4, 5-9, ...), every
+    /// deal in a window one state.
+    #[arg(long)]
+    centered: bool,
     /// At most this many deals.
     #[arg(long)]
     limit: Option<usize>,
@@ -241,16 +247,22 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
         };
         let (lp, pp) = (a.len_band, a.pts_band);
         let nl = north.len[tr];
-        let view = PartnerView {
-            len: ((nl - lp).max(0), nl + lp),
-            dp: (
-                north.hcp + north.length_points() - pp,
-                north.hcp + north.length_points() + pp,
-            ),
-            tp: (
-                north.total_points(Some(tr)) - pp,
-                north.total_points(Some(tr)) + pp,
-            ),
+        let (dpc, tpc) = (
+            north.hcp + north.length_points(),
+            north.total_points(Some(tr)),
+        );
+        let view = if a.centered {
+            PartnerView {
+                len: ((nl - lp).max(0), nl + lp),
+                dp: (dpc - pp, dpc + pp),
+                tp: (tpc - pp, tpc + pp),
+            }
+        } else {
+            PartnerView {
+                len: (nl - nl % 2, nl - nl % 2 + 1),
+                dp: (dpc - dpc % 5, dpc - dpc % 5 + 4),
+                tp: (tpc - tpc % 5, tpc - tpc % 5 + 4),
+            }
         };
         let Some(o) = slam::odds(&south, tr, &view, [1.0, 0.0, 0.0, 0.0]) else {
             thin += 1;
@@ -328,12 +340,15 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
         }
     }
     println!(
-        "{} deals read, {} states ({} with too few table deals), trump = the NS fit, North's hand known to +-{} cards and +-{} points",
+        "{} deals read, {} states ({} with too few table deals), trump = the NS fit, North's hand known to {}",
         boards.len(),
         n_states,
         thin,
-        a.len_band,
-        a.pts_band
+        if a.centered {
+            format!("+-{} cards and +-{} points", a.len_band, a.pts_band)
+        } else {
+            "a window: trump length in a pair (0-1, 2-3, ..), points in fives".to_string()
+        }
     );
     for (title, store) in [("12+ tricks", &bins), ("13 tricks", &bins13)] {
         println!("\nLayer 1 calibration, {title}: predicted band, states, mean predicted, observed (even / odd halves)");

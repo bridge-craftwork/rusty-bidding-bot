@@ -9,7 +9,7 @@
 //! rule: a hand, what partner is known to hold, and the keycards.
 
 use crate::facts::Facts;
-use crate::slam_table::SLAM_CELLS;
+use crate::slam_table::{HAND_COUNTS, SLAM_CELLS};
 
 /// What is known of partner's hand, as ranges (inclusive).
 #[derive(Debug, Clone, Copy)]
@@ -22,17 +22,21 @@ pub struct PartnerView {
     pub tp: (i32, i32),
 }
 
-/// Sums over the table cells a state allows: deals and those making 11+, 12+, 13.
+/// What a state allows of the table: the deals behind it, the weight of the (length, count)
+/// combinations partner may hold (how often a single hand holds them) and the chance of 11+, 12+
+/// and 13 tricks averaged by that weight.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Sums {
     pub n: u64,
-    pub k: [u64; 3],
+    pub w: f64,
+    pub wn: f64,
+    pub k: [f64; 3],
 }
 
 impl Sums {
-    /// The share making `tricks` (11, 12 or 13), 0.0..=1.0; `None` with fewer than 30 deals.
+    /// The weighted chance of `tricks` (11, 12 or 13), 0.0..=1.0; `None` with fewer than 30 deals.
     pub fn p(&self, tricks: usize) -> Option<f64> {
-        (self.n >= 30).then(|| self.k[tricks - 11] as f64 / self.n as f64)
+        (self.n >= 30 && self.w > 0.0).then(|| self.k[tricks - 11] / self.w)
     }
 }
 
@@ -54,8 +58,11 @@ fn shortness_class(f: &Facts, trump: usize) -> usize {
     best
 }
 
-/// The table's cells for the keycard class `kc` (0 unknown, 1-3 missing
-/// none, one, two or more) over everything partner may hold.
+/// The table over everything partner may hold, for the keycard class `kc` (0 unknown, 1-3
+/// missing none, one, two or more). Partner's trump length and role count range over his stated
+/// ranges, weighted by how often a single hand holds them (`HAND_COUNTS`); each combination takes
+/// its chance from the pair cells at that combined count, fit and my shortness, averaged over the
+/// shortness of the hand that is not mine and the trump queen by the cells' deals.
 pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
     // Suits are clubs, diamonds, hearts, spades: the first two are the minors.
     let cls = usize::from(trump < 2);
@@ -75,6 +82,7 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
         let partner_short = lp <= mylen;
         let my_rc = if me_short { sp } else { lp_pts };
         let (plo, phi) = if partner_short { p.tp } else { p.dp };
+        let role = usize::from(partner_short);
         let shorts: Vec<usize> = if mylen < lp {
             vec![mine_cls]
         } else if mylen == lp {
@@ -83,20 +91,31 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
             vec![0, 1, 2]
         };
         let qs: &[usize] = if has_q { &[1] } else { &[0, 1] };
-        for pc in plo..=phi {
+        for pc in plo.max(0)..=phi.min(40) {
+            let weight = HAND_COUNTS[cls][role][lp as usize][pc as usize] as f64;
             let cnt = (my_rc + pc).min(40);
-            if cnt < 24 {
+            if weight == 0.0 || cnt < 24 {
                 continue;
             }
             let cnt = (cnt - 24) as usize;
-            for &s in &shorts {
+            let (mut n, mut k) = (0u64, [0u64; 3]);
+            for &sh in &shorts {
                 for &q in qs {
-                    let c = SLAM_CELLS[index(cls, kc, cnt, fit, s, q)];
-                    out.n += c[0] as u64;
+                    let c = SLAM_CELLS[index(cls, kc, cnt, fit, sh, q)];
+                    n += c[0] as u64;
                     for i in 0..3 {
-                        out.k[i] += c[1 + i] as u64;
+                        k[i] += c[1 + i] as u64;
                     }
                 }
+            }
+            if n == 0 {
+                continue;
+            }
+            out.n += n;
+            out.w += weight;
+            out.wn += weight * n as f64;
+            for i in 0..3 {
+                out.k[i] += weight * k[i] as f64 / n as f64;
             }
         }
     }
@@ -142,14 +161,11 @@ pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Optio
         return None;
     }
     let mut by_missing = [(0.0, 0.0, 0.0); 3];
-    let mut total = 0u64;
     let classes: Vec<Sums> = (1..4).map(|kc| sums(mine, trump, p, kc)).collect();
-    for s in &classes {
-        total += s.n;
-    }
+    let total: f64 = classes.iter().map(|s| s.wn).sum();
     for (i, s) in classes.iter().enumerate() {
         if let (Some(b), Some(c)) = (s.p(12), s.p(13)) {
-            by_missing[i] = (s.n as f64 / total.max(1) as f64, b, c);
+            by_missing[i] = (s.wn / total.max(1.0), b, c);
         }
     }
     Some(Odds {

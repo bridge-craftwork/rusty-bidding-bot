@@ -33,3 +33,23 @@ for cls in range(2):
                         v = cells.get((cls, kc, cnt, fit, short, q), [0, 0, 0, 0])
                         print("    [" + ", ".join(map(str, v)) + "],")
 print("];")
+
+hand = [[[[0] * 41 for _ in range(14)] for _ in range(2)] for _ in range(2)]
+for line in open(f"{pack}/rules/slam/slam-odds/slam-odds-hand.txt"):
+    if line.startswith("#") or not line.strip():
+        continue
+    c, role, ln, cnt, n = line.split()
+    hand[CLS[c]][0 if role == "dp" else 1][int(ln)][int(cnt)] = int(n)
+print()
+print("/// How many hands hold a role count, `[class][role: 0 declarer points, 1 support points]")
+print("/// [trump length][count 0..=40]`: the weights of partner's possible hands.")
+print("pub const HAND_COUNTS: [[[[u32; 41]; 14]; 2]; 2] = [")
+for cls in range(2):
+    print("    [")
+    for role in range(2):
+        print("        [")
+        for ln in range(14):
+            print("            [" + ", ".join(map(str, hand[cls][role][ln])) + "],")
+        print("        ],")
+    print("    ],")
+print("];")
