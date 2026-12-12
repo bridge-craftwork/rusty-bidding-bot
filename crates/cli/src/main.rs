@@ -1785,6 +1785,13 @@ fn run(cli: Cli) -> Result<()> {
                 },
                 started.elapsed().as_secs_f64()
             );
+            if std::env::var_os("RBB_STATS").is_some() {
+                let (hits, misses, kept) = engine.cand_cache_stats();
+                eprintln!(
+                    "candidate cache: {hits} hits, {misses} misses ({:.1}% hit), {kept} lists kept",
+                    100.0 * hits as f64 / (hits + misses).max(1) as f64
+                );
+            }
             if stats.auctions == 0 {
                 return Err("no auctions generated".into());
             }
