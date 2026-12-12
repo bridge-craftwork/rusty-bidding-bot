@@ -23,6 +23,22 @@ mod sim;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+    /// TEST ONLY (the oracle study): read partner's actual hand in place of
+    /// the auction's, to within N HCP and cards a suit (`exact` or 1-3):
+    /// `bid-pbn`, `call --batch` (a `partner_hand` field) and `compare`.
+    #[arg(long, global = true, hide = true, value_name = "exact|1|2|3", value_parser = parse_oracle)]
+    oracle: Option<i32>,
+}
+
+fn parse_oracle(s: &str) -> std::result::Result<i32, String> {
+    match s {
+        "exact" => Ok(0),
+        n => n
+            .parse::<i32>()
+            .ok()
+            .filter(|n| (1..=3).contains(n))
+            .ok_or_else(|| "exact, 1, 2 or 3".to_string()),
+    }
 }
 
 /// Which tuning profile each side plays (the rules' `tuning/<PROFILE>.toml`;
@@ -1256,6 +1272,7 @@ fn index_command(cmd: IndexCommand) -> Result<()> {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    rbb_engine::set_oracle(cli.oracle);
     match cli.command {
         Command::Card(cmd) => card(cmd),
         Command::Bid(cmd) => bid(cmd),
@@ -1738,6 +1755,7 @@ fn run(cli: Cli) -> Result<()> {
                 ns_card,
                 ew_card,
                 audience,
+                oracle: rbb_engine::oracle(),
             };
             let started = std::time::Instant::now();
             let cache = par.then(|| rbb_compare::par::DdCache::open(dd_cache));
@@ -2652,6 +2670,8 @@ struct Position {
     scoring: bridge_types::ScoringMethod,
     /// What the opponents announced, aligned with `calls`.
     meanings: Vec<String>,
+    /// TEST ONLY (hidden `--oracle`, `Engine::choose_oracle`): partner's hand.
+    partner: Option<bridge_types::Hand>,
 }
 
 fn position(
@@ -2677,6 +2697,7 @@ fn position(
         vul: Vulnerability::from_pbn(vul).ok_or("vulnerability must be None, NS, EW or All")?,
         scoring: ScoringMethod::from_pbn(scoring).ok_or("scoring must be MP or IMP")?,
         meanings: Vec::new(),
+        partner: None,
     })
 }
 
@@ -2687,7 +2708,12 @@ fn decide(
     p: &Position,
     knowledge: bool,
 ) -> (rbb_engine::Decision, Option<Vec<rbb_engine::ReviewRow>>) {
-    let d = engine.bid_with(&p.hand, p.dealer, p.vul, p.scoring, &p.calls, &p.meanings);
+    let d = match (&p.partner, rbb_engine::oracle()) {
+        (Some(partner), Some(slack)) => engine.bid_oracle(
+            &p.hand, partner, slack, p.dealer, p.vul, p.scoring, &p.calls,
+        ),
+        _ => engine.bid_with(&p.hand, p.dealer, p.vul, p.scoring, &p.calls, &p.meanings),
+    };
     let rows = knowledge.then(|| {
         let mut hands: [Option<bridge_types::Hand>; 4] = Default::default();
         let seat = d.auction.position.next_caller();
@@ -2748,7 +2774,14 @@ fn call_batch(
                         &s("vul", vul),
                         &s("scoring", scoring),
                     )
-                    .map(|p| Position { meanings: m, ..p }),
+                    .map(|p| Position {
+                        meanings: m,
+                        // TEST ONLY: read only with --oracle given.
+                        partner: rbb_engine::oracle()
+                            .and(v.get("partner_hand").and_then(|x| x.as_str()))
+                            .and_then(bridge_types::Hand::from_pbn),
+                        ..p
+                    }),
                 };
                 (v.get("id").cloned().unwrap_or(serde_json::Value::Null), p)
             }

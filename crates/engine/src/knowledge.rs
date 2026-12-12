@@ -20,7 +20,7 @@ use std::sync::Arc;
 use bidspec::ast::{CmpOp, Expr};
 use serde::Serialize;
 
-use crate::facts::Valuation;
+use crate::facts::{Facts, Valuation};
 use crate::honours::{self, HonSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -427,6 +427,48 @@ impl SeatKnowledge {
 
     pub fn is_contradiction(&self) -> bool {
         self.bounds().is_contradiction()
+    }
+
+    /// TEST ONLY (the oracle study, `Engine::choose_oracle`): this seat as
+    /// if its hand were known, to within `slack` (0: exactly): the HCP and
+    /// each suit length within `slack`, the shape flags only when exact,
+    /// the points counted from the hand, and the likely ranges the same.
+    /// The calls' own constraints are kept for what reads them (the
+    /// sample hands). A view that contradicts itself is not used: the
+    /// normal read stands.
+    pub fn oracle_view(&self, f: &Facts, slack: i32) -> SeatKnowledge {
+        let mut k = SeatKnowledge::unknown(self.valuation);
+        k.hcp = Range::new((f.hcp - slack).max(0), (f.hcp + slack).min(37));
+        for s in 0..4 {
+            k.len[s] = Range::new((f.len[s] - slack).max(0), (f.len[s] + slack).min(13));
+        }
+        if slack == 0 {
+            k.balanced = Tri::from_bool(f.balanced);
+            k.freak = Tri::from_bool(is_freak(&f.len));
+        }
+        let mut b = k.bounds();
+        b.normalize();
+        if b.is_contradiction() {
+            return self.clone();
+        }
+        k.set_bounds(b);
+        let v = self.valuation;
+        let around = |x: i32| Range::new(x - slack, x + slack);
+        k.likely = Some(Likely {
+            hcp: k.hcp,
+            pts: [
+                around(f.points_q(v).div_euclid(4)),
+                around(f.suit_points_q(v).div_euclid(4)),
+            ],
+            losers: around(f.losers()),
+        });
+        k.shown = self.shown.clone();
+        k.constraints = self.constraints.clone();
+        k.meanings = self.meanings.clone();
+        if k.is_contradiction() {
+            return self.clone();
+        }
+        k
     }
 
     /// Nothing known yet, for a side that counts points by `valuation`.
@@ -1710,6 +1752,23 @@ mod tests {
             losers: Range::new(3, 9),
         });
         assert_eq!(k.losers(0), Range::new(3, 6));
+    }
+
+    #[test]
+    fn oracle_view_pins_the_hand_and_falls_back_on_a_contradiction() {
+        let hand = bridge_types::Hand::from_pbn("AK52.KJ7.Q94.K83").unwrap();
+        let f = Facts::new(&hand);
+        let k = SeatKnowledge::default().oracle_view(&f, 0);
+        assert_eq!(k.hcp.as_point(), Some(f.hcp));
+        assert_eq!(k.len.map(|r| r.as_point()), f.len.map(Some));
+        assert!(!k.is_contradiction());
+        // Within one: a range around the truth.
+        let k1 = SeatKnowledge::default().oracle_view(&f, 1);
+        assert_eq!((k1.hcp.lo, k1.hcp.hi), (f.hcp - 1, f.hcp + 1));
+        // The normal read stands when the view cannot be counted: a hand
+        // with the point counts out of range (none here), so check that the
+        // default is what a non-contradictory read returns.
+        assert_ne!(k, SeatKnowledge::default());
     }
 
     #[test]

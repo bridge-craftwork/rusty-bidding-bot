@@ -49,6 +49,7 @@ pub use engine::{
     DealCall, Decision, Engine, Heard, HeardRead, Interpretation, OnNoRule, RuleListing,
     RuleOption, RuleRejection, Step, StopReason, Table, TableAuction, TableStop, SET_KEYS,
 };
+pub use engine::{oracle, set_oracle};
 pub use explain::Audience;
 pub use facts::{Facts, Valuation};
 pub use knowledge::{Range, SeatKnowledge, Tri};

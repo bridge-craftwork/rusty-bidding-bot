@@ -287,6 +287,24 @@ fn consistent_key(pos: &Position, actor: Direction) -> String {
     format!("{:?}|{:?}", actor, pos.knowledge(actor).constraints)
 }
 
+/// TEST ONLY (the oracle study): the slack the oracle reads partner's hand
+/// to (`Engine::choose_oracle`), -1 for off. Set once by the CLI's hidden
+/// `--oracle` flag, which is the only switch: no environment variable
+/// turns it on, and nothing in the engine, the WASM build or the seat
+/// service calls `set_oracle`.
+static ORACLE_SLACK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// Turn the oracle on (`Some(slack)`, 0 exact) or off. Test tools only.
+pub fn set_oracle(slack: Option<i32>) {
+    ORACLE_SLACK.store(slack.unwrap_or(-1), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The oracle's slack when a test tool turned it on.
+pub fn oracle() -> Option<i32> {
+    let v = ORACLE_SLACK.load(std::sync::atomic::Ordering::Relaxed);
+    (v >= 0).then_some(v)
+}
+
 pub struct Engine {
     /// By side: 0 = North-South, 1 = East-West.
     systems: [System; 2],
@@ -910,6 +928,32 @@ impl Engine {
         self.choose_from(pos, hand, &cands.0, cands.1.clone())
     }
 
+    /// TEST ONLY (the oracle study; nothing in the engine's own paths or
+    /// the WASM and seat APIs reaches it): `choose` with the next caller's
+    /// partner read from `partner`'s actual hand, to within `slack` (0:
+    /// exactly) in place of what the auction showed. Candidates are not
+    /// taken from or put into the engine's cache, which is keyed by the
+    /// auction alone.
+    pub fn choose_oracle(&self, pos: &Position, hand: &Hand, partner: &Hand, slack: i32) -> Choice {
+        let me = pos.next_caller();
+        let pi = (me.to_index() + 2) % 4;
+        // Only once partner has bid: before that his hand is not a read of
+        // his calls (the study counts our calls after a partner bid).
+        let partner_bid = pos
+            .calls
+            .iter()
+            .enumerate()
+            .any(|(i, c)| pos.caller(i).to_index() == pi && !c.is_pass());
+        if !partner_bid {
+            return self.choose(pos, hand);
+        }
+        let mut p = pos.clone();
+        p.knowledge[pi] = p.knowledge[pi].oracle_view(&Facts::new(partner), slack);
+        let mut warnings = Vec::new();
+        let cands = self.candidates(&p, me, &mut warnings, None);
+        self.choose_from(&p, hand, &cands, warnings)
+    }
+
     /// Both at once, sharing the candidate list: what would the engine call
     /// with `hand` here, and what does the `actual` call show? This is the
     /// step used to replay a reference auction.
@@ -947,6 +991,33 @@ impl Engine {
     ) -> Decision {
         let auction = self.interpret(dealer, vul, scoring, calls);
         let c = self.choose(&auction.position, hand);
+        Decision {
+            call: c.call,
+            explanation: c.explanation,
+            alert: c.alert,
+            rule: c.rule,
+            candidates: c.candidates,
+            auction,
+            warnings: c.warnings,
+            compete: c.compete,
+        }
+    }
+
+    /// TEST ONLY (see `choose_oracle`): `bid` with the partner read from
+    /// `partner`'s hand.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bid_oracle(
+        &self,
+        hand: &Hand,
+        partner: &Hand,
+        slack: i32,
+        dealer: Direction,
+        vul: Vulnerability,
+        scoring: ScoringMethod,
+        calls: &[Call],
+    ) -> Decision {
+        let auction = self.interpret(dealer, vul, scoring, calls);
+        let c = self.choose_oracle(&auction.position, hand, partner, slack);
         Decision {
             call: c.call,
             explanation: c.explanation,
@@ -1782,6 +1853,23 @@ impl Engine {
         prefix: &[Call],
         max_calls: usize,
     ) -> Result<DealAuction, String> {
+        self.bid_deal_with(hands, dealer, vul, scoring, prefix, max_calls, None)
+    }
+
+    /// `bid_deal`; with `oracle: Some(slack)` (TEST ONLY, see
+    /// `choose_oracle`) every call is chosen with its partner read from
+    /// the partner's actual hand.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bid_deal_with(
+        &self,
+        hands: &[Hand; 4],
+        dealer: Direction,
+        vul: Vulnerability,
+        scoring: ScoringMethod,
+        prefix: &[Call],
+        max_calls: usize,
+        oracle: Option<i32>,
+    ) -> Result<DealAuction, String> {
         let mut pos = self.start(dealer, vul, scoring);
         let mut calls = Vec::new();
         for (i, call) in prefix.iter().enumerate() {
@@ -1801,7 +1889,13 @@ impl Engine {
         let mut complete = pos.auction().is_complete();
         while !complete && calls.len() < max_calls {
             let seat = pos.next_caller();
-            let choice = self.choose(&pos, &hands[seat.to_index()]);
+            let hand = &hands[seat.to_index()];
+            let choice = match oracle {
+                None => self.choose(&pos, hand),
+                Some(slack) => {
+                    self.choose_oracle(&pos, hand, &hands[(seat.to_index() + 2) % 4], slack)
+                }
+            };
             let step = self.advance(&mut pos, &choice.call);
             calls.push(DealCall {
                 step,

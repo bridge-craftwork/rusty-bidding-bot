@@ -33,6 +33,11 @@ pub struct Options {
     /// audience: in the notes instead of the rule's text, and as
     /// `announcement` on every call of the JSON.
     pub audience: Option<rbb_engine::Audience>,
+    /// TEST ONLY (the oracle study): choose every call with partner's
+    /// actual hand read in place of the auction's (`Engine::choose_oracle`):
+    /// the slack in HCP and suit lengths, 0 exact. Off unless the
+    /// hidden `--oracle` flag is given (`rbb_engine::oracle`).
+    pub oracle: Option<i32>,
 }
 
 #[derive(Debug, Default)]
@@ -170,13 +175,14 @@ fn bid_boards(
             }
             let dealer = board.dealer.unwrap_or(Direction::North);
             engine
-                .bid_deal(
+                .bid_deal_with(
                     &hands,
                     dealer,
                     board.vulnerable,
                     scoring_of(board, opts),
                     &opts.prefix,
                     opts.max_calls,
+                    opts.oracle,
                 )
                 .map(|a| (dealer, a))
         })
@@ -468,6 +474,7 @@ mod tests {
             ns_card: "a.bbsa".into(),
             ew_card: "b.bbsa".into(),
             audience: None,
+            oracle: None,
         }
     }
 
