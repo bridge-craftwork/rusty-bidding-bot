@@ -15,6 +15,8 @@ mod eval;
 pub mod explain;
 mod facts;
 mod honours;
+mod keycard_table;
+mod keycards;
 mod knowledge;
 mod lru;
 mod macros;

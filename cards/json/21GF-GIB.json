@@ -115,6 +115,7 @@
       "two_s": false
     },
     "bidding_conventions/roman_keycard": {
+      "responder_self_corrects": false,
       "style": "0314"
     },
     "bidding_conventions/roudi": {

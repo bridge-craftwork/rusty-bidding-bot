@@ -425,6 +425,15 @@ pub type PrivateCache = RefCell<HashMap<(usize, i32), Rc<SeatKnowledge>, FastHas
 
 type R<T> = Result<T, String>;
 
+/// `Ctx::keycard_odds_inputs`.
+struct KcInputs {
+    t: usize,
+    n: usize,
+    fits: Vec<usize>,
+    lo: i32,
+    hi: i32,
+}
+
 impl<'a> Ctx<'a> {
     fn partner(&self) -> Direction {
         self.actor.partner()
@@ -1747,6 +1756,65 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// What `we.keycards_high` and `we.grand` read: the keycards the deck
+    /// leaves partner (`n`), the counts his answer and the deck allow
+    /// (`fits`, as `we.keycards`), his HCP range (narrowed by my own HCP and
+    /// the opponents' shown minimums, as `with_seat` does). `None` without
+    /// the hand, a trump suit, or a count that fits.
+    fn keycard_odds_inputs(&self, seg: &Segment, b: &mut Bindings) -> R<Option<KcInputs>> {
+        let args = seg.args.as_deref().unwrap_or(&[]);
+        let (Some(t), Some(hand)) = (self.suit_arg(args, 0, b)?, self.hand) else {
+            return Ok(None);
+        };
+        let mine = hand.keycards(Some(t));
+        let others = self.others_honours(self.partner());
+        let theirs = self.with_seat(self.partner(), |k| {
+            Ok(k.honours(others)
+                .values_of(|h| crate::honours::keycards(h, Some(t))))
+        })?;
+        let fits: Vec<usize> = (0..=5usize)
+            .filter(|&v| theirs & (1 << v) != 0 && mine + v as i32 <= 5)
+            .collect();
+        if fits.is_empty() {
+            return Ok(None);
+        }
+        let hcp = self.with_seat(self.partner(), |k| Ok(k.hcp))?;
+        Ok(Some(KcInputs {
+            t,
+            n: (5 - mine) as usize,
+            fits,
+            lo: hcp.lo,
+            hi: hcp.hi,
+        }))
+    }
+
+    /// `we.grand(x)`: see the arm in `we_attr`.
+    fn grand_chance(&self, seg: &Segment, b: &mut Bindings) -> R<Option<i32>> {
+        let Some(k) = self.keycard_odds_inputs(seg, b)? else {
+            return Ok(None);
+        };
+        let hand = self.hand.expect("keycard_odds_inputs needs the hand");
+        let all = [k.n];
+        let Some(five) = crate::keycards::share(k.n, k.lo, k.hi, &all, &k.fits) else {
+            return Ok(None);
+        };
+        // The losing-trick count of the two hands on partner's best case.
+        let others = self.others_honours(self.partner());
+        let (plosers, plen, pq) = self.with_seat(self.partner(), |s| {
+            Ok((
+                s.losers(others).lo,
+                s.len[k.t].lo,
+                s.honours(others).card(crate::honours::card_bit(k.t, 2)),
+            ))
+        })?;
+        let fit = hand.len[k.t] + plen;
+        if fit < 8 || hand.losers() + plosers > self.valuation.grand[2] {
+            return Ok(Some(0));
+        }
+        let queen = hand.has(k.t, crate::facts::QUEEN) || fit >= 10 || pq == Tri::True;
+        Ok(Some(if queen { five } else { five / 2 }))
+    }
+
     fn others_honours(&self, seat: Direction) -> u16 {
         match self.hand {
             Some(f) if seat != self.actor => {
@@ -1904,6 +1972,45 @@ impl<'a> Ctx<'a> {
                 match (fits.first(), fits.last()) {
                     (Some(lo), Some(hi)) => Val::Num(Range::new(mine.lo + lo, mine.hi + hi)),
                     _ => Val::Num(Range::new(mine.lo, deck)),
+                }
+            }
+            // The odds between the keycard counts partner's answer leaves
+            // (`keycards::share`, a table over his HCP range, my own
+            // keycards and the deck's five): `we.keycards_high(x) >= 60`,
+            // the share in percent of the hands holding the highest count
+            // left. 100 when one count is left; unknown without the hand or
+            // a trump suit.
+            "keycards_high" => {
+                let Some(k) = self.keycard_odds_inputs(seg, b)? else {
+                    return Ok(Val::Num(Range::new(0, 100)));
+                };
+                let top = *k.fits.last().unwrap();
+                if k.fits.len() == 1 {
+                    return Ok(Val::Num(Range::point(100)));
+                }
+                match crate::keycards::share(k.n, k.lo, k.hi, &[top], &k.fits) {
+                    Some(p) => Val::Num(Range::point(p)),
+                    None => Val::Num(Range::new(0, 100)),
+                }
+            }
+            // The chance of thirteen tricks (Rick 2026-12-12): all five
+            // keycards ours (the table's share of hands holding every
+            // keycard I lack), the trump queen (mine, shown, or ten
+            // trumps; else half), and a losing-trick count within
+            // `grand.ltc` on partner's best case. `we.grand_ask(x)` and
+            // `we.grand_bid(x)` compare it with the tuned bars
+            // (`grand.p_ask`, `grand.p_bid`). Unknown without the hand or
+            // a trump suit.
+            n @ ("grand" | "grand_ask" | "grand_bid") => {
+                let chance = self.grand_chance(seg, b)?;
+                match (n, chance) {
+                    ("grand", Some(c)) => Val::Num(Range::point(c)),
+                    ("grand", None) => Val::Num(Range::new(0, 100)),
+                    (_, None) => Val::Bool(Tri::Unknown),
+                    ("grand_ask", Some(c)) => {
+                        Val::Bool(Tri::from_bool(c >= self.valuation.grand[0]))
+                    }
+                    (_, Some(c)) => Val::Bool(Tri::from_bool(c >= self.valuation.grand[1])),
                 }
             }
             // A control in x between us (second round or better): mine, or
@@ -2461,7 +2568,16 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
                 "we" => path.get(1).is_some_and(|s| {
                     matches!(
                         s.name.as_str(),
-                        "hcp" | "keycards" | "points" | "tp" | "fit" | "working_hcp"
+                        "hcp"
+                            | "keycards"
+                            | "keycards_high"
+                            | "grand"
+                            | "grand_ask"
+                            | "grand_bid"
+                            | "points"
+                            | "tp"
+                            | "fit"
+                            | "working_hcp"
                     )
                 }),
                 "partner" | "lho" | "rho" | "shown" | "they" => false,
@@ -3141,6 +3257,26 @@ const WE_ATTRS: &[Term] = &[
         "my keycards plus partner's answer, within the deck's five",
     ),
     f(
+        "keycards_high",
+        "(x)",
+        "the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave (\"1 or 4\" facing my 1: 1 or 4), from his HCP range and my own keycards (a table of random deals); 100 when one count is left, unknown without the hand",
+    ),
+    f(
+        "grand",
+        "(x)",
+        "the chance of thirteen tricks with x trumps, percent: partner holds every keycard I lack (the table), the trump queen is held, shown or ten trumps (else half), and the two hands' losing-trick counts, partner's at his best, are at most `grand.ltc` (11); 0 below an eight-card fit; unknown without the hand",
+    ),
+    f(
+        "grand_ask",
+        "(x)",
+        "`we.grand(x)` is at least the tuned `grand.p_ask` (35): the asker goes on to the queen ask and 5NT",
+    ),
+    f(
+        "grand_bid",
+        "(x)",
+        "`we.grand(x)` is at least the tuned `grand.p_bid` (60): bid seven",
+    ),
+    f(
         "control",
         "(x)",
         "a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`)",
@@ -3446,7 +3582,16 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
                 ("we", Some(seg))
                     if matches!(
                         seg.name.as_str(),
-                        "hcp" | "keycards" | "points" | "tp" | "fit" | "working_hcp"
+                        "hcp"
+                            | "keycards"
+                            | "keycards_high"
+                            | "grand"
+                            | "grand_ask"
+                            | "grand_bid"
+                            | "points"
+                            | "tp"
+                            | "fit"
+                            | "working_hcp"
                     ) =>
                 {
                     out.push(format!("`we.{}`", seg.name))
