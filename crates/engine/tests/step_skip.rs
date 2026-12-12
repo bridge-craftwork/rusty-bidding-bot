@@ -79,7 +79,7 @@ fn a_reserved_strain_and_call_are_not_counted() {
 fn several_reserved_calls() {
     // 18 HCP: 4D, (4H), (4S), 4N, (5C), 5D: the first two bids not
     // reserved are 4D and 4N.
-    assert_eq!(answer("AKQ2.KQ3.KJ2.432"), "4N");
+    assert_eq!(answer("AKQ2.KQ3.KJ2.432"), "4NT");
 }
 
 #[test]
