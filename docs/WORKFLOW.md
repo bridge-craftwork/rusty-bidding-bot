@@ -98,6 +98,22 @@ must come out identical. Rick decides only changes that alter what the card
 promises a human partner (a convention's meaning, a range printed on
 the card) and genuinely new system.
 
+## 5b. What a release checks (Rick, 2026-12-13)
+
+A release re-measures nothing that already has an adoption verdict. It
+checks only what is on the release path without one, and only as far as it
+can change calls. The local check is the 3-card scenario tripwire (about
+3 minutes): the release binary, its compiled-in rules against the pack
+commit they were synced from, expecting identical calls. It checks the
+build (a bad merge, a wrong compiled pack), not judgment. GitHub's release
+CI (about 12 minutes, mostly compiling) builds and tests on every OS.
+
+The **Brill replay** (`probes/tools/brill_replay.py`) is a development
+tool, not a release gate: a few dozen to a hundred changed boards can't
+resolve anything the adoption rule hasn't. Use it after a bad daily
+board, for changes to explanations or how we read opponents' calls, and
+as a trend in the periodic batch.
+
 ## 5a. Identity checks for batched refactors (Rick, 2026-12-05)
 
 For a series of refactor PRs (the tuning-layer conversions, Phase A
@@ -278,8 +294,8 @@ main once `ben-checkpoint` merges, instead of messaging the measurement
 session.
 
 **Weekly:**
-- A release candidate, if the integration branch moved, with its Brill
-  replay forecast.
+- A release candidate, if the integration branch moved (5b), and the
+  Brill replay as a trend, not a gate.
 - One Pushover digest: what was adopted, the BEN figure, the open list's
   length, and whether a release is ready.
 
