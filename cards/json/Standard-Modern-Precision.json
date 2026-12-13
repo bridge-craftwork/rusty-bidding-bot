@@ -227,7 +227,8 @@
    "min_hcp": 16,
    "min_hcp_balanced": 17,
    "passed_hand": true,
-   "two_nt_opening": "smp"
+   "two_nt_opening": "smp",
+   "transfers_over_clubs": true
   }
  },
  "settings": {
