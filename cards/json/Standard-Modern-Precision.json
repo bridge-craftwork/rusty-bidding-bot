@@ -246,6 +246,7 @@
   "general": {
    "forcing_opening_1c": true,
    "forcing_opening_2c": false,
+   "min_hcp_open": 11,
    "system_category": "precision"
   },
   "major_openings": {
