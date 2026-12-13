@@ -100,26 +100,28 @@ BEN.
 
 ## 3. Done, not yet released
 
-The Brill seat runs **rbb v0.19.0** (tagged 2026-11-20) on pack main of
-11-29. Waiting:
+**Released 2026-12-13.** The Brill seat runs **seat v0.10.0 on rbb
+v0.24.0**, rules number 42, with `Brill-GIB-BBO` as its default card
+(Brill's hosts from the 12-14 06:15 pull; the droplet backup the same).
+- Release A (rbb v0.23.0, rules 41): the bottom-review release (KEEP,
+  +2,300 to +3,200 IMPs a 100k set on 21GF-GIB) and the Precision fields.
+- Release B (rbb v0.24.0, rules 42): the 1x-1M-4M slam change (+86.9
+  IMPs, halves agree), the keycard asker read through
+  `roman_keycard.self_correct` (+53.1; never-correcting partner +48 /
+  +54 / +126 on the slam sets), the family 1 refactor (identity).
 
-- **Pack `bottom-review`:** 178 commits beyond pack main. This is the
-  bottom review (grid holes, Brill card conventions, the lower-level
-  items), the five rebalance steps and their follow-ups, vulnerable
-  preempts, fourth-seat openings, and `last_artificial`.
-- **rbb `freak-patterns`:** 33 commits beyond main, including the engine
-  term `last_artificial` (the pack needs rbb 55620ab or later) and
-  heard meanings replacing our reading.
-- **Not merged anywhere:** `ben-checkpoint` (the BEN record,
-  `match_families.py`, `match_game_split.py`); pack `overcalls-1m` (V4,
-  vulnerable weak jumps over a major, +54 on 100k, no BEN check yet);
-  `light-third-fourth` (a card field, off by default).
-
-On 100,000 random deals the rebalance steps gained, in the acting
-side's errors: placement +439, games +791, competition +1,935, slams
-+1,897, doubling +889. Against BEN they gained +0.006, +0.005, +0.013,
-+0.019 and +0.003 (after the artificial-call fix). The preempts gained
-+0.013 and fourth seat +0.008.
+**Waiting for the next release:**
+- rbb main: #157 (control terms), #158 (`self_ab.py` without a
+  reference auction), #159 (SMP opens 11), #161 (`me.named` read as
+  history, +52 / +68 IMPs), #162 (fit keycard odds), #163 (`.test`
+  `ew-card`).
+- convention-card #176 (BBA Precision cards open 2D on 4315); needs a
+  tag and the rbb pin.
+- Pack `bottom-review`: the Mathe and CRASH `needs` fix and their
+  advancer fixes, our reading of their 2C, regression tests; suction
+  over strong openings is being built.
+- Pack `precision`: P1-P4 (asking bids marked incomplete), interference,
+  practice deals. It merges to pack main when Rick decides.
 
 ## 4. Forecast: what releasing it does to the ranking
 
@@ -482,10 +484,11 @@ and to measure on its own (adoption rule, WORKFLOW 5).
   −0.44, game −0.43, sacrifice −0.22, penalty −0.16, balance −0.10,
   compete −0.04.
 
-**Status (2026-12-13):** slam is first. rbb #154 (`we.slam`,
-`we.grand`, `worth`, the keycard odds table) is merged; the pack's
-slam-site change (#220, +122 IMPs on the 1x-1M-4M deals, halves agree)
-and the keycard asker primitive follow.
+**Status (2026-12-13):** slam is first, and its first pass is released
+(rbb v0.24.0, rules 42): `we.slam`, `we.grand`, `worth`, the keycard
+asker `we.keycards_assume_high` and the fit keycard table. Next for slam:
+odds tables built by bidding the 10M index per card variant (keys are
+features of what the auction revealed), then `we.game`.
 
 **Explanation audit (Rick, 2026-12-05).** The same sampling checks what
 our calls tell other robots and partner, per card (TOOLS 4, "Auditing").
