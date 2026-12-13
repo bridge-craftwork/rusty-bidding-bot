@@ -376,6 +376,35 @@ await test('the Brill page: brill-dd.json parses, sessions and deployments are w
   }
 })
 
+await test('explorer: 1NT lists the next calls, 2C is Stayman, the link round-trips', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const info = JSON.parse(rbb.info())
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  assert.ok(info.stock_cards.includes('21GF-DEFAULT'))
+  const state = { ...ex.DEFAULTS, calls: ['1NT', 'Pass'] }
+  const rows = ex.nextCalls(rbb, made.engine, state)
+  assert.equal(rows[0].call, 'Pass')
+  assert.ok(rows.some((r) => r.call === '7NT'), 'all higher bids are offered')
+  const c2 = rows.find((r) => r.call === '2C')
+  assert.ok(c2.known, '2C has a meaning')
+  assert.match(c2.step.announcement + c2.step.explanation, /Stayman/i)
+  assert.equal(c2.flags.artificial, true)
+  assert.ok(c2.flags.alert || c2.flags.announce || c2.flags.artificial)
+  assert.match(c2.rule, /\.bid:\d+$/, 'the rule is a file:line')
+  assert.ok(rows.some((r) => !r.known), 'some calls have no meaning in the system')
+  // The link: a query string that parses back to the same state; old fragments still read.
+  const q = ex.linkQuery({ ...state, vul: 'All', dealer: 'S', calls: ['1NT', 'Pass', '2C'] })
+  assert.equal(q, '?dealer=S&vul=All&auction=1N-P-2C')
+  assert.deepEqual(ex.parseLink(q), { ...ex.DEFAULTS, dealer: 'S', vul: 'All', calls: ['1NT', 'Pass', '2C'] })
+  assert.equal(ex.linkQuery({ ...ex.DEFAULTS, calls: [] }), '')
+  assert.deepEqual(ex.parseLink('', '#auction=1H-P-2N').calls, ['1H', 'Pass', '2NT'])
+  assert.deepEqual(ex.legalCalls('N', ['1NT']).slice(0, 2), ['Pass', 'X'])
+  assert.equal(ex.legalCalls('N', ['1NT', 'Pass']).includes('X'), false, 'no double of partner')
+  const html = await readFile(path.join(dist, 'explorer.html'), 'utf8')
+  assert.doesNotMatch(html + await readFile(path.join(dist, 'explorer', 'explorer.js'), 'utf8'), /fetchBbsa|fetch\(|href="https?:\/\/(?!github\.com)/, 'no external fetches')
+})
+
 if (pbsDir) {
   await test('a PBS scenario from the corpus, with its cards and BBA\'s auction', async () => {
     const s = new Session(rbb, { fetchImpl })

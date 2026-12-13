@@ -24,6 +24,8 @@ table.xcalls .reason code { font-size: .75rem; }
 
 .flag { display: inline-block; font-size: .7rem; padding: 0 .35rem; border-radius: 4px; vertical-align: middle; }
 .flag.alert { background: var(--color-background-warning); color: var(--color-text-warning); }
+.flag.art { background: var(--color-background-secondary); color: var(--color-text-secondary); }
+.flag.force { background: var(--color-background-success, var(--color-background-info)); color: var(--color-text-success, var(--color-text-info)); }
 .flag.announce { background: var(--color-background-info); color: var(--color-text-info); }
 
 .diag { margin: .2rem 0; }
@@ -33,3 +35,7 @@ table.xcalls .reason code { font-size: .75rem; }
 @media (max-width: 860px) {
   table.xauction { max-width: none; }
 }
+
+ol.crumbs { list-style: none; margin: .4rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .1rem .25rem; align-items: center; }
+ol.crumbs li + li::before { content: '\203A'; color: var(--color-text-tertiary); margin-right: .25rem; }
+ol.crumbs button.xc { border: 1px solid var(--color-border-tertiary); }

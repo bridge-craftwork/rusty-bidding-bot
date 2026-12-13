@@ -47,7 +47,7 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
 | `cards/21_intermediate_card.json` | Bridge-Classroom's 2/1 Intermediate card (seed data), offered as `BC-21-Intermediate` |
 | `status.html`, `status/` | the status page (below): `status.js` draws, `legend.js` the status vocabulary, `status.css`, and `status.json`, its data (committed) |
 | `brill.html`, `brill/` | the Brill dashboard (below): `brill.js` draws, `brill.css`, and `brill-dd.json`, its data (committed) |
-| `explorer.html`, `explorer/` | the auction explorer (below): `explorer.js`, `explorer.css` |
+| `explorer.html`, `explorer/`, `lib/explorer.js` | the auction explorer (below): `explorer.js` draws, `explorer.css`; `lib/explorer.js` is its DOM-free logic |
 | `validate.html`, `validate/` | the rule checker (below): `validate.js`, `validate.css` |
 | `rules/` (built) | `pack.json`: the convention pack's snapshot the engine is built with (the rule files as text, and the names they are checked against), copied from `pack/pack.json` by build.sh |
 | `_headers`, `404.html` | Pages headers; the real 404 |
@@ -261,9 +261,18 @@ whose calls go back to that point; and for the seat to call every legal
 call with what it means: one WASM `meaning` per call, the step's
 `announcement` with suit names drawn as symbols, alerts and
 announcements flagged. "Calls with no meaning" lists the rest; "the
-rule's own text" adds `explanation` and its rule where it differs. State
-is in the fragment: `#ns=..&ew=..&dealer=..&vul=..&scoring=..&auction=1H-P-2N-P`
-(GIB's short calls; an uploaded card stays out). It is also where a call
+rule's own text" adds `explanation` and its rule where it differs. Each call
+also shows its flags (Alert, Announce, Artificial, Forcing / Game forcing:
+the last read from the announcement text, since `meaning` has no forcing
+field) and its rule (module and file:line); the auction so far is a trail
+of breadcrumbs, each call stepping back to it. State (Rick, 2026-12-13) is
+in the **query string**, so a link reproduces the view and back/forward
+step through the auction (each click pushes a history entry):
+`explorer.html?ns=..&ew=..&dealer=..&vul=..&scoring=..&auction=1H-P-2N-P`
+(GIB's short calls; defaults and an uploaded card stay out; old `#...`
+links still read). This page is the exception to "never a query string"
+above. Nothing is fetched: the cards are the build's stock cards. The logic
+(legal calls, link, flags) is `lib/explorer.js`, tested in Node. It is also where a call
 that reads oddly shows up first: 3NT over Jacoby 2NT "unbalanced" on
 2026-10-29.
 
