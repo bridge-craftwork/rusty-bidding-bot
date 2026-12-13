@@ -803,6 +803,82 @@ impl SeatKnowledge {
         k
     }
 
+    /// Is "a control of round `round` or better in suit `s`" (round 1: an
+    /// ace or a void; 2: a king or a singleton too; 3: a queen or a
+    /// doubleton too) settled by what the seat's honour answers and lengths
+    /// allow together? True when the negation contradicts them, False when
+    /// the condition does. This reads the joined fact "A or void" an answer
+    /// shows, which the ace and the length alone leave open. `others` are
+    /// the cards another hand holds (bits as in `honours`). Unknown at once
+    /// for a seat whose calls spoke of no honours.
+    pub fn control_round_settled(&self, s: usize, round: usize, others: u16) -> Tri {
+        if self.honour_constraints.is_empty() {
+            return Tri::Unknown;
+        }
+        let word = |w: &str| Expr::Path {
+            path: vec![bidspec::ast::Segment {
+                name: w.into(),
+                args: None,
+            }],
+        };
+        let has = |r: &str| Expr::Path {
+            path: vec![bidspec::ast::Segment {
+                name: "has".into(),
+                args: Some(vec![word(r), word(SUITS[s])]),
+            }],
+        };
+        let mut any: Vec<Expr> = ["A", "K", "Q"][..round.clamp(1, 3)]
+            .iter()
+            .map(|r| has(r))
+            .collect();
+        any.push(Expr::Cmp {
+            cmp: CmpOp::Le,
+            lhs: Box::new(word(SUITS[s])),
+            rhs: Box::new(Expr::Int {
+                value: round as i64 - 1,
+            }),
+        });
+        let cond = Expr::Or { any };
+        let mut base: Vec<&Expr> = self.honour_constraints.iter().collect();
+        let held = (others != 0).then(|| honours::none_of(others));
+        base.extend(held.iter());
+        // Does `extra` contradict the seat's answers (read again after it,
+        // as `added` does, so earlier disjunctions settle)?
+        let mut b0 = self.bounds();
+        b0.track_hon = true;
+        let mut usable: Vec<&Expr> = Vec::new();
+        for c in base.iter().copied() {
+            let n = narrow(b0.clone(), c, true);
+            if !n.is_contradiction() {
+                b0 = n;
+                usable.push(c);
+            }
+        }
+        let contradicts = |extra: &Expr| {
+            let mut b = narrow(b0.clone(), extra, true);
+            if b.is_contradiction() {
+                return true;
+            }
+            for c in usable.iter().copied() {
+                b = narrow(b, c, true);
+                if b.is_contradiction() {
+                    return true;
+                }
+            }
+            false
+        };
+        let not = Expr::Not {
+            expr: Box::new(cond.clone()),
+        };
+        if contradicts(&not) {
+            Tri::True
+        } else if contradicts(&cond) {
+            Tri::False
+        } else {
+            Tri::Unknown
+        }
+    }
+
     /// Narrow by a fact the deck implies (another seat's shown length),
     /// without recording it among what this seat has shown: the ranges
     /// take it, and earlier disjunctions narrow again, but `constraints`

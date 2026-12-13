@@ -1712,6 +1712,12 @@ impl<'a> Ctx<'a> {
                     None => Val::Bool(Tri::False),
                 }
             }
+            // The round of x's best control: 1 ace or void, 2 king or
+            // singleton, 3 queen or doubleton, 4 none (a range while open).
+            "control_round" => match self.suit_arg(seg.args.as_deref().unwrap_or(&[]), 0, b)? {
+                Some(s) => Val::Num(self.seat_round(k, seat, s)),
+                None => Val::Num(Range::new(1, 4)),
+            },
             "losers" | "top5" | "quick_tricks" => Val::Num(Range::new(0, 40)),
             "bare_suits" => Val::Num(Range::new(0, 4)),
             // BBA's fitted counts (Facts::bba_named; deprecated, see
@@ -1731,30 +1737,64 @@ impl<'a> Ctx<'a> {
     /// and from its honours and lengths (an ace or a void; a king or a
     /// singleton for the second round).
     fn seat_control(&self, k: &SeatKnowledge, seat: Direction, s: usize, first: bool) -> Tri {
+        self.seat_round_le(k, seat, s, if first { 1 } else { 2 })
+    }
+
+    /// Does `seat` hold a control of round `round` or better in suit `s`
+    /// (1: ace or void; 2: king or singleton too; 3: queen or doubleton
+    /// too)? As `seat_control`, and when the honours and lengths each leave
+    /// it open, from the two together (an answer of "ace or void",
+    /// `SeatKnowledge::control_round_settled`).
+    fn seat_round_le(&self, k: &SeatKnowledge, seat: Direction, s: usize, round: usize) -> Tri {
         let st = &self.pos.sides[crate::position::side(seat)];
         let bit = 1 << s;
-        let h = k.honours(self.others_honours(seat));
-        let ace = h.card(crate::honours::card_bit(s, 0));
-        let king = h.card(crate::honours::card_bit(s, 1));
+        let others = self.others_honours(seat);
+        let h = k.honours(others);
+        let card = |r: usize| h.card(crate::honours::card_bit(s, r));
         let len = k.len[s];
-        let short = if first { 0 } else { 1 };
-        if ace == Tri::True
+        let short = round as i32 - 1;
+        let top = &[0usize, 1, 2][..round];
+        if top.iter().any(|&r| card(r) == Tri::True)
             || len.hi <= short
-            || (!first && (king == Tri::True || st.cued[seat.to_index()] & bit != 0))
+            || (round >= 2 && st.cued[seat.to_index()] & bit != 0)
         {
             return Tri::True;
         }
         let no_short = len.lo > short;
-        let none = if first {
-            st.denied[seat.to_index()] & bit != 0 || (ace == Tri::False && no_short)
+        let none = if round == 1 {
+            st.denied[seat.to_index()] & bit != 0 || (card(0) == Tri::False && no_short)
         } else {
-            ace == Tri::False && king == Tri::False && no_short
+            top.iter().all(|&r| card(r) == Tri::False) && no_short
         };
         if none {
             Tri::False
         } else {
-            Tri::Unknown
+            // The joined fact, from the seat's own answers: the view `k` may be
+            // a narrowed copy (my own honours taken out) that kept no answers.
+            let own = if seat == self.actor {
+                k
+            } else {
+                self.pos.knowledge(seat)
+            };
+            own.control_round_settled(s, round, others)
         }
+    }
+
+    /// The round of `seat`'s best control in suit `s`, as a range in 1..=4
+    /// (1 ace or void, 2 king or singleton, 3 queen or doubleton, 4 none).
+    fn seat_round(&self, k: &SeatKnowledge, seat: Direction, s: usize) -> Range {
+        let (mut lo, mut hi, mut lo_open) = (1, 4, false);
+        for r in 1..=3 {
+            match self.seat_round_le(k, seat, s, r) {
+                Tri::True => {
+                    hi = r as i32;
+                    break;
+                }
+                Tri::False if !lo_open => lo = r as i32 + 1,
+                _ => lo_open = true,
+            }
+        }
+        Range::new(lo, hi.max(lo))
     }
 
     /// What `we.keycards_high` and `we.grand` read: the keycards the deck
@@ -1804,15 +1844,40 @@ impl<'a> Ctx<'a> {
         // points are at least HCP; shape adds a few).
         let dp = (dp.lo.max(hcp.lo), dp.hi.min(hcp.hi + 6));
         let tp = (tp.lo.max(hcp.lo), tp.hi.min(hcp.hi + 8));
+        // What his answers settle beyond the ranges: the trump queen, and the
+        // shortness class of his side suits (a void, a singleton, none).
+        let others_p = self.others_honours(self.partner());
+        let (q, short) = self.with_seat(self.partner(), |k| {
+            let q = match k.honours(others_p).card(crate::honours::card_bit(t, 2)) {
+                Tri::True => Some(true),
+                Tri::False => Some(false),
+                Tri::Unknown => None,
+            };
+            let side: Vec<Range> = (0..4).filter(|&s| s != t).map(|s| k.len[s]).collect();
+            let short = if side.iter().any(|r| r.hi <= 0) {
+                Some(2)
+            } else if side.iter().all(|r| r.lo >= 1) && side.iter().any(|r| r.hi <= 1) {
+                Some(1)
+            } else if side.iter().all(|r| r.lo >= 2) {
+                Some(0)
+            } else {
+                None
+            };
+            Ok((q, short))
+        })?;
         let view = crate::slam::PartnerView {
             len: (len.lo, len.hi),
             dp,
             tp,
+            q,
+            short,
         };
         let top = crate::slam::PartnerView {
             len: (len.lo, len.hi),
             dp: (dp.1, dp.1),
             tp: (tp.1, tp.1),
+            q,
+            short,
         };
         // The keycard state: unknown until partner has answered; then the missing
         // count of each count he may hold, weighted by the keycard table.
@@ -1844,40 +1909,15 @@ impl<'a> Ctx<'a> {
                 kcw[1 + missing] += w;
             }
         }
-        // What his answers settle beyond the ranges: the trump queen, and the
-        // shortness class of his side suits (a void, a singleton, none).
-        let others_p = self.others_honours(self.partner());
-        let (q, short) = self.with_seat(self.partner(), |k| {
-            let q = match k.honours(others_p).card(crate::honours::card_bit(t, 2)) {
-                Tri::True => Some(true),
-                Tri::False => Some(false),
-                Tri::Unknown => None,
-            };
-            let side: Vec<Range> = (0..4).filter(|&s| s != t).map(|s| k.len[s]).collect();
-            let short = if side.iter().any(|r| r.hi <= 0) {
-                Some(2)
-            } else if side.iter().all(|r| r.lo >= 1) && side.iter().any(|r| r.hi <= 1) {
-                Some(1)
-            } else if side.iter().all(|r| r.lo >= 2) {
-                Some(0)
-            } else {
-                None
-            };
-            Ok((q, short))
-        })?;
         let odds = crate::slam::odds(hand, t, &view, kcw);
         let Some(odds) = odds else {
             return Ok(None);
         };
-            q,
-            short,
         Ok(Some((odds, crate::slam::odds(hand, t, &top, kcw))))
     }
 
     /// `we.worth_yes / worth_ask / worth_try(level, x, c)`: Layer 2 (`slam::worth`) for a
     /// small slam (level 6) or a grand (7), with `c` the percent chance partner corrects a
-            q,
-            short,
     /// wrong stop (0 when nobody does); unknown without a table row.
     fn worth_of(&self, seg: &Segment, b: &mut Bindings) -> R<Option<crate::slam::Worth>> {
         let args = seg.args.as_deref().unwrap_or(&[]);
@@ -2153,12 +2193,18 @@ impl<'a> Ctx<'a> {
                 Val::Bool(self.we_control(s))
             }
             // The side suits (all four with no suit agreed) neither of us
-            // controls: slam is off with one (Rick 2026-11-24).
+            // controls: slam is off with one (Rick 2026-11-24). With a round,
+            // those without a control of that round or better.
             "uncontrolled" => {
+                let round = match seg.args.as_deref() {
+                    None | Some([]) => 2,
+                    Some([Expr::Int { value }]) if (1..=3).contains(value) => *value as usize,
+                    _ => return Err("we.uncontrolled(round): round is 1, 2 or 3".into()),
+                };
                 let trump = side.trump.and_then(suit_of_strain);
                 let (mut lo, mut hi) = (0, 0);
                 for s in (0..4).filter(|&s| Some(s) != trump) {
-                    match self.we_control(s) {
+                    match self.we_round_le(s, round) {
                         Tri::False => {
                             lo += 1;
                             hi += 1;
@@ -2168,6 +2214,31 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 Val::Num(Range::new(lo, hi))
+            }
+            // The round of our best control in x: mine, or partner's.
+            "control_round" => {
+                let s = self
+                    .suit_arg(seg.args.as_deref().unwrap_or(&[]), 0, b)?
+                    .ok_or("we.control_round(x): x is a suit")?;
+                let mine = match self.hand {
+                    Some(f) => Range::point(hand_round(f, s)),
+                    None => self.seat_round(self.self_knowledge(), self.actor, s),
+                };
+                let partner = self.partner();
+                let theirs = self.seat_round(self.pos.knowledge(partner), partner, s);
+                Val::Num(Range::new(mine.lo.min(theirs.lo), mine.hi.min(theirs.hi)))
+            }
+            // How many of A, K, Q in x we hold together.
+            "quality" => {
+                let args = seg.args.as_deref().unwrap_or(&[]);
+                self.suit_arg(args, 0, b)?
+                    .ok_or("we.quality(x): x is a suit")?;
+                let mine = self.num(&self.self_func("quality", args, b)?)?;
+                let theirs = self.num(&self.seat_attr(self.partner(), seg, b)?)?;
+                Val::Num(
+                    Range::new(mine.lo + theirs.lo, mine.hi + theirs.hi)
+                        .intersect(Range::new(0, 3)),
+                )
             }
             // My losers plus partner's (`partner.losers`).
             "losers" => {
@@ -2182,12 +2253,18 @@ impl<'a> Ctx<'a> {
     /// `we.control(x)`: my second-round control in suit `s` (exact while I
     /// choose: an ace, a king, a singleton or void), or partner's.
     fn we_control(&self, s: usize) -> Tri {
+        self.we_round_le(s, 2)
+    }
+
+    /// A control of round `round` or better in suit `s` between us (`seat_round_le`):
+    /// mine exact while I choose, or partner's.
+    fn we_round_le(&self, s: usize, round: usize) -> Tri {
         let mine = match self.hand {
-            Some(f) => Tri::from_bool(f.has(s, ACE) || f.has(s, KING) || f.len[s] <= 1),
-            None => self.seat_control(self.self_knowledge(), self.actor, s, false),
+            Some(f) => Tri::from_bool(hand_round(f, s) <= round as i32),
+            None => self.seat_round_le(self.self_knowledge(), self.actor, s, round),
         };
         let partner = self.partner();
-        let theirs = self.seat_control(self.pos.knowledge(partner), partner, s, false);
+        let theirs = self.seat_round_le(self.pos.knowledge(partner), partner, s, round);
         match (mine, theirs) {
             (Tri::True, _) | (_, Tri::True) => Tri::True,
             (Tri::False, Tri::False) => Tri::False,
@@ -2712,6 +2789,10 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
                             | "tp"
                             | "fit"
                             | "working_hcp"
+                            | "control"
+                            | "control_round"
+                            | "uncontrolled"
+                            | "quality"
                     )
                 }),
                 "partner" | "lho" | "rho" | "shown" | "they" => false,
@@ -2975,6 +3056,21 @@ fn exact_attr(f: &Facts, n: &str, v: Valuation) -> Val {
         "losers" => Val::Num(Range::point(f.losers())),
         "quick_tricks" => Val::Num(Range::point(f.quick_trick_halves().div_euclid(2))),
         _ => unreachable!(),
+    }
+}
+
+/// The round of a hand's best control in suit `s`: 1 an ace or void, 2 a
+/// king or singleton, 3 a queen or doubleton, 4 none.
+fn hand_round(f: &Facts, s: usize) -> i32 {
+    let len = f.len[s];
+    if f.has(s, ACE) || len == 0 {
+        1
+    } else if f.has(s, KING) || len == 1 {
+        2
+    } else if f.has(s, QUEEN) || len == 2 {
+        3
+    } else {
+        4
     }
 }
 
@@ -3339,6 +3435,11 @@ const SEAT_ATTRS: &[Term] = &[
         "(x)",
         "a first-round control in x (an ace or void) as the calls show it; a control bid that skipped x denies it",
     ),
+    f(
+        "control_round",
+        "(x)",
+        "the round of the best control in x as the calls show it, 1..4: 1 ace or void, 2 king or singleton, 3 queen or doubleton, 4 none; a range while open (\"ace or void\" is 1 with the ace unknown); `control(x)` is `<= 2`, `first_control(x)` is `= 1`",
+    ),
     t("quick_tricks", "not tracked: 0..40"),
     t("bare_suits", "not tracked: 0..4"),
     f("bare", "(x)", "not tracked: unknown"),
@@ -3425,9 +3526,20 @@ const WE_ATTRS: &[Term] = &[
         "(x)",
         "a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`)",
     ),
-    t(
+    f(
         "uncontrolled",
-        "how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one",
+        "([round])",
+        "how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one. With a round (`we.uncontrolled(1)`) the suits without a control of that round or better: 1 is the grand gate (first-round controls); no round is 2",
+    ),
+    f(
+        "control_round",
+        "(x)",
+        "the round of our best control in x, 1..4 (see `partner.control_round`): mine exactly, partner's as the calls show it, the better of the two",
+    ),
+    f(
+        "quality",
+        "(x)",
+        "how many of A, K, Q in x we hold together: mine and partner's shown range, limited by the deck (`we.quality(t) = 3` is a solid trump suit)",
     ),
     t("losers", "my losing-trick count plus partner's (`partner.losers`)"),
     f(
@@ -3738,6 +3850,10 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
                             | "tp"
                             | "fit"
                             | "working_hcp"
+                            | "control"
+                            | "control_round"
+                            | "uncontrolled"
+                            | "quality"
                     ) =>
                 {
                     out.push(format!("`we.{}`", seg.name))
@@ -4910,6 +5026,75 @@ mod term_tests {
 
     /// P6: partner's controls from his honours, lengths and the control-bid
     /// dialogue; ours together; the side suits nobody controls.
+    /// An answer that shows "the ace or a void" settles the control, and the
+    /// round, only read as a joined fact; the re-ask then narrows it.
+    #[test]
+    fn control_round_reads_the_joined_answer() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        pos.sides[0].trump = Some(Strain::Spades);
+        let south = Direction::South.to_index();
+        // South: a first-round control in hearts ("ace or void"), a
+        // second-round one in clubs ("king or singleton"), nothing known of
+        // diamonds.
+        assert!(pos.knowledge[south].add(when_of("H >= 0")));
+        pos.knowledge[south].add_honours(when_of("has(A,H) | H = 0"));
+        pos.knowledge[south].add_honours(when_of("has(A,C) | has(K,C) | C <= 1"));
+        let params = Params::default();
+        let hand = Facts::new(&Hand::from_pbn("AKQ52.876.432.K2").unwrap());
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&hand),
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        let mut holds = |e: &str| ctx.cond(&when_of(e), &mut b);
+        // The ace and the void are each open, the control is not.
+        assert_eq!(holds("partner.first_control(H)"), Ok(Tri::True));
+        assert_eq!(holds("partner.control_round(H) = 1"), Ok(Tri::True));
+        assert_eq!(holds("partner.control(C)"), Ok(Tri::True));
+        assert_eq!(holds("partner.first_control(C)"), Ok(Tri::Unknown));
+        assert_eq!(holds("partner.control_round(C) = 1..2"), Ok(Tri::True));
+        assert_eq!(holds("partner.control(D)"), Ok(Tri::Unknown));
+        assert_eq!(holds("partner.control_round(D) = 1..4"), Ok(Tri::True));
+        // Between us: my king of clubs is round 2, his hearts round 1; my
+        // spades are the trump (left out), diamonds are open.
+        assert_eq!(holds("we.control_round(H) = 1"), Ok(Tri::True));
+        assert_eq!(holds("we.control_round(C) = 1..2"), Ok(Tri::True));
+        assert_eq!(holds("we.uncontrolled(1) = 0..2"), Ok(Tri::True));
+        assert_eq!(holds("we.uncontrolled(1) = 2"), Ok(Tri::Unknown));
+        assert_eq!(holds("we.uncontrolled = 0..1"), Ok(Tri::True));
+        // My own spade holding: A K Q.
+        assert_eq!(holds("we.quality(S) >= 3"), Ok(Tri::True));
+        // The re-ask settles it: he holds the heart ace.
+        let mut again = pos.clone();
+        again.knowledge[south].add_honours(when_of("has(A,H), H >= 1"));
+        let ctx2 = Ctx { pos: &again, ..ctx };
+        assert_eq!(
+            ctx2.cond(
+                &when_of("partner.has(A,H), partner.control_round(H) = 1"),
+                &mut b
+            ),
+            Ok(Tri::True)
+        );
+        // A void settles the other way: no ace, no cards.
+        let mut void = pos.clone();
+        void.knowledge[south].add_honours(when_of("!has(A,H)"));
+        let ctx3 = Ctx { pos: &void, ..ctx };
+        assert_eq!(
+            ctx3.cond(&when_of("partner.H = 0, partner.first_control(H)"), &mut b),
+            Ok(Tri::True)
+        );
+    }
+
     #[test]
     fn controls_and_losers_between_us() {
         use crate::facts::Facts;
@@ -5091,7 +5276,7 @@ mod term_tests {
             "has" => "(A, S)",
             "bypassed" | "denied" | "cued" | "tp" | "keycards" | "stop" | "quality" | "top5"
             | "under_game" | "cheapest_rank" | "bare" | "safe_level" | "fit" | "named"
-            | "seat_vul" | "control" | "first_control" => "(S)",
+            | "seat_vul" | "control" | "first_control" | "control_round" => "(S)",
             _ => "",
         };
         let mut exprs: Vec<String> = Vec::new();
@@ -5110,7 +5295,13 @@ mod term_tests {
             exprs.push(format!("partner.{}{}", n.name, arg(n.name)));
         }
         for n in WE_ATTRS {
-            let a = if n.args.is_empty() { "" } else { "(S)" };
+            let a = if n.args.is_empty() {
+                ""
+            } else if n.name == "uncontrolled" {
+                "(1)"
+            } else {
+                "(S)"
+            };
             exprs.push(format!("we.{}{a}", n.name));
         }
         for n in THEY_ATTRS {
