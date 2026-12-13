@@ -1846,11 +1846,21 @@ impl<'a> Ctx<'a> {
                 kcw[1 + missing] += w;
             }
         }
-        let odds = crate::slam::odds(hand, t, &view, kcw);
+        // The bid-filtered row for what partner's calls showed (its knowledge-feature key,
+        // from his knowledge as the auction left it, before my hand caps it), in place of the
+        // average over his whole range.
+        let row = crate::slam::bid_row(&crate::slam::knowledge_key(
+            self.pos.knowledge(self.partner()),
+            t,
+        ));
+        let odds = crate::slam::odds_with(hand, t, &view, kcw, row);
         let Some(odds) = odds else {
             return Ok(None);
         };
-        Ok(Some((odds, crate::slam::odds(hand, t, &top, kcw))))
+        Ok(Some((
+            odds,
+            crate::slam::odds_with(hand, t, &top, kcw, row),
+        )))
     }
 
     /// `we.worth_yes / worth_ask / worth_try(level, x, c)`: Layer 2 (`slam::worth`) for a

@@ -26,6 +26,7 @@ mod position;
 mod review;
 mod sample;
 pub mod slam;
+mod slam_bid_table;
 mod slam_table;
 mod system;
 pub mod tuning;

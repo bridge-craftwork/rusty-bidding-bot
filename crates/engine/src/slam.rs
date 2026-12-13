@@ -8,7 +8,11 @@
 //! the short-trump hand and the trump queen. Nothing here reads an auction or a
 //! rule: a hand, what partner is known to hold, and the keycards.
 
+use std::sync::OnceLock;
+
 use crate::facts::Facts;
+use crate::knowledge::SeatKnowledge;
+use crate::slam_bid_table::{BidRow, BID_ROWS};
 use crate::slam_table::{HAND_COUNTS, HAND_JOINT, SLAM_CELLS};
 
 /// What is known of partner's hand, as ranges (inclusive).
@@ -43,6 +47,76 @@ impl Sums {
     }
 }
 
+/// The knowledge-feature key of what is known of a seat, for trump `t` (the bid-filtered rows,
+/// pack `rules/slam/slam-odds/bid-odds.md`): the trump class, his trump length and HCP ranges,
+/// and his side-suit shortness: `shown` (a side suit of at most one card), `deniedN` (every side
+/// suit that may be short was passed up from N HCP: a splinter not bid), or `open`. Features of
+/// what the calls showed, never the auction or the card, so that every auction reaching the
+/// same knowledge reads the same row.
+pub fn knowledge_key(k: &SeatKnowledge, t: usize) -> String {
+    let cls = if t >= 2 { "M" } else { "m" };
+    let side: Vec<usize> = (0..4).filter(|&s| s != t && k.len[s].lo <= 1).collect();
+    let short = if (0..4).any(|s| s != t && k.len[s].hi <= 1) {
+        "shown".to_string()
+    } else if !side.is_empty() && side.iter().all(|&s| k.short_denied[s].is_some()) {
+        let floor = side
+            .iter()
+            .filter_map(|&s| k.short_denied[s])
+            .max()
+            .unwrap_or(0);
+        format!("denied{floor}")
+    } else {
+        "open".to_string()
+    };
+    format!(
+        "{cls} len={}-{} hcp={}-{} short={short}",
+        k.len[t].lo, k.len[t].hi, k.hcp.lo, k.hcp.hi
+    )
+}
+
+/// One bid-filtered row made dense: the pair cells (as `SLAM_CELLS`) and the weights of the
+/// hidden hand (as `HAND_COUNTS` for its trump class, and `HAND_JOINT`).
+pub struct Dense {
+    pub key: &'static str,
+    cells: Vec<[u32; 4]>,
+    hand: Box<[[[u32; 41]; 14]; 2]>,
+    joint: Box<[[[u32; 14]; 38]; 14]>,
+    pub deals: u32,
+}
+
+fn dense(r: &BidRow) -> Dense {
+    let mut cells = vec![[0u32; 4]; SLAM_CELLS.len()];
+    for &(i, c) in r.cells {
+        cells[i as usize] = c;
+    }
+    let mut hand = Box::new([[[0u32; 41]; 14]; 2]);
+    for &(role, len, cnt, n) in r.hand {
+        hand[role as usize][len as usize][cnt as usize] = n;
+    }
+    let mut joint = Box::new([[[0u32; 14]; 38]; 14]);
+    for &(len, h, sp, n) in r.joint {
+        joint[len as usize][h as usize][sp as usize] = n;
+    }
+    Dense {
+        key: r.key,
+        cells,
+        hand,
+        joint,
+        deals: r.deals,
+    }
+}
+
+/// The bid-filtered row for a knowledge key, if the pack measured one.
+pub fn bid_row(key: &str) -> Option<&'static Dense> {
+    static ROWS: OnceLock<Vec<Dense>> = OnceLock::new();
+    ROWS.get_or_init(|| BID_ROWS.iter().map(dense).collect())
+        .iter()
+        .find(|d| d.key == key)
+}
+
+/// Deals of prior (the unfiltered cell) a bid-filtered cell is shrunk toward.
+const BID_PRIOR: f64 = 20.0;
+
 fn index(cls: usize, kc: usize, cnt: usize, fit: usize, short: usize, q: usize) -> usize {
     ((((cls * 4 + kc) * 17 + cnt) * 3 + fit) * 3 + short) * 2 + q
 }
@@ -67,6 +141,30 @@ fn shortness_class(f: &Facts, trump: usize) -> usize {
 /// its chance from the pair cells at that combined count, fit and my shortness, averaged over the
 /// shortness of the hand that is not mine and the trump queen by the cells' deals.
 pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
+    sums_with(mine, trump, p, kc, None)
+}
+
+/// `sums`, reading a bid-filtered row (`bid_row`) where one is given: partner's weights are
+/// those of the hands that made the auction, and each pair cell's chances are the filtered
+/// deals', shrunk toward the unfiltered cell by `BID_PRIOR` deals. Without weights under the
+/// view, or without filtered deals at a combination, the unfiltered table answers.
+pub fn sums_with(
+    mine: &Facts,
+    trump: usize,
+    p: &PartnerView,
+    kc: usize,
+    bid: Option<&Dense>,
+) -> Sums {
+    if let Some(d) = bid {
+        let s = sums_inner(mine, trump, p, kc, Some(d));
+        if s.w > 0.0 {
+            return s;
+        }
+    }
+    sums_inner(mine, trump, p, kc, None)
+}
+
+fn sums_inner(mine: &Facts, trump: usize, p: &PartnerView, kc: usize, bid: Option<&Dense>) -> Sums {
     // Suits are clubs, diamonds, hearts, spades: the first two are the minors.
     let cls = usize::from(trump < 2);
     let mylen = mine.len[trump];
@@ -103,7 +201,10 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
                     if h + ps < plo || h + ps > phi {
                         continue;
                     }
-                    let weight = HAND_JOINT[cls][lp as usize][h as usize][ps as usize] as f64;
+                    let weight = match bid {
+                        Some(d) => d.joint[lp as usize][h as usize][ps as usize],
+                        None => HAND_JOINT[cls][lp as usize][h as usize][ps as usize],
+                    } as f64;
                     // The class of the pair's shortness is the larger of the two hands'; his
                     // shortness points say his class (2 and under: none; 3-4: a singleton;
                     // more: a void; a void under four trumps is capped to four).
@@ -123,7 +224,10 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
             }
         } else {
             for pc in plo.max(0)..=phi.min(40) {
-                let weight = HAND_COUNTS[cls][role][lp as usize][pc as usize] as f64;
+                let weight = match bid {
+                    Some(d) => d.hand[role][lp as usize][pc as usize],
+                    None => HAND_COUNTS[cls][role][lp as usize][pc as usize],
+                } as f64;
                 combos.push(((my_rc + pc).min(40), weight, None));
             }
         }
@@ -139,22 +243,65 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
             // where I hold it, and overstate it).
             let unseen = (13 - mylen).max(1);
             let w1 = (f64::from(lp) / f64::from(unseen)).clamp(0.0, 1.0);
-            let mut per_q = [(0u64, [0u64; 3]); 2];
+            // Per queen case: the deals behind it (unfiltered), the mixing weight of the
+            // shortness classes (filtered deals when a row has them here, else unfiltered),
+            // and the weighted successes.
+            let filtered = bid.is_some_and(|d| {
+                shorts
+                    .iter()
+                    .any(|&sh| (0..2).any(|q| d.cells[index(cls, kc, cnt, fit, sh, q)][0] > 0))
+            });
+            let mut per_q = [(0u64, 0.0f64, [0.0f64; 3]); 2];
             for &sh in &shorts {
                 for q in 0..2 {
-                    let c = SLAM_CELLS[index(cls, kc, cnt, fit, sh, q)];
+                    let i_cell = index(cls, kc, cnt, fit, sh, q);
+                    let c = SLAM_CELLS[i_cell];
                     per_q[q].0 += c[0] as u64;
+                    let (wq, pk) = match bid {
+                        Some(d) if filtered => {
+                            let b = d.cells[i_cell];
+                            let nb = f64::from(b[0]);
+                            let mut pk = [0.0; 3];
+                            for i in 0..3 {
+                                let base = if c[0] > 0 {
+                                    f64::from(c[1 + i]) / f64::from(c[0])
+                                } else {
+                                    0.0
+                                };
+                                let prior = if c[0] > 0 { BID_PRIOR } else { 0.0 };
+                                pk[i] = if nb + prior > 0.0 {
+                                    (f64::from(b[1 + i]) + prior * base) / (nb + prior)
+                                } else {
+                                    0.0
+                                };
+                            }
+                            (nb, pk)
+                        }
+                        _ => {
+                            let n = f64::from(c[0]);
+                            let mut pk = [0.0; 3];
+                            for i in 0..3 {
+                                pk[i] = if c[0] > 0 {
+                                    f64::from(c[1 + i]) / n
+                                } else {
+                                    0.0
+                                };
+                            }
+                            (n, pk)
+                        }
+                    };
+                    per_q[q].1 += wq;
                     for i in 0..3 {
-                        per_q[q].1[i] += c[1 + i] as u64;
+                        per_q[q].2[i] += wq * pk[i];
                     }
                 }
             }
             let (qn, qk, qw): (u64, [f64; 3], f64) = if has_q {
-                let (n, k) = per_q[1];
-                (n, k.map(|x| x as f64 / n.max(1) as f64), 1.0)
+                let (n, w, k) = per_q[1];
+                (if w > 0.0 { n } else { 0 }, k.map(|x| x / w.max(1e-9)), 1.0)
             } else {
                 // Weights of the queen cases that have deals behind them.
-                let a = (per_q[0].0 > 0, per_q[1].0 > 0);
+                let a = (per_q[0].1 > 0.0, per_q[1].1 > 0.0);
                 let (w0, w1) = match a {
                     (true, true) => (1.0 - w1, w1),
                     (true, false) => (1.0, 0.0),
@@ -163,8 +310,8 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
                 };
                 let mut k = [0.0; 3];
                 for i in 0..3 {
-                    k[i] = w0 * per_q[0].1[i] as f64 / per_q[0].0.max(1) as f64
-                        + w1 * per_q[1].1[i] as f64 / per_q[1].0.max(1) as f64;
+                    k[i] = w0 * per_q[0].2[i] / per_q[0].1.max(1e-9)
+                        + w1 * per_q[1].2[i] / per_q[1].1.max(1e-9);
                 }
                 (per_q[0].0 + per_q[1].0, k, w0 + w1)
             };
@@ -208,6 +355,17 @@ pub struct Missing {
 }
 
 pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Option<Odds> {
+    odds_with(mine, trump, p, kcw, None)
+}
+
+/// `odds` with a bid-filtered row (`bid_row`) in place of the average over partner's range.
+pub fn odds_with(
+    mine: &Facts,
+    trump: usize,
+    p: &PartnerView,
+    kcw: [f64; 4],
+    bid: Option<&Dense>,
+) -> Option<Odds> {
     let mut p11 = 0.0;
     let mut p12 = 0.0;
     let mut p13 = 0.0;
@@ -217,7 +375,7 @@ pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Optio
         if w <= 0.0 {
             continue;
         }
-        let s = sums(mine, trump, p, kc);
+        let s = sums_with(mine, trump, p, kc, bid);
         let (Some(a), Some(b), Some(c)) = (s.p(11), s.p(12), s.p(13)) else {
             continue;
         };
@@ -231,7 +389,9 @@ pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Optio
         return None;
     }
     let mut by_missing = [Missing::default(); 3];
-    let classes: Vec<Sums> = (1..4).map(|kc| sums(mine, trump, p, kc)).collect();
+    let classes: Vec<Sums> = (1..4)
+        .map(|kc| sums_with(mine, trump, p, kc, bid))
+        .collect();
     let total: f64 = classes.iter().map(|s| s.wn).sum();
     for (i, s) in classes.iter().enumerate() {
         if let (Some(a), Some(b), Some(c)) = (s.p(11), s.p(12), s.p(13)) {
@@ -530,6 +690,65 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 100, "{seen} cells");
+    }
+
+    /// The key reads the trump length, HCP and shortness: passed up in every side suit that may
+    /// be short, shown, or open.
+    #[test]
+    fn knowledge_key_reads_shortness() {
+        use crate::knowledge::{Range, SeatKnowledge};
+        let mut k = SeatKnowledge::default();
+        k.hcp = Range::new(14, 21);
+        k.len = [
+            Range::new(0, 4),
+            Range::new(3, 7),
+            Range::new(4, 5),
+            Range::new(0, 4),
+        ];
+        assert_eq!(knowledge_key(&k, 2), "M len=4-5 hcp=14-21 short=open");
+        k.short_denied[3] = Some(16);
+        assert_eq!(knowledge_key(&k, 2), "M len=4-5 hcp=14-21 short=open");
+        k.short_denied[0] = Some(17);
+        assert_eq!(knowledge_key(&k, 2), "M len=4-5 hcp=14-21 short=denied17");
+        k.len[3] = Range::new(0, 1);
+        assert_eq!(knowledge_key(&k, 2), "M len=4-5 hcp=14-21 short=shown");
+    }
+
+    /// The embedded bid-filtered rows are the pack's bid-odds.txt, when a pack checkout is at
+    /// $RBB_PACK_DIR or ../bridge-common-conventions.
+    #[test]
+    fn bid_rows_match_the_pack() {
+        let dir = std::env::var("RBB_PACK_DIR")
+            .unwrap_or_else(|_| "../../../bridge-common-conventions".into());
+        let path = std::path::Path::new(&dir).join("rules/slam/slam-odds/bid-odds.txt");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            eprintln!("no {path:?}: not checked");
+            return;
+        };
+        let keys: Vec<&str> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("row|"))
+            .map(|l| l.split('|').next().unwrap())
+            .collect();
+        let embedded: Vec<&str> = BID_ROWS.iter().map(|r| r.key).collect();
+        assert_eq!(keys, embedded);
+        for line in text.lines().filter(|l| l.starts_with("cell|")) {
+            let p: Vec<&str> = line.split('|').collect();
+            let f: Vec<&str> = p[2].split_whitespace().collect();
+            let cls = usize::from(f[0] == "m");
+            let kc = ["unknown", "m0", "m1", "m2"]
+                .iter()
+                .position(|k| *k == f[1])
+                .unwrap();
+            let v: Vec<usize> = f[2..].iter().map(|x| x.parse().unwrap()).collect();
+            let i = index(cls, kc, v[0] - 24, v[1], v[2], v[3]);
+            let want: Vec<u32> = p[3]
+                .split_whitespace()
+                .map(|x| x.parse().unwrap())
+                .collect();
+            let row = bid_row(p[1]).expect(p[1]);
+            assert_eq!(row.cells[i].to_vec(), want, "{line}");
+        }
     }
 
     fn missing(w: f64, p11: f64, p12: f64, p13: f64) -> Missing {

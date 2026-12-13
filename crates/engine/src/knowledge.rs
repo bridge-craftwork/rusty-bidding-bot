@@ -195,6 +195,19 @@ pub struct SeatKnowledge {
     /// can convert an earlier one (`converts`, `without_meaning_of`).
     #[serde(skip)]
     pub meanings: Vec<(usize, usize)>,
+    /// Shortness passed up, by suit (C D H S): the lowest HCP at which a
+    /// call this seat outranked and did not make would have shown a
+    /// singleton or void in the suit (a splinter not bid). A knowledge
+    /// feature for the slam tables (`slam::knowledge_key`), kept apart from
+    /// `constraints`: the denial is honour-qualified (a splinter has no
+    /// honour in its short suit), so the ranges cannot hold it soundly.
+    /// Never read by a rule.
+    #[serde(skip_serializing_if = "no_short_denied")]
+    pub short_denied: [Option<i32>; 4],
+}
+
+fn no_short_denied(d: &[Option<i32>; 4]) -> bool {
+    d.iter().all(Option::is_none)
 }
 
 impl Default for SeatKnowledge {
@@ -223,6 +236,7 @@ impl SeatKnowledge {
             constraints: Vec::new(),
             constraint_ids: Vec::new(),
             meanings: Vec::new(),
+            short_denied: [None; 4],
         }
     }
 }

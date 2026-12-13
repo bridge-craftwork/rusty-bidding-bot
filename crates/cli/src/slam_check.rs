@@ -52,6 +52,71 @@ pub struct SlamCheckArgs {
     /// At most this many deals.
     #[arg(long)]
     limit: Option<usize>,
+    /// An auction (`1D Pass 1H Pass 4H Pass`): partner's view and the knowledge-feature key
+    /// (`slam::knowledge_key`) come from what it showed, and the state reads the bid-filtered
+    /// row for that key where the pack has one. Partner is `--me`'s partner.
+    #[arg(long)]
+    auction: Option<String>,
+    /// The dealer of `--auction`.
+    #[arg(long, default_value = "N")]
+    dealer: String,
+    /// The seat whose hand is `--hand` (partner's calls give the view).
+    #[arg(long, default_value = "S")]
+    me: String,
+    /// The card both sides play with `--auction`.
+    #[arg(long, default_value = "21GF-GIB")]
+    card: String,
+    /// Card changes, `path=value` (repeatable), as in `compare --set`.
+    #[arg(long = "set")]
+    card_changes: Vec<String>,
+    /// The rules for `--auction` (default: the compiled-in snapshot).
+    #[arg(long)]
+    rules: Option<PathBuf>,
+    /// With `--auction`: one JSON line (key, view, row, the chances with and without it).
+    #[arg(long)]
+    json: bool,
+}
+
+/// What `--auction` gives: partner's view as the engine's `slam_odds` builds it (without my
+/// hand's cap) and his knowledge-feature key.
+fn from_auction(
+    a: &SlamCheckArgs,
+    auction: &str,
+    t: usize,
+) -> Result<(PartnerView, String), String> {
+    use bridge_types::{Call, ScoringMethod, Vulnerability};
+    let e = |x: Box<dyn std::error::Error>| x.to_string();
+    let calls = auction
+        .split_whitespace()
+        .map(|c| Call::from_pbn(c).ok_or_else(|| format!("bad call {c:?}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let dealer = Direction::from_char(a.dealer.chars().next().unwrap_or('N').to_ascii_uppercase())
+        .ok_or("--dealer N, E, S or W")?;
+    let me = Direction::from_char(a.me.chars().next().unwrap_or('S').to_ascii_uppercase())
+        .ok_or("--me N, E, S or W")?;
+    let dir = a.rules.clone().unwrap_or_else(crate::default_rules);
+    let rules = crate::rule_set(&dir, None).map_err(e)?;
+    let card = crate::card_or_stock(&rules.vocab, &a.card).map_err(e)?;
+    let engine = crate::tuned_engine([card.clone(), card], &a.card_changes, &rules).map_err(e)?;
+    let rows = engine.review(
+        dealer,
+        Vulnerability::None,
+        ScoringMethod::IMP,
+        &calls,
+        &Default::default(),
+    );
+    let k = rows
+        .last()
+        .map(|r| r.seats[me.partner().to_index()].clone())
+        .ok_or("an empty auction")?;
+    let (len, dp, tp, hcp) = (k.len[t], k.dp, k.tp[t], k.hcp);
+    let view = PartnerView {
+        len: (len.lo, len.hi),
+        dp: (dp.lo.max(hcp.lo), dp.hi.min(hcp.hi + 6)),
+        tp: (tp.lo.max(hcp.lo), tp.hi.min(hcp.hi + 8)),
+        hcp: (hcp.lo, hcp.hi),
+    };
+    Ok((view, slam::knowledge_key(&k, t)))
 }
 
 fn suit_of(s: &str) -> Result<usize, String> {
@@ -233,6 +298,72 @@ fn trump_of(n: &Facts, s: &Facts) -> Option<usize> {
 
 pub fn run(a: SlamCheckArgs) -> Result<(), String> {
     let t = suit_of(&a.trump)?;
+    if let Some(auction) = &a.auction {
+        let (view, key) = from_auction(&a, auction, t)?;
+        let row = slam::bid_row(&key);
+        let kcw = [1.0, 0.0, 0.0, 0.0];
+        let mine = match &a.hand {
+            Some(h) => Some(Facts::new(
+                &Hand::from_pbn(h).ok_or_else(|| format!("bad hand {h:?}"))?,
+            )),
+            None => None,
+        };
+        let avg = mine.as_ref().and_then(|m| slam::odds(m, t, &view, kcw));
+        let bid = mine
+            .as_ref()
+            .and_then(|m| row.and_then(|r| slam::odds_with(m, t, &view, kcw, Some(r))));
+        let f = |o: Option<slam::Odds>| {
+            o.map_or(
+                serde_json::Value::Null,
+                |o| serde_json::json!({"p11": o.p11, "p12": o.p12, "p13": o.p13, "n": o.n}),
+            )
+        };
+        if a.json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "key": key,
+                    "view": {"len": [view.len.0, view.len.1], "dp": [view.dp.0, view.dp.1],
+                             "tp": [view.tp.0, view.tp.1], "hcp": [view.hcp.0, view.hcp.1]},
+                    "row": row.map(|r| r.deals),
+                    "avg": f(avg),
+                    "bid": f(bid),
+                })
+            );
+        } else {
+            println!("key: {key}");
+            println!(
+                "view: len={}-{},dp={}-{},tp={}-{},hcp={}-{}",
+                view.len.0,
+                view.len.1,
+                view.dp.0,
+                view.dp.1,
+                view.tp.0,
+                view.tp.1,
+                view.hcp.0,
+                view.hcp.1
+            );
+            println!(
+                "bid-filtered row: {}",
+                row.map_or("none".to_string(), |r| format!("{} deals", r.deals))
+            );
+            if let Some(m) = &mine {
+                println!("average over the range:");
+                state(m, t, &view, a.c);
+                if let Some(r) = row {
+                    if let Some(o) = slam::odds_with(m, t, &view, kcw, Some(r)) {
+                        println!(
+                            "bid-filtered: P(11+) {}  P(12+) {}  P(13) {}",
+                            pct(o.p11),
+                            pct(o.p12),
+                            pct(o.p13)
+                        );
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
     if let Some(h) = &a.hand {
         let hand = Hand::from_pbn(h).ok_or_else(|| format!("bad hand {h:?}"))?;
         let mine = Facts::new(&hand);

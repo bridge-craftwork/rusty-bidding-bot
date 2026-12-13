@@ -1382,6 +1382,22 @@ impl Engine {
                         expr: Box::new(resolved),
                     });
                 }
+                // Shortness passed up (a splinter not bid): a knowledge
+                // feature for the slam tables, apart from the ranges.
+                if let (Call::Bid { level, strain }, Some(shows)) = (&other.call, &e.rule.shows) {
+                    if *level >= 3 && !matches!(strain, bridge_types::Strain::NoTrump) {
+                        let mut fresh = SeatKnowledge::default();
+                        if fresh.add(ctx.resolve(shows, &mut other.b.clone())) {
+                            for s in 0..4 {
+                                if fresh.len[s].hi <= 1 && k.len[s].lo <= 1 {
+                                    let lo = fresh.hcp.lo;
+                                    let d = &mut k.short_denied[s];
+                                    *d = Some(d.map_or(lo, |x| x.min(lo)));
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         // An unread natural suit bid at the three level or higher shows

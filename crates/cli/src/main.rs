@@ -772,6 +772,10 @@ enum Command {
         /// A different card for East-West.
         #[arg(long)]
         ew_card: Option<PathBuf>,
+        /// A card change for both sides, `path=value` (repeatable), as in
+        /// `compare --set`.
+        #[arg(long = "set")]
+        card_changes: Vec<String>,
         #[command(flatten)]
         tuning: TuningArgs,
         /// Directory of .bid modules.
@@ -1906,6 +1910,7 @@ fn run(cli: Cli) -> Result<()> {
             scoring,
             card,
             ew_card,
+            mut card_changes,
             tuning,
             rules,
             rules_at,
@@ -1924,7 +1929,10 @@ fn run(cli: Cli) -> Result<()> {
             &scoring,
             &card,
             ew_card.as_deref(),
-            &tuning.changes(),
+            &{
+                card_changes.extend(tuning.changes());
+                card_changes
+            },
             &rules,
             rules_at.as_deref(),
             json,
