@@ -555,8 +555,8 @@ dependencies = [
 
 [[package]]
 name = "bridge-card"
-version = "0.28.0"
-source = "git+https://github.com/bridge-craftwork/convention-card?tag=v0.62.0#6e4a078a65a8f9023137c28bbbae7c686b470653"
+version = "0.29.0"
+source = "git+https://github.com/bridge-craftwork/convention-card?tag=v0.63.0#51e21570265de1ecef133a8393200f9ab3ee24cf"
 dependencies = [
  "serde",
  "serde_json",

@@ -231,6 +231,27 @@ The stock card JSONs get their profiles (`Brill.json` `brill`,
 `21GF-GIB.json` `gib`, `BEN-GIB-BBO.json` `ben`) once the pack has them
 (docs/phase-a/tuning-layer.md, step 3).
 
+## Standard-Modern-Precision
+
+Daniel Neill's Standard Modern Precision (SMP), 2nd ed., Master Point Press
+(Rick's private copy: cited by page, never quoted). Built from BBA's
+`Precision-14-16` (1NT 14-16, as SMP's table, p. 12) with these choices:
+
+| Setting | SMP |
+|---|---|
+| `bidding_conventions/precision_1c`, responses `strength`, 16+ (17+ balanced), passed-hand positives | 1♣ 16+/17+ balanced; 1♦ 0-7, 1♥ 8-11, 12+ natural (pp. 13, 15, 36, 45; App. D, p. 202) |
+| `precision_2d:shapes = with_4315` | 2♦ 4414, 4405, 4315, 3415 (p. 12) |
+| `Kickback 0314` on (RKCB 0314 one above four of the trump suit) | Kickback Roman Keycard Blackwood, pp. 95-98 |
+| `Checkback` on | XYZ two-way checkback Stayman (Part 2, p. 109) |
+| 1NT 14-16, Precision 2♦, Bergen, Cappelletti, Michaels/Unusual, Gambling 3NT | as BBA's `Precision-14-16`; Gambling 3NT, p. 12 |
+
+Serious 3NT / Last Train and the implied cue bid are always on in the rules
+(no card field). Part 3 options (1♥ denying five spades, 1♣-1NT 5+ hearts,
+SMP Jacoby 2NT, ...) are off. The `.bbsa` (`bbsa/Standard-Modern-Precision.bbsa`)
+is exported from the JSON: it carries the BBA keys only; our engine plays the
+JSON, which names the strong club and the 2♦ shapes. Needs the pack's
+`precision` branch (rules number 205+ once merged).
+
 ## Known gaps (fields or mappings missing)
 
 For a convention-card pull request:
