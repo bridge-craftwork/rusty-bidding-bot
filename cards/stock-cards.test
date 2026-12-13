@@ -42,3 +42,11 @@ N K5.AKQJ952.A4.53      | 1C P             | 2H     | Soloway jump shift
 W AQ3.KJ2.K852.QJ5      | 1D               | 1NT    | the 1NT overcall, 15-17
 card    21GF-GIB
 N 85.92.743.KJ9832      | 1NT P            | 2S     | 21GF-GIB: 2S transfers to clubs
+
+# ── Standard-Modern-Precision (cards/json/Standard-Modern-Precision.json):
+# min_hcp_open 11, Rick 2026-12-13 (Neill, Standard Modern Precision, p. 128:
+# the Rule of 19 and every 11-count open). A first-seat five-card spade suit
+# with 10 HCP, which a 12 minimum passed, opens 1S.
+card    json/Standard-Modern-Precision.json
+S AQ976.T2.K32.J54      |                  | 1S     | a light 5-4-2-2 opening: SMP opens most 10s and every 11
+S Q9762.T2.K32.J54     |                  | P      | 7 HCP passes
