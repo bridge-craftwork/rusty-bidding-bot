@@ -840,7 +840,7 @@ Bare or with `me.`. Public, so fine in a context's `when`, except the judgment h
 | `has_bid` | I have made a bid, not only passes or doubles (`me.has_bid`) |
 | `seat` | my seat from the dealer, 1 to 4 |
 | `game_points` | the combined total points of game at this scoring and my side's vulnerability (tuning `valuation.game_points.*`, 25 unless a profile moves it); the strength bands use it |
-| `invite_points` | the combined total points from which a hand invites game rather than signing off, at this scoring and my side's vulnerability (tuning `valuation.invite_points.*`, 25 unless a profile moves it; 23 vulnerable at IMPs) |
+| `invite_points` | the combined total points from which a hand invites game rather than signing off, at this scoring and my side's vulnerability (tuning `valuation.invite_points.*`, 25 unless a profile moves it) |
 | `vul` | my side is vulnerable |
 | `game_reached` | our side's last bid is game or higher and it is our contract |
 | `pass_forcing` | my pass would be forcing (docs/phase-b/we-compete.md §5.1): RHO's bid holds the contract, partner has not called over it, and we are in a game force, or the shown power is ours and they bid at the three level or higher over our part score, or they bid over our game and the shown power is not theirs; a pass rule here may `sets forcing=round` (a forcing pass), and survives a game force |

@@ -243,7 +243,8 @@ the "Not tracked yet" line there (`partner.keycards`, `partner.controls`,
 `valuation.game_points.*`, `valuation.invite_points.*`,
 `valuation.slam_points`; scoring and vulnerability. The pack plays game 25
 (matchpoints, IMPs not vulnerable) and 24 (IMPs vulnerable, Rick 2026-12-06),
-invite 25 (matchpoints, IMPs not vulnerable) and 23 (IMPs vulnerable, Rick 2026-12-13), slam 33.
+invite 25 in all three (so vulnerable at IMPs the invite band can be empty and
+we bid game rather than invite; intended, Rick 2026-12-13), slam 33.
 
 **Provides.** The comparison forms above; the numbers as `game_points`,
 `invite_points`; the words `signoff invite slam_invite slam top`.
@@ -785,9 +786,10 @@ sim triggers) are in docs/JUDGMENT-TOOLS.md.
 7. **docs/TOOLS.md 2.2** says "p is not in the engine yet"; `we.compete` does use
    fixed p constants (30 / 50). The engine's `good_hand` and `hand_quality`
    defaults (`facts.rs:125`) differ from the pack's declared values.
-8. **`invite_points.imps_vul` was 25, above `game_points.imps_vul` (24)**, which
-   made the vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 -
-   p.lo`) empty opposite a partner whose likely range is narrower than two
-   points. Decided (Rick, 2026-12-13, BIDDING-MODEL 3.18 follow-up): set to
-   23, game minus one; pack PR bridge-common-conventions#253 (draft; the
-   targeted test was mixed, leaning negative).
+8. **`invite_points.imps_vul` (25) is above `game_points.imps_vul` (24)**, so
+   the vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 - p.lo`) is
+   empty opposite a partner whose likely range is narrower than two points.
+   Intended (Rick, 2026-12-13, BIDDING-MODEL 3.18 follow-up): vulnerable at
+   IMPs we bid game rather than invite. Lowering it to 23 was tested and not
+   adopted (145 boards changed; VERDICT -30, halves differ; -257 at p = 1,
+   halves agree; the loss mostly 1x-1y-1NT through `responder-rebids.bid`).
