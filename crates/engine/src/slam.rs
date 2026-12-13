@@ -20,6 +20,12 @@ pub struct PartnerView {
     pub dp: (i32, i32),
     /// Support points with the suit as trump, counted when he is the shorter hand.
     pub tp: (i32, i32),
+    /// Does he hold the trump queen, when his answers settle it (an ask's
+    /// "AQ or KQ", a denial)? `None` leaves it to his share of the unseen trumps.
+    pub q: Option<bool>,
+    /// His shortness class in the side suits (2 a void, 1 a singleton, 0 none),
+    /// when his lengths settle it; used where he is the short-trump hand.
+    pub short: Option<usize>,
 }
 
 /// What a state allows of the table: the deals behind it, the weight of the (length, count)
@@ -87,6 +93,8 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
             vec![mine_cls]
         } else if mylen == lp {
             (mine_cls..3).collect()
+        } else if let Some(sc) = p.short {
+            vec![sc]
         } else {
             vec![0, 1, 2]
         };
@@ -102,7 +110,11 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
             // the trumps I cannot see (a pair-level cell frequency would count the deals
             // where I hold it, and overstate it).
             let unseen = (13 - mylen).max(1);
-            let w1 = (f64::from(lp) / f64::from(unseen)).clamp(0.0, 1.0);
+            let w1 = match p.q {
+                Some(true) => 1.0,
+                Some(false) => 0.0,
+                None => (f64::from(lp) / f64::from(unseen)).clamp(0.0, 1.0),
+            };
             let mut per_q = [(0u64, [0u64; 3]); 2];
             for &sh in &shorts {
                 for q in 0..2 {
@@ -391,8 +403,56 @@ mod tests {
             len: (3, 4),
             dp: (13, 15),
             tp: (14, 17),
+            q: None,
+            short: None,
         };
         let o = odds(&me, 3, &p, [1.0, 0.0, 0.0, 0.0]);
         assert!(o.is_some());
+    }
+
+    #[test]
+    fn a_settled_queen_and_shortness_replace_the_average() {
+        // I hold no trump queen: partner's, settled, moves the chance of twelve.
+        let me = Facts::new(&Hand::from_pbn("AKJ52.KQ5.A83.A7").unwrap());
+        let base = PartnerView {
+            len: (3, 4),
+            dp: (11, 14),
+            tp: (12, 16),
+            q: None,
+            short: None,
+        };
+        let p12 = |v: &PartnerView| odds(&me, 3, v, [1.0, 0.0, 0.0, 0.0]).map(|o| o.p12);
+        let (avg, with_q, no_q) = (
+            p12(&base).unwrap(),
+            p12(&PartnerView {
+                q: Some(true),
+                ..base
+            })
+            .unwrap(),
+            p12(&PartnerView {
+                q: Some(false),
+                ..base
+            })
+            .unwrap(),
+        );
+        assert!(with_q > avg && avg > no_q, "{with_q} {avg} {no_q}");
+        // A settled shortness class replaces the average over his possibilities.
+        let long = Facts::new(&Hand::from_pbn("AKJ5432.KQ5.A83.-").unwrap());
+        let short_view = PartnerView {
+            len: (2, 3),
+            short: Some(2),
+            ..base
+        };
+        let none_view = PartnerView {
+            short: Some(0),
+            ..short_view
+        };
+        let (a, b) = (
+            odds(&long, 3, &short_view, [1.0, 0.0, 0.0, 0.0]),
+            odds(&long, 3, &none_view, [1.0, 0.0, 0.0, 0.0]),
+        );
+        if let (Some(a), Some(b)) = (a, b) {
+            assert!((a.p12 - b.p12).abs() > 1e-9, "{} {}", a.p12, b.p12);
+        }
     }
 }

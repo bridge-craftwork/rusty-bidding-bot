@@ -1844,15 +1844,40 @@ impl<'a> Ctx<'a> {
                 kcw[1 + missing] += w;
             }
         }
+        // What his answers settle beyond the ranges: the trump queen, and the
+        // shortness class of his side suits (a void, a singleton, none).
+        let others_p = self.others_honours(self.partner());
+        let (q, short) = self.with_seat(self.partner(), |k| {
+            let q = match k.honours(others_p).card(crate::honours::card_bit(t, 2)) {
+                Tri::True => Some(true),
+                Tri::False => Some(false),
+                Tri::Unknown => None,
+            };
+            let side: Vec<Range> = (0..4).filter(|&s| s != t).map(|s| k.len[s]).collect();
+            let short = if side.iter().any(|r| r.hi <= 0) {
+                Some(2)
+            } else if side.iter().all(|r| r.lo >= 1) && side.iter().any(|r| r.hi <= 1) {
+                Some(1)
+            } else if side.iter().all(|r| r.lo >= 2) {
+                Some(0)
+            } else {
+                None
+            };
+            Ok((q, short))
+        })?;
         let odds = crate::slam::odds(hand, t, &view, kcw);
         let Some(odds) = odds else {
             return Ok(None);
         };
+            q,
+            short,
         Ok(Some((odds, crate::slam::odds(hand, t, &top, kcw))))
     }
 
     /// `we.worth_yes / worth_ask / worth_try(level, x, c)`: Layer 2 (`slam::worth`) for a
     /// small slam (level 6) or a grand (7), with `c` the percent chance partner corrects a
+            q,
+            short,
     /// wrong stop (0 when nobody does); unknown without a table row.
     fn worth_of(&self, seg: &Segment, b: &mut Bindings) -> R<Option<crate::slam::Worth>> {
         let args = seg.args.as_deref().unwrap_or(&[]);
