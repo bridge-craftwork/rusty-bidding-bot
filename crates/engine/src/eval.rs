@@ -2718,7 +2718,12 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
         Expr::Path { path } => {
             let first = path[0].name.as_str();
             match first {
-                "me" => true,
+                // My own calls are public history: `me.opened` and
+                // `me.named(x)` read the auction, not my hand, so a reader
+                // can rule out a rule whose `when` they contradict.
+                "me" => !path
+                    .get(1)
+                    .is_some_and(|s| matches!(s.name.as_str(), "opened" | "named")),
                 // Every `we.` term that adds my own hand to partner's
                 // range. One missing from this list is not an error: the
                 // condition is judged with no hand, comes out false, and
