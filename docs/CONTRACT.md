@@ -17,9 +17,18 @@ second is what a good convention file does.
 ### The language, and its version
 
 The grammar and the model are in [LANGUAGE.md](LANGUAGE.md). This engine
-reads **rule language 4** and still reads 3, 2 and 1: `rbb --version`
-prints it (`rbb 0.22.0 (rule language 4)`), and so does the last line of
+reads **rule language 5** and still reads 4, 3, 2 and 1: `rbb --version`
+prints it (`rbb 0.22.0 (rule language 5)`), and so does the last line of
 `rbb bid check`.
+
+**Language 5 is language 4 plus step skips** (2026-12-12, docs/precision-plan.md
+5.4): `step(n skip <reserved>...)` (LANGUAGE.md §5, "Calls") is the n-th
+cheapest legal bid, any strain, not counting the reserved calls and strains
+it lists: `step(2 skip 3N 4x trump)`. A plain `step(n)` reads as before and
+no older file loads or reads differently; the version exists so that an
+older engine refuses a pack using the new form with "a newer engine is
+needed" rather than a parse error. A rule set whose manifest says 4 or less
+may not use it (the load is refused, naming the file and line).
 
 **Language 4 is language 3 plus opening meanings** (2026-12-09,
 docs/BIDDING-MODEL.md 3.19, LANGUAGE.md §3 "Opening meanings"):

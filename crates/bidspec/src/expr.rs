@@ -140,6 +140,32 @@ pub enum CallPos {
     Value,
 }
 
+/// One thing `step(n skip ...)` passes over: a call (`3N`, `4x`,
+/// `6{trump}`) or, written bare, every bid in a strain: `trump`, `N`, `H`,
+/// or a suit variable.
+fn step_skip(c: &mut Cursor) -> Result<StepSkip, PError> {
+    if let Some(Tok::Word(w)) = c.peek() {
+        let w = w.clone();
+        let strain = match w.as_str() {
+            "C" | "D" | "H" | "S" | "N" | "NT" => strain(&w),
+            v if SUIT_VARS.contains(&v) => strain(&w),
+            v if v.len() > 1 && v.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_') => {
+                Some(StrainSpec::Interp(w.clone()))
+            }
+            _ => None,
+        };
+        if let Some(strain) = strain {
+            c.bump();
+            return Ok(StepSkip::Strain { strain });
+        }
+    }
+    let call = call(c, CallPos::Rule)?;
+    match call {
+        CallSpec::Bid { .. } => Ok(StepSkip::Call { call }),
+        _ => c.err("`step` skips bids and strains only".to_string()),
+    }
+}
+
 pub fn call(c: &mut Cursor, pos: CallPos) -> Result<CallSpec, PError> {
     let start = c.offset();
     let spec = match c.peek() {
@@ -178,10 +204,26 @@ pub fn call(c: &mut Cursor, pos: CallPos) -> Result<CallSpec, PError> {
                     _ => return c.err("expected a step number, 1 or more".to_string()),
                 };
                 c.bump();
-                c.expect(&Tok::RParen, "`)`")?;
-                CallSpec::Relative {
-                    func,
-                    arg: Some(n.to_string()),
+                if matches!(c.peek(), Some(Tok::Word(w)) if w == "skip") {
+                    c.bump();
+                    let mut skip = Vec::new();
+                    while c.peek() != Some(&Tok::RParen) {
+                        skip.push(step_skip(c)?);
+                    }
+                    if skip.is_empty() {
+                        return c.err("`skip` names no call".to_string());
+                    }
+                    c.expect(&Tok::RParen, "`)`")?;
+                    CallSpec::Step {
+                        n: n.min(255) as u8,
+                        skip,
+                    }
+                } else {
+                    c.expect(&Tok::RParen, "`)`")?;
+                    CallSpec::Relative {
+                        func,
+                        arg: Some(n.to_string()),
+                    }
                 }
             }
             "raise" | "new_suit" if pos == CallPos::Rule => {
@@ -755,6 +797,22 @@ mod tests {
             call(&mut c, CallPos::Rule).unwrap(),
             CallSpec::Relative { func, arg: Some(a) } if func == "step" && a == "2"
         ));
+        assert!(call(&mut c, CallPos::Rule).is_err());
+    }
+
+    #[test]
+    fn step_skip_calls() {
+        let toks = lex("step(2 skip 3N 4x trump N) step(1 skip) step(1 skip P)").unwrap();
+        let mut c = Cursor::new(&toks, "");
+        let spec = call(&mut c, CallPos::Rule).unwrap();
+        assert!(
+            matches!(&spec, CallSpec::Step { n: 2, skip } if skip.len() == 4),
+            "{spec:?}"
+        );
+        assert_eq!(spec.to_string(), "step(2 skip 3N 4x trump N)");
+        assert!(call(&mut c, CallPos::Rule).is_err());
+        let toks = lex("step(1 skip P)").unwrap();
+        let mut c = Cursor::new(&toks, "");
         assert!(call(&mut c, CallPos::Rule).is_err());
     }
 }

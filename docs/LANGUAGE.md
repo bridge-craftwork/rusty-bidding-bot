@@ -417,6 +417,27 @@ after 1N (P)
   `step(n)`, the n-th cheapest legal bid in any strain (`step(1)` is the
   cheapest). Relay answers once the opponents have doubled or bid use it:
   pass is the first step, `step(1)` the second (modified-jacoby-2nt.bid).
+- **Step answers with reserved bids** (rule language 5):
+  `step(n skip <reserved>...)` is the n-th cheapest legal bid, any strain,
+  not counting the bids the rule reserves for something else. Legal bids
+  are counted from the cheapest above the last bid (the ask), clubs to
+  notrump at each level, as for a plain `step(n)`. What follows `skip` is
+  a list, in any order, of: a call (`3N`, `4x` for a suit variable the rule
+  has bound, `6{trump}`), or a bare strain naming every bid in it at any
+  level: `trump` (the agreed trump), `N`, `C D H S`, or a suit variable
+  (bound suits only; an unbound variable or an unknown trump skips
+  nothing). The reserved list is written in the rule, so each answer shows
+  what it steps over:
+
+  ```
+  after 1N (P) 4C (P)
+    step(1)               "first step"                 artificial  shows hcp = 15
+    step(1 skip 4D)       "first step, 4D reserved"    artificial  shows hcp = 16
+    step(3 skip N 4S)     "third step, no NT, no 4S"   artificial  shows hcp = 17
+  ```
+
+  There is no declaration to share a list between rules: write it in each
+  rule (a `define skip` is the natural next step if lists grow long).
 
 The explanation string interpolates the same way: `"Keycard ask in {trump}"`.
 

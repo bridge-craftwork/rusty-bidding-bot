@@ -161,6 +161,18 @@ IMP +0.53 ± 0.26 a board over the actual results (21GF-GIB: +0.20 ±
 loses the ranges, the 1NT overcall and `general.system`, which have no
 `.bbsa` key; our engine plays the JSON.
 
+## Brill-GIB-BBO
+
+Brill playing the GIB-BBO system, as on the Brill dailies (`.51`, always
+GIB-BBO partners). Rick (2026-12-13): Brill's two systems are two cards.
+`Brill` is Brill's own default system; `Brill-GIB-BBO` is `json/Brill.json`
+with the differences GIB-BBO shows. For now the only difference is
+`roman_keycard.self_correct = never`: a GIB-BBO partner passes the asker's
+sign-off after an ambiguous keycard answer, so the asker settles it himself
+(`we.keycards_assume_high`; Brill board 6, 2026-12-11). Later GIB-BBO
+differences go here. `bbsa/Brill-GIB-BBO.bbsa` is a copy of `bbsa/Brill.bbsa`:
+the setting has no `.bbsa` key.
+
 ## BEN-GIB-BBO
 
 The card BEN (lorserker/ben, the neural-network robot) consults for its
@@ -230,6 +242,27 @@ names none plays the profile its `general.style` (`bba`, `gib`,
 The stock card JSONs get their profiles (`Brill.json` `brill`,
 `21GF-GIB.json` `gib`, `BEN-GIB-BBO.json` `ben`) once the pack has them
 (docs/phase-a/tuning-layer.md, step 3).
+
+## Standard-Modern-Precision
+
+Daniel Neill's Standard Modern Precision (SMP), 2nd ed., Master Point Press
+(Rick's private copy: cited by page, never quoted). Built from BBA's
+`Precision-14-16` (1NT 14-16, as SMP's table, p. 12) with these choices:
+
+| Setting | SMP |
+|---|---|
+| `bidding_conventions/precision_1c`, responses `strength`, 16+ (17+ balanced), passed-hand positives | 1♣ 16+/17+ balanced; 1♦ 0-7, 1♥ 8-11, 12+ natural (pp. 13, 15, 36, 45; App. D, p. 202) |
+| `precision_2d:shapes = with_4315` | 2♦ 4414, 4405, 4315, 3415 (p. 12) |
+| `Kickback 0314` on (RKCB 0314 one above four of the trump suit) | Kickback Roman Keycard Blackwood, pp. 95-98 |
+| `Checkback` on | XYZ two-way checkback Stayman (Part 2, p. 109) |
+| 1NT 14-16, Precision 2♦, Bergen, Cappelletti, Michaels/Unusual, Gambling 3NT | as BBA's `Precision-14-16`; Gambling 3NT, p. 12 |
+
+Serious 3NT / Last Train and the implied cue bid are always on in the rules
+(no card field). Part 3 options (1♥ denying five spades, 1♣-1NT 5+ hearts,
+SMP Jacoby 2NT, ...) are off. The `.bbsa` (`bbsa/Standard-Modern-Precision.bbsa`)
+is exported from the JSON: it carries the BBA keys only; our engine plays the
+JSON, which names the strong club and the 2♦ shapes. Needs the pack's
+`precision` branch (rules number 205+ once merged).
 
 ## Known gaps (fields or mappings missing)
 

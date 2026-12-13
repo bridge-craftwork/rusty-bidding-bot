@@ -68,21 +68,51 @@ A judgment change, including a **style** change (lighter openings,
 overcalls, preempts), is adopted on the integration branch when all of
 these hold:
 1. `bid test` passes, and the scenario tripwire is clean.
-2. 100,000 random deals: the acting side's errors gain, and both halves
-   agree.
-3. The BEN check is not worse (the paired interval's upper bound is
-   above zero, and the mean is not below −0.005).
+2. Rusty before against after, scored double-dummy: the acting side's
+   errors gain, and both halves agree. A **narrow** change is measured on
+   deals selected for the sequence it touches (`rbb select` on the 10M
+   index, about 2,000 deals, the arms paired on the same deals, the base
+   at the change's exact merge base); the 100,000 random deals are for
+   broad changes and the periodic batch (Rick, 2026-12-12).
+3. ~~The BEN check is not worse.~~ Dropped (Rick, 2026-12-12): BEN
+   matches are a development tool, not a gate. If Rusty beats DD better
+   than BEN does, ours stays, however different the auctions; where BEN
+   does better, its matches are where ideas come from
+   (`probes/tools/judgment_ref.py`).
 
 **Approved by Rick (2026-12-05), with an amendment:** a style change
 (lighter openings, overcalls, preempts) is a setting on the Brill or BEN
 card, judged by this rule. The default and textbook cards don't change
 without Rick.
 
-If 2 and 3 disagree, keep the current behaviour and put the evidence on
-the open list. A **refactor** (ROADMAP 5.5; section 4) has a stricter rule: every check
+If the halves disagree, keep the current behaviour and put the evidence on
+the open list.
+
+**Migrations toward primitives** (Rick, 2026-12-12): a family migration
+or a named number turned into a judgment function is judged **no worse**:
+not significantly negative on the acting side's DD errors (halves), and
+every changed call outside the expected ones has been read and is
+intended. A call that moves as a real judgment change is split out of the
+migration and judged by the rule above. A **refactor** (ROADMAP 5.5; section 4) has a stricter rule: every check
 must come out identical. Rick decides only changes that alter what the card
 promises a human partner (a convention's meaning, a range printed on
 the card) and genuinely new system.
+
+## 5b. What a release checks (Rick, 2026-12-13)
+
+A release re-measures nothing that already has an adoption verdict. It
+checks only what is on the release path without one, and only as far as it
+can change calls. The local check is the 3-card scenario tripwire (about
+3 minutes): the release binary, its compiled-in rules against the pack
+commit they were synced from, expecting identical calls. It checks the
+build (a bad merge, a wrong compiled pack), not judgment. GitHub's release
+CI (about 12 minutes, mostly compiling) builds and tests on every OS.
+
+The **Brill replay** (`probes/tools/brill_replay.py`) is a development
+tool, not a release gate: a few dozen to a hundred changed boards can't
+resolve anything the adoption rule hasn't. Use it after a bad daily
+board, for changes to explanations or how we read opponents' calls, and
+as a trend in the periodic batch.
 
 ## 5a. Identity checks for batched refactors (Rick, 2026-12-05)
 
@@ -264,8 +294,8 @@ main once `ben-checkpoint` merges, instead of messaging the measurement
 session.
 
 **Weekly:**
-- A release candidate, if the integration branch moved, with its Brill
-  replay forecast.
+- A release candidate, if the integration branch moved (5b), and the
+  Brill replay as a trend, not a gate.
 - One Pushover digest: what was adopted, the BEN figure, the open list's
   length, and whether a release is ready.
 
