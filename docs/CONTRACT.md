@@ -901,6 +901,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `partner.losers` | losing-trick count: what that seat's honours and lengths allow, at its likely ends (5% cut from each end of the hands its calls allow); my own while my call is read: 0..40 |
 | `partner.control(x)` | a second-round control in x or better, as the calls show it: an ace, a king, a singleton or void, or a control bid in x |
 | `partner.first_control(x)` | a first-round control in x (an ace or void) as the calls show it; a control bid that skipped x denies it |
+| `partner.control_round(x)` | the round of the best control in x as the calls show it, 1..4: 1 ace or void, 2 king or singleton, 3 queen or doubleton, 4 none; a range while open ("ace or void" is 1 with the ace unknown); `control(x)` is `<= 2`, `first_control(x)` is `= 1` |
 | `partner.quick_tricks` | not tracked: 0..40 |
 | `partner.bare_suits` | not tracked: 0..4 |
 | `partner.bare(x)` | not tracked: unknown |
@@ -931,7 +932,9 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.worth_ask(level, x, c)` | layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it |
 | `we.worth_try(level, x, c)` | layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid) |
 | `we.control(x)` | a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`) |
-| `we.uncontrolled` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one |
+| `we.uncontrolled([round])` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one. With a round (`we.uncontrolled(1)`) the suits without a control of that round or better: 1 is the grand gate (first-round controls); no round is 2 |
+| `we.control_round(x)` | the round of our best control in x, 1..4 (see `partner.control_round`): mine exactly, partner's as the calls show it, the better of the two |
+| `we.quality(x)` | how many of A, K, Q in x we hold together: mine and partner's shown range, limited by the deck (`we.quality(t) = 3` is a solid trump suit) |
 | `we.losers` | my losing-trick count plus partner's (`partner.losers`) |
 | `we.compete(x)` | the competitive answer (docs/phase-b/we-compete.md), compared with `is`: `we.compete(x) is act` in our strain x (or `stop`, `double`, `defer`), bare `we.compete is act` for some strain; from the trick model (the Law's total split by power, `tuning.compete.*`), my HCP and my lengths in x and their suit, partner's shown ranges, vulnerability and scoring; false where their contract is not a suit bid; `defer` only where my pass is forcing |
 

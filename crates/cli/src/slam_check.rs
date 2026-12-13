@@ -77,6 +77,8 @@ fn view_of(text: &str) -> Result<PartnerView, String> {
         len: (0, 13),
         dp: (0, 40),
         tp: (0, 40),
+        q: None,
+        short: None,
         hcp: (0, 37),
     };
     for part in text.split(',').filter(|p| !p.is_empty()) {
@@ -271,6 +273,8 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
                 len: ((nl - lp).max(0), nl + lp),
                 dp: (dpc - pp, dpc + pp),
                 tp: (tpc - pp, tpc + pp),
+                q: None,
+                short: None,
                 hcp: (north.hcp - pp, north.hcp + pp),
             }
         } else {
@@ -278,6 +282,8 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
                 len: (nl - nl % 2, nl - nl % 2 + 1),
                 dp: (dpc - dpc % 5, dpc - dpc % 5 + 4),
                 tp: (tpc - tpc % 5, tpc - tpc % 5 + 4),
+                q: None,
+                short: None,
                 hcp: (north.hcp - north.hcp % 5, north.hcp - north.hcp % 5 + 4),
             }
         };
