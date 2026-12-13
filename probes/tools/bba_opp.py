@@ -235,7 +235,7 @@ def ns_scores(path):
             res[b["board"]] = 0
             continue
         t = dd[b["deal"]]
-        tr = t["NESW".index(c["declarer"]) * 5 + STR[c["strain"]]]
+        tr = t[c["declarer"]][STR[c["strain"]]]
         v = {"None": False, "NS": c["declarer"] in "NS", "NorthSouth": c["declarer"] in "NS",
              "EW": c["declarer"] in "EW", "EastWest": c["declarer"] in "EW", "All": True, "Both": True}.get(b["vul"], False)
         s = dup_score(c["level"], c["strain"], c["dbl"], tr, v)
