@@ -766,6 +766,22 @@ profile) against partner's shown range, and the notrump rebid counts are
 `points + partner.hcp.min`. The bidder's own five- and six-card suits
 count, partner's do not.
 
+**Follow-up (Rick, 2026-12-13): the invitation floor follows game.** Leaving
+`invite_points.imps_vul` at 25 above `game_points.imps_vul` = 24 emptied the
+vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 - p.lo`) opposite
+a partner whose likely range is under two points wide, so `strength=invite`
+could not be reached there. Rick's go: `invite_points.imps_vul` = 23, game
+minus one; matchpoints and not vulnerable stay 25/25 (pack PR
+bridge-common-conventions#253, draft). Also moves the `nt_rebid_*` counts
+(signoff to 20, invite 21-23, game 24+ vulnerable at IMPs). Targeted test
+(2,100 selected deals, NS vulnerable, IMPs, paired `--rules-at`; the pack
+notes, one-nt.notes.md, hold the table): the actor's contract errors,
+p default, -29.9 IMPs over 145 changed boards, halves +33.4 / -63.3
+(differ); taken as doubled -257 (halves agree); DD IMPs -64; distance from
+par +14. A mixed result leaning negative, by group NT +5, major raises +19,
+1x-1y-1NT-2NT invitations -54. Not an adoption verdict; the live sims are
+still the referee for the vulnerable thresholds.
+
 ### 3.19 Openings have a standard meaning; systems override it (Rick, 2026-12-09)
 
 Decided for the Precision project (docs/precision-plan.md §5.1, Q4).
