@@ -282,6 +282,7 @@ def cmd_ben(a, spec):
                          "state": "waiting"} for ar in areas}}
     base_done = sum(v["done"] for v in st["areas"].values())
     stop = threading.Event()
+    first = {}
 
     def tick():
         while not stop.wait(20):
@@ -292,7 +293,9 @@ def cmd_ben(a, spec):
             el = time.time() - t0
             new = done - base_done
             st["done"], st["elapsed_s"] = done, round(el)
-            if new > 0:
+            if new > 0:  # the pace counts from the first board, not the wait in the CPU gate
+                first.setdefault("t", time.time() - 20)
+                el = time.time() - first["t"]
                 eta = (st["total"] - done) * el / new
                 st["eta"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() + eta))
                 st["s_per_board"] = round(el / new, 2)
