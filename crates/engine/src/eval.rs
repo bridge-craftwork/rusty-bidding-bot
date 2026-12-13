@@ -1808,11 +1808,13 @@ impl<'a> Ctx<'a> {
             len: (len.lo, len.hi),
             dp,
             tp,
+            hcp: (hcp.lo, hcp.hi),
         };
         let top = crate::slam::PartnerView {
             len: (len.lo, len.hi),
             dp: (dp.1, dp.1),
             tp: (tp.1, tp.1),
+            hcp: (hcp.hi, hcp.hi),
         };
         // The keycard state: unknown until partner has answered; then the missing
         // count of each count he may hold, weighted by the keycard table.
@@ -1884,6 +1886,11 @@ impl<'a> Ctx<'a> {
         Ok(Some(crate::slam::worth(
             level,
             st,
+            crate::slam::Ctx {
+                minor: t < 2,
+                vul: self.pos.is_vulnerable(self.actor),
+                imps: self.pos.is_imps(),
+            },
             c,
             pick(&odds),
             top.as_ref().map_or(pick(&odds), pick),
@@ -2087,6 +2094,50 @@ impl<'a> Ctx<'a> {
                     Some(p) => Val::Num(Range::point(p)),
                     None => Val::Num(Range::new(0, 100)),
                 }
+            }
+            // The asker's choice after an ambiguous answer ("1 or 4", "0 or 3"): six now on
+            // the higher count, or five and let partner correct. True when the odds
+            // `we.keycards_high` reads reach L / (L + (1 - c) G) of six over five at this
+            // scoring and vulnerability (`slam::p_star`); `c` is the chance partner corrects
+            // a wrong stop, from the card's self-correct style (`always`, `never`,
+            // `unless_strong`, or true / false: true is `unless_strong`) and the teller's shown strength
+            // (`slam::correct_chance`).
+            "keycards_assume_high" => {
+                let args = seg.args.as_deref().unwrap_or(&[]);
+                let style = match args.get(1) {
+                    Some(e) => self.eval(e, b)?,
+                    None => Val::Sym("always".into()),
+                };
+                let style = match &style {
+                    Val::Bool(Tri::True) => crate::slam::SelfCorrect::UnlessStrong,
+                    Val::Bool(Tri::False) => crate::slam::SelfCorrect::Never,
+                    Val::Sym(w) => crate::slam::SelfCorrect::parse(w)
+                        .ok_or_else(|| format!("keycards_assume_high: style {w}"))?,
+                    v => return Err(format!("keycards_assume_high: style {v:?}")),
+                };
+                let Some(k) = self.keycard_odds_inputs(seg, b)? else {
+                    return Ok(Val::Bool(Tri::Unknown));
+                };
+                let top = *k.fits.last().unwrap();
+                let p = if k.fits.len() == 1 {
+                    Some(100)
+                } else {
+                    crate::keycards::share_fit(k.m, k.lo, k.hi, &[top], &k.fits)
+                };
+                let Some(p) = p else {
+                    return Ok(Val::Bool(Tri::Unknown));
+                };
+                let floor = self.with_seat(self.partner(), |k| Ok(k.hcp.lo))?;
+                let c = crate::slam::correct_chance(style, floor);
+                let st = crate::slam::stakes(
+                    6,
+                    k.t < 2,
+                    self.pos.is_vulnerable(self.actor),
+                    self.pos.is_imps(),
+                );
+                Val::Bool(Tri::from_bool(
+                    f64::from(p) / 100.0 >= crate::slam::p_star(st, c),
+                ))
             }
             // Layer 1 (`slam::odds`, a table of double-dummy counts): the chance in
             // percent of twelve (`we.slam(x)`) or thirteen (`we.grand(x)`) tricks in
@@ -2678,6 +2729,7 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
                         "hcp"
                             | "keycards"
                             | "keycards_high"
+                            | "keycards_assume_high"
                             | "grand"
                             | "slam"
                             | "worth_yes"
@@ -3371,6 +3423,11 @@ const WE_ATTRS: &[Term] = &[
         "the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave (\"1 or 4\" facing my 1: 1 or 4), from the combined HCP range and my own keycards (a table of random deals, the pack's dealer3 output); 100 when one count is left, unknown without the hand",
     ),
     f(
+        "keycards_assume_high",
+        "(x, style)",
+        "bid six now on the higher keycard count rather than sign off in five and let partner correct: the odds of `we.keycards_high` reach L / (L + (1 - c) G) of six over five at this scoring and vulnerability, `c` the chance partner corrects a wrong stop from the card's style (`always`, `never`, `unless_strong`; true is unless_strong, false never) and the teller's shown HCP floor; unknown without the hand",
+    ),
+    f(
         "slam",
         "(x)",
         "layer 1: the chance, percent, of twelve tricks with x trumps, from a table of double-dummy counts (the pack's slam-odds) over what partner may hold: his length, declarer and support points ranges, and the keycards once answered; unknown without the hand",
@@ -3704,6 +3761,7 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
                         "hcp"
                             | "keycards"
                             | "keycards_high"
+                            | "keycards_assume_high"
                             | "grand"
                             | "slam"
                             | "worth_yes"

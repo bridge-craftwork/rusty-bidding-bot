@@ -161,6 +161,18 @@ IMP +0.53 ± 0.26 a board over the actual results (21GF-GIB: +0.20 ±
 loses the ranges, the 1NT overcall and `general.system`, which have no
 `.bbsa` key; our engine plays the JSON.
 
+## Brill-GIB-BBO
+
+Brill playing the GIB-BBO system, as on the Brill dailies (`.51`, always
+GIB-BBO partners). Rick (2026-12-13): Brill's two systems are two cards.
+`Brill` is Brill's own default system; `Brill-GIB-BBO` is `json/Brill.json`
+with the differences GIB-BBO shows. For now the only difference is
+`roman_keycard.self_correct = never`: a GIB-BBO partner passes the asker's
+sign-off after an ambiguous keycard answer, so the asker settles it himself
+(`we.keycards_assume_high`; Brill board 6, 2026-12-11). Later GIB-BBO
+differences go here. `bbsa/Brill-GIB-BBO.bbsa` is a copy of `bbsa/Brill.bbsa`:
+the setting has no `.bbsa` key.
+
 ## BEN-GIB-BBO
 
 The card BEN (lorserker/ben, the neural-network robot) consults for its
