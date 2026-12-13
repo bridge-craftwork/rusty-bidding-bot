@@ -107,7 +107,13 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
                     // The class of the pair's shortness is the larger of the two hands'; his
                     // shortness points say his class (2 and under: none; 3-4: a singleton;
                     // more: a void; a void under four trumps is capped to four).
-                    let theirs = if ps < 3 { 0 } else if ps < 5 { 1 } else { 2 };
+                    let theirs = if ps < 3 {
+                        0
+                    } else if ps < 5 {
+                        1
+                    } else {
+                        2
+                    };
                     combos.push((
                         mine.hcp + h + my_sp.max(ps),
                         weight,
@@ -567,10 +573,7 @@ mod tests {
             missing(0.05, 0.9, 0.1, 0.0),
         ];
         assert!(ask_ev(6, ctx, &good) > 0.0);
-        assert_eq!(
-            worth(6, st, ctx, 0.0, 0.3, 0.4, &good, false),
-            Worth::Ask
-        );
+        assert_eq!(worth(6, st, ctx, 0.0, 0.3, 0.4, &good, false), Worth::Ask);
         // The continuation: six with at most one missing, five otherwise.
         assert_eq!(ask_contract(6, false, 1), (6, 4));
         assert_eq!(ask_contract(6, false, 2), (5, 4));

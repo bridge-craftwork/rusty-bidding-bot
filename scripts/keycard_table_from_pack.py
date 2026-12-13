@@ -33,3 +33,21 @@ for t in tables:
         print("        [" + ", ".join(str(x) for x in row) + "],")
     print("    ],")
 print("];")
+
+fit = [[[0] * 6 for _ in range(41)] for _ in range(3)]
+for line in open(f"{pack}/rules/slam/keycard-odds/keycards-fit.txt"):
+    if line.startswith("#") or not line.strip():
+        continue
+    m, h, k, n = (int(x) for x in line.split())
+    fit[m][h][k] = n
+print()
+print("/// The same counts over the deals with an eight-card trump fit (the pack's")
+print("/// `keycards-fit.txt`, aggregates of Pavlicek's random solved deals, (c) 2007, rpbridge.net;")
+print("/// noncommercial use, no deal is kept).")
+print("pub const KEYCARD_FIT_COUNTS: [[[u32; 6]; 41]; 3] = [")
+for t in fit:
+    print("    [")
+    for row in t:
+        print("        [" + ", ".join(str(x) for x in row) + "],")
+    print("    ],")
+print("];")

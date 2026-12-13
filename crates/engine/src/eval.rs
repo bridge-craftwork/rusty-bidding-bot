@@ -2122,7 +2122,7 @@ impl<'a> Ctx<'a> {
                 let p = if k.fits.len() == 1 {
                     Some(100)
                 } else {
-                    crate::keycards::share(k.m, k.lo, k.hi, &[top], &k.fits)
+                    crate::keycards::share_fit(k.m, k.lo, k.hi, &[top], &k.fits)
                 };
                 let Some(p) = p else {
                     return Ok(Val::Bool(Tri::Unknown));
