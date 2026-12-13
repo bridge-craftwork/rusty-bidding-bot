@@ -283,13 +283,13 @@ off       = ["competitive.unusual_2nt.play=false"]
 name      = "landy"
 tile      = "competitive_bidding/landy"
 scenarios = ["Multi_Landy"]
-off       = ["competitive.vs_1nt_strong.system=other", "competitive.vs_1nt_weak.system=other"]
+off       = ["conventions.competitive_bidding/multi_landy.for=[]"]
 
 [[conv]]
 name      = "cappelletti"
 tile      = "competitive_bidding/cappelletti"
 scenarios = ["Cappelletti", "Cappelletti_in_4th"]
-off       = ["competitive.vs_1nt_strong.system=other", "competitive.vs_1nt_weak.system=other"]
+off       = ["conventions.competitive_bidding/cappelletti.for=[]"]
 
 [[conv]]
 name      = "jordan-2nt"
