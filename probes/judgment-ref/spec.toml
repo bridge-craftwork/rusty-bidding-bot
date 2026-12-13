@@ -1,0 +1,101 @@
+# BEN judgment reference: the spec (design: docs/JUDGMENT-REF.md, 2026-12-12).
+#
+# Fixed deal sets per judgment area, drawn from Pavlicek's solved deals by
+# `rbb select` (conditions read for N-S; dealer3 syntax, DD tricks and par
+# at none vul as a part-score band only). BEN-BEN bids them once and the
+# result is stored; Rusty-Rusty rebids them in seconds and
+# `probes/tools/judgment_ref.py report` prints Rusty minus BEN per area.
+# The table gates nothing. The deal data itself stays in the gitignored
+# .rbb-cache; only this spec is committed.
+#
+# Bump `version` when anything below changes the deals (a condition, a
+# count, the seed, the source, the priority): the BEN run is keyed by it.
+#
+# Rulings (Rick, 2026-12-12): Rusty plays 21GF-GIB; IMPs only; the verdict is
+# the focal role's errors per area, contract errors p-weighted, doubling
+# errors at the full gap; whole-table errors are shown beside it.
+
+version = 1
+seed = 20261212
+source = "pavlicek:1M@0"       # rbb select --from; every ~10th deal of the 10.49M
+scoring = "IMP"
+rusty_card = "21GF-GIB"
+ben = "GIB-BBO"                 # match.py's `ben:config=`
+p_model = "default"
+# A record goes to the first area in this order whose condition it meets;
+# each area is then a seeded shuffle of its remaining records.
+priority = ["slam", "sacrifice", "penalty", "preempt", "balance", "compete", "game"]
+# Board k of a set: standard dealer and vulnerability rotation (independent
+# of the condition).
+
+
+[area.slam]
+description = "slam values (27+ HCP) and 11+ tricks in a fit or notrump; strata by best tricks: 11 (stop at 5, the 6-over-5 decision), 12 (small), 13 (grand)"
+where = '((hcp(north)+hcp(south))>=27 && (((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=11) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=11) || ((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=11) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=11) || (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=11))'
+n = 1500
+focal = "NS"
+score = [["contract", "NS"]]   # [error kind, side]
+modules = ["slam/*", "judgment slam layer (we.slam primitive, RKCB 1430, controls, Non-serious 3NT, quantitative 4NT)"]
+
+[[area.slam.strata]]
+name = "t11"
+n = 500
+where = '((hcp(north)+hcp(south))>=27 && (((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=11) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=11) || ((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=11) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=11) || (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=11)) && !(((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=12) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=12) || ((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=12) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=12) || (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=12)'
+
+[[area.slam.strata]]
+name = "t12"
+n = 600
+where = '(((hcp(north)+hcp(south))>=27) && (((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=12) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=12) || ((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=12) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=12) || (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=12) && !(((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=13) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=13) || ((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=13) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=13) || (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=13))'
+
+[[area.slam.strata]]
+name = "t13"
+n = 400
+where = '(((hcp(north)+hcp(south))>=27) && (((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=13) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=13) || ((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=13) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=13) || (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=13))'
+
+[area.game]
+description = "22-27 HCP, best game within one trick (M 9-10, m 10-11, NT 8-9 with an 8-fit for suits), no slam"
+where = '((hcp(north)+hcp(south))>=22 && (hcp(north)+hcp(south))<=27 && (((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=9 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))<=10) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=9 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))<=10) || ((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=10 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))<=11) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=10 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))<=11) || ((tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=8 && (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))<=9)) && ((tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))<=11 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))<=11 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))<=11 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))<=11 && (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))<=11))'
+n = 1500
+focal = "NS"
+score = [["contract", "NS"]]   # [error kind, side]
+modules = ["invites and accepts (1NT/2NT invites, game tries, limit raises, 2NT/3NT rebids)", "NT-vs-suit choice", "game thresholds"]
+
+[area.compete]
+description = "18-22 HCP, both sides an 8+ fit taking 8+ tricks, par a part-score"
+where = '((hcp(north)+hcp(south))>=18 && (hcp(north)+hcp(south))<=22 && (((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=8) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=8) || ((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=8) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=8) || (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=8) && (((clubs(east)+clubs(west))>=8 && (tricks(east,clubs)>tricks(west,clubs)?tricks(east,clubs):tricks(west,clubs))>=8) || ((diamonds(east)+diamonds(west))>=8 && (tricks(east,diamonds)>tricks(west,diamonds)?tricks(east,diamonds):tricks(west,diamonds))>=8) || ((hearts(east)+hearts(west))>=8 && (tricks(east,hearts)>tricks(west,hearts)?tricks(east,hearts):tricks(west,hearts))>=8) || ((spades(east)+spades(west))>=8 && (tricks(east,spades)>tricks(west,spades)?tricks(east,spades):tricks(west,spades))>=8) || (tricks(east,notrumps)>tricks(west,notrumps)?tricks(east,notrumps):tricks(west,notrumps))>=8) && ((clubs(north)+clubs(south))>=8 || (diamonds(north)+diamonds(south))>=8 || (hearts(north)+hearts(south))>=8 || (spades(north)+spades(south))>=8) && ((clubs(east)+clubs(west))>=8 || (diamonds(east)+diamonds(west))>=8 || (hearts(east)+hearts(west))>=8 || (spades(east)+spades(west))>=8) && (par(ns) >= -300 && par(ns) <= 300))'
+n = 1500
+focal = "NS"
+score = [["contract", "NS"]]   # [error kind, side]
+modules = ["competitive/*", "free raises", "competitive doubles", "3-over-3", "sell-out judgment"]
+
+[area.balance]
+description = "16-22 HCP, N and S each <=11, N-S 8-fit, one E-W hand 12+ with partner <=8, part-score par"
+where = '((hcp(north)+hcp(south))>=16 && (hcp(north)+hcp(south))<=22 && hcp(north)<=11 && hcp(south)<=11 && ((clubs(north)+clubs(south))>=8 || (diamonds(north)+diamonds(south))>=8 || (hearts(north)+hearts(south))>=8 || (spades(north)+spades(south))>=8) && ((hcp(east)>=12 && hcp(west)<=8) || (hcp(west)>=12 && hcp(east)<=8)) && (par(ns) >= -300 && par(ns) <= 300))'
+n = 1000
+focal = "NS"
+score = [["contract", "NS"]]   # [error kind, side]
+modules = ["balancing", "reopening X, 1NT, suit", "protective ranges"]
+
+[area.preempt]
+description = "an N/S hand with 5-10 HCP and a 6-8 card suit holding 2 of the top 4, N-S <=24 HCP"
+where = '(((hcp(north)>=5 && hcp(north)<=10 && ((clubs(north)>=6 && clubs(north)<=8 && top4(north,clubs)>=2) || (diamonds(north)>=6 && diamonds(north)<=8 && top4(north,diamonds)>=2) || (hearts(north)>=6 && hearts(north)<=8 && top4(north,hearts)>=2) || (spades(north)>=6 && spades(north)<=8 && top4(north,spades)>=2))) || (hcp(south)>=5 && hcp(south)<=10 && ((clubs(south)>=6 && clubs(south)<=8 && top4(south,clubs)>=2) || (diamonds(south)>=6 && diamonds(south)<=8 && top4(south,diamonds)>=2) || (hearts(south)>=6 && hearts(south)<=8 && top4(south,hearts)>=2) || (spades(south)>=6 && spades(south)<=8 && top4(south,spades)>=2)))) && (hcp(north)+hcp(south))<=24)'
+n = 1000
+focal = "NS"
+score = [["contract", "NS"]]   # [error kind, side]
+modules = ["weak twos", "3- and 4-level openings", "weak jump overcalls", "responses to preempts"]
+
+[area.sacrifice]
+description = "E-W make 4M or 5m with an 8-fit and no slam; N-S a 9+ fit taking 7+ tricks; N-S make no game. Includes E-W's high penalty doubles"
+where = '((((hearts(east)+hearts(west))>=8 && (tricks(east,hearts)>tricks(west,hearts)?tricks(east,hearts):tricks(west,hearts))>=10) || ((spades(east)+spades(west))>=8 && (tricks(east,spades)>tricks(west,spades)?tricks(east,spades):tricks(west,spades))>=10) || ((clubs(east)+clubs(west))>=8 && (tricks(east,clubs)>tricks(west,clubs)?tricks(east,clubs):tricks(west,clubs))>=11) || ((diamonds(east)+diamonds(west))>=8 && (tricks(east,diamonds)>tricks(west,diamonds)?tricks(east,diamonds):tricks(west,diamonds))>=11)) && ((tricks(east,clubs)>tricks(west,clubs)?tricks(east,clubs):tricks(west,clubs))<=11 && (tricks(east,diamonds)>tricks(west,diamonds)?tricks(east,diamonds):tricks(west,diamonds))<=11 && (tricks(east,hearts)>tricks(west,hearts)?tricks(east,hearts):tricks(west,hearts))<=11 && (tricks(east,spades)>tricks(west,spades)?tricks(east,spades):tricks(west,spades))<=11 && (tricks(east,notrumps)>tricks(west,notrumps)?tricks(east,notrumps):tricks(west,notrumps))<=11) && (((clubs(north)+clubs(south))>=9 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=7) || ((diamonds(north)+diamonds(south))>=9 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=7) || ((hearts(north)+hearts(south))>=9 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=7) || ((spades(north)+spades(south))>=9 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=7)) && !(((hearts(north)+hearts(south))>=8 && (tricks(north,hearts)>tricks(south,hearts)?tricks(north,hearts):tricks(south,hearts))>=10) || ((spades(north)+spades(south))>=8 && (tricks(north,spades)>tricks(south,spades)?tricks(north,spades):tricks(south,spades))>=10) || ((clubs(north)+clubs(south))>=8 && (tricks(north,clubs)>tricks(south,clubs)?tricks(north,clubs):tricks(south,clubs))>=11) || ((diamonds(north)+diamonds(south))>=8 && (tricks(north,diamonds)>tricks(south,diamonds)?tricks(north,diamonds):tricks(south,diamonds))>=11) || (tricks(north,notrumps)>tricks(south,notrumps)?tricks(north,notrumps):tricks(south,notrumps))>=9))'
+n = 1300
+focal = "NS"
+score = [["contract", "NS"], ["doubling", "EW"]]   # [error kind, side]
+modules = ["sacrifice and save judgment", "5-level decisions", "high penalty doubles"]
+
+[area.penalty]
+description = "20-26 HCP, an E-W hand with a 5+ suit where an N-S hand holds 4+ with 2 of the top 4, and that E-W hand takes <=6 tricks in it"
+where = '((hcp(north)+hcp(south))>=20 && (hcp(north)+hcp(south))<=26 && ((clubs(east)>=5 && clubs(north)>=4 && top4(north,clubs)>=2 && tricks(east,clubs)<=6) || (clubs(east)>=5 && clubs(south)>=4 && top4(south,clubs)>=2 && tricks(east,clubs)<=6) || (clubs(west)>=5 && clubs(north)>=4 && top4(north,clubs)>=2 && tricks(west,clubs)<=6) || (clubs(west)>=5 && clubs(south)>=4 && top4(south,clubs)>=2 && tricks(west,clubs)<=6) || (diamonds(east)>=5 && diamonds(north)>=4 && top4(north,diamonds)>=2 && tricks(east,diamonds)<=6) || (diamonds(east)>=5 && diamonds(south)>=4 && top4(south,diamonds)>=2 && tricks(east,diamonds)<=6) || (diamonds(west)>=5 && diamonds(north)>=4 && top4(north,diamonds)>=2 && tricks(west,diamonds)<=6) || (diamonds(west)>=5 && diamonds(south)>=4 && top4(south,diamonds)>=2 && tricks(west,diamonds)<=6) || (hearts(east)>=5 && hearts(north)>=4 && top4(north,hearts)>=2 && tricks(east,hearts)<=6) || (hearts(east)>=5 && hearts(south)>=4 && top4(south,hearts)>=2 && tricks(east,hearts)<=6) || (hearts(west)>=5 && hearts(north)>=4 && top4(north,hearts)>=2 && tricks(west,hearts)<=6) || (hearts(west)>=5 && hearts(south)>=4 && top4(south,hearts)>=2 && tricks(west,hearts)<=6) || (spades(east)>=5 && spades(north)>=4 && top4(north,spades)>=2 && tricks(east,spades)<=6) || (spades(east)>=5 && spades(south)>=4 && top4(south,spades)>=2 && tricks(east,spades)<=6) || (spades(west)>=5 && spades(north)>=4 && top4(north,spades)>=2 && tricks(west,spades)<=6) || (spades(west)>=5 && spades(south)>=4 && top4(south,spades)>=2 && tricks(west,spades)<=6)))'
+n = 1200
+focal = "NS"
+score = [["doubling", "NS"]]   # [error kind, side]
+modules = ["penalty doubles (low)", "passes for penalty", "reopening X"]
