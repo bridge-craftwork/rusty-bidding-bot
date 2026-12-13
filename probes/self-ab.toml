@@ -145,19 +145,19 @@ variant   = ["major_openings.one_nt_response.forcing=false", "major_openings.one
 name      = "suction"
 scenarios = ["Suction"]
 base      = []
-variant   = ["competitive.vs_1nt_strong.system=suction"]
+variant   = ["defence_to_1nt.strong=competitive_bidding/suction"]
 
 [[ab]]
 name      = "dont"
 scenarios = ["DONT"]
 base      = []
-variant   = ["competitive.vs_1nt_strong.system=dont"]
+variant   = ["defence_to_1nt.strong=competitive_bidding/dont"]
 
 [[ab]]
 name      = "meckwell"
 scenarios = ["Meckwell"]
 base      = []
-variant   = ["competitive.vs_1nt_strong.system=meckwell"]
+variant   = ["defence_to_1nt.strong=competitive_bidding/meckwell"]
 
 [[ab]]
 name      = "2h-bust"
