@@ -127,6 +127,8 @@ local checkouts").
   condition may use; the meanings live in the term tables in
   `crates/engine/src/eval.rs`, and after changing them run
   `rbb bid terms --doc docs/CONTRACT.md` (a test checks the doc).
+  docs/PRIMITIVES.md explains the judgment primitives behind the terms (inputs,
+  outputs, code, tests, rulings): update its section when a primitive changes.
 - Teaching skills: each module names the conventions and skills it
   implements (`skill bidding_conventions/stayman` header lines). Known IDs
   are the pack's definitions (a new one is a pull request there). `rbb bid

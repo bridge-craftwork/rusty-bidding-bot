@@ -86,6 +86,9 @@ reference](#term-reference) at the end of this document, with its meaning.
 `crates/engine/src/eval.rs`, which are also what the load-time check
 accepts.
 
+What the judgment primitives behind those terms compute, what they read,
+and where their code, tests and rulings are: [PRIMITIVES.md](PRIMITIVES.md).
+
 ### Loading
 
 `--rules` takes any of three, and with none `rbb` uses the snapshot
