@@ -45,6 +45,10 @@ pub struct SlamCheckArgs {
     /// deal in a window one state.
     #[arg(long)]
     centered: bool,
+    /// Only the deals whose trump lengths are equal (4-4, 5-5): the pairs that count both
+    /// hands' HCP and one hand's shortness.
+    #[arg(long)]
+    equal: bool,
     /// At most this many deals.
     #[arg(long)]
     limit: Option<usize>,
@@ -73,6 +77,7 @@ fn view_of(text: &str) -> Result<PartnerView, String> {
         len: (0, 13),
         dp: (0, 40),
         tp: (0, 40),
+        hcp: (0, 37),
     };
     for part in text.split(',').filter(|p| !p.is_empty()) {
         let (k, r) = part
@@ -82,7 +87,8 @@ fn view_of(text: &str) -> Result<PartnerView, String> {
             "len" => v.len = range(r)?,
             "dp" => v.dp = range(r)?,
             "tp" => v.tp = range(r)?,
-            _ => return Err(format!("unknown partner key {k} (len, dp, tp)")),
+            "hcp" => v.hcp = range(r)?,
+            _ => return Err(format!("unknown partner key {k} (len, dp, tp, hcp)")),
         }
     }
     Ok(v)
@@ -107,6 +113,7 @@ fn state(mine: &Facts, t: usize, v: &PartnerView, c: i32) {
     let top = PartnerView {
         dp: (v.dp.1, v.dp.1),
         tp: (v.tp.1, v.tp.1),
+        hcp: (v.hcp.1, v.hcp.1),
         ..*v
     };
     let otop = slam::odds(mine, t, &top, [1.0, 0.0, 0.0, 0.0]);
@@ -118,6 +125,11 @@ fn state(mine: &Facts, t: usize, v: &PartnerView, c: i32) {
             let w = slam::worth(
                 level,
                 st,
+                slam::Ctx {
+                    minor: t < 2,
+                    vul,
+                    imps,
+                },
                 f64::from(c) / 100.0,
                 p,
                 ptop,
@@ -245,6 +257,9 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
         let Some(tr) = trump_of(&north, &south) else {
             continue;
         };
+        if a.equal && north.len[tr] != south.len[tr] {
+            continue;
+        }
         let (lp, pp) = (a.len_band, a.pts_band);
         let nl = north.len[tr];
         let (dpc, tpc) = (
@@ -256,12 +271,14 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
                 len: ((nl - lp).max(0), nl + lp),
                 dp: (dpc - pp, dpc + pp),
                 tp: (tpc - pp, tpc + pp),
+                hcp: (north.hcp - pp, north.hcp + pp),
             }
         } else {
             PartnerView {
                 len: (nl - nl % 2, nl - nl % 2 + 1),
                 dp: (dpc - dpc % 5, dpc - dpc % 5 + 4),
                 tp: (tpc - tpc % 5, tpc - tpc % 5 + 4),
+                hcp: (north.hcp - north.hcp % 5, north.hcp - north.hcp % 5 + 4),
             }
         };
         let Some(o) = slam::odds(&south, tr, &view, [1.0, 0.0, 0.0, 0.0]) else {
@@ -286,6 +303,7 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
         let top = PartnerView {
             dp: (view.dp.1, view.dp.1),
             tp: (view.tp.1, view.tp.1),
+            hcp: (view.hcp.1, view.hcp.1),
             ..view
         };
         let ptop = slam::odds(&south, tr, &top, [1.0, 0.0, 0.0, 0.0]).map_or(p, |x| {
@@ -305,36 +323,37 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
             let w = slam::worth(
                 level,
                 st,
+                slam::Ctx {
+                    minor: tr < 2,
+                    vul,
+                    imps,
+                },
                 f64::from(a.c) / 100.0,
                 p,
                 ptop,
                 &o.by_missing,
                 false,
             );
-            let ps = slam::p_star(st, f64::from(a.c) / 100.0);
-            let bid = match w {
-                slam::Worth::Yes => true,
-                // An ask finds the actual missing count: bid when it would pay on that.
-                slam::Worth::Ask => {
-                    let (_, p12, p13) = o.by_missing[missing];
-                    (if level == 7 { p13 } else { p12 }) >= ps
-                }
-                _ => false,
+            // The contract each choice ends in, and what it is measured against: bidding the
+            // slam over one level less, or an ask: six (five) by the keycards missing, over game.
+            let (fin, base) = match w {
+                slam::Worth::Yes => (level, level - 1),
+                slam::Worth::Ask => slam::ask_contract(level, tr < 2, missing),
+                _ => (level - 1, level - 1),
             };
-            let gain = |bid: bool| -> f64 {
-                if !bid {
-                    return 0.0;
-                }
-                let d =
-                    slam::score(level, t_n, vul, tr < 2) - slam::score(level - 1, t_n, vul, tr < 2);
+            let bid = fin != base;
+            let chosen = if bid {
+                let d = slam::score(fin, t_n, vul, tr < 2) - slam::score(base, t_n, vul, tr < 2);
                 if imps {
                     f64::from(slam::imps(d))
                 } else {
                     f64::from(d.signum())
                 }
+            } else {
+                0.0
             };
-            gains[vi][0] += gain(bid);
-            gains[vi][1] += gain(true);
+            gains[vi][0] += chosen;
+            gains[vi][1] += slam_gain(level, t_n, vul, tr < 2, imps);
             gains[vi][2] += f64::from(u8::from(bid));
             counts[vi] += 1;
         }
@@ -398,4 +417,14 @@ pub fn run(a: SlamCheckArgs) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Bidding `level` over one lower, at `tricks`, in IMPs or (matchpoints) the sign.
+fn slam_gain(level: i32, tricks: i32, vul: bool, minor: bool, imps: bool) -> f64 {
+    let d = slam::score(level, tricks, vul, minor) - slam::score(level - 1, tricks, vul, minor);
+    if imps {
+        f64::from(slam::imps(d))
+    } else {
+        f64::from(d.signum())
+    }
 }

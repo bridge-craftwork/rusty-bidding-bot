@@ -9,7 +9,7 @@
 //! rule: a hand, what partner is known to hold, and the keycards.
 
 use crate::facts::Facts;
-use crate::slam_table::{HAND_COUNTS, SLAM_CELLS};
+use crate::slam_table::{HAND_COUNTS, HAND_JOINT, SLAM_CELLS};
 
 /// What is known of partner's hand, as ranges (inclusive).
 #[derive(Debug, Clone, Copy)]
@@ -20,6 +20,9 @@ pub struct PartnerView {
     pub dp: (i32, i32),
     /// Support points with the suit as trump, counted when he is the shorter hand.
     pub tp: (i32, i32),
+    /// HCP, for an equal trump length: the pair counts both hands' HCP and the shortness of
+    /// one hand, so his HCP and his shortness are asked apart.
+    pub hcp: (i32, i32),
 }
 
 /// What a state allows of the table: the deals behind it, the weight of the (length, count)
@@ -90,10 +93,37 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
         } else {
             vec![0, 1, 2]
         };
-        let qs: &[usize] = if has_q { &[1] } else { &[0, 1] };
-        for pc in plo.max(0)..=phi.min(40) {
-            let weight = HAND_COUNTS[cls][role][lp as usize][pc as usize] as f64;
-            let cnt = (my_rc + pc).min(40);
+        // (combined count, weight) of what partner may hold.
+        let mut combos: Vec<(i32, f64, Option<usize>)> = Vec::new();
+        if mylen == lp {
+            // Equal length: both hands' HCP and the larger shortness (one hand ruffs).
+            let my_sp = sp - mine.hcp;
+            for h in p.hcp.0.max(0)..=p.hcp.1.min(37) {
+                for ps in 0..14i32 {
+                    if h + ps < plo || h + ps > phi {
+                        continue;
+                    }
+                    let weight = HAND_JOINT[cls][lp as usize][h as usize][ps as usize] as f64;
+                    // The class of the pair's shortness is the larger of the two hands'; his
+                    // shortness points say his class (2 and under: none; 3-4: a singleton;
+                    // more: a void; a void under four trumps is capped to four).
+                    let theirs = if ps < 3 { 0 } else if ps < 5 { 1 } else { 2 };
+                    combos.push((
+                        mine.hcp + h + my_sp.max(ps),
+                        weight,
+                        Some(mine_cls.max(theirs)),
+                    ));
+                }
+            }
+        } else {
+            for pc in plo.max(0)..=phi.min(40) {
+                let weight = HAND_COUNTS[cls][role][lp as usize][pc as usize] as f64;
+                combos.push(((my_rc + pc).min(40), weight, None));
+            }
+        }
+        for (cnt, weight, cls_only) in combos {
+            let cnt = cnt.min(40);
+            let shorts: Vec<usize> = cls_only.map_or_else(|| shorts.clone(), |c| vec![c]);
             if weight == 0.0 || cnt < 24 {
                 continue;
             }
@@ -157,8 +187,18 @@ pub struct Odds {
     /// Deals behind it.
     pub n: u64,
     /// The three classes of keycards missing (none, one, two or more): weight and chance of
-    /// 12+, 13, for what an ask would resolve.
-    pub by_missing: [(f64, f64, f64); 3],
+    /// 11+, 12+, 13, for what an ask would resolve.
+    pub by_missing: [Missing; 3],
+}
+
+/// One class of keycards missing from the pair: its weight among the three and its chances
+/// of 11+, 12+ and 13 tricks.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Missing {
+    pub w: f64,
+    pub p11: f64,
+    pub p12: f64,
+    pub p13: f64,
 }
 
 pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Option<Odds> {
@@ -184,12 +224,17 @@ pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Optio
     if wsum <= 0.0 {
         return None;
     }
-    let mut by_missing = [(0.0, 0.0, 0.0); 3];
+    let mut by_missing = [Missing::default(); 3];
     let classes: Vec<Sums> = (1..4).map(|kc| sums(mine, trump, p, kc)).collect();
     let total: f64 = classes.iter().map(|s| s.wn).sum();
     for (i, s) in classes.iter().enumerate() {
-        if let (Some(b), Some(c)) = (s.p(12), s.p(13)) {
-            by_missing[i] = (s.wn / total.max(1.0), b, c);
+        if let (Some(a), Some(b), Some(c)) = (s.p(11), s.p(12), s.p(13)) {
+            by_missing[i] = Missing {
+                w: s.wn / total.max(1.0),
+                p11: a,
+                p12: b,
+                p13: c,
+            };
         }
     }
     Some(Odds {
@@ -282,6 +327,47 @@ pub fn p_star(st: Stakes, c: f64) -> f64 {
     st.l / (st.l + (1.0 - c) * st.g)
 }
 
+/// What a card says of the answerer correcting a sign-off in five when he holds the higher of
+/// two counts (`roman_keycard` self-correct, Rick 2026-12-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelfCorrect {
+    Always,
+    Never,
+    /// Corrects unless the teller's hand is a limited strong one (HCP floor `STRONG_TELLER`).
+    UnlessStrong,
+}
+
+impl SelfCorrect {
+    pub fn parse(w: &str) -> Option<SelfCorrect> {
+        match w {
+            "always" => Some(SelfCorrect::Always),
+            "never" => Some(SelfCorrect::Never),
+            "unless_strong" => Some(SelfCorrect::UnlessStrong),
+            _ => None,
+        }
+    }
+}
+
+/// The HCP floor from which a teller counts as strong (a jump to game, a notrump opening,
+/// 2C): he has bid his hand and is less likely to correct.
+pub const STRONG_TELLER: i32 = 15;
+
+/// The chance partner corrects a wrong stop: always about 0.9, never about 0.01
+/// (Rick 2026-12-12); a strong teller 0.7.
+pub fn correct_chance(style: SelfCorrect, teller_floor: i32) -> f64 {
+    match style {
+        SelfCorrect::Always => 0.9,
+        SelfCorrect::Never => 0.01,
+        SelfCorrect::UnlessStrong => {
+            if teller_floor >= STRONG_TELLER {
+                0.7
+            } else {
+                0.9
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Worth {
     Yes,
@@ -290,36 +376,93 @@ pub enum Worth {
     No,
 }
 
+/// What the scoring of a decision needs besides the stakes.
+#[derive(Debug, Clone, Copy)]
+pub struct Ctx {
+    /// Trump is a minor (20 a trick, and game is five).
+    pub minor: bool,
+    pub vul: bool,
+    pub imps: bool,
+}
+
+fn gain(d: i32, imps_scoring: bool) -> f64 {
+    if imps_scoring {
+        f64::from(imps(d))
+    } else {
+        f64::from(d.signum())
+    }
+}
+
+/// The contract an ask ends in when `missing` keycards (0, 1 or 2 for two or more) are missing
+/// from the pair, and the contract it is measured against, as levels: the rules play six
+/// when at most one is missing (the asker's `we.keycards(t) >= 4`, the answerer's correction
+/// of an ambiguous answer), and stop in five otherwise (rkcb-1430.bid). For a grand
+/// (`level` 7) the ask is made over a small slam: seven only with none missing, else six.
+pub fn ask_contract(level: i32, minor: bool, missing: usize) -> (i32, i32) {
+    if level >= 7 {
+        (if missing == 0 { 7 } else { 6 }, 6)
+    } else {
+        (if missing <= 1 { 6 } else { 5 }, if minor { 5 } else { 4 })
+    }
+}
+
+/// The tricks a state of chances leaves: 13 with `p13`, 12 with `p12 - p13`, 11 with
+/// `p11 - p12`, and ten (the game's) with the rest.
+fn trick_odds(m: &Missing) -> [(i32, f64); 4] {
+    [
+        (13, m.p13),
+        (12, (m.p12 - m.p13).max(0.0)),
+        (11, (m.p11 - m.p12).max(0.0)),
+        (10, (1.0 - m.p11).max(0.0)),
+    ]
+}
+
+/// The expected gain of asking, in IMPs (or beating-the-other-table frequency at matchpoints),
+/// against bidding no further: each class of missing keycards is followed by the contract the
+/// rules play (`ask_contract`), at every number of tricks the class leaves, including the
+/// down-one of a five that cannot be made.
+pub fn ask_ev(level: i32, ctx: Ctx, by_missing: &[Missing; 3]) -> f64 {
+    let wsum: f64 = by_missing.iter().map(|m| m.w).sum();
+    if wsum <= 0.0 {
+        return 0.0;
+    }
+    by_missing
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let (fin, base) = ask_contract(level, ctx.minor, i);
+            let ev: f64 = trick_odds(m)
+                .iter()
+                .map(|&(t, pr)| {
+                    let d = score(fin, t, ctx.vul, ctx.minor) - score(base, t, ctx.vul, ctx.minor);
+                    pr * gain(d, ctx.imps)
+                })
+                .sum();
+            m.w * ev
+        })
+        .sum::<f64>()
+        / wsum
+}
+
 /// `level` (6 or 7) with chance `p` over what partner may hold (`p_top`: at his top).
-/// `by_missing` (weight, 12+, 13) resolves under an ask; `asked` when the keycards are known.
+/// `by_missing` resolves under an ask; `asked` when the keycards are known.
+#[allow(clippy::too_many_arguments)]
 pub fn worth(
     level: i32,
     st: Stakes,
+    ctx: Ctx,
     c: f64,
     p: f64,
     p_top: f64,
-    by_missing: &[(f64, f64, f64); 3],
+    by_missing: &[Missing; 3],
     asked: bool,
 ) -> Worth {
     let ps = p_star(st, c);
     if p >= ps {
         return Worth::Yes;
     }
-    if !asked {
-        let wsum: f64 = by_missing.iter().map(|b| b.0).sum();
-        if wsum > 0.0 {
-            let ev: f64 = by_missing
-                .iter()
-                .map(|&(w, p12, p13)| {
-                    let pm = if level >= 7 { p13 } else { p12 };
-                    w * (pm * st.g - (1.0 - pm) * st.l).max(0.0)
-                })
-                .sum::<f64>()
-                / wsum;
-            if ev > 0.0 {
-                return Worth::Ask;
-            }
-        }
+    if !asked && ask_ev(level, ctx, by_missing) > 0.0 {
+        return Worth::Ask;
     }
     if p_top >= ps {
         Worth::Try
@@ -383,6 +526,73 @@ mod tests {
         assert!(seen > 100, "{seen} cells");
     }
 
+    fn missing(w: f64, p11: f64, p12: f64, p13: f64) -> Missing {
+        Missing { w, p11, p12, p13 }
+    }
+
+    /// The old reading credited only the classes where six pays; the rules also stop in
+    /// five when two or more keycards are missing, and five can go down.
+    #[test]
+    fn an_ask_counts_the_five_that_goes_down() {
+        let ctx = Ctx {
+            minor: false,
+            vul: false,
+            imps: true,
+        };
+        // Nothing missing: six makes nearly always. One missing: six makes two times in five.
+        // Two or more: twelve almost never, and eleven only one time in five.
+        let by_missing = [
+            missing(0.3, 1.0, 0.9, 0.3),
+            missing(0.3, 0.9, 0.4, 0.05),
+            missing(0.4, 0.2, 0.02, 0.0),
+        ];
+        let st = stakes(6, false, false, true);
+        let old: f64 = by_missing
+            .iter()
+            .map(|m| m.w * (m.p12 * st.g - (1.0 - m.p12) * st.l).max(0.0))
+            .sum();
+        assert!(old > 0.0, "the old reading asks: {old}");
+        // The same table with five-down-one counted is a loss: in the third class 4H
+        // makes and 5H fails four times in five.
+        let ev = ask_ev(6, ctx, &by_missing);
+        assert!(ev < 0.0, "ev {ev}");
+        assert_eq!(
+            worth(6, st, ctx, 0.0, 0.3, 0.4, &by_missing, false),
+            Worth::No
+        );
+        // With the third class rare and eleven tricks likely, the ask pays.
+        let good = [
+            missing(0.5, 1.0, 0.9, 0.3),
+            missing(0.45, 1.0, 0.7, 0.1),
+            missing(0.05, 0.9, 0.1, 0.0),
+        ];
+        assert!(ask_ev(6, ctx, &good) > 0.0);
+        assert_eq!(
+            worth(6, st, ctx, 0.0, 0.3, 0.4, &good, false),
+            Worth::Ask
+        );
+        // The continuation: six with at most one missing, five otherwise.
+        assert_eq!(ask_contract(6, false, 1), (6, 4));
+        assert_eq!(ask_contract(6, false, 2), (5, 4));
+        assert_eq!(ask_contract(7, false, 0), (7, 6));
+        assert_eq!(ask_contract(7, false, 1), (6, 6));
+    }
+
+    #[test]
+    fn the_sign_off_break_even_follows_the_teller() {
+        let st = stakes(6, false, false, true);
+        // A teller who corrects makes the sign-off cheap: six needs near-certainty. One who
+        // never does leaves six over five a coin flip.
+        let always = p_star(st, correct_chance(SelfCorrect::Always, 10));
+        let never = p_star(st, correct_chance(SelfCorrect::Never, 10));
+        let strong = p_star(st, correct_chance(SelfCorrect::UnlessStrong, 16));
+        let weak = p_star(st, correct_chance(SelfCorrect::UnlessStrong, 12));
+        assert!(always > 0.9 && always < 0.93, "{always}");
+        assert!((never - 0.5).abs() < 0.01, "{never}");
+        assert!(strong < always && strong > never, "{strong}");
+        assert_eq!(weak, always);
+    }
+
     #[test]
     fn a_big_fit_is_likelier_than_a_small_one() {
         // 17 HCP, five trumps and a void, facing a partner of 13-15 with 3-4 trumps.
@@ -391,6 +601,7 @@ mod tests {
             len: (3, 4),
             dp: (13, 15),
             tp: (14, 17),
+            hcp: (13, 15),
         };
         let o = odds(&me, 3, &p, [1.0, 0.0, 0.0, 0.0]);
         assert!(o.is_some());
