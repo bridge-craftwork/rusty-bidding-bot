@@ -1,7 +1,7 @@
 {
  "generated_from": "bridge-common-conventions pack.json (do not edit: python3 scripts/sync_pack.py)",
- "source_commit": "054167e697379e3c8ed8a2f81dd7c7e0aa533db3",
- "rules_number": 216,
+ "source_commit": "dcf112a09c8251124926386907ed0ecadb5ada34",
+ "rules_number": 41,
  "schema": "pack/v1",
  "pack": {
   "name": "bridge-common-conventions",
