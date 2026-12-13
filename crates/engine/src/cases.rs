@@ -7,6 +7,9 @@
 //!                             # then optional changes: path=value ...
 //!                             # (tuning=P plays tuning profile P,
 //!                             # tuning.<key>=v sets a tuning value)
+//! ew-card Standard-Modern-Precision   # optional: East-West play this card,
+//!                             # `card` then names North-South's only. A later
+//!                             # `card` line sets both sides again.
 //! dealer  S
 //! vul     None
 //! scoring MP
@@ -61,6 +64,8 @@ pub struct Case {
     pub file: String,
     pub line: usize,
     pub card: String,
+    /// East-West's card when an `ew-card` line named one (else `card` plays both sides).
+    pub ew_card: Option<String>,
     pub dealer: Direction,
     pub vul: Vulnerability,
     pub scoring: ScoringMethod,
@@ -144,6 +149,7 @@ pub fn parse(text: &str, file: &str) -> Result<Vec<Case>, Vec<String>> {
     let mut cases = Vec::new();
     let mut errors = Vec::new();
     let mut card = "21GF-DEFAULT".to_string();
+    let mut ew_card: Option<String> = None;
     let mut dealer = Direction::South;
     let mut vul = Vulnerability::None;
     let mut scoring = ScoringMethod::Matchpoints;
@@ -157,7 +163,11 @@ pub fn parse(text: &str, file: &str) -> Result<Vec<Case>, Vec<String>> {
             let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
             let value = value.trim();
             match key {
-                "card" => card = value.to_string(),
+                "card" => {
+                    card = value.to_string();
+                    ew_card = None;
+                }
+                "ew-card" => ew_card = Some(value.to_string()),
                 "dealer" => match value.chars().next().and_then(|c| Direction::from_char(c.to_ascii_uppercase())) {
                     Some(d) => dealer = d,
                     None => err(format!("dealer {value:?}: expected N, E, S or W")),
@@ -170,7 +180,7 @@ pub fn parse(text: &str, file: &str) -> Result<Vec<Case>, Vec<String>> {
                     Some(s) => scoring = s,
                     None => err(format!("scoring {value:?}: expected MP or IMP")),
                 },
-                _ => err(format!("expected a setting (card, dealer, vul, scoring) or a case `seat hand | auction | expect | why`, found {key:?}")),
+                _ => err(format!("expected a setting (card, ew-card, dealer, vul, scoring) or a case `seat hand | auction | expect | why`, found {key:?}")),
             }
             continue;
         }
@@ -226,6 +236,7 @@ pub fn parse(text: &str, file: &str) -> Result<Vec<Case>, Vec<String>> {
             file: file.to_string(),
             line: n + 1,
             card: card.clone(),
+            ew_card: ew_card.clone(),
             dealer,
             vul,
             scoring,
@@ -391,10 +402,17 @@ fn run_file(file: &Path, rules: &crate::RuleSet, cards_dir: &Path) -> (Vec<Outco
     };
     let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
     for case in cases {
-        let key = case.card.clone();
+        let key = match &case.ew_card {
+            Some(ew) => format!("{} / {ew}", case.card),
+            None => case.card.clone(),
+        };
         if !engines.contains_key(&key) {
+            let ew_spec = case.ew_card.as_deref().unwrap_or(&case.card);
             match load_card(&rules.vocab, &case.card, &dir, cards_dir)
-                .and_then(|(card, t)| Engine::new_tuned(&card, &card, rules, &[t.clone(), t]))
+                .and_then(|ns| {
+                    load_card(&rules.vocab, ew_spec, &dir, cards_dir).map(|ew| (ns, ew))
+                })
+                .and_then(|((ns, tn), (ew, te))| Engine::new_tuned(&ns, &ew, rules, &[tn, te]))
             {
                 Ok(engine) => {
                     engines.insert(key.clone(), engine);
@@ -446,6 +464,15 @@ mod tests {
             .expect
             .accepts(&Call::bid(2, bridge_types::Strain::Hearts)));
         assert!(!cases[1].expect.accepts(&Call::Pass));
+    }
+
+    #[test]
+    fn ew_card_sets_the_other_side_and_card_resets_it() {
+        let text = "card X\nN 82.QJ973.K94.J83 | 1NT P | 2D\new-card Y\nN 82.QJ973.K94.J83 | 1NT P | 2D\ncard Z\nN 82.QJ973.K94.J83 | 1NT P | 2D\n";
+        let cases = parse(text, "t.test").unwrap();
+        assert_eq!(cases[0].ew_card, None);
+        assert_eq!((cases[1].card.as_str(), cases[1].ew_card.as_deref()), ("X", Some("Y")));
+        assert_eq!((cases[2].card.as_str(), cases[2].ew_card.as_deref()), ("Z", None));
     }
 
     #[test]

@@ -617,7 +617,8 @@ These are the habits the rule set in bridge-common-conventions follows
 - **Every module has a `.test` file** next to it, with a case for each
   rule a hand can reach: `seat hand | auction | expect | why`, under
   `card` / `dealer` / `vul` / `scoring` headers (DESIGN.md, "Rule-level
-  tests"). Call expectations go there, not in Rust tests. `rbb bid test`
+  tests"); an `ew-card` line after `card` gives East-West a different card
+  (a later `card` line sets both sides again). Call expectations go there, not in Rust tests. `rbb bid test`
   and `cargo test` must pass.
 - **Every module has a `.notes.md`**: the agreed guidance (who ruled, and
   when), the probe and corpus evidence behind each decision, the accepted
