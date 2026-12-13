@@ -2,7 +2,7 @@
 
 Where Rusty's bidding is going, where it stands, and the foundation pass now under way. The tools are docs/TOOLS.md; how a change is made and judged is docs/WORKFLOW.md.
 
-*As of 2026-12-05.*
+*As of 2026-12-05; Phase B and C status and Rick's rulings updated 2026-12-13 (5.6, 5.7, 6).*
 
 ## 1. Goal
 
@@ -361,7 +361,7 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
    draft until then, and the families in step 4 wait for it.
    - **Characterization** (measured, reported, no pass mark): ms per
      decision by type, deals and threads, on the Mac and on the droplet
-     the seat service runs on; acceptance rate and how often the real
+     (preview done 2026-12-06, sim-qualification.md); acceptance rate and how often the real
      hidden hands fit the sampler's conditions, by type; the sampled
      hands' HCP and length distributions against the real hands at the
      same positions; choice stability against a 500-deal reference by N
@@ -373,7 +373,9 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
      (same position, same answer, at 1 and N threads, on both machines);
      parity with the offline tools (`sim_script.py`, `ab_rescore.py`)
      on the B2 positions; identity with no decider attached; the
-     time budget met on the droplet at the chosen N; the referee's
+     time budget met on each live host at the chosen N (mark 4 per
+     host: Brill on Thorvald's hosts, the browser; the droplet must not
+     drive the design, Rick 2026-12-09/12-13); the referee's
      calibration within a stated error by contract type; sampler fit
      per decision type at or above a stated floor, or the type is not
      simulated live.
@@ -397,14 +399,17 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
    sacrifice and part-score studies). The family's thresholds become band
    edges (5.7a, "Bands"): outside the band the rule decides, inside it the
    decision point does.
-   It's judged by the adoption rule (WORKFLOW 5), with the BEN check (3 minutes) and a fall in the
-   family's clause and priority counts.
+   It's judged by the adoption rule (WORKFLOW 5: Rusty before against
+   after, double dummy; BEN is a development reference, not a gate, Rick
+   2026-12-12) and a fall in the family's clause and priority counts.
+   This order is where live simulation goes first; the order the
+   primitives are built is 5.7's.
 
 **2b. Low-level close calls (Rick, 2026-12-05):** whether to open, overcall or double when it's close. These are the biggest early-call losses against BEN: passes where BEN opens or overcalls (base:66, overcalls:500, about −1,400 IMPs on the s8 boards). They need rollouts (TOOLS 4).
 - **How to test:** take the close opening, overcall and double decisions
   from the s8 boards and the 100k deals, choose by rollout simulation,
-  then run the 100k and the BEN check (3 minutes) with that choice in
-  place.
+  then run the 100k with that choice in place (adoption rule,
+  WORKFLOW 5).
 - **Order:** step 2 covers the late decisions first, since they need no
   rollout. The rollout is step 2b. It can start as soon as the script
   generator works, because the rollouts reuse `rbb call --batch`.
@@ -429,18 +434,58 @@ seat's likely HCP and lengths from fast generation, with no double
 dummy (TOOLS 4). It feeds the other primitives, and rules use it where
 partner still has a turn, replacing "what if partner has the top of the
 range" hedging with the measured odds. It's cheap enough to build early
-and to measure on its own with the 100k and the BEN check.
+and to measure on its own (adoption rule, WORKFLOW 5).
 
 1. Engine terms such as `we.game(x)`, `we.compete(x)`, `we.sacrifice(x)`
    (reading p), `we.penalty`, `we.best_strain`, `we.slam(x)`, with
    partner's losers, controls and quick tricks tracked where calls show
    them. Each gets a `rbb bid terms` entry and a CONTRACT.md line.
-2. Rewrite the families with the biggest BEN losses on them: game
-   decisions after a fit, contested game decisions, penalty doubles of
-   light overcalls, slam entry. Each rewrite replaces thresholds and
-   priorities with one primitive call.
+2. Rewrite the families in this order (Rick, 2026-12-13, from the rules
+   complexity audit and the BEN judgment reference): **slam**
+   (`we.slam`/`we.grand`, `worth`, the keycard asker), **game**
+   (`we.game`), **preempts**, **penalty doubles** (`we.penalty`),
+   **competing** (the `we.compete` ladder). Each rewrite replaces
+   thresholds and priorities with one primitive call.
 3. **Adopted by the adoption rule (WORKFLOW 5), plus complexity:** the family's clause and
-   priority counts must fall.
+   priority counts must fall. A migration that moves rule logic into a
+   primitive is judged "no worse" (Rick, 2026-12-12): not significantly
+   negative, and every changed call read and intended; real judgment
+   moves are split out and measured on their own.
+
+**Rulings for Phase C (Rick, 2026-12-12/13):**
+- **Judgment in code, not rules.** Multi-factor judgment and table data
+  belong in engine primitives that return a word; the rules read only
+  the word. The rules complexity audit (pack bottom-review cf28117,
+  2026-12-12) sorted its findings into judgment (four primitives absorb
+  about 145) and definition (about 170, which stay in rules as named
+  defines with card values; light openings stay a style setting).
+- **One shared break-even** p* = L / (L + (1−c)·G) for all primitives,
+  from scoring, vulnerability and c (partner's correction setting);
+  each family keeps its own words (yes/ask/try/no, bid/try/stop,
+  act/stop/double/defer, yes/no).
+- **`strength` cuts** move to `we.game` family by family, not as one
+  A/B over every site. The 12 fitted `hand_quality` tables and the
+  `band` switches stay only in the bba profile.
+- **Tables first, simulation where tables run out.** Slam odds come
+  from the pre-solved 10M index bid with our rules per card variant
+  (splinters on/off first), keeping the deals whose auction matches, so
+  every denial ("not a splinter", "not 2♣") is enforced. Table keys are
+  features of what the auction revealed (fit, shape class or exact,
+  shortness located, keycards and controls shown, HCP band), not
+  auction × card combinations. Relays and control auctions with
+  uncertain coverage go to live simulation. Tables are the baseline on
+  every host; live simulation is enabled per host, possibly by load.
+- **BEN judgment reference** (TOOLS, measurement session): BEN-BEN bid
+  once on area-stratified sets, compared with Rusty-Rusty per area, DD
+  scored; a development tool, never a gate. First run (2026-12-13,
+  9,000 boards, IMPs a board, Rusty minus BEN): slam −1.26, preempt
+  −0.44, game −0.43, sacrifice −0.22, penalty −0.16, balance −0.10,
+  compete −0.04.
+
+**Status (2026-12-13):** slam is first. rbb #154 (`we.slam`,
+`we.grand`, `worth`, the keycard odds table) is merged; the pack's
+slam-site change (#220, +122 IMPs on the 1x-1M-4M deals, halves agree)
+and the keycard asker primitive follow.
 
 **Explanation audit (Rick, 2026-12-05).** The same sampling checks what
 our calls tell other robots and partner, per card (TOOLS 4, "Auditing").
@@ -662,3 +707,12 @@ like BEN?") become card settings, not rule changes.
    - a cpu-gate change (a ledger line per job);
    - a launchd watchdog with Pushover, like `brill-daily`;
    - scheduled check-ins for delegated jobs.
+10. ~~Testing scope and BEN's role~~: decided 2026-12-12 (WORKFLOW 5). Narrow
+    changes are measured on ~2,000 selected deals, not hours-long random
+    runs; BEN is a development reference, not an adoption gate.
+11. ~~Phase C order and the audit questions~~: decided 2026-12-13 (5.7).
+12. ~~Where live simulation runs~~: decided 2026-12-13. The droplet must
+    not drive the simulation design (its users are some Bridge-Classroom
+    tables). It may still simulate where refined performance tests after
+    qualification allow, possibly by processor load. The Brill dailies
+    run on Thorvald's hosts.

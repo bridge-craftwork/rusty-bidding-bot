@@ -611,6 +611,18 @@ pub fn compile_modules_with<'a>(
     for (name, src) in sources {
         match bidspec::compile_tuned(src, name, vocab.registry(), tuning) {
             Ok(m) => {
+                if language < 5 {
+                    if let Some((line, what)) = bidspec::language_5_use(&m) {
+                        diags.push(bidspec::Diagnostic {
+                            file: m.file.clone(),
+                            line,
+                            col: 0,
+                            message: format!(
+                                "{what} needs rule language 5; the manifest says {language}"
+                            ),
+                        });
+                    }
+                }
                 if language < 4 {
                     if let Some((line, what)) = bidspec::language_4_use(&m) {
                         diags.push(bidspec::Diagnostic {
