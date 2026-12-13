@@ -4,7 +4,7 @@
 //! HCP and the asker holding `m` keycards, how many have partner holding
 //! each count. A lookup and a sum, no sampling.
 
-use crate::keycard_table::KEYCARD_COUNTS;
+use crate::keycard_table::{KEYCARD_COUNTS, KEYCARD_FIT_COUNTS};
 
 /// The share, in percent, of the deals with `lo..=hi` combined HCP (both
 /// hands), the asker holding `m` keycards and partner a count in `among`
@@ -12,7 +12,26 @@ use crate::keycard_table::KEYCARD_COUNTS;
 /// count in `want`. `None` when the table has no deal for it (the asker
 /// holds more than two keycards, or the HCP is out of reach).
 pub fn share(m: usize, lo: i32, hi: i32, want: &[usize], among: &[usize]) -> Option<i32> {
-    let rows = KEYCARD_COUNTS.get(m)?;
+    share_in(&KEYCARD_COUNTS, m, lo, hi, want, among)
+}
+
+/// `share` over the deals where the pair holds an eight-card trump fit, which is where a
+/// keycard ask is made (the pack's `keycards-fit.txt`, aggregates of the random solved
+/// deals). The trump king and the length go together, so the higher count is likelier than in
+/// the unconditional table: at 27 combined HCP "1 or 4" is four 52% there and 75% here.
+pub fn share_fit(m: usize, lo: i32, hi: i32, want: &[usize], among: &[usize]) -> Option<i32> {
+    share_in(&KEYCARD_FIT_COUNTS, m, lo, hi, want, among)
+}
+
+fn share_in(
+    table: &[[[u32; 6]; 41]; 3],
+    m: usize,
+    lo: i32,
+    hi: i32,
+    want: &[usize],
+    among: &[usize],
+) -> Option<i32> {
+    let rows = table.get(m)?;
     let (lo, hi) = (lo.clamp(0, 40) as usize, hi.clamp(0, 40) as usize);
     let (mut yes, mut all) = (0u64, 0u64);
     for row in rows.iter().take(hi + 1).skip(lo) {
@@ -47,6 +66,20 @@ mod tests {
         assert_eq!(share(3, 20, 30, &[1], &[1]), None);
     }
 
+    /// With an eight-card fit the higher count is likelier at the same strength (aggregates of
+    /// the 10M random solved deals): "1 or 4" is four 52% at 27 combined HCP without one, 75%
+    /// with it.
+    #[test]
+    fn a_fit_raises_the_higher_count() {
+        let at27 = share_fit(1, 27, 27, &[4], &[1, 4]).unwrap();
+        assert!((72..=78).contains(&at27), "{at27}");
+        assert!(share_fit(1, 22, 22, &[4], &[1, 4]).unwrap() <= 2);
+        assert!(share_fit(1, 29, 29, &[4], &[1, 4]).unwrap() >= 98);
+        assert!(
+            share_fit(1, 25, 25, &[4], &[1, 4]).unwrap() > share(1, 25, 25, &[4], &[1, 4]).unwrap()
+        );
+    }
+
     /// The embedded table is the pack's output: when a pack checkout is at
     /// $RBB_PACK_DIR or ../bridge-common-conventions, every count matches.
     #[test]
@@ -69,5 +102,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The fit table equals the pack's `keycards-fit.txt` (m, hcp, k, deals).
+    #[test]
+    fn fit_table_matches_the_pack() {
+        let dir = std::env::var("RBB_PACK_DIR")
+            .unwrap_or_else(|_| "../../../bridge-common-conventions".into());
+        let path = std::path::Path::new(&dir).join("rules/slam/keycard-odds/keycards-fit.txt");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            eprintln!("no {path:?}: not checked");
+            return;
+        };
+        let mut seen = 0;
+        for line in text
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        {
+            let v: Vec<u32> = line
+                .split_whitespace()
+                .map(|x| x.parse().unwrap())
+                .collect();
+            assert_eq!(
+                KEYCARD_FIT_COUNTS[v[0] as usize][v[1] as usize][v[2] as usize], v[3],
+                "{line}"
+            );
+            seen += 1;
+        }
+        assert!(seen > 100, "{seen} cells");
     }
 }

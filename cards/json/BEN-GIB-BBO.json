@@ -117,6 +117,7 @@
       "two_s": false
     },
     "bidding_conventions/roman_keycard": {
+      "self_correct": "never",
       "style": "0314"
     },
     "bidding_conventions/smolen": {},

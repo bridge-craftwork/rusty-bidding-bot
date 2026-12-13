@@ -53,3 +53,25 @@ for cls in range(2):
         print("        ],")
     print("    ],")
 print("];")
+
+joint = [[[[0] * 14 for _ in range(38)] for _ in range(14)] for _ in range(2)]
+for line in open(f"{pack}/rules/slam/slam-odds/slam-odds-hand-joint.txt"):
+    if line.startswith("#") or not line.strip():
+        continue
+    c, ln, h, sp, n = line.split()
+    if int(h) < 38 and int(sp) < 14:
+        joint[CLS[c]][int(ln)][int(h)][int(sp)] = int(n)
+print()
+print("/// How many hands hold an HCP and shortness points together, `[class][trump length][HCP][")
+print("/// shortness points]`: partner's hand when the trump lengths are equal and the pair counts both")
+print("/// hands' HCP and the larger shortness.")
+print("pub const HAND_JOINT: [[[[u32; 14]; 38]; 14]; 2] = [")
+for cls in range(2):
+    print("    [")
+    for ln in range(14):
+        print("        [")
+        for h in range(38):
+            print("            [" + ", ".join(map(str, joint[cls][ln][h])) + "],")
+        print("        ],")
+    print("    ],")
+print("];")
