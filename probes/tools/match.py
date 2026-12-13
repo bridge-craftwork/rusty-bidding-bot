@@ -1682,7 +1682,10 @@ def main():
         src = f"pavlicek {a.pavlicek} count {a.count}"
     else:
         src = f"random seed {a.seed} count {a.count}"
-    A, B = (with_cache(make_robot(x, a), a.no_cache) for x in (a.a, a.b))
+    A = with_cache(make_robot(a.a, a), a.no_cache)
+    # The same robot at both tables (a BEN-BEN reference): one pool and one
+    # cache, so table 2 replays table 1's answers.
+    B = A if a.b == a.a else with_cache(make_robot(a.b, a), a.no_cache)
     settings = {"robots": {"A": a.a, "B": a.b}, "names": {"A": A.name, "B": B.name}, "deals": src,
                 "scoring": a.scoring, "event": os.path.basename(run)}
     if old:
@@ -1706,7 +1709,7 @@ def main():
 
     logs = os.path.join(run, "logs")
     startup = {}
-    for r in (A, B):
+    for r in ((A,) if B is A else (A, B)):
         t = time.time()
         r.start(a.workers, logs)
         startup[r.name] = f"{time.time() - t:.1f} s for {a.workers}"
@@ -1754,16 +1757,17 @@ def main():
     finally:
         bf.close()
         A.stop()
-        B.stop()
+        if B is not A:
+            B.stop()
     wall = time.time() - t0
     for e in errors:
         log(f"match: {e}")
-    cache = {r.name: {"cached": r.hits, "asked": r.misses} for r in (A, B) if isinstance(r, Cached)}
+    cache = {r.name: {"cached": r.hits, "asked": r.misses} for r in ((A,) if B is A else (A, B)) if isinstance(r, Cached)}
     for k, v in cache.items():
         log(f"{k}: {v['cached']:,} cached, {v['asked']:,} asked")
     info = {"boards": played[0], "workers": a.workers, "wall_s": round(wall, 1), "cache": cache,
             "boards_per_hour": round(3600 * played[0] / wall) if wall else None, "startup": startup,
-            "errors": errors, "ben_rss_mb": {r.name: r.pool.rss_mb for r in (A, B) if r.kind == "ben"}}
+            "errors": errors, "ben_rss_mb": {r.name: r.pool.rss_mb for r in ((A,) if B is A else (A, B)) if r.kind == "ben"}}
     keep = {d["board"] for d in deals}
     finish(run, {k: v for k, v in done.items() if k in keep}, settings, info)
 

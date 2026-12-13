@@ -392,6 +392,65 @@ scenarios = ["Basic_What_To_Open", "Open_In_Fourth_Seat", "Rule_of_16"]
 # measure.no_rule: our calls no rule explains, per 1,000 boards (good
 # under 1, fair under 5). measure.read_as: our calls partner reads by a
 # higher rule than chose them, per 1,000 boards (same thresholds).
+# Rusty against the stored BEN-BEN table, by area (probes/tools/judgment_ref.py,
+# probes/judgment-ref/spec.toml). `measure` names the area in results.json.
+
+[[judgment]]
+id = "judgment/ben_slam"
+name = "Slam: the BEN reference"
+level = 4
+summary = "Stop at 5, bid the small or the grand: Rusty against BEN-BEN on 1,500 fixed deals with slam values (judgment_ref.py)."
+modules = ["slam-entry", "slam-catch", "over-3nt"]
+measure = "judgment_ref:slam"
+
+[[judgment]]
+id = "judgment/ben_game"
+name = "Game: the BEN reference"
+level = 4
+summary = "Invites, accepts and the game line within one trick, against BEN-BEN on fixed deals."
+modules = ["base", "fit", "choice-of-games"]
+measure = "judgment_ref:game"
+
+[[judgment]]
+id = "judgment/ben_compete"
+name = "Competition: the BEN reference"
+level = 4
+summary = "Part-score fights, both sides with a fit, against BEN-BEN on fixed deals."
+modules = ["total-tricks"]
+measure = "judgment_ref:compete"
+
+[[judgment]]
+id = "judgment/ben_balance"
+name = "Balancing: the BEN reference"
+level = 4
+summary = "Reopening with values split thin, against BEN-BEN on fixed deals."
+modules = ["total-tricks"]
+measure = "judgment_ref:balance"
+
+[[judgment]]
+id = "judgment/ben_preempt"
+name = "Preempts: the BEN reference"
+level = 4
+summary = "Weak twos, 3- and 4-level openings and the responses, against BEN-BEN on fixed deals."
+modules = ["base"]
+measure = "judgment_ref:preempt"
+
+[[judgment]]
+id = "judgment/ben_sacrifice"
+name = "Sacrifice: the BEN reference"
+level = 4
+summary = "Saves and E-W's high penalty doubles, against BEN-BEN on fixed deals."
+modules = ["total-tricks", "penalty-doubles"]
+measure = "judgment_ref:sacrifice"
+
+[[judgment]]
+id = "judgment/ben_penalty"
+name = "Penalty doubles: the BEN reference"
+level = 4
+summary = "Low penalty doubles and the passes for penalty, against BEN-BEN on fixed deals."
+modules = ["penalty-doubles"]
+measure = "judgment_ref:penalty"
+
 [[catchall]]
 id = "catchall/no_rule"
 name = "Positions with no rule"

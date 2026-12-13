@@ -364,6 +364,8 @@ def main():
     ap.add_argument('--batch', default=os.path.join(ROOT, 'probes', 'self-ab.toml'))
     ap.add_argument('--conv-ab', default=os.path.join(ROOT, '.rbb-cache', 'conv-ab', 'results.json'),
                     help="conv_ab.py's results (the convention score of conventions BBA plays)")
+    ap.add_argument('--judgment-ref', default=os.path.join(ROOT, '.rbb-cache', 'judgment-ref', 'results.json'),
+                    help="judgment_ref.py's results.json (Rusty minus BEN per judgment area)")
     ap.add_argument('--items', default=os.path.join(ROOT, 'probes', 'status-items.toml'))
     ap.add_argument('--rbb', default=os.path.join(ROOT, 'target', 'release', 'rbb'))
     ap.add_argument('--spec', help="a spec directory to read instead of the pinned revision's")
@@ -380,6 +382,7 @@ def main():
     scen = scenario_rows(compare)
     ab = self_ab_results(a.self_ab, a.batch)
     conv = conv_results(a.conv_ab)
+    jref = json.load(open(a.judgment_ref))['areas'] if os.path.exists(a.judgment_ref) else {}
     card_cache = {}
 
     groups = items.get('groups', {})
@@ -567,7 +570,20 @@ def main():
         if ab_main is None and not t['bba']:
             ab_main = next((r for r in t['ab'] if r['status']), None)
         implemented = bool(t['modules']) or any(tr['status'] != 'gap' and tr.get('field') for tr in t['treatments'])
-        if measure and compare and 'class' in measure:
+        if isinstance(measure, str) and measure.startswith('judgment_ref:'):
+            # Rusty against the stored BEN-BEN table on the area's deals (judgment_ref.py):
+            # the focal role's errors, a board; the A/B glyphs say better / neutral / worse.
+            r = jref.get(measure.split(':', 1)[1])
+            if r and r.get('n'):
+                z = r['gain'] / r['se'] if r['se'] else 0
+                t['status'] = ('ab-gains' if r['halves_agree'] and z >= 2 and r['gain'] > 0 else
+                               'ab-loses' if r['halves_agree'] and z <= -2 and r['gain'] < 0 else 'ab-neutral')
+                t['measure'] = {'kind': 'judgment_ref', **{k: r[k] for k in ('n', 'gain', 'se', 'halves', 'rusty_errors', 'ben_errors', 'whole_gain')}}
+                t['why'] = (f"Rusty minus BEN on {r['n']} {measure.split(':', 1)[1]} deals: {r['gain']:+.2f} IMPs a board "
+                            f"(focal errors; halves {r['halves'][0]:+.2f} / {r['halves'][1]:+.2f}; whole table {r['whole_gain']:+.2f})")
+            else:
+                t['status'], t['why'] = 'tested', 'the BEN reference has not been run yet (judgment_ref.py)'
+        elif measure and compare and 'class' in measure:
             pc = tot['par_classes']
             ref = sum(pc.get(k, [{'boards': 0}, {'boards': 0}])[0]['boards'] for k in measure['class'])
             ours = sum(pc.get(k, [{'boards': 0}, {'boards': 0}])[1]['boards'] for k in measure['class'])
