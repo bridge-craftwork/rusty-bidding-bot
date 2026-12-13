@@ -923,6 +923,12 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.fit(x)` | my length in x plus partner's range: `x + partner.x`; `.min` is the known fit |
 | `we.tp(x)` | my support points with x as trump plus partner's: `tp(x) + partner.tp(x)` |
 | `we.keycards(x)` | my keycards plus partner's answer, within the deck's five |
+| `we.keycards_high(x)` | the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave ("1 or 4" facing my 1: 1 or 4), from the combined HCP range and my own keycards (a table of random deals, the pack's dealer3 output); 100 when one count is left, unknown without the hand |
+| `we.slam(x)` | layer 1: the chance, percent, of twelve tricks with x trumps, from a table of double-dummy counts (the pack's slam-odds) over what partner may hold: his length, declarer and support points ranges, and the keycards once answered; unknown without the hand |
+| `we.grand(x)` | layer 1: the chance, percent, of thirteen tricks with x trumps (as `we.slam`; the trump queen is a key of the table) |
+| `we.worth_yes(level, x, c)` | layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop |
+| `we.worth_ask(level, x, c)` | layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it |
+| `we.worth_try(level, x, c)` | layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid) |
 | `we.control(x)` | a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`) |
 | `we.uncontrolled` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one |
 | `we.losers` | my losing-trick count plus partner's (`partner.losers`) |

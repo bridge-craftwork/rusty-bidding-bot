@@ -55,6 +55,9 @@ pub const ENGINE_TUNING: &[&str] = &[
     COMPETE_LEAVE_TO_PARTNER,
     COMPETE_P_PARTSCORE,
     COMPETE_P_HIGH,
+    GRAND_P_ASK,
+    GRAND_P_BID,
+    GRAND_LTC,
 ];
 
 /// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
@@ -72,6 +75,17 @@ pub const COMPETE_MARGIN: &str = "compete.margin";
 pub const COMPETE_LEAVE_TO_PARTNER: &str = "compete.leave_to_partner";
 pub const COMPETE_P_PARTSCORE: &str = "compete.p_partscore";
 pub const COMPETE_P_HIGH: &str = "compete.p_high";
+
+/// `we.grand(x)` (Rick 2026-12-12): the chance of thirteen tricks with x
+/// trumps, percent, over the hands partner may hold given my hand and his
+/// calls (all five keycards, the trump queen or ten trumps, and the two
+/// hands' losing-trick count at most `grand.ltc`, 11). `grand.p_ask` (35):
+/// from this chance the asker goes on to the queen ask and 5NT
+/// (`we.grand_ask(x)`); `grand.p_bid` (60): from it, seven
+/// (`we.grand_bid(x)`).
+pub const GRAND_P_ASK: &str = "grand.p_ask";
+pub const GRAND_P_BID: &str = "grand.p_bid";
+pub const GRAND_LTC: &str = "grand.ltc";
 
 /// The kind the engine reads an engine tuning name as: a yes/no for
 /// `compete.enforce`, a whole number for the rest.

@@ -425,6 +425,16 @@ pub type PrivateCache = RefCell<HashMap<(usize, i32), Rc<SeatKnowledge>, FastHas
 
 type R<T> = Result<T, String>;
 
+/// `Ctx::keycard_odds_inputs`.
+struct KcInputs {
+    t: usize,
+    /// My keycards; partner lacks `5 - m` of them at most.
+    m: usize,
+    fits: Vec<usize>,
+    lo: i32,
+    hi: i32,
+}
+
 impl<'a> Ctx<'a> {
     fn partner(&self) -> Direction {
         self.actor.partner()
@@ -1747,6 +1757,159 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// What `we.keycards_high` and `we.grand` read: the keycards the deck
+    /// leaves partner (`n`), the counts his answer and the deck allow
+    /// (`fits`, as `we.keycards`), his HCP range (narrowed by my own HCP and
+    /// the opponents' shown minimums, as `with_seat` does). `None` without
+    /// the hand, a trump suit, or a count that fits.
+    fn keycard_odds_inputs(&self, seg: &Segment, b: &mut Bindings) -> R<Option<KcInputs>> {
+        let args = seg.args.as_deref().unwrap_or(&[]);
+        let (Some(t), Some(hand)) = (self.suit_arg(args, 0, b)?, self.hand) else {
+            return Ok(None);
+        };
+        let mine = hand.keycards(Some(t));
+        let others = self.others_honours(self.partner());
+        let theirs = self.with_seat(self.partner(), |k| {
+            Ok(k.honours(others)
+                .values_of(|h| crate::honours::keycards(h, Some(t))))
+        })?;
+        let fits: Vec<usize> = (0..=5usize)
+            .filter(|&v| theirs & (1 << v) != 0 && mine + v as i32 <= 5)
+            .collect();
+        if fits.is_empty() {
+            return Ok(None);
+        }
+        // Combined HCP: mine and partner's range, whose top `with_seat` has
+        // already cut to 40 less mine and the opponents' shown minimums.
+        let hcp = self.with_seat(self.partner(), |k| Ok(k.hcp))?;
+        Ok(Some(KcInputs {
+            t,
+            m: mine as usize,
+            fits,
+            lo: hand.hcp + hcp.lo,
+            hi: hand.hcp + hcp.hi,
+        }))
+    }
+
+    /// Layer 1 for trump `t`: partner's ranges as the knowledge holds them and the
+    /// keycard state (`slam::odds`), with the odds at his top beside. `None` without
+    /// the hand or a table row.
+    fn slam_odds(&self, t: usize) -> R<Option<(crate::slam::Odds, Option<crate::slam::Odds>)>> {
+        let Some(hand) = self.hand else {
+            return Ok(None);
+        };
+        let (len, dp, tp, hcp) =
+            self.with_seat(self.partner(), |k| Ok((k.len[t], k.dp, k.tp[t], k.hcp)))?;
+        // A range the calls left open falls back on his HCP (support and declarer
+        // points are at least HCP; shape adds a few).
+        let dp = (dp.lo.max(hcp.lo), dp.hi.min(hcp.hi + 6));
+        let tp = (tp.lo.max(hcp.lo), tp.hi.min(hcp.hi + 8));
+        let view = crate::slam::PartnerView {
+            len: (len.lo, len.hi),
+            dp,
+            tp,
+        };
+        let top = crate::slam::PartnerView {
+            len: (len.lo, len.hi),
+            dp: (dp.1, dp.1),
+            tp: (tp.1, tp.1),
+        };
+        // The keycard state: unknown until partner has answered; then the missing
+        // count of each count he may hold, weighted by the keycard table.
+        let m = hand.keycards(Some(t));
+        let others = self.others_honours(self.partner());
+        let theirs = self.with_seat(self.partner(), |k| {
+            Ok(k.honours(others)
+                .values_of(|h| crate::honours::keycards(h, Some(t))))
+        })?;
+        let possible: Vec<usize> = (0..=(5 - m).max(0) as usize).collect();
+        let fits: Vec<usize> = possible
+            .iter()
+            .copied()
+            .filter(|&v| theirs & (1 << v) != 0)
+            .collect();
+        let mut kcw = [1.0, 0.0, 0.0, 0.0];
+        if !fits.is_empty() && fits.len() < possible.len() {
+            kcw = [0.0; 4];
+            for &v in &fits {
+                let w = crate::keycards::share(
+                    m as usize,
+                    hand.hcp + hcp.lo,
+                    hand.hcp + hcp.hi,
+                    &[v],
+                    &fits,
+                )
+                .map_or(1.0, |p| f64::from(p) + 0.01);
+                let missing = (5 - m - v as i32).clamp(0, 2) as usize;
+                kcw[1 + missing] += w;
+            }
+        }
+        let odds = crate::slam::odds(hand, t, &view, kcw);
+        let Some(odds) = odds else {
+            return Ok(None);
+        };
+        Ok(Some((odds, crate::slam::odds(hand, t, &top, kcw))))
+    }
+
+    /// `we.worth_yes / worth_ask / worth_try(level, x, c)`: Layer 2 (`slam::worth`) for a
+    /// small slam (level 6) or a grand (7), with `c` the percent chance partner corrects a
+    /// wrong stop (0 when nobody does); unknown without a table row.
+    fn worth_of(&self, seg: &Segment, b: &mut Bindings) -> R<Option<crate::slam::Worth>> {
+        let args = seg.args.as_deref().unwrap_or(&[]);
+        let level = match self.eval(args.first().ok_or("worth(level, x[, c])")?, b)? {
+            Val::Num(r) if r.lo == r.hi => r.lo,
+            v => return Err(format!("worth: the level is 6 or 7 ({v:?})")),
+        };
+        let Some(t) = self.suit_arg(args, 1, b)? else {
+            return Ok(None);
+        };
+        let c = match args.get(2) {
+            Some(e) => match self.eval(e, b)? {
+                Val::Num(r) => f64::from(r.lo) / 100.0,
+                v => return Err(format!("worth: c is a percent ({v:?})")),
+            },
+            None => 0.0,
+        };
+        let Some((odds, top)) = self.slam_odds(t)? else {
+            return Ok(None);
+        };
+        let st = crate::slam::stakes(
+            level,
+            t < 2,
+            self.pos.is_vulnerable(self.actor),
+            self.pos.is_imps(),
+        );
+        let pick = |o: &crate::slam::Odds| if level >= 7 { o.p13 } else { o.p12 };
+        let asked = self.valuation_asked(t);
+        Ok(Some(crate::slam::worth(
+            level,
+            st,
+            c,
+            pick(&odds),
+            top.as_ref().map_or(pick(&odds), pick),
+            &odds.by_missing,
+            asked,
+        )))
+    }
+
+    /// Whether partner has answered a keycard ask in `t`: his answer narrowed the counts.
+    fn valuation_asked(&self, t: usize) -> bool {
+        let Some(hand) = self.hand else { return false };
+        let m = hand.keycards(Some(t));
+        let others = self.others_honours(self.partner());
+        let Ok(theirs) = self.with_seat(self.partner(), |k| {
+            Ok(k.honours(others)
+                .values_of(|h| crate::honours::keycards(h, Some(t))))
+        }) else {
+            return false;
+        };
+        let possible = (0..=(5 - m).max(0) as usize).count();
+        let fits = (0..=(5 - m).max(0) as usize)
+            .filter(|&v| theirs & (1 << v) != 0)
+            .count();
+        fits > 0 && fits < possible
+    }
+
     fn others_honours(&self, seat: Direction) -> u16 {
         match self.hand {
             Some(f) if seat != self.actor => {
@@ -1906,6 +2069,56 @@ impl<'a> Ctx<'a> {
                     _ => Val::Num(Range::new(mine.lo, deck)),
                 }
             }
+            // The odds between the keycard counts partner's answer leaves
+            // (`keycards::share`, a table of deals by the combined HCP, my own
+            // keycards and partner's count): `we.keycards_high(x) >= 60`,
+            // the share in percent of the hands holding the highest count
+            // left. 100 when one count is left; unknown without the hand or
+            // a trump suit.
+            "keycards_high" => {
+                let Some(k) = self.keycard_odds_inputs(seg, b)? else {
+                    return Ok(Val::Num(Range::new(0, 100)));
+                };
+                let top = *k.fits.last().unwrap();
+                if k.fits.len() == 1 {
+                    return Ok(Val::Num(Range::point(100)));
+                }
+                match crate::keycards::share(k.m, k.lo, k.hi, &[top], &k.fits) {
+                    Some(p) => Val::Num(Range::point(p)),
+                    None => Val::Num(Range::new(0, 100)),
+                }
+            }
+            // Layer 1 (`slam::odds`, a table of double-dummy counts): the chance in
+            // percent of twelve (`we.slam(x)`) or thirteen (`we.grand(x)`) tricks in
+            // x, over what partner may hold. Unknown without the hand, a trump suit
+            // or a table row.
+            n @ ("slam" | "grand") => {
+                let args = seg.args.as_deref().unwrap_or(&[]);
+                let Some(t) = self.suit_arg(args, 0, b)? else {
+                    return Ok(Val::Num(Range::new(0, 100)));
+                };
+                match self.slam_odds(t)? {
+                    Some((o, _)) => {
+                        let p = if n == "slam" { o.p12 } else { o.p13 };
+                        Val::Num(Range::point((p * 100.0).round() as i32))
+                    }
+                    None => Val::Num(Range::new(0, 100)),
+                }
+            }
+            // Layer 2 (`slam::worth`): is the slam (`worth_yes(6, x, c)`) or grand
+            // (7) worth bidding now, worth asking for (`worth_ask`), or only with partner
+            // at his top (`worth_try`). `c`: the percent chance partner corrects a wrong stop.
+            n @ ("worth_yes" | "worth_ask" | "worth_try") => match self.worth_of(seg, b)? {
+                None => Val::Bool(Tri::Unknown),
+                Some(w) => {
+                    let want = match n {
+                        "worth_yes" => crate::slam::Worth::Yes,
+                        "worth_ask" => crate::slam::Worth::Ask,
+                        _ => crate::slam::Worth::Try,
+                    };
+                    Val::Bool(Tri::from_bool(w == want))
+                }
+            },
             // A control in x between us (second round or better): mine, or
             // partner's as his calls show it (`partner.control(x)`).
             "control" => {
@@ -2462,7 +2675,18 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
                 "we" => path.get(1).is_some_and(|s| {
                     matches!(
                         s.name.as_str(),
-                        "hcp" | "keycards" | "points" | "tp" | "fit" | "working_hcp"
+                        "hcp"
+                            | "keycards"
+                            | "keycards_high"
+                            | "grand"
+                            | "slam"
+                            | "worth_yes"
+                            | "worth_ask"
+                            | "worth_try"
+                            | "points"
+                            | "tp"
+                            | "fit"
+                            | "working_hcp"
                     )
                 }),
                 "partner" | "lho" | "rho" | "shown" | "they" => false,
@@ -3142,6 +3366,36 @@ const WE_ATTRS: &[Term] = &[
         "my keycards plus partner's answer, within the deck's five",
     ),
     f(
+        "keycards_high",
+        "(x)",
+        "the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave (\"1 or 4\" facing my 1: 1 or 4), from the combined HCP range and my own keycards (a table of random deals, the pack's dealer3 output); 100 when one count is left, unknown without the hand",
+    ),
+    f(
+        "slam",
+        "(x)",
+        "layer 1: the chance, percent, of twelve tricks with x trumps, from a table of double-dummy counts (the pack's slam-odds) over what partner may hold: his length, declarer and support points ranges, and the keycards once answered; unknown without the hand",
+    ),
+    f(
+        "grand",
+        "(x)",
+        "layer 1: the chance, percent, of thirteen tricks with x trumps (as `we.slam`; the trump queen is a key of the table)",
+    ),
+    f(
+        "worth_yes",
+        "(level, x, c)",
+        "layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop",
+    ),
+    f(
+        "worth_ask",
+        "(level, x, c)",
+        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it",
+    ),
+    f(
+        "worth_try",
+        "(level, x, c)",
+        "layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid)",
+    ),
+    f(
         "control",
         "(x)",
         "a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`)",
@@ -3447,7 +3701,18 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
                 ("we", Some(seg))
                     if matches!(
                         seg.name.as_str(),
-                        "hcp" | "keycards" | "points" | "tp" | "fit" | "working_hcp"
+                        "hcp"
+                            | "keycards"
+                            | "keycards_high"
+                            | "grand"
+                            | "slam"
+                            | "worth_yes"
+                            | "worth_ask"
+                            | "worth_try"
+                            | "points"
+                            | "tp"
+                            | "fit"
+                            | "working_hcp"
                     ) =>
                 {
                     out.push(format!("`we.{}`", seg.name))

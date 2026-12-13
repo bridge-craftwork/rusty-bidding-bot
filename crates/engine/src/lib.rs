@@ -15,6 +15,8 @@ mod eval;
 pub mod explain;
 mod facts;
 mod honours;
+mod keycard_table;
+mod keycards;
 mod knowledge;
 mod lru;
 mod macros;
@@ -23,6 +25,8 @@ pub mod model;
 mod position;
 mod review;
 mod sample;
+pub mod slam;
+mod slam_table;
 mod system;
 pub mod tuning;
 

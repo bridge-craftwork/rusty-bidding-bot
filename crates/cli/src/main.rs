@@ -17,6 +17,7 @@ mod deal;
 mod index;
 mod select;
 mod sim;
+mod slam_check;
 
 #[derive(Parser)]
 #[command(name = "rbb", about = "rusty-bidding-bot command-line tools", version = version())]
@@ -439,6 +440,11 @@ enum Command {
         #[arg(long)]
         source_tag: Option<String>,
     },
+    /// The two slam layers checked without an auction (`rbb_engine::slam`): a hand and what
+    /// partner holds, or the deals of a PBN with their double-dummy tables.
+    ///
+    /// Example: rbb slam-check --hand AKQ52.KQ5.A83.7 --trump S --partner len=3-4,dp=13-15,tp=14-17
+    SlamCheck(slam_check::SlamCheckArgs),
     /// Double-dummy tables and par for the deals of PBN files: one JSON
     /// line per distinct (deal, vulnerability), with the tricks by declarer
     /// (N E S W) and strain (C D H S NT), par for North-South, the par
@@ -1681,6 +1687,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Dd { inputs, dd_cache } => Ok(dd::run(&inputs, &dd_cache)?),
         Command::Index(cmd) => index_command(cmd),
+        Command::SlamCheck(a) => slam_check::run(a).map_err(Into::into),
         Command::Select {
             from,
             where_,
