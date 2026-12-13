@@ -2142,7 +2142,7 @@ impl<'a> Ctx<'a> {
                 }
             }
             // The odds between the keycard counts partner's answer leaves
-            // (`keycards::share`, a table of deals by the combined HCP, my own
+            // (`keycards::share_fit`, a table of deals with a trump fit by the combined HCP, my own
             // keycards and partner's count): `we.keycards_high(x) >= 60`,
             // the share in percent of the hands holding the highest count
             // left. 100 when one count is left; unknown without the hand or
@@ -2155,7 +2155,7 @@ impl<'a> Ctx<'a> {
                 if k.fits.len() == 1 {
                     return Ok(Val::Num(Range::point(100)));
                 }
-                match crate::keycards::share(k.m, k.lo, k.hi, &[top], &k.fits) {
+                match crate::keycards::share_fit(k.m, k.lo, k.hi, &[top], &k.fits) {
                     Some(p) => Val::Num(Range::point(p)),
                     None => Val::Num(Range::new(0, 100)),
                 }
@@ -3551,7 +3551,7 @@ const WE_ATTRS: &[Term] = &[
     f(
         "keycards_high",
         "(x)",
-        "the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave (\"1 or 4\" facing my 1: 1 or 4), from the combined HCP range and my own keycards (a table of random deals, the pack's dealer3 output); 100 when one count is left, unknown without the hand",
+        "the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave (\"1 or 4\" facing my 1: 1 or 4), from the combined HCP range and my own keycards (a table of random solved deals with an eight-card trump fit, the pack's keycards-fit.txt); 100 when one count is left, unknown without the hand",
     ),
     f(
         "keycards_assume_high",
