@@ -317,6 +317,11 @@ def cmd_ben(a, spec):
             if a.limit:
                 cmd += ["--limit", str(a.limit)]
             os.makedirs(run, exist_ok=True)
+            if (not a.limit and count_lines(os.path.join(run, "boards.jsonl")) >= totals[ar]
+                    and os.path.exists(os.path.join(L.pbs, "bba", f"JR_{ar}.pbn"))):
+                a_st.update(done=totals[ar], state="done")  # complete: BEN is asked nothing
+                log(f"{ar}: already complete")
+                continue
             with open(os.path.join(run, "ben.log"), "a") as lf:
                 rc = subprocess.call(cmd, stdout=lf, stderr=lf, env=env, cwd=ROOT)
             a_st["done"] = count_lines(os.path.join(run, "boards.jsonl"))
