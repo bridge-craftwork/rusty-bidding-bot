@@ -100,9 +100,11 @@ par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
   `probes/declarer-dd/ab_rescore.py` (compare pairs and, with `--match`,
   BEN match runs) applies p after the trick spread, the undertricks
   from the drawn tricks (same `--p-model`, plus `none` for no p).
-  **p is not in the engine yet.** The design is one setting read by the valuation, plus a
-  rule term `they.double_rate` (BIDDING-MODEL 3.15). It was not needed
-  by any rebalance decision.
+  **p is not a setting in the engine yet.** `we.compete` uses fixed p
+  constants (`compete.p_partscore` 30, `compete.p_high` 50, the percent chance
+  that a failing contract is doubled). The design for a general p is one setting read
+  by the valuation, plus a rule term `they.double_rate` (BIDDING-MODEL 3.15).
+  It was not needed by any rebalance decision.
 
 ### 2.3 Where we measure
 

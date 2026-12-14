@@ -129,10 +129,11 @@ are a double-dummy fit: a balanced 15-17 opener making 3NT opposite a balanced
 
 **Code.** `HandQuality` `facts.rs:108`, `Facts::hand_quality` `facts.rs:670`,
 `HandQuality::cut_for` `facts.rs:144`; terms `eval.rs:3098` onward and
-`eval.rs:1580`. Engine defaults (A +8, K -9, Q -7, J +8, ten +37, nine +18,
-length +25, unguarded -36; cuts 60, 32, -11) differ from the pack's
-`tuning/common.toml` (ten 33, nine 15, length 0, length_honours 40, cuts
-33, 33, -8): the pack's values play.
+`eval.rs:1580`. The engine defaults equal the pack's declared values in
+`tuning/common.toml` (ten 33, nine 15, length_honours 40, the rest 0; cuts 33, 33,
+-8), since the cleanup of 2026-12-13 (they were an older fit: A +8, K -9, Q -7, J +8,
+ten +37, nine +18, length +25, unguarded -36; cuts 60, 32, -11). The pack wins: change
+a value there, then the default here.
 
 **Tests.** Rust: `eval.rs:4757` (`hand_quality_and_good`). Pack `.test`:
 `rules/notrump/one-nt.test`.
@@ -290,7 +291,7 @@ call that shows it narrows the reader.
 `eval.rs:4423` (`the_deck_collapses_a_power_branch`). Used in the pack at
 `rules/base/rebids.bid:1537` and `rules/competitive/penalty-doubles.bid:35`.
 
-**Why.** Rick 2026-12-10 (docs/phase-b/we-compete.md, on branch `b3-design`).
+**Why.** Rick 2026-12-10 (docs/phase-b/we-compete.md).
 
 ### 2.3 Place in my shown range (`maximum`, `minimum`)
 
@@ -316,9 +317,10 @@ call.
 
 **Code.** `eval.rs:1325`; `CAPTAIN_WIDTH` `eval.rs:231`.
 
-**Tests.** No term test; exercised by the pack modules that read it:
-`bidding_conventions/stayman/stayman.test`,
-`rules/base/responder-rebids.test`, `rules/majors/drury.test`.
+**Tests.** One engine unit test (`eval.rs`, `captain`). At the pack's
+`bottom-review` (2026-12-13) no `.bid` rule reads the term; the modules that
+mention captaincy (stayman, drury, responder-rebids, rebids, slam-entry) only
+describe it in comments.
 
 **Why.** Rick 2026-09-30 (width, not a per-call attribute) and 2026-11-25
 (captain is the partner of the first to limit; a limited hand never makes a
@@ -503,9 +505,8 @@ terms `eval.rs:2211`; the table `slam_table.rs:8` (`SLAM_CELLS`),
 (ROADMAP Phase C rulings); the odds per auction come later from the 10M deals
 bid by our rules per card variant (keys are features of what the auction
 revealed). Used in the pack by `rules/slam/rkcb-1430.bid:97` to `:110`
-(`1x P 1M P 4M`). `we.grand`'s companion tuning (`grand.p_ask`, `grand.p_bid`,
-`grand.ltc`, `tuning.rs:86`) is read into `Valuation::grand` but nothing in
-the evaluator uses it; see "Inconsistencies" below.
+(`1x P 1M P 4M`). (`we.grand`'s old companion tuning, `grand.p_ask`, `grand.p_bid`
+and `grand.ltc`, was read by nothing and is removed.)
 
 ### 5.4 Is it worth bidding (`we.worth_yes`, `we.worth_ask`, `we.worth_try`)
 
@@ -542,7 +543,9 @@ sequence because its answers bid six missing a keycard, so the rule uses
 
 ### 5.5 `slam_try` and `grand_try`, the slam bands
 
-`slam_try` and `grand_try` are still **placeholders**: combined HCP at least 31
+`slam_try` and `grand_try` are still **placeholders** (kept as such on
+purpose, 2026-12-13: a real evaluator is the slam judgment of 5.3 and 5.4, not
+a better count; no rule in the pack reads them): combined HCP at least 31
 and 35 (`eval.rs:1339`, `eval.rs:1343`). They are public terms, but the term check refuses hand-dependent terms in a
 context `when` (`eval.rs:4911`). The real slam
 decisions use 5.3 and 5.4, the `slam_invite` / `slam` bands (2.1) and the
@@ -615,8 +618,7 @@ Pack `.test`: `rules/competitive/compete-fit.test`,
 `rules/competitive/total-tricks.test`.
 
 **Why.** Rick 2026-12-10 (we-compete design and decisions; the design doc
-`docs/phase-b/we-compete.md` is on branch `b3-design`, not on main: see
-"Inconsistencies"). docs/BIDDING-MODEL.md 3.13 (who declares is decided by
+`docs/phase-b/we-compete.md`, with a header note on what is stale). docs/BIDDING-MODEL.md 3.13 (who declares is decided by
 competing) and 3.15 (competitive judgment); pack
 `rules/competitive/compete-fit.notes.md` (bba-gap study 2026-12-11). ROADMAP
 Phase C: the competing ladder is the last family to be rewritten onto it.
@@ -665,7 +667,7 @@ There is no single "doubling" term in the engine. What exists:
   `default` (the mean of BBA and Brill). It is a **measurement** tool: the
   errors verdict (`errors_diff.py`, `self_ab.py`, `conv_ab.py`, `--p-model`)
   charges a contract that went down undoubled above par `p x doubled +
-  (1 - p) x undoubled` (Rick 2026-12-05). **p is not in the engine** beyond
+  (1 - p) x undoubled` (Rick 2026-12-05). **p is not a setting in the engine** beyond
   the two constants above; the planned `they.double_rate` (BIDDING-MODEL 3.15)
   and a `p` read by the valuation do not exist.
 
@@ -727,11 +729,10 @@ the `tuning.` prefix: `valuation.nt_length_points`,
 `valuation.game_points.{mp,imps_nonvul,imps_vul}`,
 `valuation.invite_points.*`, `valuation.slam_points`, `valuation.power_majority`,
 `valuation.hand_quality.*`, `valuation.good_hand.*`,
-`valuation.hand_quality.fitted.<table>` (`FITTED_PREFIX`), `compete.*`, and
-`grand.*`. A name the pack does not declare falls back to the built-in default
+`valuation.hand_quality.fitted.<table>` (`FITTED_PREFIX`) and `compete.*`. A name the pack does not declare falls back to the built-in default
 (`Valuation::default` `facts.rs:153`); the pack today declares the
 `nt_length`, `game`, `invite`, `slam_points`, `hand_quality` and `good_hand`
-keys, and the fitted tables, not `power_majority`, `compete.*` or `grand.*`.
+keys, and the fitted tables, not `power_majority` or `compete.*`.
 `rbb bid check` warns about the undeclared ones (`missing_engine_names`,
 `tuning.rs:492`).
 
@@ -754,38 +755,38 @@ Rick 2026-12-05 "values to card, judgment to primitives".
 Listed so nobody searches for them. ROADMAP Phase C, section 5.6: `we.game`
 (bid / try / stop, the game sibling of `we.compete`; design on branch
 `b3-design`), `we.sacrifice`, `we.penalty`, `we.best_strain`, a `they.double_rate`
-reading p, the grand-slam ask words (`we.grand_ask`, `we.grand_bid`), and the
+reading p, the grand-slam ask words (`we.grand_ask`, `we.grand_bid`; removed
+in the 2026-12-13 cleanup together with the dead `grand.*` tuning), and the
 live simulator (`crates/sim`, docs/SIM.md): built, not yet characterized, and
 no rule or term calls it. Judgment-tool ideas (decision grey level, sensitivity,
 sim triggers) are in docs/JUDGMENT-TOOLS.md.
 
 ## Inconsistencies found while writing this
 
-1. **`docs/phase-b/we-compete.md` is not on main.** CONTRACT.md,
-   LANGUAGE.md, `compete.rs`, `tuning.rs` and `engine.rs` cite it; the file
-   exists only on branch `b3-design` (history: `faab20d`, `3b0188a`, `788564b`).
-2. **`we.grand_ask` / `we.grand_bid` and `grand.*` tuning are dead.**
-   `tuning.rs:79` to `:88` and `facts.rs:246` still describe and load
-   `grand.p_ask`, `grand.p_bid`, `grand.ltc`, but no term reads
-   `Valuation::grand`; commit 83b1a43 added those terms and the later layered
-   rewrite dropped them.
-3. **Pack notes say `we.keycards_high` reads the unconditional table.**
-   `rules/slam/keycard-odds/README.md` (line 31) and
-   `rules/slam/rkcb-1430.notes.md` (lines 796 and 903) say so; the engine reads
-   the fit-conditioned table since commit 5223a55 (`eval.rs:2150`), as
-   CONTRACT.md says. `rules/slam/rkcb-1430.test` still describes the 95 / 60
-   bars that `we.keycards_assume_high` replaced.
-4. **`slam.rs:1` cites `rules/slam/slam-odds/README.md`**, which is not in the
-   pack at `2fde4de` (only `keycard-odds/`).
-5. **`slam_try` and `grand_try` are placeholders** (combined HCP 31 / 35)
-   while the real slam judgment is `we.slam` / `we.worth_*`; the term table
-   still advertises them as hooks.
-6. **docs/BIDDING-MODEL.md section 5 ("Not tracked yet")** says
-   `partner.keycards`, `partner.controls`, `partner.losers` are not tracked;
-   they are. Its captaincy section says only two rules read `captain`.
-7. **docs/TOOLS.md 2.2** says "p is not in the engine yet"; `we.compete` does use
-   fixed p constants (30 / 50). The engine's `good_hand` and `hand_quality`
-   defaults (`facts.rs:125`) differ from the pack's declared values.
+Items 1 to 7 were fixed in the cleanup of 2026-12-13 (rbb PR `primitives-cleanup`,
+pack PR into `bottom-review`); what was done:
+
+1. `docs/phase-b/we-compete.md` is now on main (copied from branch `b3-design`,
+   with a header note that the build has since happened and its estimates and rule
+   positions are stale).
+2. The dead `grand.p_ask`, `grand.p_bid`, `grand.ltc` tuning and
+   `Valuation::grand` are removed; the terms `we.grand_ask` / `we.grand_bid` were
+   not registered. The pack does not mention them.
+3. The pack notes (`keycard-odds/README.md`, `rkcb-1430.notes.md`) now say
+   `we.keycards_high` reads the fit-conditioned table; the comments in
+   `rkcb-1430.test` say the 95 / 60 bars were replaced by `we.keycards_assume_high`.
+4. `slam.rs` cites the keycard-odds README, which exists, and says the slam
+   table's own source file is not in `bottom-review`.
+5. `slam_try` and `grand_try` stay placeholders, now marked as such in 5.5 (a real
+   evaluator would be a new judgment, not a trivial fix).
+6. BIDDING-MODEL section 5 and its captaincy section are corrected:
+   `partner.keycards`, `partner.controls` and `partner.losers` are tracked; no
+   pack rule reads `captain` at all.
+7. TOOLS 2.2 says `we.compete` uses fixed p constants; the engine's `hand_quality`
+   and `good_hand` defaults now equal the pack's declared values (1.3).
+
+Still open:
+
 8. **`invite_points.imps_vul` (25) is above `game_points.imps_vul` (24)**, so
    the vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 - p.lo`) is
    empty opposite a partner whose likely range is narrower than two points.

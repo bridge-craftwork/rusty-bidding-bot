@@ -46,9 +46,6 @@ pub struct Valuation {
     pub quality: HandQuality,
     /// `we.compete`'s tuning (`tuning::COMPETE_*`).
     pub compete: crate::compete::CompeteTuning,
-    /// `we.grand`'s tuning (`tuning::GRAND_*`): percent to ask, percent to bid
-    /// seven, the losing-trick count of thirteen tricks.
-    pub grand: [i32; 3],
     /// The fitted counts the side's tuning supplies, by name
     /// (`hand_quality(<name>)`, `tuning::FITTED_PREFIX`); `None` without.
     pub fitted: Option<&'static FittedTables>,
@@ -125,16 +122,16 @@ pub struct HandQuality {
 impl Default for HandQuality {
     fn default() -> Self {
         HandQuality {
-            ace: 8,
-            king: -9,
-            queen: -7,
-            jack: 8,
-            ten: 37,
-            nine: 18,
-            length: 25,
-            length_honours: 0,
-            unguarded: -36,
-            cut: [60, 32, -11],
+            ace: 0,
+            king: 0,
+            queen: 0,
+            jack: 0,
+            ten: 33,
+            nine: 15,
+            length: 0,
+            length_honours: 40,
+            unguarded: 0,
+            cut: [33, 33, -8],
         }
     }
 }
@@ -162,7 +159,6 @@ impl Default for Valuation {
             power_majority: 21,
             quality: HandQuality::default(),
             compete: crate::compete::CompeteTuning::default(),
-            grand: [35, 60, 11],
             fitted: None,
         }
     }
@@ -236,14 +232,6 @@ impl Valuation {
         ] {
             if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
                 *slot = *n as i32;
-            }
-        }
-        for (i, key) in [t::GRAND_P_ASK, t::GRAND_P_BID, t::GRAND_LTC]
-            .into_iter()
-            .enumerate()
-        {
-            if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
-                v.grand[i] = *n as i32;
             }
         }
         let c = &mut v.compete;

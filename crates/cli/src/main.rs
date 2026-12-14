@@ -3637,21 +3637,42 @@ fn card_coverage(files: &[PathBuf], rules: &Path, verbose: bool) -> Result<()> {
 }
 
 fn print_load_report(load: &bridge_card::LoadReport) {
+    for line in load_report_lines(load) {
+        eprintln!("{line}");
+    }
+}
+
+/// The lines `print_load_report` writes: what the load read, renamed,
+/// could not place, and the choice groups or functions where the card plays
+/// two conventions (`conflict: <function part>: <the conventions>`).
+fn load_report_lines(load: &bridge_card::LoadReport) -> Vec<String> {
+    let mut lines = Vec::new();
     if let Some(schema) = &load.wrapper {
-        eprintln!("info: Bridge-Classroom export ({schema}): read its card_data");
+        lines.push(format!(
+            "info: Bridge-Classroom export ({schema}): read its card_data"
+        ));
     }
     for key in &load.ignored {
-        eprintln!("info: {key} ignored (not a card setting: a raw import record)");
+        lines.push(format!(
+            "info: {key} ignored (not a card setting: a raw import record)"
+        ));
     }
     for (from, to) in &load.aliased {
-        eprintln!("alias: {from} -> {to}");
+        lines.push(format!("alias: {from} -> {to}"));
     }
     for path in &load.unknown {
-        eprintln!("unknown: {path}");
+        lines.push(format!("unknown: {path}"));
     }
     for (path, problem) in &load.invalid {
-        eprintln!("invalid: {path}: {problem}");
+        lines.push(format!("invalid: {path}: {problem}"));
     }
+    for (part, on) in &load.conflicts {
+        lines.push(format!(
+            "conflict: {part}: the card plays {}",
+            on.join(" and ")
+        ));
+    }
+    lines
 }
 
 /// The time now in ISO 8601 (UTC, milliseconds), as JavaScript's
@@ -3692,5 +3713,31 @@ fn write(path: Option<&Path>, text: &str) -> Result<()> {
             println!("{text}");
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::load_report_lines;
+
+    #[test]
+    fn load_report_names_conflicts() {
+        let load = bridge_card::LoadReport {
+            conflicts: vec![(
+                "defence_to_strong_openings.strong_1c".into(),
+                vec![
+                    "competitive_bidding/suction".into(),
+                    "competitive_bidding/mathe".into(),
+                ],
+            )],
+            ..Default::default()
+        };
+        assert_eq!(
+            load_report_lines(&load),
+            vec![
+                "conflict: defence_to_strong_openings.strong_1c: the card plays competitive_bidding/suction and competitive_bidding/mathe"
+            ]
+        );
+        assert!(load_report_lines(&Default::default()).is_empty());
     }
 }

@@ -1,5 +1,7 @@
-//! Layer 1 and 2 of slam judgment (Rick 2026-12-12, docs in the pack's
-//! `rules/slam/slam-odds/README.md`): how likely twelve and thirteen tricks are
+//! Layer 1 and 2 of slam judgment (Rick 2026-12-12; the pack's
+//! `rules/slam/keycard-odds/README.md` documents the keycard tables and the source
+//! deals; the slam table's own source, `rules/slam/slam-odds/slam-odds.txt`, is not in
+//! the pack's `bottom-review`): how likely twelve and thirteen tricks are
 //! from a table of double-dummy counts, and whether that is enough to bid.
 //!
 //! The table (`slam_table.rs`, generated from the pack's aggregate counts of
