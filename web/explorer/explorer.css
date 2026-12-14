@@ -55,3 +55,7 @@ ul.recent button.rm { border: none; background: none; cursor: pointer; font-size
 ul.recent button.rm:hover, ul.recent button.rm:focus-visible { background: var(--color-background-secondary); color: var(--color-text-danger); }
 label.check.nested { margin-left: 1.4rem; }
 label.check.nested:has(input:disabled) { opacity: .5; }
+.import-report { margin: .4rem 0; font-size: .85rem; }
+.import-report .diag.info { color: var(--color-text-secondary); }
+.import-report .cov { margin-top: .3rem; }
+.import-report details summary { cursor: pointer; color: var(--color-text-secondary); }

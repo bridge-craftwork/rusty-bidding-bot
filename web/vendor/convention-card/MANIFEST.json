@@ -1,0 +1,54 @@
+{
+  "source": "https://github.com/bridge-craftwork/convention-card",
+  "tag": "v0.64.0",
+  "commit": "57f15993b27de8062273282a55374b26cdb9288f",
+  "entries": [
+    "importCard.js",
+    "acblPdfImport.js"
+  ],
+  "pdf_lib": "1.17.1",
+  "esbuild": "0.21.5",
+  "note": "Bundled by web/scripts/vendor-convention-card.sh; do not edit. Loaded only when a PDF card is uploaded.",
+  "files": [
+    {
+      "file": "acblPdfImport.js",
+      "bytes": 992782,
+      "gzip": 380853
+    },
+    {
+      "file": "bbsa-QUEREDVU.js",
+      "bytes": 3169,
+      "gzip": 1537
+    },
+    {
+      "file": "bridgodexPdf-VHIFHKWO.js",
+      "bytes": 32807,
+      "gzip": 8318
+    },
+    {
+      "file": "chunk-CIRXAHOO.js",
+      "bytes": 539617,
+      "gzip": 102277
+    },
+    {
+      "file": "chunk-EK7ODJWE.js",
+      "bytes": 544,
+      "gzip": 338
+    },
+    {
+      "file": "chunk-UZGPDNKI.js",
+      "bytes": 12890,
+      "gzip": 5227
+    },
+    {
+      "file": "chunk-XR4CSPEO.js",
+      "bytes": 430956,
+      "gzip": 179039
+    },
+    {
+      "file": "importCard.js",
+      "bytes": 17167,
+      "gzip": 6912
+    }
+  ]
+}

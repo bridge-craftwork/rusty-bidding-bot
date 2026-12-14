@@ -523,6 +523,34 @@ await test('explorer: the rule line is hidden by default and remembered when sho
   assert.equal(ex.linkQuery({ ...ex.DEFAULTS, calls: [] }), '', 'not in the link')
 })
 
+await test('explorer: a PDF card is read by the vendored convention-card importer and played by the engine', async () => {
+  const vendor = path.join(dist, 'vendor', 'convention-card')
+  const manifest = JSON.parse(await readFile(path.join(vendor, 'MANIFEST.json'), 'utf8'))
+  assert.equal(manifest.tag, 'v0.64.0')
+  assert.match(manifest.commit, /^[0-9a-f]{40}$/)
+  for (const f of manifest.files) await readFile(path.join(vendor, f.file))
+  // Loaded from the local files, as the page does.
+  const { importCard } = await import(pathToFileURL(path.join(vendor, 'importCard.js')).href)
+  const { pdfReportDiagnostics } = await import(pathToFileURL(path.join(vendor, 'acblPdfImport.js')).href)
+  const bytes = new Uint8Array(await readFile(path.join(here, 'fixtures', 'acbl-classic-boxes-only.pdf')))
+  const card = await importCard(bytes, { from: 'pdf', name: 'fixture' })
+  assert.equal(card.report.source, 'boxes', 'no card inside: read from the boxes')
+  assert.equal(card.report.template, 'classic')
+  assert.ok(card.card_data.notrump, 'a card came out')
+  assert.ok(card.report.edits.length > 20, `settings read from the boxes: ${card.report.edits.length}`)
+  const diags = pdfReportDiagnostics(card.report)
+  assert.match(diags[0].message, /read from the boxes of the ACBL Classic card: \d+ settings/)
+  // The engine takes it the way it takes a .json upload, and says how much of it Rusty plays.
+  const spec = { json: { name: card.name || 'fixture', card_data: card.card_data }, name: card.name || 'fixture' }
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: spec, ew: '21GF-GIB' } })))
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  const cov = JSON.parse(rbb.coverage(JSON.stringify({ engine: made.engine, cards: { ns: spec, ew: spec } })))
+  assert.equal(cov.ok, true, JSON.stringify(cov.diagnostics))
+  assert.ok(cov.ns.read.length > 0 && cov.ns.score > 0 && cov.ns.score <= 1, JSON.stringify(cov.ns.score))
+  // Not a card: the importer says so.
+  await assert.rejects(importCard(new TextEncoder().encode('%PDF-1.4 not really'), { from: 'pdf' }))
+})
+
 if (pbsDir) {
   await test('a PBS scenario from the corpus, with its cards and BBA\'s auction', async () => {
     const s = new Session(rbb, { fetchImpl })

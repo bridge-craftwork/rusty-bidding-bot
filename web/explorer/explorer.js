@@ -323,29 +323,65 @@ for (const [id, other] of [['ewpass', 'nspass'], ['nspass', 'ewpass']]) {
 }
 for (const id of ['show-unknown', 'show-reason']) $(id).addEventListener('change', () => draw(false, false))
 $('show-rule').addEventListener('change', (e) => { view.showRule = e.target.checked; saveView(store, view); draw(false, false) })
+// ── Importing a card: .bbsa, Bridge-Classroom JSON, or a PDF through convention-card's importer ──
+
+const VENDOR = '../vendor/convention-card/'
+
+/** The import's report and how much of the card Rusty plays, under the upload. */
+function showImport(name, diags, cov) {
+  const box = $('import-report')
+  const rows = diags.map((d) => `<div class="diag ${esc(d.severity)}">${esc(d.message)}</div>`)
+  if (cov) {
+    const pct = cov.score == null ? null : Math.round(cov.score * 100)
+    const list = (title, xs) => (xs?.length ? `<details><summary>${esc(title)} (${xs.length})</summary><p class="hint">${xs.map(esc).join(', ')}</p></details>` : '')
+    rows.push(`<div class="cov"><strong>${esc(name)}</strong>: ` +
+      (pct == null ? 'no settings switched on.' : `Rusty plays ${pct}% of the settings it switches on (${cov.read?.length ?? 0} read, ${cov.ignored?.length ?? 0} not played).`) +
+      `${list('Not played', cov.ignored)}${list('Not on a card field', cov.unmapped)}</div>`)
+  }
+  box.innerHTML = rows.join('')
+  box.hidden = !rows.length
+}
+
+/** A card file's text or bytes as the engine's card spec, plus the importer's diagnostics. */
+async function readCardFile(f) {
+  const name = f.name.replace(/\.(bbsa|json|pdf)$/i, '')
+  if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+    // The importer (pdf-lib and the card formats) is loaded only now, from this site.
+    const [{ importCard }, { pdfReportDiagnostics }] = await Promise.all([import(VENDOR + 'importCard.js'), import(VENDOR + 'acblPdfImport.js')])
+    const card = await importCard(new Uint8Array(await f.arrayBuffer()), { from: 'pdf', name })
+    const diags = card.report ? pdfReportDiagnostics(card.report) : [{ severity: 'info', message: card.description || 'Read from the PDF.' }]
+    const cardName = card.name || name
+    return { spec: { json: { name: cardName, card_data: card.card_data }, name: cardName }, diags }
+  }
+  const text = await f.text()
+  if (/\.json$/i.test(f.name) || /^\s*\{/.test(text)) {
+    const j = JSON.parse(text)
+    return { spec: { json: j, name: j.name || j.card_data?.metadata?.name || j.metadata?.name || name }, diags: [] }
+  }
+  return { spec: { bbsa: text, name }, diags: [] }
+}
+
 $('card-file').addEventListener('change', async () => {
   const f = $('card-file').files[0]
   if (!f) return
-  const text = await f.text()
-  const name = f.name.replace(/\.(bbsa|json)$/i, '')
-  let spec
-  if (/\.json$/i.test(f.name) || /^\s*\{/.test(text)) {
-    try {
-      const j = JSON.parse(text)
-      spec = { json: j, name: j.name || j.card_data?.metadata?.name || j.metadata?.name || name }
-    } catch (err) {
-      diagnostics = [{ severity: 'error', message: `card file: ${f.name} is not JSON: ${err.message}` }]
-      renderDiagnostics()
-      return
-    }
-  } else {
-    spec = { bbsa: text, name }
+  let read
+  try {
+    read = await readCardFile(f)
+  } catch (err) {
+    showImport(f.name, [{ severity: 'error', message: `${f.name}: ${err?.message ?? err}` }], null)
+    $('card-file').value = ''
+    return
   }
+  const { spec, diags } = read
   const key = `upload:${spec.name}`
   uploads.set(key, spec)
   saveCard(store, spec)
   state.ns = key
   $('card-file').value = ''
+  // How much of the card Rusty plays: the WASM coverage, as `rbb card coverage` classifies it.
+  await prepareEngine()
+  const cov = engine == null ? null : call('coverage', { engine, cards: { ns: spec, ew: spec } })
+  showImport(spec.name, diags, cov?.ok ? cov.ns : null)
   draw()
 })
 window.addEventListener('popstate', () => { readLink(); draw(false, false) })
