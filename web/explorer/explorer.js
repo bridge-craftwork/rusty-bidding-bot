@@ -10,7 +10,11 @@
 
 import init, * as rbb from '../pkg/rbb_wasm.js'
 import { SEAT_NAMES, SUIT_SYMBOLS, auctionComplete } from '../lib/deal.js'
-import { DEFAULTS, parseLink, linkQuery, seatOf as seatAt, sideOf, nextCalls } from '../lib/explorer.js'
+import {
+  DEFAULTS, parseLink, linkQuery, seatOf as seatAt, sideOf, nextCalls, callMeaning,
+  autoSide, fillPasses, pushCall, truncateTo, humanIndexes, stepBack,
+  browserStorage, loadView, saveView, ruleLine, loadCards, saveCard, removeCard, loadPrefs, savePrefs, uploadName,
+} from '../lib/explorer.js'
 
 await init()
 
@@ -28,8 +32,11 @@ function call(fn, req) {
 const info = JSON.parse(rbb.info())
 const STOCK = info.stock_cards ?? []
 const uploads = new Map()
+const store = browserStorage()
+const meanings = new Map()
+const view = loadView(store)
 
-const state = { ...DEFAULTS, calls: [] }
+const state = { ...DEFAULTS, ewpass: false, nspass: false, calls: [] }
 let engine = null
 let engineKey = ''
 let diagnostics = []
@@ -37,14 +44,23 @@ let diagnostics = []
 // ── The link ──────────────────────────────────────────────────────────
 
 function readLink() {
-  Object.assign(state, parseLink(location.search, location.hash))
+  // The URL wins; what it leaves out is this browser's last choice, then the default.
+  const prefs = loadPrefs(store)
+  for (const side of ['ns', 'ew']) if (prefs[side] && uploadName(prefs[side]) != null && !uploads.has(prefs[side])) delete prefs[side]
+  Object.assign(state, parseLink(location.search, location.hash, { ...DEFAULTS, ...prefs }))
+  state.calls = fillPasses(state.dealer, state.calls, autoSide(state))
 }
 
 /** Put the state in the address bar: a new history entry when the auction or board changed. */
 function writeLink(push) {
-  const url = location.pathname + linkQuery(state)
+  const url = location.pathname + linkQuery(state, loadPrefs(store))
   if (url === location.pathname + location.search && !location.hash) return
   history[push ? 'pushState' : 'replaceState'](null, '', url)
+}
+
+/** Cards stored by earlier uploads, ready to pick for either side. */
+function loadStoredCards() {
+  for (const c of loadCards(store)) uploads.set(`upload:${c.name}`, c.spec)
 }
 
 // ── Cards and the engine ──────────────────────────────────────────────
@@ -52,7 +68,9 @@ function writeLink(push) {
 async function cardSpec(name) {
   if (uploads.has(name)) return uploads.get(name)
   if (STOCK.includes(name)) return name
-  diagnostics.push({ severity: 'warning', message: `${name} is not a card this build knows; using the default` })
+  diagnostics.push(uploadName(name) != null
+    ? { severity: 'info', message: `This link uses an uploaded card you don't have (${uploadName(name)}); the default card is used.` }
+    : { severity: 'warning', message: `${name} is not a card this build knows; using the default` })
   return null
 }
 
@@ -69,13 +87,18 @@ async function prepareEngine() {
 }
 
 function fillCardSelects() {
+  const label = (n) => (uploads.has(n) || STOCK.includes(n) ? n.replace(/^upload:/, '') : `${n.replace(/^upload:/, '')} (not stored here)`)
   for (const side of ['ns', 'ew']) {
     const sel = $(`card-${side}`)
-    const names = [...STOCK, ...uploads.keys()]
-    if (!names.includes(state[side])) names.push(state[side])
-    sel.innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n.replace(/^upload:/, 'Uploaded: '))}</option>`).join('')
+    const recent = [...uploads.keys()]
+    const missing = !STOCK.includes(state[side]) && !uploads.has(state[side]) ? [state[side]] : []
+    sel.innerHTML = `<optgroup label="Cards">${[...STOCK, ...missing].map((n) => `<option value="${esc(n)}">${esc(label(n))}</option>`).join('')}</optgroup>` +
+      (recent.length ? `<optgroup label="Recent cards">${recent.map((n) => `<option value="${esc(n)}">${esc(label(n))}</option>`).join('')}</optgroup>` : '')
     sel.value = state[side]
   }
+  $('recent').innerHTML = [...uploads.keys()].map((n) =>
+    `<li><span>${esc(n.replace(/^upload:/, ''))}</span><button type="button" class="rm" data-rm="${esc(n)}" aria-label="Remove ${esc(n.replace(/^upload:/, ''))}" title="Remove from recent cards">\u00d7</button></li>`).join('')
+  $('recent-box').hidden = !uploads.size
 }
 
 // ── The auction ───────────────────────────────────────────────────────
@@ -102,22 +125,55 @@ const request = (calls) => ({ engine, dealer: state.dealer, vul: state.vul, scor
 
 // ── Drawing ───────────────────────────────────────────────────────────
 
-function renderAuction(steps) {
+function renderAuction() {
   const order = ['W', 'N', 'E', 'S']
   const lead = order.indexOf(state.dealer)
+  const auto = autoSide(state)
   const cells = Array(lead).fill('<td></td>')
   state.calls.forEach((c, i) => {
-    const s = steps?.[i]
-    const tip = s ? (s.announcement || s.explanation || 'Rusty has no meaning for this call') : ''
-    cells.push(`<td><button type="button" class="xc${s && !s.rule ? ' unknown' : ''}" data-at="${i}" title="${esc(tip)}">${callHtml(c)}</button></td>`)
+    const isAuto = sideOf(seatOf(i)) === auto
+    cells.push(`<td${isAuto ? ' class="auto"' : ''}><button type="button" class="xc past" data-at="${i}" aria-label="${esc(c)}: what it means">${callHtml(c)}</button></td>`)
   })
   const done = auctionComplete(state.calls)
   if (!done) cells.push('<td class="next">?</td>')
   const rows = []
   for (let i = 0; i < cells.length; i += 4) rows.push(`<tr>${cells.slice(i, i + 4).join('')}</tr>`)
   $('auction').innerHTML = `<thead><tr>${order.map((s) => `<th>${s} <span class="side">${esc(state[sideOf(s)].replace(/^upload:/, ''))}</span></th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>`
-  $('back').disabled = !state.calls.length
-  $('restart').disabled = !state.calls.length
+  const any = humanIndexes(state.dealer, state.calls, auto).length > 0
+  $('back').disabled = !any
+  $('restart').disabled = !any
+}
+
+// ── The tooltip on a past call: hover (mouse) or tap, as the next-call list ──
+
+let tipFor = null
+let tipPinned = false
+
+function tipHtml(i) {
+  const r = callMeaning(rbb, engine, state, state.calls.slice(0, i + 1), meanings)
+  const text = r.known ? (r.step.announcement || r.step.explanation || '') : 'No meaning in this system'
+  const line = ruleLine(r, view.showRule)
+  const rule = line ? `<div class="reason"><code>${esc(line)}</code></div>` : ''
+  return `<div class="tip-head">${SEAT_NAMES[seatOf(i)]}: ${callHtml(state.calls[i])}</div>${suitsHtml(text)} ${flagChips(r.flags)}${rule}`
+}
+
+function showTip(btn) {
+  if (engine == null) return
+  const tip = $('tip')
+  tip.innerHTML = tipHtml(+btn.dataset.at)
+  tip.hidden = false
+  const r = btn.getBoundingClientRect()
+  const w = tip.offsetWidth
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2))
+  tip.style.left = `${left + window.scrollX}px`
+  tip.style.top = `${r.bottom + window.scrollY + 6}px`
+  tipFor = btn
+}
+
+function hideTip() {
+  $('tip').hidden = true
+  tipFor = null
+  tipPinned = false
 }
 
 function flagChips(f) {
@@ -139,7 +195,7 @@ function renderCalls(rows, complete, contract) {
   const seat = seatOf(state.calls.length)
   $('next-title').textContent = `${SEAT_NAMES[seat]} to call (${state[sideOf(seat)].replace(/^upload:/, '')})`
   const showUnknown = $('show-unknown').checked
-  const showReason = $('show-reason').checked
+  const showReason = $('show-reason').checked && view.showRule
   const body = rows
     .filter((r) => showUnknown || r.known)
     .map((r) => {
@@ -147,19 +203,20 @@ function renderCalls(rows, complete, contract) {
       const reason = showReason && r.known && r.step.explanation && r.step.explanation !== r.step.announcement
         ? `<div class="reason">${suitsHtml(r.step.explanation)}</div>`
         : ''
-      const rule = r.rule ? `<div class="reason"><code>${esc(r.step.rule.module ? r.step.rule.module + ' ' : '')}${esc(r.rule)}</code></div>` : ''
+      const line = ruleLine(r, view.showRule)
+      const rule = line ? `<div class="reason"><code>${esc(line)}</code></div>` : ''
       return `<tr class="${r.known ? '' : 'unknown'}"><td class="call"><button type="button" class="xc" data-call="${esc(r.call)}">${callHtml(r.call)}</button></td>` +
         `<td class="meaning">${suitsHtml(text)} ${flagChips(r.flags)}${reason}${rule}</td></tr>`
     })
   $('calls').innerHTML = `<thead><tr><th>Call</th><th>Meaning</th></tr></thead><tbody>${body.join('')}</tbody>`
 }
 
-/** The auction so far as a trail: each call steps back to it. */
+/** The auction so far as a trail of the calls the person made: each steps back to it. */
 function renderCrumbs() {
-  const crumbs = [`<li><button type="button" class="xc" data-at="0">Start</button></li>`]
-  state.calls.forEach((c, i) => {
-    crumbs.push(`<li><button type="button" class="xc" data-at="${i + 1}" title="${SEAT_NAMES[seatOf(i)]}">${callHtml(c)}</button></li>`)
-  })
+  const crumbs = ['<li><button type="button" class="xc" data-to="0">Start</button></li>']
+  for (const i of humanIndexes(state.dealer, state.calls, autoSide(state))) {
+    crumbs.push(`<li><button type="button" class="xc" data-to="${i + 1}" title="${SEAT_NAMES[seatOf(i)]}">${callHtml(state.calls[i])}</button></li>`)
+  }
   $('crumbs').innerHTML = crumbs.join('')
 }
 
@@ -168,11 +225,17 @@ function renderDiagnostics() {
 }
 
 let drawing = 0
-async function draw(push = true) {
+async function draw(push = true, remember = true) {
   const ticket = ++drawing
+  hideTip()
+  if (remember) savePrefs(store, state)
   writeLink(push)
   fillCardSelects()
   for (const k of ['dealer', 'vul', 'scoring']) $(k).value = state[k]
+  $('show-rule').checked = view.showRule
+  $('show-reason').disabled = !view.showRule
+  $('ewpass').checked = state.ewpass
+  $('nspass').checked = state.nspass
   await prepareEngine()
   if (ticket !== drawing) return
   renderDiagnostics()
@@ -183,7 +246,7 @@ async function draw(push = true) {
     renderDiagnostics()
     return
   }
-  renderAuction(read.steps)
+  renderAuction()
   renderCrumbs()
   $('position').textContent = [read.position?.sides?.ns?.summary, read.position?.sides?.ew?.summary]
     .map((s, i) => (s && s !== 'forcing none' ? `${i ? 'EW' : 'NS'}: ${s}` : ''))
@@ -192,22 +255,52 @@ async function draw(push = true) {
     renderCalls([], true, read.contract && read.contract !== 'Pass' ? `${read.contract} by ${read.declarer}` : null)
     return
   }
-  const rows = nextCalls(rbb, engine, state)
+  const rows = nextCalls(rbb, engine, state, meanings)
   if (ticket !== drawing) return
   renderCalls(rows, false)
 }
 
 // ── Events ────────────────────────────────────────────────────────────
 
+const auto = () => autoSide(state)
+
 document.addEventListener('click', (e) => {
+  const past = e.target.closest('button.past')
+  if (past) {
+    if (tipFor === past && tipPinned) hideTip()
+    else { showTip(past); tipPinned = true }
+    return
+  }
+  if (!e.target.closest('#tip')) hideTip()
+  const rm = e.target.closest('button[data-rm]')
+  if (rm) {
+    const key = rm.dataset.rm
+    removeCard(store, uploadName(key))
+    uploads.delete(key)
+    for (const side of ['ns', 'ew']) if (state[side] === key) state[side] = DEFAULTS[side]
+    draw()
+    return
+  }
   const b = e.target.closest('button.xc')
   if (!b) return
-  if (b.dataset.call) state.calls = [...state.calls, b.dataset.call]
-  else if (b.dataset.at != null) state.calls = state.calls.slice(0, +b.dataset.at)
+  if (b.dataset.call) state.calls = pushCall(state.dealer, state.calls, b.dataset.call, auto())
+  else if (b.dataset.to != null) state.calls = truncateTo(state.dealer, state.calls, +b.dataset.to, auto())
   draw()
 })
-$('back').addEventListener('click', () => { state.calls = state.calls.slice(0, -1); draw() })
-$('restart').addEventListener('click', () => { state.calls = []; draw() })
+// Hover shows the tooltip for a mouse (a tap's click does it for touch).
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse') return
+  const b = e.target.closest('button.past')
+  if (b && !tipPinned) showTip(b)
+})
+document.addEventListener('pointerout', (e) => {
+  if (e.pointerType !== 'mouse' || tipPinned) return
+  const b = e.target.closest('button.past')
+  if (b && !b.contains(e.relatedTarget)) hideTip()
+})
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip() })
+$('back').addEventListener('click', () => { state.calls = stepBack(state.dealer, state.calls, auto()); draw() })
+$('restart').addEventListener('click', () => { state.calls = fillPasses(state.dealer, [], auto()); draw() })
 for (const side of ['ns', 'ew']) {
   $(`card-${side}`).addEventListener('change', (e) => { state[side] = e.target.value; draw() })
 }
@@ -215,11 +308,21 @@ for (const k of ['dealer', 'vul', 'scoring']) {
   $(k).addEventListener('change', (e) => {
     state[k] = e.target.value
     // The calls belong to seats: a new dealer starts a new auction.
-    if (k === 'dealer') state.calls = []
+    if (k === 'dealer') state.calls = fillPasses(state.dealer, [], auto())
     draw()
   })
 }
-for (const id of ['show-unknown', 'show-reason']) $(id).addEventListener('change', draw)
+// "E/W always pass" and "N/S always pass" are exclusive.
+for (const [id, other] of [['ewpass', 'nspass'], ['nspass', 'ewpass']]) {
+  $(id).addEventListener('change', (e) => {
+    state[id] = e.target.checked
+    if (state[id]) state[other] = false
+    state.calls = fillPasses(state.dealer, state.calls, auto())
+    draw()
+  })
+}
+for (const id of ['show-unknown', 'show-reason']) $(id).addEventListener('change', () => draw(false, false))
+$('show-rule').addEventListener('change', (e) => { view.showRule = e.target.checked; saveView(store, view); draw(false, false) })
 $('card-file').addEventListener('change', async () => {
   const f = $('card-file').files[0]
   if (!f) return
@@ -240,13 +343,15 @@ $('card-file').addEventListener('change', async () => {
   }
   const key = `upload:${spec.name}`
   uploads.set(key, spec)
+  saveCard(store, spec)
   state.ns = key
   $('card-file').value = ''
   draw()
 })
-window.addEventListener('popstate', () => { readLink(); draw(false) })
+window.addEventListener('popstate', () => { readLink(); draw(false, false) })
 
+loadStoredCards()
 readLink()
-draw(false)
+draw(false, false)
 
 window.rustyBiddingBotExplorer = { state: () => ({ ...state, calls: [...state.calls] }), ready: () => drawing }

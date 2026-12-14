@@ -271,7 +271,18 @@ step through the auction (each click pushes a history entry):
 `explorer.html?ns=..&ew=..&dealer=..&vul=..&scoring=..&auction=1H-P-2N-P`
 (GIB's short calls; defaults and an uploaded card stay out; old `#...`
 links still read). This page is the exception to "never a query string"
-above. Nothing is fetched: the cards are the build's stock cards. The logic
+above. A past call in the auction table shows the same meaning, flags
+(and the rule with *Show rule file*) on hover or tap; every `meaning` is
+cached per engine, board and auction. *E/W always pass* (`&ewpass=1`) and
+*N/S always pass* (`&nspass=1`, exclusive with it) insert the passes after
+each call of the other side (and at the start), and *Back one call* and the
+breadcrumbs skip them. Uploaded cards are kept in `localStorage` (the last
+ten, by name and content hash), picked for either side from "Recent cards"
+and named in a link (`ns=upload:<name>`; a viewer without that card gets the
+default and a note); the last cards, dealer, vulnerability and scoring are
+remembered and the link wins; *Show rule file* (off by default) is a viewer
+preference outside the link. Every storage access is guarded, so a blocked
+`localStorage` only loses the memory. Nothing is fetched: the cards are the build's stock cards. The logic
 (legal calls, link, flags) is `lib/explorer.js`, tested in Node. It is also where a call
 that reads oddly shows up first: 3NT over Jacoby 2NT "unbalanced" on
 2026-10-29.

@@ -396,13 +396,131 @@ await test('explorer: 1NT lists the next calls, 2C is Stayman, the link round-tr
   // The link: a query string that parses back to the same state; old fragments still read.
   const q = ex.linkQuery({ ...state, vul: 'All', dealer: 'S', calls: ['1NT', 'Pass', '2C'] })
   assert.equal(q, '?dealer=S&vul=All&auction=1N-P-2C')
-  assert.deepEqual(ex.parseLink(q), { ...ex.DEFAULTS, dealer: 'S', vul: 'All', calls: ['1NT', 'Pass', '2C'] })
+  assert.deepEqual(ex.parseLink(q), { ...ex.DEFAULTS, dealer: 'S', vul: 'All', ewpass: false, nspass: false, calls: ['1NT', 'Pass', '2C'] })
   assert.equal(ex.linkQuery({ ...ex.DEFAULTS, calls: [] }), '')
   assert.deepEqual(ex.parseLink('', '#auction=1H-P-2N').calls, ['1H', 'Pass', '2NT'])
   assert.deepEqual(ex.legalCalls('N', ['1NT']).slice(0, 2), ['Pass', 'X'])
   assert.equal(ex.legalCalls('N', ['1NT', 'Pass']).includes('X'), false, 'no double of partner')
   const html = await readFile(path.join(dist, 'explorer.html'), 'utf8')
   assert.doesNotMatch(html + await readFile(path.join(dist, 'explorer', 'explorer.js'), 'utf8'), /fetchBbsa|fetch\(|href="https?:\/\/(?!github\.com)/, 'no external fetches')
+})
+
+await test('explorer: ewpass in the link, auto-passes and the back step (dealer W)', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const st = { ...ex.DEFAULTS, dealer: 'W', ewpass: true, nspass: false, calls: ['Pass', '1NT', 'Pass'] }
+  const q = ex.linkQuery(st)
+  assert.equal(q, '?dealer=W&ewpass=1&auction=P-1N-P')
+  assert.deepEqual(ex.parseLink(q), st)
+  // Both on is the same as no auction: exclusive, E/W wins.
+  assert.equal(ex.parseLink('?ewpass=1&nspass=1').nspass, false)
+  assert.equal(ex.linkQuery({ ...st, ewpass: false, nspass: true, calls: [] }), '?dealer=W&nspass=1')
+  const auto = ex.autoSide(st)
+  assert.equal(auto, 'ew')
+  // West deals: the start is West's pass.
+  assert.deepEqual(ex.fillPasses('W', [], auto), ['Pass'])
+  // North's 1NT is followed by East's pass; then South to call.
+  let calls = ex.pushCall('W', ['Pass'], '1NT', auto)
+  assert.deepEqual(calls, ['Pass', '1NT', 'Pass'])
+  calls = ex.pushCall('W', calls, '2C', auto)
+  assert.deepEqual(calls, ['Pass', '1NT', 'Pass', '2C', 'Pass'], 'West passes after South')
+  // Back skips the auto-passes: to after 1NT's pass, then to the start, then stays.
+  calls = ex.stepBack('W', calls, auto)
+  assert.deepEqual(calls, ['Pass', '1NT', 'Pass'])
+  calls = ex.stepBack('W', calls, auto)
+  assert.deepEqual(calls, ['Pass'])
+  assert.deepEqual(ex.stepBack('W', calls, auto), ['Pass'])
+  assert.deepEqual(ex.humanIndexes('W', ['Pass', '1NT', 'Pass', '2C', 'Pass'], auto), [1, 3])
+  assert.deepEqual(ex.truncateTo('W', ['Pass', '1NT', 'Pass', '2C', 'Pass'], 2, auto), ['Pass', '1NT', 'Pass'])
+  // Without auto-passes back is one call.
+  assert.deepEqual(ex.stepBack('N', ['1NT', 'Pass'], null), ['1NT'])
+  // N/S passing instead: a passed-out auction ends there.
+  assert.deepEqual(ex.pushCall('N', [], 'Pass', 'ew'), ['Pass', 'Pass'])
+  assert.deepEqual(ex.fillPasses('N', ['Pass', 'Pass', 'Pass'], 'ew'), ['Pass', 'Pass', 'Pass', 'Pass'])
+})
+
+await test('explorer: a past call\'s tooltip meaning comes from the cached prefix lookup', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  let asked = 0
+  const counting = { meaning: (r) => { asked++; return rbb.meaning(r) } }
+  const state = { ...ex.DEFAULTS, calls: ['1NT', 'Pass', '2C', 'Pass'] }
+  const cache = new Map()
+  const m = ex.callMeaning(counting, made.engine, state, state.calls.slice(0, 3), cache)
+  assert.equal(m.call, '2C')
+  assert.ok(m.known)
+  assert.match(m.step.announcement + m.step.explanation, /Stayman/i)
+  assert.equal(m.flags.artificial, true)
+  assert.match(m.rule, /\.bid:\d+$/)
+  const again = ex.callMeaning(counting, made.engine, state, ['1NT', 'Pass', '2C'], cache)
+  assert.equal(again, m)
+  assert.equal(asked, 1, 'the second lookup is the cache')
+  // The next-call list shares the cache: 2C after 1NT-P is already known.
+  const rows = ex.nextCalls(counting, made.engine, { ...state, calls: ['1NT', 'Pass'] }, cache)
+  assert.equal(rows.find((r) => r.call === '2C'), m)
+  assert.equal(asked, 1 + rows.length - 1)
+})
+
+await test('explorer: remembered cards and choices, with and without storage', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) } }
+  const st = mem()
+  for (let i = 0; i < 12; i++) ex.saveCard(st, { bbsa: `card ${i}`, name: `c${i}` })
+  let list = ex.loadCards(st)
+  assert.equal(list.length, ex.MAX_CARDS)
+  assert.equal(list[0].name, 'c11')
+  assert.ok(!list.some((c) => c.name === 'c0' || c.name === 'c1'), 'the oldest are dropped')
+  ex.saveCard(st, { bbsa: 'card 5 changed', name: 'c5' })
+  list = ex.loadCards(st)
+  assert.equal(list.filter((c) => c.name === 'c5').length, 1)
+  assert.equal(list[0].name, 'c5')
+  assert.notEqual(ex.hashText('a'), ex.hashText('b'))
+  assert.equal(ex.hashText('a'), ex.hashText('a'))
+  assert.deepEqual(ex.removeCard(st, 'c5').some((c) => c.name === 'c5'), false)
+  ex.savePrefs(st, { ...ex.DEFAULTS, ew: 'upload:c3', dealer: 'S' })
+  assert.deepEqual(ex.loadPrefs(st), { ...ex.DEFAULTS, ew: 'upload:c3', dealer: 'S' })
+  // The URL wins over the remembered choices; what it leaves out comes from them.
+  const base = { ...ex.DEFAULTS, ...ex.loadPrefs(st) }
+  const s1 = ex.parseLink('?dealer=E', '', base)
+  assert.equal(s1.dealer, 'E')
+  assert.equal(s1.ew, 'upload:c3')
+  // A link names an uploaded card and reads back; a default-valued field is still written when the fallback is not the default.
+  const named = { ...ex.DEFAULTS, ns: 'upload:My Card', calls: [] }
+  assert.equal(ex.linkQuery(named), '?ns=upload%3AMy+Card')
+  assert.equal(ex.parseLink(ex.linkQuery(named)).ns, 'upload:My Card')
+  assert.equal(ex.uploadName('upload:My Card'), 'My Card')
+  assert.equal(ex.uploadName('21GF-GIB'), null)
+  assert.equal(ex.linkQuery({ ...ex.DEFAULTS, dealer: 'N', calls: [] }, { dealer: 'S' }), '?dealer=N', 'default written when a remembered choice would differ')
+  // No storage, or storage that throws: nothing breaks.
+  const throwing = { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') }, removeItem() { throw new Error('blocked') } }
+  for (const bad of [null, undefined, throwing, { getItem: () => '{not json' }]) {
+    assert.deepEqual(ex.loadCards(bad), [])
+    assert.deepEqual(ex.loadPrefs(bad), {})
+    assert.doesNotThrow(() => ex.saveCard(bad, { bbsa: 'x', name: 'x' }))
+    assert.doesNotThrow(() => ex.savePrefs(bad, ex.DEFAULTS))
+    assert.doesNotThrow(() => ex.removeCard(bad, 'x'))
+  }
+  const saved = globalThis.localStorage
+  assert.equal(ex.browserStorage(), saved ?? null)
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError') } })
+  assert.equal(ex.browserStorage(), null)
+  delete globalThis.localStorage
+})
+
+await test('explorer: the rule line is hidden by default and remembered when shown', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const m = ex.callMeaning(rbb, made.engine, { ...ex.DEFAULTS, calls: [] }, ['1NT', 'Pass', '2C'])
+  assert.ok(m.rule)
+  assert.deepEqual(ex.loadView(null), { showRule: false }, 'off without storage')
+  const mem = new Map()
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
+  assert.equal(ex.loadView(st).showRule, false, 'off by default')
+  assert.equal(ex.ruleLine(m, ex.loadView(st).showRule), null, 'the default hides the rule line')
+  ex.saveView(st, { showRule: true })
+  assert.equal(ex.loadView(st).showRule, true)
+  assert.match(ex.ruleLine(m, true), /\.bid:\d+$/)
+  assert.doesNotThrow(() => ex.saveView({ setItem() { throw new Error('x') } }, { showRule: true }))
+  assert.equal(ex.linkQuery({ ...ex.DEFAULTS, calls: [] }), '', 'not in the link')
 })
 
 if (pbsDir) {
