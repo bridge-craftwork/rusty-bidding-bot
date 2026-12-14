@@ -33,10 +33,11 @@
     <h2>Convention cards</h2>
     <label>North-South <select id="card-ns"></select></label>
     <label>East-West <select id="card-ew"></select></label>
-    <label class="upload">Upload a card (.bbsa or Bridge-Classroom .json)
-      <input type="file" id="card-file" accept=".bbsa,.json,application/json,text/plain">
+    <label class="upload">Upload a card (.bbsa, Bridge-Classroom .json or a convention card .pdf)
+      <input type="file" id="card-file" accept=".bbsa,.json,.pdf,application/json,application/pdf,text/plain">
     </label>
     <p class="hint">An uploaded card is kept in this browser (the last ten) and can be picked for either side; a link names it, and it loads where it is stored.</p>
+    <div id="import-report" class="import-report" hidden></div>
     <div id="recent-box" hidden>
       <h3>Recent cards</h3>
       <ul id="recent" class="recent"></ul>

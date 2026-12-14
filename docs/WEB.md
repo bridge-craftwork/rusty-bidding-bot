@@ -47,6 +47,7 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
 | `cards/21_intermediate_card.json` | Bridge-Classroom's 2/1 Intermediate card (seed data), offered as `BC-21-Intermediate` |
 | `status.html`, `status/` | the status page (below): `status.js` draws, `legend.js` the status vocabulary, `status.css`, and `status.json`, its data (committed) |
 | `brill.html`, `brill/` | the Brill dashboard (below): `brill.js` draws, `brill.css`, and `brill-dd.json`, its data (committed) |
+| `vendor/convention-card/` | the card importer bundle (PDF cards), vendored by `scripts/vendor-convention-card.sh` |
 | `explorer.html`, `explorer/`, `lib/explorer.js` | the auction explorer (below): `explorer.js` draws, `explorer.css`; `lib/explorer.js` is its DOM-free logic |
 | `validate.html`, `validate/` | the rule checker (below): `validate.js`, `validate.css` |
 | `rules/` (built) | `pack.json`: the convention pack's snapshot the engine is built with (the rule files as text, and the names they are checked against), copied from `pack/pack.json` by build.sh |
@@ -282,7 +283,19 @@ and named in a link (`ns=upload:<name>`; a viewer without that card gets the
 default and a note); the last cards, dealer, vulnerability and scoring are
 remembered and the link wins; *Show rule file* (off by default) is a viewer
 preference outside the link. Every storage access is guarded, so a blocked
-`localStorage` only loses the memory. Nothing is fetched: the cards are the build's stock cards. The logic
+`localStorage` only loses the memory. A **PDF** convention card can be uploaded too: it is read by
+convention-card's importer (`importCard` with `from: 'pdf'`: ACBL Classic
+and New with or without an embedded card, or Bridgodex), vendored in
+`web/vendor/convention-card/` (a pinned esbuild bundle of tag v0.64.0,
+pdf-lib included; `MANIFEST.json` names the tag and commit; regenerate with
+`CC_DIR=../convention-card web/scripts/vendor-convention-card.sh [TAG]`,
+which also rewrites the test fixture `web/scripts/fixtures/`). It is
+imported only when a PDF is chosen (about 2 MB raw, 0.68 MB gzipped, served
+from this site), the importer's own report (where the card came from, edits,
+boxes it could not read) is shown, and so is the WASM `coverage` of the
+card: the share of the settings it switches on that Rusty reads, with the
+settings not played listed. The card then goes to Recent cards like any
+upload. Nothing is fetched: the cards are the build's stock cards. The logic
 (legal calls, link, flags) is `lib/explorer.js`, tested in Node. It is also where a call
 that reads oddly shows up first: 3NT over Jacoby 2NT "unbalanced" on
 2026-10-29.
