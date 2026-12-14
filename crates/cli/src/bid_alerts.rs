@@ -123,6 +123,26 @@ fn card_for(
     Ok((card, changes))
 }
 
+/// The card with the entry's `only` values set (the first option of each).
+fn only_for(
+    mut card: Card,
+    mut changes: Vec<String>,
+    vocab: &Vocabulary,
+    only: &std::collections::BTreeMap<String, Vec<String>>,
+) -> Result<(Card, Vec<String>), String> {
+    let reg = vocab.registry();
+    for (path, opts) in only {
+        let def = reg
+            .get(path)
+            .ok_or_else(|| format!("only: {path} is not a card field"))?;
+        let Some(first) = opts.first() else { continue };
+        card.set(&def.path, Value::Text(first.clone()))
+            .map_err(|e| e.to_string())?;
+        changes.push(format!("{}={first}", def.path));
+    }
+    Ok((card, changes))
+}
+
 /// A rule that makes the entry's call in one of its auctions.
 #[derive(Debug, Clone)]
 pub struct Found {
@@ -251,7 +271,9 @@ fn check_entry(rules: &RuleSet, base: &Card, e: &AlertEntry, regulator: Regulato
         }
     };
     r.probes = probes.len();
-    let (card, changes) = match card_for(base, &rules.vocab, &e.fields) {
+    let (card, changes) = match card_for(base, &rules.vocab, &e.fields)
+        .and_then(|(c, ch)| only_for(c, ch, &rules.vocab, &e.only))
+    {
         Ok(c) => c,
         Err(m) => {
             r.reason = Some(m);

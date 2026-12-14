@@ -523,8 +523,13 @@ impl Engine {
             }),
             // An announcement says what the call is: the rule's text, or
             // failing one its explanation.
+            // An entry that words the announcement (`text`) wins.
             AlertRule::Announce => Some(Alert::Announce {
-                text: text.unwrap_or_else(|| explanation.to_string()),
+                text: d
+                    .text
+                    .clone()
+                    .or(text)
+                    .unwrap_or_else(|| explanation.to_string()),
             }),
         };
         (alert, decided)

@@ -487,6 +487,31 @@ when the board carries a double-dummy table or `--par` solved one, `dd`:
 score for the contract at that result), `par_ns`, `par`, `source` (`file`
 or `solved`). A board that cannot be bid is `{"board", "error"}`.
 
+#### `alerts.toml`: announcement text (rule language 7)
+
+An `[[alert]]` entry may word what an announcement says: `text`, or
+`<regulator>_text` (`acbl_text`) for one regulator, which wins. It is one
+text, or one per alternative of `call` split by `/` in the same order
+(`call = "2♦/2♥"`, `acbl_text = "Hearts/Spades"`); a count that matches
+neither leaves the entry unresolved (`rbb bid alerts` says so). It applies
+where the regulator's kind for the call is `announce`, and replaces the
+rule's own announce text (and its explanation); without `text` the
+announcement is the rule's, as before. Every earlier file loads and reads
+the same, but an engine older than 7 refuses a pack that uses the keys
+("unknown key"), so such a pack asks for `rule_language_version = 7`.
+
+`only` selects an entry by a card value, on top of `fields`: a table from
+an enum field's path to the option, or list of options, the card must hold
+(`only = { "bidding_conventions/minor_suit_transfers:style" = ["four_way",
+"four_way_reversed"] }`). The entry applies only where every named field
+holds one of its options (an unset field reads at its default); a path
+that is not a card field leaves the entry unresolved. `bid alerts` plays
+the first option when it builds the entry's card. Together: the minor
+transfers over 1NT are announced "Clubs" / "Diamonds" in the structures
+that are plain transfers (one entry a structure, `call = "2♠/2NT"` and so
+on, `acbl = "announce"`, `acbl_text = "Clubs/Diamonds"`), while the relay
+style's entry is absent and the rule's alert stands.
+
 #### `rbb bid rules --json`
 
 `rbb bid rules` lists the engine's own candidate list at a position (the
