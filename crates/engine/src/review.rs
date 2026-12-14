@@ -618,7 +618,12 @@ mod flag_tests {
 
     #[test]
     fn a_slam_try_is_not_an_invitation_to_game() {
-        for k in ["slam_try", "slam_try(H)", "major_slam_invite", "major_slam_invite(S)"] {
+        for k in [
+            "slam_try",
+            "slam_try(H)",
+            "major_slam_invite",
+            "major_slam_invite(S)",
+        ] {
             assert!(is_slam_try(k), "{k}");
             assert!(!is_invitation(k), "{k}");
         }

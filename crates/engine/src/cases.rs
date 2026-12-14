@@ -409,9 +409,7 @@ fn run_file(file: &Path, rules: &crate::RuleSet, cards_dir: &Path) -> (Vec<Outco
         if !engines.contains_key(&key) {
             let ew_spec = case.ew_card.as_deref().unwrap_or(&case.card);
             match load_card(&rules.vocab, &case.card, &dir, cards_dir)
-                .and_then(|ns| {
-                    load_card(&rules.vocab, ew_spec, &dir, cards_dir).map(|ew| (ns, ew))
-                })
+                .and_then(|ns| load_card(&rules.vocab, ew_spec, &dir, cards_dir).map(|ew| (ns, ew)))
                 .and_then(|((ns, tn), (ew, te))| Engine::new_tuned(&ns, &ew, rules, &[tn, te]))
             {
                 Ok(engine) => {
@@ -471,8 +469,14 @@ mod tests {
         let text = "card X\nN 82.QJ973.K94.J83 | 1NT P | 2D\new-card Y\nN 82.QJ973.K94.J83 | 1NT P | 2D\ncard Z\nN 82.QJ973.K94.J83 | 1NT P | 2D\n";
         let cases = parse(text, "t.test").unwrap();
         assert_eq!(cases[0].ew_card, None);
-        assert_eq!((cases[1].card.as_str(), cases[1].ew_card.as_deref()), ("X", Some("Y")));
-        assert_eq!((cases[2].card.as_str(), cases[2].ew_card.as_deref()), ("Z", None));
+        assert_eq!(
+            (cases[1].card.as_str(), cases[1].ew_card.as_deref()),
+            ("X", Some("Y"))
+        );
+        assert_eq!(
+            (cases[2].card.as_str(), cases[2].ew_card.as_deref()),
+            ("Z", None)
+        );
     }
 
     #[test]

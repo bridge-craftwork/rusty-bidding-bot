@@ -628,3 +628,36 @@ fn drury_is_reverse_unless_original() {
     );
     assert!(r.lo > o.lo || r.hi > o.hi, "reverse {r:?} original {o:?}");
 }
+
+/// East-West play the Brill card, whose runner transfers over a doubled
+/// 1NT overcall: how a runout is read depends on what was announced.
+#[test]
+fn an_unannounced_runout_is_natural() {
+    let e = Engine::new(&card("Natural"), &card("Brill"), rules());
+    let a = calls("1C 1NT X 2H");
+    let plain = e.interpret(Direction::North, NV, IMP, &a);
+    assert!(plain.steps[3].artificial, "{:?}", plain.steps[3]);
+    // Texts given, nothing said for the runout: it was not alerted.
+    let none = heard_by_south(&["", "", "", ""]);
+    let read = e.interpret_with(Direction::North, NV, IMP, &a, &none);
+    assert!(!read.steps[3].artificial, "{:?}", read.steps[3]);
+    assert!(read.steps[3].alert.is_none());
+    // Announced as a transfer: read as our rules read it.
+    let said = heard_by_south(&["", "", "", "Transfer to spades"]);
+    let read = e.interpret_with(Direction::North, NV, IMP, &a, &said);
+    assert!(read.steps[3].artificial, "{:?}", read.steps[3]);
+    // No texts at all (nothing was supplied): unchanged.
+    let nothing = e.interpret_with(
+        Direction::North,
+        NV,
+        IMP,
+        &a,
+        &Meanings::heard_by(Direction::South, vec![]),
+    );
+    assert!(nothing.steps[3].artificial);
+    // Another suit bid is not a runout: read as before.
+    let b = calls("1C 2D");
+    let r = e.interpret_with(Direction::North, NV, IMP, &b, &heard_by_south(&["", ""]));
+    let p = e.interpret(Direction::North, NV, IMP, &b);
+    assert_eq!(r.steps[1].artificial, p.steps[1].artificial);
+}

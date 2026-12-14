@@ -60,9 +60,8 @@ pub use facts::{Facts, Valuation};
 pub use knowledge::{Range, SeatKnowledge, Tri};
 pub use position::{side, Ask, Forcing, Position, SideState};
 pub use review::{
-    is_slam_try,
-    heard_text, knowledge_full, knowledge_parts, review_text, side_text, strain_symbol, FitView,
-    Flags, Narrowed, OwnView, Part, ReviewRow, Role,
+    heard_text, is_slam_try, knowledge_full, knowledge_parts, review_text, side_text,
+    strain_symbol, FitView, Flags, Narrowed, OwnView, Part, ReviewRow, Role,
 };
 
 /// The playing suit of a strain (`None` for notrump).
