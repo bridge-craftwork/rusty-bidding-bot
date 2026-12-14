@@ -511,7 +511,7 @@ await test('explorer: the rule line is hidden by default and remembered when sho
   const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
   const m = ex.callMeaning(rbb, made.engine, { ...ex.DEFAULTS, calls: [] }, ['1NT', 'Pass', '2C'])
   assert.ok(m.rule)
-  assert.deepEqual(ex.loadView(null), { showRule: false }, 'off without storage')
+  assert.equal(ex.loadView(null).showRule, false, 'off without storage')
   const mem = new Map()
   const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
   assert.equal(ex.loadView(st).showRule, false, 'off by default')
@@ -549,6 +549,57 @@ await test('explorer: a PDF card is read by the vendored convention-card importe
   assert.ok(cov.ns.read.length > 0 && cov.ns.score > 0 && cov.ns.score <= 1, JSON.stringify(cov.ns.score))
   // Not a card: the importer says so.
   await assert.rejects(importCard(new TextEncoder().encode('%PDF-1.4 not really'), { from: 'pdf' }))
+})
+
+await test('explorer: the Meaning setting (new information / whole hand / both) from the step\'s standard', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  // The setting: both by default, remembered, not in the link, and fine without storage.
+  assert.equal(ex.loadView(null).meaning, 'both')
+  const mem = new Map()
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
+  assert.equal(ex.loadView(st).meaning, 'both')
+  ex.saveView(st, { showRule: false, meaning: 'hand' })
+  assert.equal(ex.loadView(st).meaning, 'hand')
+  assert.equal(ex.loadView(st).showRule, false)
+  mem.set(ex.VIEW_KEY, JSON.stringify({ meaning: 'nonsense' }))
+  assert.equal(ex.loadView(st).meaning, 'both', 'an unknown value falls back')
+  const blocked = { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } }
+  assert.equal(ex.loadView(blocked).meaning, 'both')
+  assert.doesNotThrow(() => ex.saveView(blocked, { meaning: 'new' }))
+  assert.equal(ex.linkQuery({ ...ex.DEFAULTS, calls: [] }), '')
+  // After 1NT, 2C: the whole hand has HCP and Total, as the engine's `standard` says them.
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const state = { ...ex.DEFAULTS, calls: [] }
+  const r = ex.callMeaning(rbb, made.engine, state, ['1NT', 'Pass', '2C'])
+  assert.ok(r.step.standard, 'the build sends standard')
+  const hand = ex.meaningLines(r, 'hand')
+  assert.equal(hand.text, null, 'whole hand has no text line')
+  assert.deepEqual(hand.hand.keys.map((k) => k.key), ['S', 'H', 'D', 'C', 'HCP', 'Total'])
+  const std = r.step.standard
+  for (const k of ['HCP', 'Total']) {
+    const v = hand.hand.keys.find((x) => x.key === k).value
+    assert.equal(v, std.keys.find((x) => x.key === k).value, `${k} is the engine's, not recomputed`)
+    assert.ok(v.length > 0)
+    assert.ok(hand.hand.plain.includes(`${k} ${v}`), `${k} is in the line`)
+  }
+  assert.match(hand.hand.plain, /^\u2660\S+ \u2665\S+ \u2666\S+ \u2663\S+ HCP /, 'suits as symbols')
+  // New information is the call's own text, with no ranges.
+  const nw = ex.meaningLines(r, 'new')
+  assert.equal(nw.hand, null)
+  assert.match(nw.text, /Stayman/i)
+  // Both: the text, then the ranges, with what this call changed marked.
+  const both = ex.meaningLines(r, 'both')
+  assert.match(both.text, /Stayman/i)
+  assert.ok(both.hand.keys.some((k) => k.changed), 'a key this call changed is marked')
+  assert.deepEqual(both.hand.keys.map((k) => k.changed), std.keys.map((k) => !!k.changed))
+  assert.ok(both.hand.flags.some((f) => f.flag === 'ART' && f.changed), '2C sets ART')
+  // Edge brackets survive in the value, and the markers become symbols.
+  assert.equal(ex.symbolize('5+ !H, !S=4'), '5+ \u2665, \u2660=4')
+  const one = ex.callMeaning(rbb, made.engine, state, ['1NT'])
+  assert.match(ex.meaningLines(one, 'hand').hand.keys.find((k) => k.key === 'HCP').value, /^(\(\d+\))?\d+(-\d+(\(\d+\))?|\+)$/)
+  // No standard (an older engine): the text stands.
+  const old = { ...r, step: { ...r.step, standard: undefined } }
+  assert.match(ex.meaningLines(old, 'hand').text, /Stayman/i)
 })
 
 if (pbsDir) {
