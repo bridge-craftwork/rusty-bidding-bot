@@ -581,7 +581,7 @@ pub fn heard_text(h: &crate::Heard) -> String {
         parts.push("artificial".into());
     }
     match h.forcing {
-        Forcing::Round => parts.push("forcing".into()),
+        Forcing::Round => parts.push("forcing one round".into()),
         Forcing::Game => parts.push("game forcing".into()),
         Forcing::None => {}
     }

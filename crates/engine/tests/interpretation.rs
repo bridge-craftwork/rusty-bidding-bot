@@ -304,13 +304,13 @@ fn announcements_by_audience() {
     let cases = [
         (
             "1NT Pass 2C",
-            "Stayman: asks for a 4-card major; artificial, forcing",
-            "Stayman: asks for a 4-card major; artificial, forcing",
+            "Stayman: asks for a 4-card major; artificial, forcing one round",
+            "Stayman: asks for a 4-card major; artificial, forcing one round",
         ),
         (
             "1NT Pass 2D",
-            "Transfer to hearts; 5+ hearts, artificial, forcing",
-            "Transfer to hearts; 5+ hearts, artificial, forcing",
+            "Transfer to hearts; 5+ hearts, artificial, forcing one round",
+            "Transfer to hearts; 5+ hearts, artificial, forcing one round",
         ),
         (
             "1NT Pass 4H",
