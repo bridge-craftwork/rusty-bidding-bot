@@ -244,7 +244,8 @@ the "Not tracked yet" line there (`partner.keycards`, `partner.controls`,
 `valuation.game_points.*`, `valuation.invite_points.*`,
 `valuation.slam_points`; scoring and vulnerability. The pack plays game 25
 (matchpoints, IMPs not vulnerable) and 24 (IMPs vulnerable, Rick 2026-12-06),
-invite 25 in all three, slam 33.
+invite 25 in all three (so vulnerable at IMPs the invite band can be empty and
+we bid game rather than invite; intended, Rick 2026-12-13), slam 33.
 
 **Provides.** The comparison forms above; the numbers as `game_points`,
 `invite_points`; the words `signoff invite slam_invite slam top`.
@@ -786,8 +787,10 @@ pack PR into `bottom-review`); what was done:
 
 Still open:
 
-8. **`invite_points.imps_vul` (25) is above `game_points.imps_vul` (24)** in the
-   pack, so the vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 -
-   p.lo`) is empty opposite a partner whose likely range is narrower than two
-   points. It is what Rick ruled (BIDDING-MODEL 3.18: "invite_points ... stay
-   at 25"), but it makes `strength=invite` unreachable there.
+8. **`invite_points.imps_vul` (25) is above `game_points.imps_vul` (24)**, so
+   the vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 - p.lo`) is
+   empty opposite a partner whose likely range is narrower than two points.
+   Intended (Rick, 2026-12-13, BIDDING-MODEL 3.18 follow-up): vulnerable at
+   IMPs we bid game rather than invite. Lowering it to 23 was tested and not
+   adopted (145 boards changed; VERDICT -30, halves differ; -257 at p = 1,
+   halves agree; the loss mostly 1x-1y-1NT through `responder-rebids.bid`).
