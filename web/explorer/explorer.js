@@ -13,7 +13,7 @@ import { SEAT_NAMES, SUIT_SYMBOLS, auctionComplete } from '../lib/deal.js'
 import {
   DEFAULTS, parseLink, linkQuery, seatOf as seatAt, sideOf, nextCalls, callMeaning,
   autoSide, fillPasses, pushCall, truncateTo, humanIndexes, stepBack,
-  browserStorage, loadView, saveView, ruleLine, meaningLines, loadCards, saveCard, removeCard, loadPrefs, savePrefs, uploadName,
+  browserStorage, loadView, saveView, ruleLine, meaningLines, loadCards, saveCard, removeCard, loadPrefs, savePrefs, uploadName, jsonCardSpec, GF_LABELS,
 } from '../lib/explorer.js'
 
 await init()
@@ -194,8 +194,14 @@ function flagChips(f) {
   if (f.alert) out.push('<span class="flag alert">Alert</span>')
   if (f.announce) out.push(`<span class="flag announce">Announce: ${esc(f.announce)}</span>`)
   if (f.artificial) out.push('<span class="flag art">Artificial</span>')
-  if (f.forcing === 'game') out.push('<span class="flag force">Game forcing</span>')
-  else if (f.forcing) out.push('<span class="flag force">Forcing</span>')
+  // Forcing status as chips (F1, FG, INV, S/O), as the engine says it; nothing when it says nothing.
+  const titles = { F1: 'Forcing one round', FG: 'Game forcing', INV: 'Invitational', 'S/O': 'Sign-off' }
+  // Inside a game force every bid below game is forcing: the Forcing and GF badges, from the auction state.
+  if (f.gameForce?.gf) {
+    out.push(`<span class="flag force">${esc(GF_LABELS.forcing)}</span>`)
+    out.push(`<span class="flag force">${esc(GF_LABELS.gf)}</span>`)
+  }
+  for (const l of f.forcingFlags ?? []) out.push(`<span class="flag force" title="${esc(titles[l] ?? l)}">${esc(l)}</span>`)
   return out.join(' ')
 }
 
@@ -369,8 +375,7 @@ async function readCardFile(f) {
   }
   const text = await f.text()
   if (/\.json$/i.test(f.name) || /^\s*\{/.test(text)) {
-    const j = JSON.parse(text)
-    return { spec: { json: j, name: j.name || j.card_data?.metadata?.name || j.metadata?.name || name }, diags: [] }
+    return jsonCardSpec(text, name, await import(VENDOR + 'importCard.js'))
   }
   return { spec: { bbsa: text, name }, diags: [] }
 }

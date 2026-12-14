@@ -109,6 +109,15 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
   (bare `card_data` or the editor's export, named by its `name`);
   any of them downloads as Bridge-Classroom JSON (the editor's export
   format) or `.bbsa` (the WASM `exportCard`: the mapping between the two).
+  A JSON card that is not the editor's own shape (Bridgodex's `{settings}`
+  export, BBO, BridgeWinners) is read by the vendored convention-card importer
+  first (`jsonCardSpec` in `lib/explorer.js`); handed to the engine raw it maps
+  no field.
+- **Flags** on a meaning: NAT is not shown (it stays in the `standard` line);
+  forcing shows as chips from the engine's structured `forcing_flags` (F1, FG,
+  INV, S/O; nothing when the call says nothing), and inside a game force
+  (`forcing_before` is `game`) every bid below game also shows the Forcing and
+  GF badges (`GF_LABELS` in `lib/explorer.js`).
 - **Missing conventions**: for each card, the settings it switches on that no
   rule reads (WASM `coverage`, the same buckets as `rbb card coverage`), and
   the settings with no card field (`.bbsa` keys, card JSON paths).

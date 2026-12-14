@@ -100,21 +100,55 @@ export function legalCalls(dealer, calls) {
 
 /**
  * What a call's step says about itself: alert / announce, artificial, and
- * forcing (`forcing`, `game forcing`; read from the announcement text, which
- * the engine words from the rule: `meaning` itself carries no forcing field).
+ * forcing. Forcing comes from the engine's structured fields (`forcing`:
+ * round / game / null, from the rule's `sets forcing`; `forcing_flags`: the
+ * standard's F1, FG, INV, S/O), shown as chips. A call with no forcing
+ * information has none: non-forcing is never inferred. An engine without the
+ * fields (older than the structured `forcing`) falls back to the announcement's words.
  */
 export function flagsOf(step) {
-  if (!step) return { alert: null, announce: null, artificial: false, forcing: null }
-  const text = `${step.announcement ?? ''} ${step.explanation ?? ''}`.toLowerCase()
+  if (!step) return { alert: null, announce: null, artificial: false, forcing: null, forcingFlags: [] }
   let forcing = null
-  if (/\bgame[- ]forcing\b|\bforcing to game\b/.test(text)) forcing = 'game'
-  else if (/\bforcing\b/.test(text) && !/\bnot forcing\b|\bnon-forcing\b|\bnonforcing\b/.test(text)) forcing = 'round'
+  let forcingFlags = []
+  if (Array.isArray(step.forcing_flags)) {
+    forcing = step.forcing ?? null
+    forcingFlags = step.forcing_flags
+  } else {
+    const text = `${step.announcement ?? ''} ${step.explanation ?? ''}`.toLowerCase()
+    if (/\bgame[- ]forcing\b|\bforcing to game\b/.test(text)) forcing = 'game'
+    else if (/\bforcing\b/.test(text) && !/\bnot forcing\b|\bnon-forcing\b|\bnonforcing\b/.test(text)) forcing = 'round'
+    forcingFlags = forcing === 'game' ? ['FG'] : forcing ? ['F1'] : []
+  }
   return {
     alert: step.alert?.kind === 'alert' ? true : null,
     announce: step.alert?.kind === 'announce' ? (step.alert.text || 'announce') : null,
     artificial: !!step.artificial,
     forcing,
+    forcingFlags,
   }
+}
+
+/** The labels for a call made inside a game force, in one place (Rick may rename them). */
+export const GF_LABELS = { forcing: 'Forcing', gf: 'GF' }
+
+/** The lowest level of a game (or higher) bid in a strain: 3NT, 4 of a major, 5 of a minor; any slam. */
+export function isGameBid(call) {
+  const m = /^([1-7])(NT?|[CDHS])$/.exec(call)
+  if (!m) return false
+  const level = +m[1]
+  return level >= 6 || level >= (m[2][0] === 'N' ? 3 : 'HS'.includes(m[2]) ? 4 : 5)
+}
+
+/**
+ * The display of a call from the auction state, not from its rule: when the
+ * caller's side is in a game force (the step's `forcing_before` is "game"),
+ * every bid below game gets the Forcing and GF badges (`gf`). Game and slam
+ * bids, passes, doubles and redoubles get nothing.
+ * Null when the state is not a game force or the engine does not say.
+ */
+export function gameForceOf(call, step) {
+  if (step?.forcing_before !== 'game') return null
+  return /^[1-7]/.test(call) && !isGameBid(call) ? { gf: true } : null
 }
 
 /** The rule as `module  file:line`, or null. */
@@ -136,7 +170,7 @@ export function callMeaning(rbb, engine, state, calls, cache = new Map()) {
     const j = JSON.parse(rbb.meaning(JSON.stringify({ engine, dealer: state.dealer, vul: state.vul, scoring: state.scoring, auction: calls.join(' ') })))
     const step = j.ok ? j.step : null
     const known = !!j.ok && !!j.known
-    r = { call: calls[calls.length - 1], known, step, flags: flagsOf(known ? step : null), rule: known ? ruleText(step) : null }
+    r = { call: calls[calls.length - 1], known, step, flags: { ...flagsOf(known ? step : null), gameForce: gameForceOf(calls[calls.length - 1], step) }, rule: known ? ruleText(step) : null }
     cache.set(key, r)
   }
   return r
@@ -210,6 +244,28 @@ export function savePrefs(storage, state) {
   return writeJson(storage, PREFS_KEY, v)
 }
 
+/**
+ * A JSON card file as the engine's card spec, plus the importer's notes.
+ * Only the editor's own JSON (its export, or bare card_data) goes to the
+ * engine as it is. Any other shape (Bridgodex's `{settings: {...}}` export,
+ * BBO's, BridgeWinners') is read by convention-card's importer first, which
+ * writes it in the card vocabulary; handed over raw, the engine finds no card
+ * field in it and reads nothing. `importer` is the vendored importCard.js
+ * (`{detectFormat, importCard}`).
+ */
+export async function jsonCardSpec(text, name, importer) {
+  const j = JSON.parse(text)
+  const format = importer.detectFormat(j)
+  if (format == null || format === 'card') {
+    return { spec: { json: j, name: j.name || j.card_data?.metadata?.name || j.metadata?.name || name }, diags: [] }
+  }
+  const card = await importer.importCard(j, { from: format, name })
+  const cardName = card.name || name
+  const n = card.recognised?.length
+  const diags = [{ severity: 'info', message: `Read as ${format === 'bridgeodex' ? "Bridgodex's" : format.toUpperCase()} card JSON${n ? `; ${n} convention${n === 1 ? '' : 's'} recognised by name` : ''}.` }]
+  return { spec: { json: { name: cardName, card_data: card.card_data }, name: cardName }, diags }
+}
+
 /** The name of an uploaded-card value (`upload:<name>`), or null. */
 export const uploadName = (v) => (v.startsWith('upload:') ? v.slice(7) : null)
 
@@ -246,7 +302,8 @@ export function meaningLines(r, mode = 'both') {
   const std = r.step?.standard
   if (mode === 'new' || !std) return { text, hand: null }
   const keys = std.keys.map((k) => ({ key: k.key, label: SUIT_GLYPH[k.key] ?? k.key, value: k.value, changed: !!k.changed }))
-  const flags = std.flags.map((f) => ({ flag: f.flag, changed: !!f.changed }))
+  // NAT (natural) is the default and clutters the chips (Rick, 2026-12-14); the engine's standard line keeps it.
+  const flags = std.flags.filter((f) => f.flag !== 'NAT').map((f) => ({ flag: f.flag, changed: !!f.changed }))
   const plain = [...keys.map((k) => (SUIT_GLYPH[k.key] ? `${k.label}${k.value}` : `${k.label} ${k.value}`)), ...flags.map((f) => f.flag)].join(' ')
   return { text: mode === 'hand' ? null : text, hand: { keys, flags, plain } }
 }
