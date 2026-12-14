@@ -13,7 +13,10 @@ reading `.bid` files.
         --compare all50.json --out .rbb-cache/conv-priority [--card 21GF-DEFAULT \\
         --card 21GF-GIB] [--workers 4] [--only soloway,jacoby-2nt] [--top 3000]
 
-Run it through ./cpu-gate.sh (it starts `--workers` rbb processes).
+Run it through ./cpu-gate.sh (it starts `--workers` rbb processes). With
+an rbb that has `bid rules --batch`, each worker is one process that
+loads the rules once (seconds for the whole sweep); otherwise one
+process a position (~0.4 s each).
 
 **Modules.** `rbb bid skills --json` gives every module's `kind` (the
 module's own header): `convention` and `defence` are conventions,
@@ -61,7 +64,13 @@ a three-card raise read as four, a LOTT jump read as game values).
 Output in `--out`: `positions.jsonl` (cache of the engine's answers,
 reused on rerun with the same rules unless `--fresh`), `offenders.json`,
 `report.md`. `--check` exits nonzero when there are `prio` offenders
-(for CI: `--fail-on descr` to include the other tier).
+(`--fail-on descr` to include the other tier). For CI, `--baseline FILE`
+(written by `--write-baseline`) holds the accepted offenders, keyed by
+module and explanation rather than line; with it `--check` fails only on
+new priority-tier offenders that give the convention's own call another
+meaning or may hold the same hands (`overlap`: the simple atoms of both
+`shows`, hcp, points and suit lengths, intersect). Everything else, the
+descriptiveness tier and the leaks, goes to `$GITHUB_STEP_SUMMARY`.
 """
 import argparse
 import collections
@@ -369,14 +378,10 @@ def corpus_prefixes(path):
 
 # ── asking the engine ───────────────────────────────────────────────────
 
-def ask(rbb, cwd, rules, card, auction):
-    cmd = [rbb, "bid", "rules", "--json", "--rules", rules, "-c", card]
-    if auction:
-        cmd += ["-a", auction]
-    out = run(cmd, cwd)
-    if out.returncode:
-        return {"error": out.stderr.strip()[:300]}
-    d = json.loads(out.stdout)
+def summarise(d, rules):
+    """The parts of a `bid rules --json` listing the sweep reads."""
+    if "error" in d:
+        return {"error": str(d["error"])[:300]}
     cands = []
     for c in d.get("candidates", []):
         r = c["rule"]
@@ -385,6 +390,7 @@ def ask(rbb, cwd, rules, card, auction):
             "where": f"{os.path.relpath(r['file'], rules) if not r['file'].startswith('/') else r['file']}:{r['line']}",
             "priority": c["priority"], "descr": c.get("descriptiveness"),
             "expl": c.get("explanation"), "artificial": c.get("artificial"),
+            "shows": c.get("shows_resolved"),
         })
     steps = []
     for k in d.get("knowledge") or []:
@@ -392,6 +398,36 @@ def ask(rbb, cwd, rules, card, auction):
         r = st.get("rule") or {}
         steps.append({"call": pbn_call(st.get("call")), "module": r.get("module")})
     return {"candidates": cands, "steps": steps}
+
+
+def ask(rbb, cwd, rules, card, auction):
+    """One position, one rbb process (an rbb without `bid rules --batch`)."""
+    cmd = [rbb, "bid", "rules", "--json", "--rules", rules, "-c", card]
+    if auction:
+        cmd += ["-a", auction]
+    out = run(cmd, cwd)
+    if out.returncode:
+        return {"error": out.stderr.strip()[:300]}
+    return summarise(json.loads(out.stdout), rules)
+
+
+def has_batch(rbb, cwd):
+    out = run([rbb, "bid", "rules", "--help"], cwd)
+    return "--batch" in out.stdout
+
+
+def ask_batch(rbb, cwd, rules, todo):
+    """Many positions through one `rbb bid rules --batch` process: yields
+    ((card, auction), result) in input order."""
+    lines = "".join(json.dumps({"auction": auc, "card": card, "id": i}) + "\n"
+                    for i, (card, auc) in enumerate(todo))
+    out = subprocess.run([rbb, "bid", "rules", "--batch", "--rules", rules],
+                         cwd=cwd, input=lines, capture_output=True, text=True)
+    if out.returncode:
+        raise SystemExit(f"bid rules --batch failed: {out.stderr.strip()[:300]}")
+    for line in out.stdout.splitlines():
+        d = json.loads(line)
+        yield todo[d["id"]], summarise(d, rules)
 
 
 def rules_signature(rules):
@@ -427,6 +463,57 @@ def owners_from_steps(steps, kinds):
     return owners
 
 
+ATOM = re.compile(r"^(hcp|points|[SHDC])\s*(>=|<=|=)\s*(\d+)(?:\.\.(\d+))?$")
+
+
+def box(shows):
+    """A rule's `shows` as ranges of hcp, points and the suit lengths, from
+    its simple atoms (`hcp>=12`, `S=4`, `H=3..5`); None when it has a
+    disjunction. Atoms of any other kind are left out, so the box may be
+    larger than the rule: an overlap found here is possible, not proved."""
+    if shows is None or not str(shows).strip() or str(shows).strip() == "true":
+        return {}
+    if "|" in shows:
+        return None
+    b = {}
+    for atom in shows.split(","):
+        m = ATOM.match(atom.strip())
+        if not m:
+            continue
+        k, op, x, y = m.group(1), m.group(2), int(m.group(3)), m.group(4)
+        lo, hi = b.get(k, (0, 99))
+        if op == ">=":
+            lo = max(lo, x)
+        elif op == "<=":
+            hi = min(hi, x)
+        else:
+            lo, hi = max(lo, x), min(hi, int(y) if y else x)
+        b[k] = (lo, hi)
+    return b
+
+
+def overlap(a, b):
+    """Could one hand satisfy both shows? True, False, or None (unknown)."""
+    if str(a).strip() == "false" or str(b).strip() == "false":
+        return False
+    ba, bb = box(a), box(b)
+    if ba is None or bb is None:
+        return None
+    for k in set(ba) | set(bb):
+        lo = max(ba.get(k, (0, 99))[0], bb.get(k, (0, 99))[0])
+        hi = min(ba.get(k, (0, 99))[1], bb.get(k, (0, 99))[1])
+        if lo > hi:
+            return False
+    return True
+
+
+def baseline_key(o):
+    """An offender independent of line numbers: owner, and each rule's
+    module and explanation."""
+    g, b = o["generic"], o["best"]
+    return "|".join([o["owner"], g["module"], g["call"], g["expl"] or "", b["module"], b["expl"] or ""])
+
+
 def analyse(results, kinds, enum_pos, weight_of, entry=False):
     offenders = []  # one per (position, owner, generic rule)
     leaks = []
@@ -449,12 +536,15 @@ def analyse(results, kinds, enum_pos, weight_of, entry=False):
                 if g["rank"] < best["rank"]:
                     tier = "prio" if g["priority"] > best["priority"] else "descr"
                     same = [x for x in mine if x["call"] == g["call"]]
+                    # a convention rule below it that the same hand may hold
+                    ov = [overlap(g.get("shows"), x.get("shows")) for x in mine if x["rank"] > g["rank"]]
                     offenders.append({
                         "card": card, "auction": auction, "owner": c, "weight": w,
                         "tier": tier, "generic": g, "best": best,
                         # the convention gives this very call a meaning of
                         # its own, and the generic one is how partner reads it
                         "same_call": same[0]["where"] if same else None,
+                        "overlap": True if True in ov else (None if None in ov else False),
                     })
                 elif g["rank"] > max(x["rank"] for x in mine):
                     leaks.append({"card": card, "auction": auction, "owner": c,
@@ -565,8 +655,12 @@ def main():
                          "natural alternatives, not follow-ups)")
     ap.add_argument("--dry-run", action="store_true", help="count the positions, ask nothing")
     ap.add_argument("--report-top", type=int, default=80)
-    ap.add_argument("--check", action="store_true", help="exit 1 on offenders")
+    ap.add_argument("--check", action="store_true",
+                    help="exit 1 on priority-tier offenders (with --baseline: new ones that share "
+                         "the convention's call or may overlap its hands)")
     ap.add_argument("--fail-on", default="prio", choices=["prio", "descr"])
+    ap.add_argument("--baseline", help="JSON of accepted offenders (written by --write-baseline)")
+    ap.add_argument("--write-baseline", help="write the offenders found as the accepted baseline")
     a = ap.parse_args()
     cards = a.card or ["21GF-DEFAULT", "21GF-GIB"]
     only = set(a.only.split(",")) if a.only else None
@@ -614,15 +708,28 @@ def main():
                 results[(r["card"], r["auction"])] = r["result"]
     todo = sorted(q for q in queries if q not in results)
     print(f"{len(queries)} positions to ask, {len(todo)} not cached", file=sys.stderr)
-    with open(cache_path, "a") as cache, cf.ThreadPoolExecutor(a.workers) as ex:
-        futs = {ex.submit(ask, rbb, cwd, a.rules, card, auc): (card, auc) for card, auc in todo}
-        for i, f in enumerate(cf.as_completed(futs), 1):
-            card, auc = futs[f]
-            res = f.result()
-            results[(card, auc)] = res
-            cache.write(json.dumps({"sig": sig, "card": card, "auction": auc, "result": res}) + "\n")
+    with open(cache_path, "a") as cache:
+        def keep(i, key, res):
+            results[key] = res
+            cache.write(json.dumps({"sig": sig, "card": key[0], "auction": key[1], "result": res}) + "\n")
             if i % 500 == 0:
                 print(f"  {i}/{len(todo)}", file=sys.stderr)
+
+        if todo and has_batch(rbb, cwd):
+            # One engine per worker, the positions split between them.
+            chunks = [todo[k::a.workers] for k in range(a.workers)]
+            with cf.ThreadPoolExecutor(a.workers) as ex:
+                futs = [ex.submit(lambda c: list(ask_batch(rbb, cwd, a.rules, c)), c) for c in chunks if c]
+                i = 0
+                for f in cf.as_completed(futs):
+                    for key, res in f.result():
+                        i += 1
+                        keep(i, key, res)
+        else:
+            with cf.ThreadPoolExecutor(a.workers) as ex:
+                futs = {ex.submit(ask, rbb, cwd, a.rules, card, auc): (card, auc) for card, auc in todo}
+                for i, f in enumerate(cf.as_completed(futs), 1):
+                    keep(i, futs[f], f.result())
     results = {k: v for k, v in results.items() if k in queries}
     offenders, leaks = analyse(results, kinds, enum_pos, weight_of, a.entry)
     if only:
@@ -634,9 +741,46 @@ def main():
     report(offenders, leaks, a.out, a.report_top, read_as)
     n = collections.Counter(o["tier"] for o in offenders)
     print(f"offenders: {dict(n)}; leaks: {len(leaks)}; report {os.path.join(a.out, 'report.md')}")
+    if a.write_baseline:
+        accepted = {}
+        for o in offenders:
+            k = baseline_key(o)
+            e = accepted.setdefault(k, {"tier": o["tier"], "example": f"{o['card']}: {o['auction']}",
+                                        "generic": o["generic"]["where"], "convention": o["best"]["where"],
+                                        "positions": 0, "why": ""})
+            e["positions"] += 1
+        json.dump({"note": "Accepted offenders of probes/tools/conv_priority_sweep.py (rusty-bidding-bot): "
+                           "keyed by owner|generic module|call|explanation|convention module|explanation. "
+                           "Fill `why` when you accept a new one.",
+                   "accepted": dict(sorted(accepted.items()))},
+                  open(a.write_baseline, "w"), indent=1)
+        print(f"baseline: {len(accepted)} entries -> {a.write_baseline}")
+    known = set()
+    if a.baseline:
+        known = set(json.load(open(a.baseline))["accepted"])
+    fresh = [o for o in offenders if baseline_key(o) not in known]
+    tiers = ["prio", "descr"] if a.fail_on == "descr" else ["prio"]
+    failing = [o for o in fresh if o["tier"] in tiers
+               and (not a.baseline or o["same_call"] or o["overlap"])]
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as f:
+            f.write("## Convention follow-ups over generic rules\n\n")
+            f.write(f"{len(offenders)} offenders ({dict(n)}), {len(fresh)} not in the baseline, "
+                    f"{len(failing)} failing; {len(leaks)} leaks (report only).\n\n")
+            if fresh:
+                f.write("| tier | fails | convention | position | generic rule | over | same call | overlap |\n|---|---|---|---|---|---|---|---|\n")
+                for o in sorted(fresh, key=lambda o: (o not in failing, o["tier"], o["owner"]))[:200]:
+                    g, b = o["generic"], o["best"]
+                    f.write(f"| {o['tier']} | {'yes' if o in failing else ''} | {o['owner']} | {o['card']}: `{o['auction']}` "
+                            f"| {g['where']} {g['call']} (p{g['priority']}) | {b['where']} {b['call']} (p{b['priority']}) "
+                            f"| {o['same_call'] or ''} | {o['overlap']} |\n")
     if a.check:
-        bad = n["prio"] + (n["descr"] if a.fail_on == "descr" else 0)
-        sys.exit(1 if bad else 0)
+        for o in failing[:50]:
+            g, b = o["generic"], o["best"]
+            print(f"::error::{o['owner']}: {o['card']} `{o['auction']}`: {g['where']} {g['call']} (p{g['priority']}) "
+                  f"outranks {b['where']} {b['call']} (p{b['priority']})")
+        sys.exit(1 if failing else 0)
 
 
 if __name__ == "__main__":
