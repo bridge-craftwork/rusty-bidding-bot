@@ -5577,6 +5577,60 @@ mod knowledge_soundness {
         ctx.cond(e, &mut Bindings::default()) == Ok(Tri::True)
     }
 
+    /// Positions from real auctions (RBB_POSITIONS=file.json: a list of
+    /// `{id, hand, constraints}`, a seat's constraints as the engine printed
+    /// them): add them in order, then every hand that satisfies all of them
+    /// (the seat's own hand, and random hands) must lie inside the ranges.
+    /// Does nothing without the variable.
+    #[test]
+    fn positions_from_real_auctions_never_exclude_a_hand_that_fits() {
+        let Ok(path) = std::env::var("RBB_POSITIONS") else {
+            return;
+        };
+        let list: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let v = Valuation::default();
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let (mut positions, mut checked, mut own, mut skipped) = (0, 0, 0, 0);
+        for p in list.as_array().unwrap() {
+            let id = p["id"].as_str().unwrap();
+            let mut k = SeatKnowledge::with_valuation(v);
+            let mut exprs = Vec::new();
+            for c in p["constraints"].as_array().unwrap() {
+                let text = c.as_str().unwrap();
+                let src = format!("module t \"t\"\nwhen {text}\n  P  \"x\"\n");
+                let Ok(m) =
+                    bidspec::compile(&src, "t.bid", &bridge_card::Registry::parse("").unwrap())
+                else {
+                    skipped += 1;
+                    continue;
+                };
+                let e = m.contexts[0].when.clone().unwrap();
+                if k.add(e.clone()) {
+                    exprs.push(e);
+                }
+            }
+            positions += 1;
+            let satisfies = |f: &Facts| exprs.iter().all(|e| holds(f, v, e));
+            let mine = Facts::new(&Hand::from_pbn(p["hand"].as_str().unwrap()).unwrap());
+            if satisfies(&mine) {
+                own += 1;
+                check(&k, &mine, v, &format!("{id}: the seat's own hand"));
+            }
+            for _ in 0..30000 {
+                let f = hand(&mut seed);
+                if crate::knowledge::is_freak(&f.dist) || !satisfies(&f) {
+                    continue;
+                }
+                checked += 1;
+                check(&k, &f, v, id);
+            }
+        }
+        eprintln!(
+            "{positions} positions, {own} own hands inside, {checked} random hands inside, {skipped} constraints unparsed"
+        );
+    }
+
     #[test]
     fn narrowing_never_excludes_a_hand_that_fits() {
         let bba = Valuation {
