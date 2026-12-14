@@ -974,7 +974,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.grand(x)` | layer 1: the chance, percent, of thirteen tricks with x trumps (as `we.slam`; the trump queen is a key of the table) |
 | `we.worth_yes(level, x, c)` | layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop |
 | `we.worth_ask(level, x, c)` | layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it |
-| `we.worth_try(level, x, c)` | layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid) |
+| `we.worth_try(level, x, c)` | layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid): the top 40% of his likely range, as `maximum(tp(x))` |
 | `we.control(x)` | a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`) |
 | `we.uncontrolled([round])` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one. With a round (`we.uncontrolled(1)`) the suits without a control of that round or better: 1 is the grand gate (first-round controls); no round is 2 |
 | `we.control_round(x)` | the round of our best control in x, 1..4 (see `partner.control_round`): mine exactly, partner's as the calls show it, the better of the two |

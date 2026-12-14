@@ -435,6 +435,16 @@ struct KcInputs {
     hi: i32,
 }
 
+/// The top 40% (rounded up, at least two points) of a range read at its likely
+/// ends (`likely`, within `r`; `r` itself when they do not meet): partner "at his
+/// top" for `we.worth_try`, as `maximum(tp(x))` places my own hand.
+fn top_band(r: (i32, i32), likely: Range) -> (i32, i32) {
+    let (lo, hi) = (r.0.max(likely.lo), r.1.min(likely.hi));
+    let (lo, hi) = if lo > hi { r } else { (lo, hi) };
+    let w = (((hi - lo + 1) * 2 + 4) / 5).max(2);
+    ((hi - w + 1).max(lo), hi)
+}
+
 impl<'a> Ctx<'a> {
     fn partner(&self) -> Direction {
         self.actor.partner()
@@ -1906,13 +1916,19 @@ impl<'a> Ctx<'a> {
             short,
             hcp: (hcp.lo, hcp.hi),
         };
+        // His top: the top 40% (rounded up, at least two points) of his likely
+        // range, as `maximum(tp(x))` reads mine (Rick 2026-12-14), not the end of
+        // the honest range: a raise's last points are rare, and `worth_try` read
+        // there said "try" on a fifth of the hands after 1x-1M-2M.
+        let (lh, lp) =
+            self.with_seat(self.partner(), |k| Ok((k.likely_hcp(), k.likely_points(1))))?;
         let top = crate::slam::PartnerView {
             len: (len.lo, len.hi),
-            dp: (dp.1, dp.1),
-            tp: (tp.1, tp.1),
+            dp: top_band(dp, lp),
+            tp: top_band(tp, lp),
             q,
             short,
-            hcp: (hcp.hi, hcp.hi),
+            hcp: top_band((hcp.lo, hcp.hi), lh),
         };
         // The keycard state: unknown until partner has answered; then the missing
         // count of each count he may hold, weighted by the keycard table.
@@ -3614,7 +3630,7 @@ const WE_ATTRS: &[Term] = &[
     f(
         "worth_try",
         "(level, x, c)",
-        "layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid)",
+        "layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid): the top 40% of his likely range, as `maximum(tp(x))`",
     ),
     f(
         "control",
@@ -4773,6 +4789,17 @@ mod term_tests {
         let ctx3g = Ctx { pos: &pos3, ..ctxg };
         assert_eq!(ctx3g.cond(&when_of("maximum"), &mut b), Ok(Tri::True));
         assert_eq!(ctx3g.cond(&when_of("minimum"), &mut b), Ok(Tri::False));
+    }
+
+    #[test]
+    fn worth_try_reads_the_top_two_fifths_of_the_likely_range() {
+        // A raise shown 11-18 support points, likely 12-17: the top 40% of six
+        // points, rounded up, is three (15-17), not the honest end (18).
+        assert_eq!(super::top_band((11, 18), Range::new(12, 17)), (15, 17));
+        // Two points at least.
+        assert_eq!(super::top_band((6, 8), Range::new(6, 8)), (7, 8));
+        // Likely ends outside the range: the range itself.
+        assert_eq!(super::top_band((6, 10), Range::new(12, 14)), (9, 10));
     }
 
     #[test]
