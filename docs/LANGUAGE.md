@@ -5,7 +5,7 @@ into a JSON IR (`rbb bid check`, `rbb bid compile <file>`), and `rbb-engine`
 executes it (`rbb call`). Section 11 lists how the engine currently reads
 the vocabulary, including what is not implemented yet. The rule files are in [bridge-common-conventions](https://github.com/bridge-craftwork/bridge-common-conventions) (`rules/` and beside each convention's definition); this repo compiles in a copy of its snapshot (`pack/pack.json`). They all compile.
 
-The engine reads **rule language 2**, and still reads 1.
+The engine reads **rule language 6**, and still reads 5 to 1 (CONTRACT.md lists what each added).
 [CONTRACT.md](CONTRACT.md) says what a version promises, how a rule set
 declares it (a pack's `bridge-pack.toml`, a plain directory's
 `conventions.toml`), and lists every term a condition may use (`rbb bid
@@ -657,6 +657,12 @@ context holds. It does not check the caller's hand, which it cannot see.
   diamonds". This only works because the ranking order does not depend on the
   hand (section 7). Where `prefer` breaks a tie using the hand, the inference
   is skipped for that group. `denies` can still add an inference by hand.
+  *Rule language 6, `reading.ask_top_slices = skip`:* a call whose rule is
+  `artificial` and `sets forcing=round|game`, and whose `shows` has no
+  strength top, does not deny **top slices**, the outranking rules that
+  need more strength than the call and have no top of their own (an
+  ask is the slow route a strong hand takes, so it is not capped by
+  "would have bid slam"). Shape and band denials stay. Default `deny`.
 
   **Knowledge representation.** Each seat's knowledge is a set of
   constraints, which may include negations of conjunctions ("not (A and

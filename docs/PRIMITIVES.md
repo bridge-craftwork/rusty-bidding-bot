@@ -708,6 +708,22 @@ the soundness property `eval.rs:5555`
 known to hold is `explain-auction` (`review.rs`, docs/CONTRACT.md "Tools for a
 conventions author").
 
+**Asks and top slices** (`reading.ask_top_slices`, rule language 6; design
+docs/drafts/forcing-ask-denials.md on branch `forcing-ask-denials`, Rick
+2026-12-13). Reading a call also denies every outranking candidate
+(`advance_from`, the negative-inference loop). With the key at `skip`, a call
+whose rule is `artificial`, `sets forcing=round|game` and whose own `shows`
+leaves every strength top (HCP, both totals, declarer points) at its
+unconstrained value (`own_reading`) does not deny a **top slice**
+(`is_top_slice`): a candidate whose conditions, added to the ask's own reading,
+raise a strength floor and lower no top. Shape denials (floor no higher than
+the ask's) and band denials (a top of its own) stay. Default `deny`, which
+reads every call as before. The test is the ask's own reading, not the
+caller's ranges, so a top an earlier call put there (a one-level response's
+"would have jumped") neither blocks the skip nor is lifted by it. Tests
+`crates/engine/tests/ask_top_slices.rs` (the design's seven cases and the
+soundness run `skipping_never_excludes_a_hand_that_bids_the_ask`).
+
 ## 9. The tuning layer
 
 **Computes.** Nothing by itself: it supplies the constants the primitives read.
@@ -729,10 +745,12 @@ the `tuning.` prefix: `valuation.nt_length_points`,
 `valuation.game_points.{mp,imps_nonvul,imps_vul}`,
 `valuation.invite_points.*`, `valuation.slam_points`, `valuation.power_majority`,
 `valuation.hand_quality.*`, `valuation.good_hand.*`,
-`valuation.hand_quality.fitted.<table>` (`FITTED_PREFIX`) and `compete.*`. A name the pack does not declare falls back to the built-in default
+`valuation.hand_quality.fitted.<table>` (`FITTED_PREFIX`), `compete.*` and
+`reading.ask_top_slices` (an enum, `deny` or `skip`; section 8). A name the pack does not declare falls back to the built-in default
 (`Valuation::default` `facts.rs:153`); the pack today declares the
 `nt_length`, `game`, `invite`, `slam_points`, `hand_quality` and `good_hand`
-keys, and the fitted tables, not `power_majority` or `compete.*`.
+keys, and the fitted tables, not `power_majority`, `compete.*` or
+`reading.ask_top_slices`.
 `rbb bid check` warns about the undeclared ones (`missing_engine_names`,
 `tuning.rs:492`).
 

@@ -17,9 +17,17 @@ second is what a good convention file does.
 ### The language, and its version
 
 The grammar and the model are in [LANGUAGE.md](LANGUAGE.md). This engine
-reads **rule language 5** and still reads 4, 3, 2 and 1: `rbb --version`
-prints it (`rbb 0.22.0 (rule language 5)`), and so does the last line of
+reads **rule language 6** and still reads 5, 4, 3, 2 and 1: `rbb --version`
+prints it (`rbb 0.22.0 (rule language 6)`), and so does the last line of
 `rbb bid check`.
+
+**Language 6 is language 5 plus the reading of forcing asks** (2026-12-13,
+docs/JUDGMENT-LAYER.md §4, "Asks and top slices"): the engine tuning key
+`reading.ask_top_slices` (`deny`, the default, or `skip`; "Tuning" below)
+decides whether an artificial call that sets `forcing=round|game` and has
+no strength top of its own takes the negative inference of the outranking
+rules that only cap it. No file changes; the version exists so that a rule
+set that relies on `skip` is refused by an engine that does not read it.
 
 **Language 5 is language 4 plus step skips** (2026-12-12, docs/precision-plan.md
 5.4): `step(n skip <reserved>...)` (LANGUAGE.md §5, "Calls") is the n-th
@@ -373,7 +381,14 @@ is automatic: the call also denies every candidate that outranks it on
 priority and descriptiveness. A term that cannot be judged for another
 hand (`has(A,x)`, `stop(x)`) counts as false inside the denial, so the
 denial keeps what is sound: "not (A or B)" still denies A, "not (A and
-B)" denies nothing. `denies` adds one by hand. What a reading knows is
+B)" denies nothing. `denies` adds one by hand. With `reading.ask_top_slices
+= skip`, a call whose rule is `artificial`, `sets forcing=round|game` and
+whose `shows` leaves the strength top open (HCP, total points and
+declarer points) does not deny a **top slice**: an outranking rule that,
+added to the call's own reading, raises a strength floor and lowers no
+top (Gerber or 6NT under a Stayman or new-minor-forcing ask). Shape
+denials (a rule needing no more strength than the ask) and band denials
+(a rule with a top) stay. What a reading knows is
 **sound**: the ranges (`partner.hcp`, `partner.points`, suit lengths,
 support and declarer points) never exclude a hand the calls allow.
 
