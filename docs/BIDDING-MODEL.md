@@ -46,9 +46,9 @@ captain after partner answers.
 **What exists** (`crates/engine/src/eval.rs`, `"captain"`,
 `CAPTAIN_WIDTH = 3`): I am captain when partner's whole-point range is
 four points wide or less and mine is wider, or partner has answered my
-question. It is recomputed at every call. Only two rules read it,
-both in the notrump game-or-not logic (responder-rebids); no keycard
-ask or control bid does.
+question. It is recomputed at every call. At the pack's `bottom-review` (2026-12-13)
+no rule reads the term at all (`grep -w captain --include='*.bid'` finds
+only comments that describe the idea); no keycard ask or control bid does.
 
 **Gaps against the 2026-11-25 ruling:**
 1. A top alone does not count as a limit: a passed hand (0-11 HCP) is
@@ -1038,10 +1038,10 @@ small part of the slam loss. Valuation and captaincy come first.
 
 **What exists:** `cued(x)` and `denied(x)` bitmasks from
 `sets ladder=control` (position.rs), and `control-bids.bid` (majors only,
-entered with slam values and an uncontrolled side suit). Not tracked yet:
-`partner.keycards`, `partner.controls`, `partner.losers`,
-`partner.quick_tricks`. `slam_try` and `grand_try` are placeholders
-(combined HCP 31 and 35).
+entered with slam values and an uncontrolled side suit). Tracked since
+then: `partner.keycards`, `partner.controls` and `partner.losers` (eval.rs
+`keycards`, `controls`, `losers`). Still not tracked: `partner.quick_tricks`.
+`slam_try` and `grand_try` are placeholders (combined HCP 31 and 35).
 
 ## 6. Evidence and yardsticks
 

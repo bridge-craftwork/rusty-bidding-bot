@@ -4757,7 +4757,21 @@ mod term_tests {
     fn hand_quality_and_good() {
         use crate::facts::Facts;
         use bridge_types::Hand;
-        let w = Valuation::default().quality;
+        // The weights these figures are worked from (an older double-dummy
+        // fit), not the defaults, which are the pack's declared values.
+        let old = crate::facts::HandQuality {
+            ace: 8,
+            king: -9,
+            queen: -7,
+            jack: 8,
+            ten: 37,
+            nine: 18,
+            length: 25,
+            length_honours: 0,
+            unguarded: -36,
+            cut: [60, 32, -11],
+        };
+        let w = old;
         // A +8, J +8, three kings -27, Q -7; two tens with an honour +74,
         // two nines +36: 92.
         let good16 = Facts::new(&Hand::from_pbn("AJT9.KT8.KQ9.K54").unwrap());
@@ -4787,7 +4801,10 @@ mod term_tests {
                 actor: Direction::North,
                 hand: Some(&poor16),
                 params: &params,
-                valuation: Valuation::default(),
+                valuation: Valuation {
+                    quality: old,
+                    ..Valuation::default()
+                },
                 private: None,
             };
             let mut b = Bindings::default();
@@ -4804,7 +4821,10 @@ mod term_tests {
         }
         // -18 is below every cut but the vulnerable one at IMPs (-11)
         // only by seven: a quality of -11 is good there.
-        let mut v = Valuation::default();
+        let mut v = Valuation {
+            quality: old,
+            ..Valuation::default()
+        };
         v.quality.cut[2] = -18;
         let pos = Position::new(Direction::North, Vulnerability::Both, ScoringMethod::IMP);
         let ctx = Ctx {
