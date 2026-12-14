@@ -942,13 +942,15 @@ fn vulnerability(req: &Json, d: &mut Diags) -> Vulnerability {
     }
 }
 
-/// `audience`: who `announcement` is written for, `human` (the default)
-/// or `brill` (the seat service's robots).
+/// `audience`: who `announcement` is written for, `human` (the default),
+/// `brill` (the seat service's robots) or `standard` (the robot
+/// explanation standard).
 fn audience(req: &Json, d: &mut Diags) -> Audience {
     match field_str(req, "audience", d) {
         None => Audience::Human,
         Some(s) => s.trim().parse().unwrap_or_else(|e: String| {
-            d.error(format!("audience: {e}")).hint("human or brill");
+            d.error(format!("audience: {e}"))
+                .hint("human, brill or standard");
             Audience::Human
         }),
     }
@@ -1202,6 +1204,9 @@ fn step_json(s: &Step, index: usize, aud: Audience, d: &mut Diags) -> Json {
         "rule": rule(&s.rule),
         "artificial": s.artificial,
         "knowledge": knowledge(&s.knowledge),
+        // The robot explanation standard, for whatever audience: the line,
+        // its keys and flags with what this call changed, the text.
+        "standard": serde_json::to_value(s.announced.standard()).unwrap_or(Json::Null),
     })
 }
 
@@ -1353,6 +1358,7 @@ pub fn info() -> String {
             "language": rbb_engine::LANGUAGE_VERSION,
             "stock_cards": stock_names(),
             "tuning_profiles": tuning_profiles,
+            "audiences": Audience::ALL.map(|a| a.as_str()),
         }),
         d,
     )
@@ -2589,6 +2595,57 @@ mod tests {
         );
         let bad = req(r#", "audience": "robot""#);
         assert_eq!(bad["ok"], false, "{bad}");
+        // The robot explanation standard: `announcement` is the line, and
+        // every step carries `standard` whatever the audience.
+        let std = req(r#", "audience": "standard""#);
+        assert_eq!(std["ok"], true, "{std}");
+        for r in [&human, &brill, &std] {
+            for step in r["steps"].as_array().unwrap() {
+                let s = &step["standard"];
+                assert_eq!(s["keys"].as_array().unwrap().len(), 6, "{step}");
+                let keys: Vec<&str> = s["keys"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|k| k["key"].as_str().unwrap())
+                    .collect();
+                assert_eq!(keys, ["S", "H", "D", "C", "HCP", "Total"]);
+                assert!(s["ranges"].as_str().unwrap().starts_with("S="), "{s}");
+            }
+        }
+        assert_eq!(human["steps"][2]["standard"], std["steps"][2]["standard"]);
+        assert_eq!(
+            std["steps"][2]["announcement"], std["steps"][2]["standard"]["line"],
+            "{std}"
+        );
+        let line = std["steps"][2]["announcement"].as_str().unwrap();
+        assert!(line.contains(",ART,") && line.contains("TRF"), "{line}");
+        assert!(line.contains(" :: "), "{line}");
+        assert!(line.contains("!S"), "{line}");
+        // Only the announcement differs from the human audience's steps.
+        for k in ["explanation", "alert", "rule", "knowledge", "artificial"] {
+            assert_eq!(human["steps"][2][k], std["steps"][2][k], "{k}");
+        }
+        assert_ne!(text(&human), text(&std));
+        // A call that adds nothing has no text and no separator.
+        let done = parse(&interpret(
+            r#"{"cards": {"ns": "21GF-DEFAULT"}, "dealer": "N", "auction": "1NT Pass 2D Pass 2H", "audience": "standard"}"#,
+        ));
+        let last = done["steps"][4]["standard"].clone();
+        assert_eq!(last["text"], "", "{last}");
+        assert!(!last["line"].as_str().unwrap().contains("::"), "{last}");
+        // `changed` marks what the call set.
+        let t = &std["steps"][2]["standard"];
+        assert_eq!(t["flags"][0]["flag"], "ART", "{t}");
+        assert_eq!(t["flags"][0]["changed"], true, "{t}");
+        // `meaning()` gives it too, and `info()` says the build has it.
+        let m = parse(&meaning(
+            r#"{"cards": {"ns": "21GF-DEFAULT"}, "dealer": "N", "auction": "1NT Pass 4H", "index": 2}"#,
+        ));
+        assert_eq!(m["step"]["standard"], std["steps"][2]["standard"], "{m}");
+        let i = parse(&info());
+        assert_eq!(i["audiences"], json!(["human", "brill", "standard"]), "{i}");
+        assert_eq!(i["api"], 1);
     }
 
     #[test]
@@ -2643,6 +2700,7 @@ mod tests {
             "rule",
             "knowledge",
             "artificial",
+            "standard",
         ] {
             assert_eq!(r["step"][k], i["steps"][2][k], "{k}");
         }

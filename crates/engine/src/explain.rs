@@ -43,6 +43,11 @@ use crate::{Forcing, Range, SeatKnowledge, Tri};
 /// and a 2-card floor puts "2+ diamonds" on keycard asks and signoffs,
 /// which a parser can take for the suit the call shows.
 ///
+/// `Standard` is the robot explanation standard (Thorvald Aagaard's draft,
+/// docs/drafts/explanation-standard-plan.md): one line,
+/// `<ranges> :: <text>`, the ranges the whole hand shown so far and the
+/// text only what this call adds ([`Standard`]).
+///
 /// `Human` is the text as it always was.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -50,15 +55,17 @@ pub enum Audience {
     #[default]
     Human,
     Brill,
+    Standard,
 }
 
 impl Audience {
-    pub const ALL: [Audience; 2] = [Audience::Human, Audience::Brill];
+    pub const ALL: [Audience; 3] = [Audience::Human, Audience::Brill, Audience::Standard];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Audience::Human => "human",
             Audience::Brill => "brill",
+            Audience::Standard => "standard",
         }
     }
 
@@ -70,7 +77,9 @@ impl Audience {
                 length_ceiling: LENGTH_CEILING,
                 robot: false,
             },
-            Audience::Brill => Policy {
+            // The standard's text takes the same thresholds and robot
+            // wording; `Announced::standard` writes it.
+            Audience::Brill | Audience::Standard => Policy {
                 hcp_floor: HCP_FLOOR,
                 length_floor: LENGTH_FLOOR,
                 length_ceiling: LENGTH_CEILING,
@@ -92,7 +101,10 @@ impl std::str::FromStr for Audience {
         match s.to_ascii_lowercase().as_str() {
             "human" => Ok(Audience::Human),
             "brill" => Ok(Audience::Brill),
-            _ => Err(format!("audience must be human or brill, not {s:?}")),
+            "standard" => Ok(Audience::Standard),
+            _ => Err(format!(
+                "audience must be human, brill or standard, not {s:?}"
+            )),
         }
     }
 }
@@ -143,6 +155,10 @@ pub struct Sketch {
     pub balanced: Tri,
     /// Support points, C D H S.
     pub tp: [Range; 4],
+    /// Total points in whole points, [notrump, suit] (`whole_points`).
+    pub total: [Range; 2],
+    /// The HCP range at its likely ends, within `hcp` (`likely_hcp`).
+    pub likely_hcp: Range,
 }
 
 impl From<&SeatKnowledge> for Sketch {
@@ -152,8 +168,20 @@ impl From<&SeatKnowledge> for Sketch {
             len: k.len,
             balanced: k.balanced,
             tp: k.tp,
+            total: [k.whole_points(0), k.whole_points(1)],
+            likely_hcp: k.likely_hcp(),
         }
     }
+}
+
+/// What kind of call this is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CallKind {
+    #[default]
+    Bid,
+    Pass,
+    Double,
+    Redouble,
 }
 
 /// What one call showed, kept with its step (`Step::announced`), so the
@@ -172,6 +200,21 @@ pub struct Announced {
     /// The suit the call asks partner to bid when it is a transfer (C D H
     /// S index); only `Audience::Brill` states it.
     pub transfer: Option<usize>,
+    /// Bid, pass, double or redouble (`Audience::Standard`'s NAT flag).
+    pub call_kind: CallKind,
+    /// A rule read the call (`Step::rule`).
+    pub has_rule: bool,
+    /// The call is not natural by the rule's own marks: its `alert` flag
+    /// (not the regulator's), or a side suit under the game in the agreed
+    /// suit (`Position::alerted`).
+    pub rule_alerted: bool,
+    /// The kind of question this call set (`SideState::ask`), if any.
+    pub ask: Option<String>,
+    /// The kind of partner's question this call answers, if any.
+    pub answers: Option<String>,
+    /// The name of the convention the rule's module belongs to (the
+    /// definition's name), when it is a convention or a defence.
+    pub convention: Option<String>,
 }
 
 impl Default for Announced {
@@ -186,6 +229,12 @@ impl Default for Announced {
             forcing: Forcing::None,
             trump: None,
             transfer: None,
+            call_kind: CallKind::Bid,
+            has_rule: false,
+            rule_alerted: false,
+            ask: None,
+            answers: None,
+            convention: None,
         }
     }
 }
@@ -201,12 +250,21 @@ impl Announced {
             forcing: s.forcing,
             trump: s.trump,
             transfer: None,
+            call_kind: CallKind::Bid,
+            has_rule: false,
+            rule_alerted: false,
+            ask: None,
+            answers: None,
+            convention: None,
         }
     }
 
     /// The text for `audience`.
     pub fn render(&self, audience: Audience) -> String {
-        render(self, &audience.policy())
+        match audience {
+            Audience::Standard => self.standard().line(),
+            _ => render(self, &audience.policy()),
+        }
     }
 }
 
@@ -221,11 +279,37 @@ pub fn explanation_for(s: &Shown, audience: Audience) -> String {
 }
 
 fn render(s: &Announced, p: &Policy) -> String {
-    let mut description = words(s.description.trim());
+    let (description, extras) = parts(s, p, false);
+    match (description.is_empty(), extras.is_empty()) {
+        (_, true) => description,
+        (true, false) => extras.join(", "),
+        (false, false) => format!("{description}; {}", extras.join(", ")),
+    }
+}
+
+/// The suits as the standard writes them (`!S`), by index C D H S.
+const MARKS: [&str; 4] = ["!C", "!D", "!H", "!S"];
+
+/// The description and what the call added, as separate pieces: with
+/// `standard`, suits as `!S` and nothing the flags say (artificial,
+/// forcing, transfer).
+fn parts(s: &Announced, p: &Policy, standard: bool) -> (String, Vec<String>) {
+    let mut description = if standard {
+        marks(s.description.trim())
+    } else {
+        words(s.description.trim())
+    };
     if p.robot {
         description = robot_words(&description);
     }
-    let said = description.to_lowercase();
+    let said = plain(&description);
+    let suit_name = |i: usize, name: &str| {
+        if standard {
+            MARKS[i].to_string()
+        } else {
+            name.to_string()
+        }
+    };
 
     let mut extras = Vec::new();
     let hcp_cap = (40 - s.others.iter().map(|k| k.hcp.lo).sum::<i32>()).min(37);
@@ -280,31 +364,56 @@ fn render(s: &Announced, p: &Policy) -> String {
                     p.length_ceiling,
                 );
                 if let Some(r) = r {
-                    extras.push(format!("{r} {name}"));
+                    extras.push(format!("{r} {}", suit_name(i, name)));
                 }
             }
         }
     }
-    if p.robot {
+    if p.robot && !standard {
         if let Some((_, name)) = s.transfer.and_then(|t| SUITS.iter().find(|(i, _)| *i == t)) {
             extras.push(format!("transfer to {name}"));
         }
     }
-    if s.artificial {
-        extras.push("artificial".into());
+    if !standard {
+        if s.artificial {
+            extras.push("artificial".into());
+        }
+        match s.forcing {
+            Forcing::Round => extras.push("forcing".into()),
+            Forcing::Game => extras.push("game forcing".into()),
+            Forcing::None => {}
+        }
     }
-    match s.forcing {
-        Forcing::Round => extras.push("forcing".into()),
-        Forcing::Game => extras.push("game forcing".into()),
-        Forcing::None => {}
-    }
-    extras.retain(|e| !said.contains(&e.to_lowercase()));
+    extras.retain(|e| !said.contains(&plain(e)));
+    (description, extras)
+}
 
-    match (description.is_empty(), extras.is_empty()) {
-        (_, true) => description,
-        (true, false) => extras.join(", "),
-        (false, false) => format!("{description}; {}", extras.join(", ")),
+/// Lower case, with the standard's suit marks as words, to tell whether a
+/// description already says what an extra would.
+fn plain(text: &str) -> String {
+    let mut t = text.to_lowercase();
+    for (m, w) in [
+        ("!s", "spades"),
+        ("!h", "hearts"),
+        ("!d", "diamonds"),
+        ("!c", "clubs"),
+    ] {
+        t = t.replace(m, w);
     }
+    t
+}
+
+/// Suit symbols as the standard's marks: `4♣` is `4!C`, `♥` is `!H`.
+fn marks(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '♠' => "!S".to_string(),
+            '♥' => "!H".to_string(),
+            '♦' => "!D".to_string(),
+            '♣' => "!C".to_string(),
+            c => c.to_string(),
+        })
+        .collect()
 }
 
 /// A description as a robot's parser reads it (`Audience::Brill`): lengths
@@ -318,7 +427,11 @@ fn robot_words(text: &str) -> String {
         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
         "twelve", "thirteen",
     ];
-    const SUIT_WORDS: [(&str, &str); 8] = [
+    const SUIT_WORDS: [(&str, &str); 12] = [
+        ("!S", "!S"),
+        ("!H", "!H"),
+        ("!D", "!D"),
+        ("!C", "!C"),
         ("spades", "spades"),
         ("spade", "spades"),
         ("hearts", "hearts"),
@@ -455,6 +568,362 @@ pub fn words(text: &str) -> String {
         }
     }
     out
+}
+
+// ---------------------------------------------------------------------
+// The robot explanation standard (`Audience::Standard`)
+// ---------------------------------------------------------------------
+
+/// The keys of a line, in the order they are written, with the suit's
+/// index into `SeatKnowledge::len` (C D H S) where the key is a suit.
+const KEYS: [(&str, Option<usize>); 6] = [
+    ("S", Some(3)),
+    ("H", Some(2)),
+    ("D", Some(1)),
+    ("C", Some(0)),
+    ("HCP", None),
+    ("Total", None),
+];
+
+/// One key of a line: the whole hand's range for it after the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key {
+    pub key: &'static str,
+    /// The written range (`lo-hi`, `n` when equal, `lo+` when `open`).
+    /// With an edge, the range inside the brackets.
+    pub lo: i32,
+    /// The top written; when `open`, the engine's own top, not written.
+    pub hi: i32,
+    /// Written `n+`: no top.
+    pub open: bool,
+    /// `(n)` before the range: also made on this (the likely range).
+    pub edge_lo: Option<i32>,
+    /// `(n)` after the range.
+    pub edge_hi: Option<i32>,
+    /// The key as written after `=`: `(14)15-17`, `5+`, `0-6`.
+    pub value: String,
+    /// The call changed what the line writes for this key.
+    pub changed: bool,
+}
+
+/// One flag of a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Flag {
+    pub flag: &'static str,
+    /// The call set it (every call flag), or the hand became it (`BAL`).
+    pub changed: bool,
+}
+
+/// A call as the robot explanation standard says it:
+/// `S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers:
+/// Transfer to !H, 5+ !H` (docs/drafts/explanation-standard-plan.md, D1-D11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standard {
+    /// S, H, D, C, HCP, Total.
+    pub keys: [Key; 6],
+    pub flags: Vec<Flag>,
+    /// The convention's name: the text's first words, before `": "`.
+    pub convention: Option<String>,
+    /// What this call adds, for viewers (empty: no ` :: `).
+    pub text: String,
+}
+
+impl Standard {
+    /// The ranges: the six keys, then the flags, with no spaces.
+    pub fn ranges(&self) -> String {
+        let mut parts: Vec<String> = self
+            .keys
+            .iter()
+            .map(|k| format!("{}={}", k.key, k.value))
+            .collect();
+        parts.extend(self.flags.iter().map(|f| f.flag.to_string()));
+        parts.join(",")
+    }
+
+    /// The line: `<ranges> :: <text>`, or the ranges alone when the call
+    /// adds nothing.
+    pub fn line(&self) -> String {
+        if self.text.is_empty() {
+            self.ranges()
+        } else {
+            format!("{} :: {}", self.ranges(), self.text)
+        }
+    }
+}
+
+impl Serialize for Standard {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        #[derive(Serialize)]
+        struct K<'a> {
+            key: &'a str,
+            value: &'a str,
+            min: i32,
+            max: i32,
+            open: bool,
+            edge_min: Option<i32>,
+            edge_max: Option<i32>,
+            changed: bool,
+        }
+        #[derive(Serialize)]
+        struct F<'a> {
+            flag: &'a str,
+            changed: bool,
+        }
+        let keys: Vec<K> = self
+            .keys
+            .iter()
+            .map(|k| K {
+                key: k.key,
+                value: &k.value,
+                min: k.lo,
+                max: k.hi,
+                open: k.open,
+                edge_min: k.edge_lo,
+                edge_max: k.edge_hi,
+                changed: k.changed,
+            })
+            .collect();
+        let flags: Vec<F> = self
+            .flags
+            .iter()
+            .map(|f| F {
+                flag: f.flag,
+                changed: f.changed,
+            })
+            .collect();
+        let mut st = ser.serialize_struct("Standard", 6)?;
+        st.serialize_field("line", &self.line())?;
+        st.serialize_field("ranges", &self.ranges())?;
+        st.serialize_field("text", &self.text)?;
+        st.serialize_field("convention", &self.convention)?;
+        st.serialize_field("keys", &keys)?;
+        st.serialize_field("flags", &flags)?;
+        st.end()
+    }
+}
+
+/// One key written from a hand's knowledge (D2): the other three seats and
+/// the kind of Total (0 notrump, 1 suit) are the caller's.
+fn write_key(
+    (key, suit): (&'static str, Option<usize>),
+    own: &Sketch,
+    others: &[Sketch; 3],
+    kind: usize,
+) -> Key {
+    // The range, whether its top is a real limit, and the likely range
+    // for edges (HCP only).
+    let hcp_top = {
+        let cap = (40 - others.iter().map(|k| k.hcp.lo).sum::<i32>()).min(37);
+        own.hcp.hi < cap
+    };
+    let (r, top, likely) = match (key, suit) {
+        (_, Some(i)) => {
+            let in_hand: i32 = (0..4).filter(|&j| j != i).map(|j| own.len[j].lo).sum();
+            let in_deck: i32 = others.iter().map(|k| k.len[i].lo).sum();
+            let cap = (13 - in_hand).min(13 - in_deck);
+            let r = own.len[i];
+            (r, r.hi < cap && r.hi <= LENGTH_CEILING, None)
+        }
+        ("HCP", _) => (own.hcp, hcp_top, Some(own.likely_hcp)),
+        _ => (own.total[kind], hcp_top, None),
+    };
+    let hard_hi = r.hi.max(r.lo);
+    let (mut lo, mut hi) = (r.lo, hard_hi);
+    let (mut edge_lo, mut edge_hi) = (None, None);
+    if let Some(l) = likely.filter(|l| !l.is_empty()) {
+        if l.lo == r.lo + 1 && l.lo <= hard_hi {
+            edge_lo = Some(r.lo);
+            lo = l.lo;
+        }
+        if top && l.hi == hard_hi - 1 && l.hi >= lo {
+            edge_hi = Some(hard_hi);
+            hi = l.hi;
+        }
+    }
+    let range = if !top {
+        format!("{lo}+")
+    } else if lo == hi {
+        lo.to_string()
+    } else {
+        format!("{lo}-{hi}")
+    };
+    let value = format!(
+        "{}{range}{}",
+        edge_lo.map_or(String::new(), |e| format!("({e})")),
+        edge_hi.map_or(String::new(), |e| format!("({e})")),
+    );
+    Key {
+        key,
+        lo,
+        hi,
+        open: !top,
+        edge_lo,
+        edge_hi,
+        value,
+        changed: false,
+    }
+}
+
+/// The text after a convention name without the leading words that repeat
+/// the name or its key noun, and the connector left behind: "Transfer to
+/// !H" after "Jacoby Transfers" is "!H". A text that is only such words
+/// is kept as it is.
+fn drop_repeats(name: &str, text: &str) -> String {
+    let stem = |w: &str| {
+        let w = w
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
+        w.strip_suffix('s').map(str::to_string).unwrap_or(w)
+    };
+    let name_words: Vec<String> = name.split_whitespace().map(stem).collect();
+    let words: Vec<&str> = text.split(' ').collect();
+    let mut k = 0;
+    while k < words.len() && {
+        let w = stem(words[k]);
+        !w.is_empty() && name_words.contains(&w)
+    } {
+        k += 1;
+    }
+    if k > 0 && k < words.len() && matches!(words[k], "to" | "in" | "for" | "of" | "with" | "by") {
+        k += 1;
+    }
+    if k == 0 || k >= words.len() {
+        return text.to_string();
+    }
+    words[k..].join(" ")
+}
+
+/// Kinds of question a transfer sets.
+fn is_transfer_kind(kind: &str) -> bool {
+    matches!(kind, "transfer" | "texas" | "texas2")
+}
+
+fn is_relay_kind(kind: &str) -> bool {
+    kind.contains("relay")
+}
+
+impl Announced {
+    /// The line this call is explained by (D1-D10): the whole hand's
+    /// ranges after it, flags for what it does, and the text for what it
+    /// adds.
+    pub fn standard(&self) -> Standard {
+        // Suit points once the side has agreed a suit, else total points.
+        let kind = usize::from(self.trump.is_some());
+        let mut keys = KEYS.map(|k| write_key(k, &self.after, &self.others, kind));
+        for (k, spec) in keys.iter_mut().zip(KEYS) {
+            let was = write_key(spec, &self.before, &self.others, kind);
+            k.changed = was.value != k.value;
+        }
+
+        // Flags (D5), in the fixed order.
+        let ask = self.ask.as_deref();
+        let trf = ask.is_some_and(is_transfer_kind);
+        let relay = ask.is_some_and(is_relay_kind);
+        let cue = ask == Some("control");
+        let inv = ask.is_some_and(crate::review::is_invitation);
+        let signoff = ask == Some("signoff");
+        let question = ask.is_some_and(|k| {
+            !is_transfer_kind(k)
+                && !is_relay_kind(k)
+                && k != "control"
+                && k != "signoff"
+                && k != "penalty"
+                && !crate::review::is_invitation(k)
+        });
+        let asking = self.artificial && question;
+        let nat = self.call_kind == CallKind::Bid
+            && self.has_rule
+            && !self.artificial
+            && !self.rule_alerted
+            && !(trf || relay || cue || question);
+        let call_flags: Vec<&'static str> = [
+            (nat, "NAT"),
+            (self.artificial, "ART"),
+            (trf, "TRF"),
+            (relay, "(R)"),
+            (asking, "ASK"),
+            (cue, "CUE"),
+            (self.forcing == Forcing::Round, "F1"),
+            (self.forcing == Forcing::Game, "FG"),
+            (inv, "INV"),
+            (signoff, "S/O"),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, f)| f)
+        .collect();
+        let mut flags: Vec<Flag> = call_flags
+            .iter()
+            .map(|&flag| Flag {
+                flag,
+                changed: true,
+            })
+            .collect();
+        if self.after.balanced == Tri::True {
+            flags.push(Flag {
+                flag: "BAL",
+                changed: self.before.balanced != Tri::True,
+            });
+        }
+
+        // The text (D6-D8).
+        let policy = Audience::Standard.policy();
+        let mut shown = self.clone();
+        if !self.has_rule {
+            // No rule read the call: only what it narrowed, never the
+            // "Pass" a human interface says.
+            shown.description.clear();
+        }
+        let (description, extras) = parts(&shown, &policy, true);
+        let answers_forced = self
+            .answers
+            .as_deref()
+            .is_some_and(|k| is_transfer_kind(k) || is_relay_kind(k));
+        let only_nat = call_flags.iter().all(|f| *f == "NAT");
+        if extras.is_empty()
+            && (description.is_empty() || self.call_kind == CallKind::Pass || answers_forced)
+            && only_nat
+        {
+            return Standard {
+                keys,
+                flags,
+                convention: None,
+                text: String::new(),
+            };
+        }
+        let rest = match (description.is_empty(), extras.is_empty()) {
+            (_, true) => description.clone(),
+            (true, false) => extras.join(", "),
+            (false, false) => format!("{description}, {}", extras.join(", ")),
+        };
+        let after_name = |t: &str| t.replace(": ", ", ");
+        let (convention, text) = match description.split_once(": ") {
+            // The rule's own words name the convention (D6, rule 1).
+            Some((name, _)) if !name.is_empty() => {
+                let tail = rest.split_once(": ").map_or("", |(_, t)| t);
+                (
+                    Some(name.to_string()),
+                    format!("{name}: {}", drop_repeats(name, &after_name(tail))),
+                )
+            }
+            _ => match &self.convention {
+                // Else the module's definition (rule 2).
+                Some(name) if rest.is_empty() => (Some(name.clone()), name.clone()),
+                Some(name) => (
+                    Some(name.clone()),
+                    format!("{name}: {}", drop_repeats(name, &after_name(&rest))),
+                ),
+                None => (None, after_name(&rest)),
+            },
+        };
+        Standard {
+            keys,
+            flags,
+            convention,
+            text,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -713,5 +1182,422 @@ mod tests {
             "2 or 5 keycards, no spade queen"
         );
         assert_eq!(words("Keycard ask in ♥"), "Keycard ask in hearts");
+    }
+
+    // ── Audience::Standard ───────────────────────────────────────────
+
+    /// An `Announced` for `before` and `after`, the others unknown.
+    fn announced(desc: &str, before: &SeatKnowledge, after: &SeatKnowledge) -> Announced {
+        let fresh = SeatKnowledge::default();
+        let mut a = Announced::new(&shown(desc, before, after, [&fresh, &fresh, &fresh]));
+        a.has_rule = true;
+        a
+    }
+
+    fn line(a: &Announced) -> String {
+        a.render(Audience::Standard)
+    }
+
+    fn ranges(a: &Announced) -> String {
+        a.standard().ranges()
+    }
+
+    fn flags(a: &Announced) -> Vec<&'static str> {
+        a.standard().flags.iter().map(|f| f.flag).collect()
+    }
+
+    #[test]
+    fn standard_audience_parses() {
+        assert_eq!("standard".parse::<Audience>(), Ok(Audience::Standard));
+        assert_eq!("Standard".parse::<Audience>(), Ok(Audience::Standard));
+        assert_eq!(Audience::Standard.as_str(), "standard");
+        assert_eq!(Audience::ALL.len(), 3);
+        let e = "robot".parse::<Audience>().unwrap_err();
+        assert!(e.contains("standard"), "{e}");
+    }
+
+    #[test]
+    fn value_writer_forms() {
+        let fresh = SeatKnowledge::default();
+        // Nothing limited: `0+` everywhere.
+        let a = announced("", &fresh, &fresh);
+        assert_eq!(ranges(&a), "S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,NAT");
+        // 5+ spades: the tops of 8 are the arithmetic's, not written; a
+        // real top of 6 is.
+        let after = know((10, 21), [(0, 8), (0, 8), (0, 8), (5, 13)]);
+        let a = announced("5+ spades", &fresh, &after);
+        assert_eq!(ranges(&a), "S=5+,H=0+,D=0+,C=0+,HCP=10-21,Total=10-21,NAT");
+        let after = know((10, 21), [(0, 6), (0, 6), (0, 6), (5, 13)]);
+        let a = announced("5+ spades", &fresh, &after);
+        assert_eq!(
+            ranges(&a),
+            "S=5+,H=0-6,D=0-6,C=0-6,HCP=10-21,Total=10-21,NAT"
+        );
+        // An exact length is `n`, a top of 7 is not written.
+        let after = know((10, 21), [(4, 4), (0, 7), (2, 5), (0, 13)]);
+        let a = announced("", &fresh, &after);
+        assert_eq!(ranges(&a), "S=0+,H=2-5,D=0+,C=4,HCP=10-21,Total=10-21,NAT");
+    }
+
+    #[test]
+    fn deck_caps_and_open_totals() {
+        let fresh = SeatKnowledge::default();
+        // Responder to a 15-17 notrump: 25 is the deck's cap, so open.
+        let partner = know((15, 17), [(2, 5); 4]);
+        let after = know((0, 25), [(0, 11); 4]);
+        let mut a = announced("", &fresh, &after);
+        a.others = [
+            Sketch::from(&partner),
+            Sketch::from(&fresh),
+            Sketch::from(&fresh),
+        ];
+        assert_eq!(ranges(&a), "S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,NAT");
+        // A top that is a limit is written on Total too.
+        let after = know((0, 14), ANY);
+        let mut a = announced("", &fresh, &after);
+        a.others = [
+            Sketch::from(&partner),
+            Sketch::from(&fresh),
+            Sketch::from(&fresh),
+        ];
+        assert_eq!(ranges(&a), "S=0+,H=0+,D=0+,C=0+,HCP=0-14,Total=0-14,NAT");
+        // Total's top only when HCP's is written.
+        let mut a = announced("", &fresh, &after);
+        a.after.hcp = Range::new(10, 37);
+        a.after.total = [Range::new(10, 20); 2];
+        let s = a.standard();
+        assert_eq!(s.keys[4].value, "10+");
+        assert_eq!(s.keys[5].value, "10+");
+        assert!(s.keys[5].open);
+    }
+
+    #[test]
+    fn edges_come_from_the_likely_range_one_point_only() {
+        let fresh = SeatKnowledge::default();
+        let after = know((14, 17), [(2, 5); 4]);
+        let mut a = announced("", &fresh, &after);
+        // Likely 15-17 inside 14-17: the 14 is an edge.
+        a.after.likely_hcp = Range::new(15, 17);
+        let k = a.standard().keys[4].clone();
+        assert_eq!(k.value, "(14)15-17");
+        assert_eq!((k.lo, k.hi, k.edge_lo, k.edge_hi), (15, 17, Some(14), None));
+        // A gap of two is not an edge.
+        a.after.likely_hcp = Range::new(16, 17);
+        assert_eq!(a.standard().keys[4].value, "14-17");
+        // No likely range: none.
+        a.after.likely_hcp = a.after.hcp;
+        assert_eq!(a.standard().keys[4].value, "14-17");
+        // A high edge.
+        a.after.likely_hcp = Range::new(14, 16);
+        let k = a.standard().keys[4].clone();
+        assert_eq!(k.value, "14-16(17)");
+        assert_eq!((k.lo, k.hi, k.edge_hi), (14, 16, Some(17)));
+        // Both ends.
+        a.after.likely_hcp = Range::new(15, 16);
+        assert_eq!(a.standard().keys[4].value, "(14)15-16(17)");
+        // A high edge only when the top is written.
+        let mut b = announced("", &fresh, &know((10, 37), ANY));
+        b.after.likely_hcp = Range::new(11, 36);
+        assert_eq!(b.standard().keys[4].value, "(10)11+");
+        // Lengths and Total get no edges.
+        let mut c = announced("", &fresh, &after);
+        c.after.total = [Range::new(14, 17); 2];
+        c.after.likely_hcp = Range::new(15, 17);
+        assert_eq!(c.standard().keys[5].value, "14-17");
+    }
+
+    #[test]
+    fn total_counts_suit_points_once_a_suit_is_agreed() {
+        let fresh = SeatKnowledge::default();
+        let after = know((12, 14), ANY);
+        let mut a = announced("", &fresh, &after);
+        a.after.total = [Range::new(12, 14), Range::new(14, 16)];
+        assert_eq!(a.standard().keys[5].value, "12-14");
+        a.trump = Some(2);
+        assert_eq!(a.standard().keys[5].value, "14-16");
+    }
+
+    #[test]
+    fn flags_come_from_their_sources_in_the_fixed_order() {
+        let fresh = SeatKnowledge::default();
+        let after = know((10, 21), ANY);
+        let mut a = announced("", &fresh, &after);
+        assert_eq!(flags(&a), ["NAT"]);
+        // ART is the rule's, and a natural call is not ART.
+        a.artificial = true;
+        assert_eq!(flags(&a), ["ART"]);
+        // A transfer, forcing one round.
+        a.ask = Some("transfer".into());
+        a.forcing = Forcing::Round;
+        assert_eq!(flags(&a), ["ART", "TRF", "F1"]);
+        // FG, never GF.
+        a.forcing = Forcing::Game;
+        a.ask = Some("majors".into());
+        assert_eq!(flags(&a), ["ART", "ASK", "FG"]);
+        // A relay, a cue bid.
+        a.ask = Some("mj_relay".into());
+        a.forcing = Forcing::None;
+        assert_eq!(flags(&a), ["ART", "(R)"]);
+        a.ask = Some("control".into());
+        assert_eq!(flags(&a), ["ART", "CUE"]);
+        // Signoff and an invitation are not questions.
+        a.ask = Some("signoff".into());
+        assert_eq!(flags(&a), ["ART", "S/O"]);
+        a.ask = Some("raise_invite".into());
+        assert_eq!(flags(&a), ["ART", "INV"]);
+        a.ask = Some("penalty".into());
+        assert_eq!(flags(&a), ["ART"]);
+        // A natural invitation.
+        a.artificial = false;
+        a.ask = Some("limit_raise".into());
+        assert_eq!(flags(&a), ["NAT", "INV"]);
+        // A natural bid that asks (not NAT), an alerted one, one no rule
+        // reads, a pass, a double.
+        a.ask = Some("checkback".into());
+        assert_eq!(flags(&a), Vec::<&str>::new());
+        a.ask = None;
+        a.rule_alerted = true;
+        assert_eq!(flags(&a), Vec::<&str>::new());
+        a.rule_alerted = false;
+        a.has_rule = false;
+        assert_eq!(flags(&a), Vec::<&str>::new());
+        a.has_rule = true;
+        for kind in [CallKind::Pass, CallKind::Double, CallKind::Redouble] {
+            a.call_kind = kind;
+            assert_eq!(flags(&a), Vec::<&str>::new(), "{kind:?}");
+        }
+        a.call_kind = CallKind::Double;
+        a.artificial = true;
+        a.forcing = Forcing::Round;
+        assert_eq!(flags(&a), ["ART", "F1"]);
+    }
+
+    #[test]
+    fn bal_is_exact_and_marks_the_change() {
+        let fresh = SeatKnowledge::default();
+        let mut after = know((15, 17), [(2, 5); 4]);
+        // 2-5 in every suit includes 5-4-2-2: no BAL from lengths alone.
+        let a = announced("", &fresh, &after);
+        assert_eq!(flags(&a), ["NAT"]);
+        after.balanced = Tri::True;
+        let a = announced("", &fresh, &after);
+        assert_eq!(flags(&a), ["NAT", "BAL"]);
+        let s = a.standard();
+        assert!(s.flags[1].changed);
+        // Still balanced on the next call: BAL again, not changed; the
+        // call flags are never repeated.
+        let b = announced("", &after, &after);
+        let s = b.standard();
+        assert_eq!(
+            s.flags
+                .iter()
+                .map(|f| (f.flag, f.changed))
+                .collect::<Vec<_>>(),
+            [("NAT", true), ("BAL", false)]
+        );
+    }
+
+    #[test]
+    fn changed_is_what_the_line_writes() {
+        let fresh = SeatKnowledge::default();
+        // 0-13 to 0-8 spades after five hearts is arithmetic: both `0+`.
+        let after = know((10, 21), [(0, 8), (0, 8), (5, 13), (0, 8)]);
+        let a = announced("5+ hearts", &fresh, &after);
+        let s = a.standard();
+        let changed: Vec<_> = s.keys.iter().filter(|k| k.changed).map(|k| k.key).collect();
+        assert_eq!(changed, ["H", "HCP", "Total"]);
+        // A call that narrows nothing the line writes changes no key.
+        let b = announced("", &after, &after);
+        assert!(b.standard().keys.iter().all(|k| !k.changed));
+    }
+
+    #[test]
+    fn convention_name_from_the_description_or_the_module() {
+        let fresh = SeatKnowledge::default();
+        let after = know((0, 37), [(0, 8), (0, 8), (5, 13), (0, 8)]);
+        // From the description, kept as written.
+        let a = announced("Stayman: asks for a 4-card major", &fresh, &fresh);
+        let s = a.standard();
+        assert_eq!(s.convention.as_deref(), Some("Stayman"));
+        assert_eq!(s.text, "Stayman: asks for a 4-card major");
+        // From the module, before a description that has none.
+        let mut a = announced("Transfer to hearts", &fresh, &after);
+        a.convention = Some("Jacoby Transfers".into());
+        let s = a.standard();
+        assert_eq!(s.convention.as_deref(), Some("Jacoby Transfers"));
+        assert_eq!(s.text, "Jacoby Transfers: hearts, 5+ !H");
+        // A system rule has no name, and no colon in its text.
+        let a = announced("Major opening, 5+ hearts", &fresh, &after);
+        let s = a.standard();
+        assert_eq!(s.convention, None);
+        assert!(!s.text.contains(": "), "{}", s.text);
+        // A second colon after the name is a comma.
+        let a = announced("Lebensohl: 2NT: relay to 3C", &fresh, &fresh);
+        assert_eq!(a.standard().text, "Lebensohl: 2NT, relay to 3C");
+        let mut a = announced("Relay: to 3C", &fresh, &fresh);
+        a.convention = Some("Lebensohl".into());
+        a.description = "Transfer: yes: no".into();
+        assert_eq!(a.standard().text, "Transfer: yes, no");
+        // Whatever precedes the first colon is the name, so a text with no
+        // name has no colon.
+        let a = announced("Shows 5+ hearts", &fresh, &fresh);
+        assert!(!a.standard().text.contains(": "));
+    }
+
+    #[test]
+    fn words_repeating_the_name_are_dropped() {
+        assert_eq!(drop_repeats("Jacoby Transfers", "Transfer to !H"), "!H");
+        assert_eq!(
+            drop_repeats("Jacoby Transfers", "Transfer to !H, 5+ !H"),
+            "!H, 5+ !H"
+        );
+        assert_eq!(
+            drop_repeats("Stayman", "Stayman asks for a major"),
+            "asks for a major"
+        );
+        assert_eq!(
+            drop_repeats("Roman Keycard Blackwood", "Keycard ask, 5+ !S"),
+            "ask, 5+ !S"
+        );
+        // Nothing repeated: unchanged. Only repeats: kept.
+        assert_eq!(
+            drop_repeats("Stayman", "asks for a major"),
+            "asks for a major"
+        );
+        assert_eq!(drop_repeats("Stayman", "Stayman"), "Stayman");
+        // A connector is only dropped after a repeat.
+        assert_eq!(drop_repeats("Splinter", "to !H"), "to !H");
+        // Through the line, from a module name and from a description prefix.
+        let fresh = SeatKnowledge::default();
+        let mut a = announced("Transfer to !H", &fresh, &fresh);
+        a.convention = Some("Jacoby Transfers".into());
+        assert_eq!(a.standard().text, "Jacoby Transfers: !H");
+        let a = announced("Stayman: Stayman asks", &fresh, &fresh);
+        assert_eq!(a.standard().text, "Stayman: asks");
+    }
+
+    #[test]
+    fn suits_are_marked_in_the_text() {
+        let fresh = SeatKnowledge::default();
+        let after = know((10, 21), [(0, 8), (0, 8), (0, 8), (5, 13)]);
+        // A symbol after a level, and on its own, in a description; an
+        // extra the same way.
+        let a = announced("Cue bid 4♣ shows ♠ control", &fresh, &after);
+        assert_eq!(
+            a.standard().text,
+            "Cue bid 4!C shows !S control, 10-21 HCP, 5+ !S"
+        );
+        // Words already in a description stay.
+        let a = announced("Shows five or more hearts", &fresh, &fresh);
+        assert_eq!(a.standard().text, "Shows 5+ hearts");
+        // A mark counts as said: "5+ !S" is not stated twice.
+        let a = announced("Opening: 5+ ♠", &fresh, &after);
+        assert_eq!(a.standard().text, "Opening: 5+ !S, 10-21 HCP");
+        // The mark reads as a suit in "at most one".
+        let a = announced("At most one ♦", &fresh, &fresh);
+        assert_eq!(a.standard().text, "0-1 !D");
+    }
+
+    #[test]
+    fn the_text_leaves_out_what_the_flags_say() {
+        let fresh = SeatKnowledge::default();
+        let mut a = announced("Stayman: asks for a 4-card major", &fresh, &fresh);
+        a.artificial = true;
+        a.forcing = Forcing::Round;
+        a.ask = Some("majors".into());
+        a.transfer = Some(3);
+        let s = a.standard();
+        assert_eq!(s.text, "Stayman: asks for a 4-card major");
+        assert_eq!(
+            s.line(),
+            "S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,ART,ASK,F1 :: Stayman: asks for a 4-card major"
+        );
+    }
+
+    #[test]
+    fn an_empty_text_leaves_out_the_separator() {
+        let fresh = SeatKnowledge::default();
+        // Completing a transfer: partner's TRF answered, nothing narrowed.
+        let mut a = announced("Completes the transfer", &fresh, &fresh);
+        a.answers = Some("transfer".into());
+        assert_eq!(line(&a), "S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,NAT");
+        // A forced relay answer.
+        let mut a = announced("Relay answer", &fresh, &fresh);
+        a.answers = Some("mj_relay".into());
+        assert!(!line(&a).contains("::"));
+        // A call no rule explains, with nothing to say.
+        let mut a = announced("", &fresh, &fresh);
+        a.has_rule = false;
+        a.call_kind = CallKind::Pass;
+        assert_eq!(line(&a), "S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+");
+        // The filler "Pass" of a call no rule reads is never the text.
+        let mut a = announced("Pass", &fresh, &fresh);
+        a.has_rule = false;
+        a.call_kind = CallKind::Pass;
+        assert!(!line(&a).contains("::"), "{}", line(&a));
+        // A pass with a rule's words and nothing narrowed.
+        let mut a = announced("No further bid", &fresh, &fresh);
+        a.call_kind = CallKind::Pass;
+        assert!(!line(&a).contains("::"));
+        // But "No overcall, 0-14 HCP" narrows, and a forcing pass is kept.
+        let after = know((0, 14), ANY);
+        let mut a = announced("No overcall", &fresh, &after);
+        a.call_kind = CallKind::Pass;
+        assert!(
+            line(&a).ends_with(" :: No overcall, 0-14 HCP"),
+            "{}",
+            line(&a)
+        );
+        let mut a = announced("Forced pass", &fresh, &fresh);
+        a.call_kind = CallKind::Pass;
+        a.forcing = Forcing::Round;
+        assert!(line(&a).ends_with(",F1 :: Forced pass"), "{}", line(&a));
+        // A description keeps its text on an ordinary call.
+        let a = announced("Notrump opening", &fresh, &fresh);
+        assert!(line(&a).ends_with(" :: Notrump opening"), "{}", line(&a));
+        // A call with no rule but an extra says only the extra.
+        let after = know((10, 21), [(0, 8), (0, 8), (0, 8), (5, 13)]);
+        let mut a = announced("", &fresh, &after);
+        a.has_rule = false;
+        assert!(line(&a).ends_with(" :: 10-21 HCP, 5+ !S"), "{}", line(&a));
+    }
+
+    #[test]
+    fn standard_renders_through_the_audience() {
+        let fresh = SeatKnowledge::default();
+        let a = announced("Stayman: asks", &fresh, &fresh);
+        assert_eq!(a.render(Audience::Standard), a.standard().line());
+        // The other audiences do not change.
+        assert_eq!(a.render(Audience::Human), "Stayman: asks");
+    }
+
+    #[test]
+    fn standard_serializes_the_structure() {
+        let fresh = SeatKnowledge::default();
+        let mut a = announced(
+            "Transfer to hearts",
+            &fresh,
+            &know((0, 37), [(0, 6), (0, 6), (5, 13), (0, 4)]),
+        );
+        a.artificial = true;
+        a.ask = Some("transfer".into());
+        a.forcing = Forcing::Round;
+        a.convention = Some("Jacoby Transfers".into());
+        let j = serde_json::to_value(a.standard()).unwrap();
+        assert_eq!(
+            j["ranges"],
+            "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1"
+        );
+        assert_eq!(j["convention"], "Jacoby Transfers");
+        assert_eq!(j["keys"][0]["key"], "S");
+        assert_eq!(j["keys"][0]["max"], 4);
+        assert_eq!(j["keys"][1]["open"], true);
+        assert_eq!(j["keys"][1]["changed"], true);
+        assert_eq!(j["keys"][4]["changed"], false);
+        assert_eq!(j["flags"][1]["flag"], "TRF");
+        assert_eq!(
+            j["line"],
+            "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: hearts, 0-4 !S, 5+ !H"
+        );
     }
 }

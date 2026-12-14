@@ -580,6 +580,41 @@ if (pbsDir) {
   }
 }
 
+await test('robot explanation standard: audience "standard", step.standard and info().audiences', async () => {
+  const info = JSON.parse(rbb.info())
+  assert.deepEqual(info.audiences, ['human', 'brill', 'standard'])
+  assert.equal(info.api, 1, 'API_VERSION is unchanged')
+  const req = (audience) => JSON.stringify({
+    cards: { ns: '21GF-DEFAULT' }, dealer: 'N', auction: '1NT Pass 2D Pass 2H',
+    ...(audience ? { audience } : {}),
+  })
+  const human = JSON.parse(rbb.interpret(req()))
+  const std = JSON.parse(rbb.interpret(req('standard')))
+  assert.equal(std.ok, true, JSON.stringify(std.diagnostics))
+  // Every step carries `standard`, whatever the audience; `announcement` is the line for "standard".
+  for (const [i, step] of std.steps.entries()) {
+    assert.deepEqual(step.standard, human.steps[i].standard)
+    assert.deepEqual(step.standard.keys.map((k) => k.key), ['S', 'H', 'D', 'C', 'HCP', 'Total'])
+    assert.equal(step.announcement, step.standard.line)
+    assert.notEqual(human.steps[i].announcement, step.announcement)
+  }
+  const transfer = std.steps[2].standard
+  assert.match(transfer.line, /^S=0\+,H=5\+,D=0\+,C=0\+,HCP=0\+,Total=\d\+,ART,TRF,F1 :: Jacoby Transfers: .*5\+ !H$/)
+  assert.equal(transfer.convention, 'Jacoby Transfers')
+  assert.deepEqual(transfer.keys.filter((k) => k.changed).map((k) => k.key), ['H', 'Total'])
+  assert.deepEqual(transfer.flags.map((f) => f.flag), ['ART', 'TRF', 'F1'])
+  // The completion adds nothing: no text, and no " :: ".
+  assert.equal(std.steps[4].standard.text, '')
+  assert.ok(!std.steps[4].standard.line.includes('::'))
+  // meaning() carries it too, for the explorer's hover.
+  const m = JSON.parse(rbb.meaning(JSON.stringify({
+    cards: { ns: '21GF-DEFAULT' }, dealer: 'N', auction: '1NT Pass 2D', index: 2,
+  })))
+  assert.deepEqual(m.step.standard, std.steps[2].standard)
+  const bad = JSON.parse(rbb.interpret(req('robot')))
+  assert.equal(bad.ok, false)
+})
+
 if (failed) {
   console.log(`\n${failed} failed`)
   process.exit(1)

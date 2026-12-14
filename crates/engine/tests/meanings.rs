@@ -311,6 +311,9 @@ fn our_announcements_read_back() {
             .steps
             .iter()
             .flat_map(|s| rbb_engine::explain::Audience::ALL.map(|a| (s, a)))
+            // The standard's lines are not read yet (Phase 1b, see
+            // tests/explanation_standard.rs).
+            .filter(|(_, a)| *a != rbb_engine::explain::Audience::Standard)
         {
             let text = s.announcement_for(audience);
             if text.is_empty() {

@@ -258,7 +258,7 @@ pub fn strain_symbol(s: Strain) -> &'static str {
 }
 
 /// Asks that invite: partner accepts or declines.
-fn is_invitation(kind: &str) -> bool {
+pub(crate) fn is_invitation(kind: &str) -> bool {
     kind.contains("invite") || matches!(kind, "limit_raise" | "quant" | "slam_try")
 }
 

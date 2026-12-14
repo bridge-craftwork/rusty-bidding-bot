@@ -115,7 +115,7 @@ through.
 | seat | `"N"`, `"E"`, `"S"`, `"W"` | only the first letter is read (`"North"` works). |
 | vul | `"None"`, `"NS"`, `"EW"`, `"All"` | also `"Both"`, `"-"`. Default `"None"`. |
 | scoring | `"MP"`, `"IMP"` | Default `"MP"`. |
-| audience | `"human"`, `"brill"` | Who each step's `announcement` is written for (`bid`, `interpret`, `bidDeal`, `auction`, `meaning`). Default `"human"`. See the step's `announcement` below. |
+| audience | `"human"`, `"brill"`, `"standard"` | Who each step's `announcement` is written for (`bid`, `interpret`, `bidDeal`, `auction`, `meaning`). Default `"human"`. `"standard"` is the robot explanation standard (added after 0.25.0): `announcement` is then the line. `info().audiences` lists what a build accepts. See the step's `announcement` and `standard` below. |
 | regulator | `"acbl"`, `"ebu"`, `"wbf"` | Whose alert procedure decides `alert` (the rules' `alerts.toml`; added after 0.17.0). Default `"acbl"`. Part of the engine: give it to `createEngine` or with `cards`; a request naming an `engine` made for another regulator is refused. See `alert` below. |
 | auction | `"1NT Pass 2C"` or `["1NT", "Pass", "2C"]` | Calls from the dealer on. `1C`..`7NT` (`1N` also), `Pass`/`P`, `X`, `XX`. Separated by spaces or commas. Checked for legality. |
 | call (in responses) | `"1NT"`, `"Pass"`, `"X"`, `"XX"` | Always this spelling. |
@@ -181,8 +181,12 @@ No argument.
 {"ok": true, "api": 1, "version": "0.1.0", "rules_id": "d737c980a4bbdb8c",
  "rule_files": 34, "modules": 34, "rules": 1658, "language": 1,
  "stock_cards": ["21GF-DEFAULT", "21GF-GIB", "..."],
- "tuning_profiles": ["bba", "brill"], "diagnostics": []}
+ "tuning_profiles": ["bba", "brill"],
+ "audiences": ["human", "brill", "standard"], "diagnostics": []}
 ```
+
+`audiences` (added after 0.25.0) lists the values `audience` accepts; a
+host that needs `"standard"` checks for it, as older builds refuse it.
 
 `tuning_profiles` (with rule language 3) names the embedded rules' tuning
 profiles (empty for rules without `tuning/`).
@@ -431,7 +435,8 @@ A **step**:
    "lengths": {"S": {"min": 2, "max": 5}, "H": {...}, "D": {...}, "C": {...}},
    "balanced": true,
    "summary": "15-17 HCP, 2-5 S, 2-5 H, 2-5 D, 2-5 C, balanced",
-   "shown": ["..."]}}
+   "shown": ["..."]},
+ "standard": {"line": "S=2-5,H=2-5,D=2-5,C=2-5,HCP=15-17,Total=15-17,NAT,BAL :: ...", "...": "..."}}
 ```
 
 - `explanation`, `alert`, `rule`: the rule that gives the call its meaning
@@ -455,6 +460,39 @@ A **step**:
   (`"transfer to spades"` after Texas), and no negated *forcing* (`not
   forcing` is `passable`, `forcing to game` is `game forcing`). Only
   `announcement` changes; `explanation` is the rule's text either way.
+- `standard` (added after 0.25.0, on every step whatever the audience, and
+  on `meaning()`'s `step`): the call as the robot explanation standard says
+  it (Thorvald Aagaard's draft; docs/drafts/explanation-standard-plan.md),
+  so a viewer can show the new information, the whole hand, or both
+  without a second request:
+
+  ```json
+  "standard": {
+    "line": "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: Transfer to !H, 5+ !H",
+    "ranges": "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1",
+    "text": "Jacoby Transfers: Transfer to !H, 5+ !H",
+    "convention": "Jacoby Transfers",
+    "keys": [
+      {"key": "S", "value": "0-4", "min": 0, "max": 4, "open": false,
+       "edge_min": null, "edge_max": null, "changed": true},
+      "... H, D, C, HCP, Total"],
+    "flags": [{"flag": "ART", "changed": true}, {"flag": "TRF", "changed": true},
+              {"flag": "F1", "changed": true}]}
+  ```
+
+  `line` is `ranges` and, when `text` is not empty, ` :: ` and `text`.
+  The six `keys` are always S, H, D, C, HCP, Total, the whole hand shown so
+  far, as the call leaves it; `value` is what the line writes (`5+`, `4`,
+  `0-6`, `(14)15-17`); `open` is true for `n+` (`max` is then the engine's
+  own top, not written); `edge_min` and `edge_max` are the bracketed
+  values (HCP, from the likely range); `changed` says the call changed
+  what the line writes for that key. `flags` are in the draft's order
+  (`NAT ART TRF (R) ASK CUE F1 FG INV S/O BAL`); a flag the call sets is
+  `changed`, `BAL` is changed when the hand became balanced. `text` is
+  only what this call adds, with suits as `!S !H !D !C`; it and `convention`
+  are empty when the call adds nothing. `alert` stays the regulator's.
+  Like `explanation`, the wording changes with the rules: display it, do
+  not parse it; the line's grammar is the draft's.
 - `artificial`: the call does not name a place to play (a transfer, an ask).
 - `knowledge`: what the caller's hand is known to hold **after** this call,
   from all their calls so far. `balanced` is `true`, `false` or `null`
