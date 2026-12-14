@@ -739,10 +739,20 @@ impl SeatKnowledge {
             }
             return k.added(e);
         }
+        // A disjunction is narrowed branch by branch against everything
+        // known before the hull is taken: a branch the earlier calls
+        // exclude drops out, and the others keep what those calls leave of
+        // them (`1S` said `S>H | S>=5`; a later `S>=5 | (H>=4, S>=4)` is
+        // S>=5 in both branches, not the hull's S>=4).
+        let mut b = narrowed;
+        if let Some(branches) = branches(e) {
+            if let Some(refined) = self.narrowed_by_branches(&branches) {
+                b = refined;
+            }
+        }
         // Earlier disjunctions may settle now ("4 hearts or 4 spades",
         // then "not 4 hearts"): narrow by everything once more, `e` last
         // (it is the last constraint once recorded).
-        let mut b = narrowed;
         for c in self.constraints.iter().chain(std::iter::once(e)) {
             let again = narrow(b.clone(), c, true);
             if !again.is_contradiction() {
@@ -758,6 +768,37 @@ impl SeatKnowledge {
         } else {
             Some(shave(b, self.constraints.iter().chain(std::iter::once(e))))
         }
+    }
+
+    /// The hull of the branches of a disjunction, each narrowed by every
+    /// constraint recorded so far before it joins the hull. A branch that
+    /// one of them contradicts is impossible and is left out. `None` when
+    /// no branch survives (the old reading stands).
+    fn narrowed_by_branches(&self, branches: &[(Expr, bool)]) -> Option<Bounds> {
+        let mut acc = Bounds::contradiction();
+        for (sub, positive) in branches {
+            let (sub, positive) = (sub, *positive);
+            let mut x = narrow(self.bounds(), sub, positive);
+            if x.is_contradiction() {
+                continue;
+            }
+            let mut possible = true;
+            // Twice: a constraint narrowed late may tighten an earlier one.
+            'passes: for _ in 0..2 {
+                for c in &self.constraints {
+                    let n = narrow_within(&x, c, (sub, positive));
+                    if n.is_contradiction() {
+                        possible = false;
+                        break 'passes;
+                    }
+                    x = n;
+                }
+            }
+            if possible {
+                acc = acc.hull(&x);
+            }
+        }
+        (!acc.is_contradiction()).then_some(acc)
     }
 
     /// A copy whose ranges are exactly what `add(e)` would leave on a
@@ -1820,6 +1861,65 @@ fn shave<'a>(b: Bounds, constraints: impl Iterator<Item = &'a Expr>) -> Bounds {
     }
 }
 
+/// `narrow(x, c)`, where `x` is one branch of a disjunction being narrowed
+/// (`branch`). A disjunction `c` is narrowed branch by branch with `branch`
+/// applied again inside each, so a relation the ranges cannot hold (`S>H`)
+/// still cuts every branch of `c` (`S>H`, then `S>=5 | (H>=4, S>=4)`).
+fn narrow_within(x: &Bounds, c: &Expr, branch: (&Expr, bool)) -> Bounds {
+    match branches(c) {
+        Some(bs) => {
+            let mut acc = Bounds::contradiction();
+            for (sub, pos) in &bs {
+                let y = narrow(x.clone(), sub, *pos);
+                if y.is_contradiction() {
+                    continue;
+                }
+                let y = narrow(y, branch.0, branch.1);
+                if !y.is_contradiction() {
+                    acc = acc.hull(&y);
+                }
+            }
+            acc
+        }
+        None => narrow(x.clone(), c, true),
+    }
+}
+
+/// The cases a constraint splits into, each with the sign it is narrowed
+/// by: a disjunction (`a | b`), a denied conjunction (`!(a, b)`, "not a or
+/// not b"), or a conjunction with a disjunction among its terms (`(a | b),
+/// c`, which is `a, c` or `b, c`; the first such term is split). `None`
+/// for anything else.
+fn branches(e: &Expr) -> Option<Vec<(Expr, bool)>> {
+    match e {
+        Expr::Or { any } if any.len() > 1 => Some(any.iter().map(|x| (x.clone(), true)).collect()),
+        Expr::Not { expr } => match &**expr {
+            Expr::And { all } if all.len() > 1 => {
+                Some(all.iter().map(|x| (x.clone(), false)).collect())
+            }
+            _ => None,
+        },
+        Expr::And { all } => {
+            let at = all
+                .iter()
+                .position(|x| matches!(x, Expr::Or { any } if any.len() > 1))?;
+            let Expr::Or { any } = &all[at] else {
+                return None;
+            };
+            Some(
+                any.iter()
+                    .map(|alt| {
+                        let mut terms = all.clone();
+                        terms[at] = alt.clone();
+                        (Expr::And { all: terms }, true)
+                    })
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
 fn hull_of<'a>(k: Bounds, branches: impl Iterator<Item = (&'a Expr, bool)>) -> Bounds {
     let mut acc = Bounds::contradiction();
     for (e, pos) in branches {
@@ -2010,6 +2110,42 @@ mod tests {
         let mut k = SeatKnowledge::default();
         assert!(k.add(expr("tp(S)>=12, S=3")));
         assert_eq!(k.hcp.lo, 9);
+    }
+
+    #[test]
+    fn each_branch_of_a_disjunction_is_narrowed_by_the_earlier_calls() {
+        // 1S said spades beat hearts, or five spades. New minor forcing
+        // shows five spades, or four of each major. The second branch
+        // is five spades too once the 1S response is applied to it.
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S>H | S>=5")));
+        assert!(k.add(expr("S>=5 | (H>=4, S>=4)")));
+        assert_eq!(k.len[3].lo, 5, "not the hull's four");
+        // Written the other way round, the same.
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S>=5 | (H>=4, S>=4)")));
+        assert!(k.add(expr("S>H | S>=5")));
+        assert_eq!(k.len[3].lo, 5);
+        // As the rules write them: a conjunction with a disjunction among
+        // its terms (the 1S response, then new minor forcing).
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S>=4, hcp>=6, S>D | S>=5, S>H | S>=5, S>=H")));
+        assert!(k.add(expr("S>=5 | H>=4, points>=11")));
+        assert_eq!(k.len[3].lo, 5, "five spades, not 4-8");
+        assert_eq!(k.hcp.lo, 6);
+        // A branch an earlier call rules out leaves the others whole.
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S<=3")));
+        assert!(k.add(expr("S>=5 | (H>=4, D>=4)")));
+        assert_eq!((k.len[2].lo, k.len[1].lo), (4, 4));
+        // A denial is a disjunction of negations: not (five spades with
+        // 15+) after four spades is nothing yet, after five spades caps.
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S>=5")));
+        assert!(k.add(Expr::Not {
+            expr: Box::new(expr("S>=5, hcp>=15")),
+        }));
+        assert_eq!(k.hcp.hi, 14);
     }
 
     #[test]

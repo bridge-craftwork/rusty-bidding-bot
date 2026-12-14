@@ -5551,6 +5551,12 @@ mod knowledge_soundness {
         "(hcp=7..12, H=4..6, S<=2) | (hcp>=13, H>=3)",
         "!((hcp=8..20, H=4) | (hcp>=10, H>=5, S=1..2))",
         "!((hcp=7..11, H>=4, S<=1) | (hcp=12..14, H=3, S=0..2)), !(hcp>=15, S>=4)",
+        // Disjunctions narrowed branch by branch against the earlier calls:
+        // new minor forcing after a 1S response.
+        "S>H | S>=5",
+        "S>=5 | (H>=4, S>=4)",
+        "!(S>=5, hcp>=15)",
+        "H>=5 | (S>=4, H>=4, hcp>=8)",
     ];
 
     fn holds(f: &Facts, v: Valuation, e: &Expr) -> bool {
