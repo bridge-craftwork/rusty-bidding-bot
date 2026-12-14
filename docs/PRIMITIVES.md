@@ -724,6 +724,19 @@ caller's ranges, so a top an earlier call put there (a one-level response's
 `crates/engine/tests/ask_top_slices.rs` (the design's seven cases and the
 soundness run `skipping_never_excludes_a_hand_that_bids_the_ask`).
 
+**Disjunctions are narrowed branch by branch.** A constraint that splits into
+cases (`a | b`, a denied conjunction `!(a, b)`, or a conjunction with a
+disjunction among its terms, `a | b, c`) is narrowed case by case against
+every constraint recorded before it, and only then are the cases joined
+(`SeatKnowledge::added`, `narrowed_by_branches`, `narrow_within`): a case an
+earlier call excludes drops out, and the others keep what those calls leave
+of them, relations such as `S>H` included. So 1S then new minor forcing
+(`S>=5 | H>=4, points>=11`) reads five or more spades, not the hull's
+four-plus. Tests `knowledge.rs`
+`each_branch_of_a_disjunction_is_narrowed_by_the_earlier_calls` and the
+soundness property (`narrowing_never_excludes_a_hand_that_fits`, with
+disjunctive entries added to its list).
+
 ## 9. The tuning layer
 
 **Computes.** Nothing by itself: it supplies the constants the primitives read.
