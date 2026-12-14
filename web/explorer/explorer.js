@@ -202,6 +202,8 @@ function flagChips(f) {
     out.push(`<span class="flag force">${esc(GF_LABELS.gf)}</span>`)
   }
   for (const l of f.forcingFlags ?? []) out.push(`<span class="flag force" title="${esc(titles[l] ?? l)}">${esc(l)}</span>`)
+  // A slam try invites slam, not game: its own chip, never INV.
+  if (f.slamTry) out.push('<span class="flag force" title="Slam try: invites slam">slam try</span>')
   return out.join(' ')
 }
 

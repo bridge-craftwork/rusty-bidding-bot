@@ -1216,6 +1216,9 @@ fn step_json(s: &Step, index: usize, aud: Audience, d: &mut Diags) -> Json {
         "call": s.call.to_pbn(),
         "forcing": forcing,
         "forcing_flags": forcing_flags,
+        // A slam try (added after 0.25.0, optional): the call invites slam.
+        // Not INV, which is an invitation to game.
+        "slam_try": s.announced.ask.as_deref().is_some_and(rbb_engine::is_slam_try),
         "explanation": s.explanation,
         "announcement": s.announcement_for(aud),
         "alert": alert(&s.alert),
@@ -2726,6 +2729,11 @@ mod tests {
                 .unwrap()
                 .contains(&json!("F1")));
         }
+        // A slam try is no invitation to game: its own field, no INV.
+        let st = step("1NT Pass 2D Pass 2H Pass 4H");
+        assert_eq!(st["slam_try"], true, "{st}");
+        assert!(!st["forcing_flags"].as_array().unwrap().contains(&json!("INV")), "{st}");
+        assert_eq!(step("1NT Pass 2D")["slam_try"], false);
         // Whatever the card's 2C opening is, the field agrees with the standard's flags.
         let st = step("2C");
         let flags = st["forcing_flags"].as_array().unwrap();

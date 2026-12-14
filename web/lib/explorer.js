@@ -107,7 +107,7 @@ export function legalCalls(dealer, calls) {
  * fields (older than the structured `forcing`) falls back to the announcement's words.
  */
 export function flagsOf(step) {
-  if (!step) return { alert: null, announce: null, artificial: false, forcing: null, forcingFlags: [] }
+  if (!step) return { alert: null, announce: null, artificial: false, forcing: null, forcingFlags: [], slamTry: false }
   let forcing = null
   let forcingFlags = []
   if (Array.isArray(step.forcing_flags)) {
@@ -125,6 +125,7 @@ export function flagsOf(step) {
     artificial: !!step.artificial,
     forcing,
     forcingFlags,
+    slamTry: step.slam_try === true,
   }
 }
 

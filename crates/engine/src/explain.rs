@@ -830,6 +830,7 @@ impl Announced {
                 && k != "signoff"
                 && k != "penalty"
                 && !crate::review::is_invitation(k)
+                && !crate::review::is_slam_try(k)
         });
         let asking = self.artificial && question;
         let nat = self.call_kind == CallKind::Bid
@@ -1346,6 +1347,11 @@ mod tests {
         a.ask = Some("raise_invite".into());
         assert_eq!(flags(&a), ["ART", "INV"]);
         a.ask = Some("penalty".into());
+        assert_eq!(flags(&a), ["ART"]);
+        // A slam try invites slam, not game: no INV, and not a question (ASK).
+        a.ask = Some("slam_try(H)".into());
+        assert_eq!(flags(&a), ["ART"]);
+        a.ask = Some("major_slam_invite(H)".into());
         assert_eq!(flags(&a), ["ART"]);
         // A natural invitation.
         a.artificial = false;
