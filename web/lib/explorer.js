@@ -2,7 +2,7 @@
 // (query string) and the flags a call's meaning carries. Shared by
 // explorer/explorer.js and the Node tests (web/scripts/test.mjs).
 
-import { SEATS, normCall } from './deal.js'
+import { SEATS, normCall, auctionComplete } from './deal.js'
 
 export const STRAINS = ['C', 'D', 'H', 'S', 'NT']
 export const FIELDS = ['ns', 'ew', 'dealer', 'vul', 'scoring']
@@ -14,26 +14,69 @@ export const short = (c) => (c === 'Pass' ? 'P' : c.replace('NT', 'N'))
 export const seatOf = (dealer, i) => SEATS[(SEATS.indexOf(dealer) + i) % 4]
 export const sideOf = (seat) => (seat === 'N' || seat === 'S' ? 'ns' : 'ew')
 
-/** The state a link (a query string, or the old `#...` fragment) describes. */
-export function parseLink(search, hash = '') {
+/**
+ * The state a link (a query string, or the old `#...` fragment) describes.
+ * A field the link leaves out comes from `base` (the defaults, or this
+ * browser's remembered choices: the URL always wins).
+ */
+export function parseLink(search, hash = '', base = DEFAULTS) {
   let q = new URLSearchParams(String(search).replace(/^\?/, ''))
   // Links written before the query string kept the same fields in the fragment.
   if (![...q.keys()].length && hash.length > 1) q = new URLSearchParams(hash.replace(/^#/, ''))
-  const state = { ...DEFAULTS }
+  const state = { ...DEFAULTS, ...base }
   for (const k of FIELDS) if (q.get(k)) state[k] = q.get(k)
+  state.ewpass = q.get('ewpass') === '1'
+  // The two are exclusive (both would pass every call): E/W wins.
+  state.nspass = !state.ewpass && q.get('nspass') === '1'
   state.calls = (q.get('auction') ?? '').split(/[\s,-]+/).filter(Boolean).map(normCall)
   return state
 }
 
-/** The query string (with the `?`, or empty) for a state; defaults and uploaded cards stay out. */
-export function linkQuery(state) {
+/**
+ * The query string (with the `?`, or empty) for a state. A field left out
+ * is one that is the default both here and in `fallback` (what a browser
+ * with these remembered choices would use), so the link reproduces the view.
+ * An uploaded card is named (`upload:<name>`): it loads where it is stored.
+ */
+export function linkQuery(state, fallback = DEFAULTS) {
   const q = new URLSearchParams()
   for (const k of FIELDS) {
-    if (!state[k].startsWith('upload:') && state[k] !== DEFAULTS[k]) q.set(k, state[k])
+    if (state[k] !== DEFAULTS[k] || (fallback[k] ?? DEFAULTS[k]) !== DEFAULTS[k]) q.set(k, state[k])
   }
+  if (state.ewpass) q.set('ewpass', '1')
+  else if (state.nspass) q.set('nspass', '1')
   if (state.calls.length) q.set('auction', state.calls.map(short).join('-'))
   const s = q.toString()
   return s ? '?' + s : ''
+}
+
+// ── Auto-passes: click one side's auction only ──────────────────────
+
+/** The side whose calls are passed for the person: 'ew', 'ns' or null. */
+export const autoSide = (state) => (state.ewpass ? 'ew' : state.nspass ? 'ns' : null)
+
+/** Pass for the auto side while it is to call (and the auction is not over). */
+export function fillPasses(dealer, calls, auto) {
+  const out = [...calls]
+  while (auto && !auctionComplete(out) && sideOf(seatOf(dealer, out.length)) === auto) out.push('Pass')
+  return out
+}
+
+/** `call` by the next seat, then the auto side's passes. */
+export const pushCall = (dealer, calls, call, auto) => fillPasses(dealer, [...calls, call], auto)
+
+/** The first `n` calls, then the auto side's passes (a breadcrumb's click). */
+export const truncateTo = (dealer, calls, n, auto) => fillPasses(dealer, calls.slice(0, n), auto)
+
+/** Indexes of the calls the person made (not auto-passes). */
+export function humanIndexes(dealer, calls, auto) {
+  return calls.map((_, i) => i).filter((i) => sideOf(seatOf(dealer, i)) !== auto)
+}
+
+/** Back to before the last call the person made, skipping the auto-passes. */
+export function stepBack(dealer, calls, auto) {
+  const h = humanIndexes(dealer, calls, auto)
+  return fillPasses(dealer, h.length ? calls.slice(0, h[h.length - 1]) : [], auto)
 }
 
 /** Every legal call after `calls`: Pass, X or XX when allowed, every higher bid. */
@@ -81,16 +124,111 @@ export function ruleText(step) {
 }
 
 /**
- * The next-call table: every legal call with the WASM `meaning` of the
- * auction extended by it. `rbb` is the WASM module (or anything with
- * `meaning(json)`), `engine` an engine id from `createEngine`.
+ * What `call` (the last of `calls`) means: the WASM `meaning` of the whole
+ * auction, cached per engine, board and auction in `cache` (a Map), so a
+ * tooltip over a past call and the next-call list, or going back and forth,
+ * ask the engine once. `rbb` is the WASM module, `engine` its engine id.
  */
-export function nextCalls(rbb, engine, state) {
-  const base = { engine, dealer: state.dealer, vul: state.vul, scoring: state.scoring }
-  return legalCalls(state.dealer, state.calls).map((call) => {
-    const r = JSON.parse(rbb.meaning(JSON.stringify({ ...base, auction: [...state.calls, call].join(' ') })))
-    const step = r.ok ? r.step : null
-    const known = !!r.ok && !!r.known
-    return { call, known, step, flags: flagsOf(known ? step : null), rule: known ? ruleText(step) : null }
-  })
+export function callMeaning(rbb, engine, state, calls, cache = new Map()) {
+  const key = [engine, state.dealer, state.vul, state.scoring, calls.join(' ')].join('|')
+  let r = cache.get(key)
+  if (!r) {
+    const j = JSON.parse(rbb.meaning(JSON.stringify({ engine, dealer: state.dealer, vul: state.vul, scoring: state.scoring, auction: calls.join(' ') })))
+    const step = j.ok ? j.step : null
+    const known = !!j.ok && !!j.known
+    r = { call: calls[calls.length - 1], known, step, flags: flagsOf(known ? step : null), rule: known ? ruleText(step) : null }
+    cache.set(key, r)
+  }
+  return r
+}
+
+/** The next-call table: every legal call with the meaning of the auction extended by it. */
+export function nextCalls(rbb, engine, state, cache = new Map()) {
+  return legalCalls(state.dealer, state.calls).map((call) => callMeaning(rbb, engine, state, [...state.calls, call], cache))
+}
+
+// ── Remembered cards and choices (localStorage, every access guarded) ──
+
+export const CARDS_KEY = 'rbb.explorer.cards'
+export const PREFS_KEY = 'rbb.explorer.prefs'
+export const MAX_CARDS = 10
+
+/** The page's `localStorage`, or null where reading it throws (blocked, private, absent). */
+export function browserStorage() {
+  try { return globalThis.localStorage ?? null } catch { return null }
+}
+
+function readJson(storage, key, fallback) {
+  try {
+    const v = JSON.parse(storage?.getItem(key) ?? 'null')
+    return v ?? fallback
+  } catch { return fallback }
+}
+
+function writeJson(storage, key, value) {
+  try { storage.setItem(key, JSON.stringify(value)); return true } catch { return false }
+}
+
+/** A short content hash (FNV-1a, hex): the same card text hashes the same. */
+export function hashText(text) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
+  return h.toString(16).padStart(8, '0')
+}
+
+/** The stored cards, newest first: `[{name, hash, spec}]`. */
+export function loadCards(storage) {
+  const v = readJson(storage, CARDS_KEY, [])
+  return Array.isArray(v) ? v.filter((c) => c && typeof c.name === 'string' && c.spec) : []
+}
+
+/** Store an uploaded card (`spec`: `{json|bbsa, name}`): newest first, one per name, the last MAX_CARDS kept. */
+export function saveCard(storage, spec) {
+  const entry = { name: spec.name, hash: hashText(JSON.stringify(spec)), spec }
+  const list = [entry, ...loadCards(storage).filter((c) => c.name !== spec.name)].slice(0, MAX_CARDS)
+  writeJson(storage, CARDS_KEY, list)
+  return list
+}
+
+export function removeCard(storage, name) {
+  const list = loadCards(storage).filter((c) => c.name !== name)
+  writeJson(storage, CARDS_KEY, list)
+  return list
+}
+
+/** The last choices of cards, dealer, vulnerability and scoring: `{}` when none or no storage. */
+export function loadPrefs(storage) {
+  const v = readJson(storage, PREFS_KEY, {})
+  const out = {}
+  if (v && typeof v === 'object') for (const k of FIELDS) if (typeof v[k] === 'string') out[k] = v[k]
+  return out
+}
+
+export function savePrefs(storage, state) {
+  const v = {}
+  for (const k of FIELDS) v[k] = state[k]
+  return writeJson(storage, PREFS_KEY, v)
+}
+
+/** The name of an uploaded-card value (`upload:<name>`), or null. */
+export const uploadName = (v) => (v.startsWith('upload:') ? v.slice(7) : null)
+
+// ── Viewer preferences that stay out of the link ──
+
+export const VIEW_KEY = 'rbb.explorer.view'
+
+/** `{showRule}`: off unless the viewer turned it on. */
+export function loadView(storage) {
+  const v = readJson(storage, VIEW_KEY, {})
+  return { showRule: !!(v && v.showRule) }
+}
+
+export function saveView(storage, view) {
+  return writeJson(storage, VIEW_KEY, { showRule: !!view.showRule })
+}
+
+/** The rule line under a meaning (`module file:line`), or null: hidden unless `showRule`. */
+export function ruleLine(r, showRule) {
+  if (!showRule || !r?.rule) return null
+  return `${r.step?.rule?.module ? r.step.rule.module + ' ' : ''}${r.rule}`
 }
