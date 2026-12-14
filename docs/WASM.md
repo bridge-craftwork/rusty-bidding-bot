@@ -447,7 +447,7 @@ A **step**:
   that reads the call agrees on (their shared name, or nothing, when they
   differ), then what the call newly showed and is worth stating, suits
   spelled out: `"5+ spades; 10-21 HCP"`, `"Stayman: asks for a 4-card
-  major; artificial, forcing"`, `"Splinter: ...; 0-1 spades, artificial,
+  major; artificial, forcing one round"`, `"Splinter: ...; 0-1 spades, artificial,
   game forcing"`. A range is left out when it says nothing (`0-6 hearts`
   beside `5+ spades`, the deck's own caps, low floors). Words, not
   symbols: Brill reads lengths, HCP and *artificial*, *forcing*, *game

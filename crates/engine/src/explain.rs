@@ -5,7 +5,7 @@
 //! ranges and the words *artificial*, *forcing*, *game forcing* and
 //! *transfer* out of this text, so those are what it adds, with suits
 //! spelled out: "5+ spades; 10-21 HCP", "Stayman: asks for a 4-card major;
-//! artificial, forcing".
+//! artificial, forcing one round".
 //!
 //! A bound is stated only when this call narrowed it, it is not implied by
 //! something else, and it is worth reading: a heart maximum of 8 after five
@@ -379,7 +379,7 @@ fn parts(s: &Announced, p: &Policy, standard: bool) -> (String, Vec<String>) {
             extras.push("artificial".into());
         }
         match s.forcing {
-            Forcing::Round => extras.push("forcing".into()),
+            Forcing::Round => extras.push("forcing one round".into()),
             Forcing::Game => extras.push("game forcing".into()),
             Forcing::None => {}
         }
@@ -1026,7 +1026,7 @@ mod tests {
         s.forcing = Forcing::Round;
         assert_eq!(
             explanation(&s),
-            "Stayman: asks for a 4-card major; artificial, forcing"
+            "Stayman: asks for a 4-card major; artificial, forcing one round"
         );
     }
 
