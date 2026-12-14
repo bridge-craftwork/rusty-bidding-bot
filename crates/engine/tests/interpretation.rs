@@ -190,6 +190,7 @@ when opening
         announced: Default::default(),
         alerts: Default::default(),
         tuning: Default::default(),
+        convention_names: Default::default(),
     };
     let engine = Engine::new(&card, &card, &rules);
     let i = engine.interpret(

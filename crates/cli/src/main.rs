@@ -340,7 +340,8 @@ enum Command {
         #[arg(long)]
         all_meanings: bool,
         /// Notes (and `announcement` in --json) are what the table is told,
-        /// written for `human` or `brill` (the seat service's robots).
+        /// written for `human`, `brill` (the seat service's robots) or `standard`
+        /// (the robot explanation standard; `bid-pbn` notes read `Infos. <line>`).
         #[arg(long, value_name = "AUDIENCE")]
         audience: Option<rbb_engine::Audience>,
         /// Whose alert procedure decides which calls are alerted or
@@ -786,8 +787,9 @@ enum Command {
         #[arg(long)]
         json: bool,
         /// Who the announcements are written for: `human` (the default
-        /// text) or `brill` (the seat service's robots: every bound they can
-        /// use, lengths in digits, the transfer's suit). Also prints what
+        /// text), `brill` (the seat service's robots: every bound they can
+        /// use, lengths in digits, the transfer's suit) or `standard` (the
+        /// robot explanation standard: `<ranges> :: <text>`). Also prints what
         /// the table is told about the chosen call (`announcement` in --json).
         #[arg(long, value_name = "AUDIENCE")]
         audience: Option<rbb_engine::Audience>,
@@ -884,8 +886,9 @@ enum Command {
         #[arg(long)]
         json: bool,
         /// Who the announcements are written for: `human` (the default
-        /// text) or `brill` (the seat service's robots: every bound they can
-        /// use, lengths in digits, the transfer's suit).
+        /// text), `brill` (the seat service's robots: every bound they can
+        /// use, lengths in digits, the transfer's suit) or `standard` (the
+        /// robot explanation standard: `<ranges> :: <text>`).
         #[arg(long, value_name = "AUDIENCE")]
         audience: Option<rbb_engine::Audience>,
         /// Whose alert procedure decides which calls are alerted or

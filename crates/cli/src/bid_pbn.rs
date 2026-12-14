@@ -276,6 +276,10 @@ pub fn bid_json(
                         }
                         if let Some(a) = opts.audience {
                             row["announcement"] = s.announcement_for(a).into();
+                            if a == rbb_engine::Audience::Standard {
+                                row["standard"] = serde_json::to_value(s.announced.standard())
+                                    .unwrap_or(serde_json::Value::Null);
+                            }
                         }
                         row
                     })
@@ -337,7 +341,9 @@ fn call_text(c: &Call) -> String {
 /// announced call; with `all_meanings`, every call a rule explains, followed
 /// by what the call showed (` | 15-17 HCP, balanced`). With an `audience`,
 /// a note is what the table is told, written for it (which already says
-/// what the call showed).
+/// what the call showed). For `standard` it is `Infos. <line>`, or
+/// `Alert. <line>` for an alerted call, and `all_meanings` covers every
+/// call, rule or not.
 fn annotated_auction(
     auction: &DealAuction,
     all_meanings: bool,
@@ -347,23 +353,40 @@ fn annotated_auction(
     let mut entries = Vec::new();
     for c in &auction.calls {
         let s = &c.step;
-        let text = s.rule.as_ref().and_then(|_| {
-            let explanation = s.explanation.clone().unwrap_or_default();
-            if let Some(a) = audience {
-                (all_meanings || s.alert.is_some()).then(|| s.announcement_for(a))
-            } else if all_meanings {
-                let shown = s.knowledge.summary();
-                Some(if shown.is_empty() || shown == explanation {
-                    explanation
+        // The robot explanation standard explains every call (a pass or a
+        // call no rule reads too), as `Infos.` or, for an alert, `Alert.`
+        // (the form of Thorvald's example file).
+        let standard = audience == Some(rbb_engine::Audience::Standard);
+        let text = (s.rule.is_some() || standard && all_meanings)
+            .then_some(())
+            .and_then(|_| {
+                let explanation = s.explanation.clone().unwrap_or_default();
+                if standard {
+                    let marker = match s.alert {
+                        Some(bidspec::ast::Alert::Alert { .. }) => "Alert.",
+                        _ => "Infos.",
+                    };
+                    (all_meanings || s.alert.is_some()).then(|| {
+                        format!(
+                            "{marker} {}",
+                            s.announcement_for(rbb_engine::Audience::Standard)
+                        )
+                    })
+                } else if let Some(a) = audience {
+                    (all_meanings || s.alert.is_some()).then(|| s.announcement_for(a))
+                } else if all_meanings {
+                    let shown = s.knowledge.summary();
+                    Some(if shown.is_empty() || shown == explanation {
+                        explanation
+                    } else {
+                        format!("{explanation} | {shown}")
+                    })
+                } else if s.alert.is_some() {
+                    Some(explanation)
                 } else {
-                    format!("{explanation} | {shown}")
-                })
-            } else if s.alert.is_some() {
-                Some(explanation)
-            } else {
-                None
-            }
-        });
+                    None
+                }
+            });
         let call = call_text(&s.call);
         match text.map(|t| note_text(&t)).filter(|t| !t.is_empty()) {
             Some(t) => {

@@ -111,6 +111,34 @@ pub struct RuleSet {
     /// profiles a side may play (`tuning::resolve`). Empty for rules that
     /// bring none.
     pub tuning: std::sync::Arc<tuning::TuningSet>,
+    /// The name of the convention each `kind convention` or `kind defence`
+    /// module implements, by module name: the `name` of the definition its
+    /// `convention <id>` line names, else its first `skill` line's
+    /// ("Jacoby Transfers"). The robot explanation standard writes it
+    /// before the text (`Audience::Standard`). Empty for rules loaded
+    /// without the pack's definitions.
+    pub convention_names: std::sync::Arc<std::collections::HashMap<String, String>>,
+}
+
+/// The convention name of each convention or defence module, from the
+/// definitions (`RuleSet::convention_names`).
+pub fn convention_names(
+    modules: &[bidspec::Module],
+    known: &bridge_card::Skills,
+) -> std::collections::HashMap<String, String> {
+    use bidspec::ast::ModuleKind;
+    modules
+        .iter()
+        .filter(|m| matches!(m.kind, Some(ModuleKind::Convention | ModuleKind::Defence)))
+        .filter_map(|m| {
+            let id = m
+                .convention
+                .as_deref()
+                .or_else(|| m.skills.first().map(|s| s.path.as_str()))?;
+            let skill = known.get(id)?;
+            Some((m.name.clone(), skill.name.clone()))
+        })
+        .collect()
 }
 
 impl RuleSet {
@@ -256,6 +284,9 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
     let tuning = load_tuning(dir, &vocab)?;
     let language = manifest.as_ref().map_or(LANGUAGE_VERSION, |m| m.language);
     compile_dir(dir, &vocab, &tuning, language).map(|modules| {
+        let names = rules_definitions(dir)
+            .map(|known| convention_names(&modules, &known))
+            .unwrap_or_default();
         let set = RuleSet {
             manifest,
             vocab,
@@ -263,6 +294,7 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
             announced,
             alerts: Default::default(),
             tuning: std::sync::Arc::new(tuning),
+            convention_names: std::sync::Arc::new(names),
         };
         match alerts {
             Some(a) => set.with_alerts(a),
@@ -316,6 +348,7 @@ pub fn compile_rules_tuned<'a>(
         announced: AnnouncedNames::default(),
         alerts: Default::default(),
         tuning: std::sync::Arc::new(tuning),
+        convention_names: Default::default(),
     })
 }
 
@@ -478,6 +511,9 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
         .and_then(|t| check_tuning_set(t, name))?;
     let language = manifest.language;
     compile_modules_with(&vocab, &tuning, language, snapshot_rule_files(&doc)).map(|modules| {
+        let names = bridge_card::Skills::from_snapshot(text)
+            .map(|known| convention_names(&modules, &known))
+            .unwrap_or_default();
         let set = RuleSet {
             manifest: Some(manifest),
             vocab,
@@ -485,6 +521,7 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
             announced,
             alerts: Default::default(),
             tuning: std::sync::Arc::new(tuning),
+            convention_names: std::sync::Arc::new(names),
         };
         match alerts {
             Some(a) => set.with_alerts(a),

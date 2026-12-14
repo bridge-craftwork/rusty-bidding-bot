@@ -63,7 +63,10 @@ pub struct Step {
     /// another.
     pub announcement: String,
     /// What the announcement is made from, to write it for any audience.
-    #[serde(skip)]
+    /// Serialized as the robot explanation standard's structure
+    /// (`explain::Standard`): the line, its keys and flags with what the
+    /// call changed, the convention and the text.
+    #[serde(rename = "standard", serialize_with = "serialize_standard")]
     pub announced: crate::explain::Announced,
     /// Problems met while interpreting (unknown terms, contradictions).
     pub warnings: Vec<String>,
@@ -75,6 +78,13 @@ pub struct Step {
     /// §4), where an enforced scope held: absent elsewhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compete: Option<String>,
+}
+
+fn serialize_standard<S: serde::Serializer>(
+    a: &crate::explain::Announced,
+    ser: S,
+) -> Result<S::Ok, S::Error> {
+    a.standard().serialize(ser)
 }
 
 /// An opponent's announced meaning of one call, and what the engine made
@@ -1534,7 +1544,14 @@ impl Engine {
             }
         }
         pos.calls.push(call.clone());
+        let convention = step
+            .rule
+            .as_ref()
+            .and_then(|r| self.rules.convention_names.get(&r.module))
+            .cloned();
         step.announced = announce(pos, caller, &before, &was, &step, &told);
+        step.announced.rule_alerted = alerted;
+        step.announced.convention = convention;
         step.announcement = step.announced.render(self.audience);
         step
     }
@@ -2522,6 +2539,23 @@ fn announce(
         trump: now.trump.and_then(crate::eval::suit_of_strain),
     });
     announced.transfer = transfer;
+    announced.call_kind = match step.call {
+        Call::Pass => crate::explain::CallKind::Pass,
+        Call::Double => crate::explain::CallKind::Double,
+        Call::Redouble => crate::explain::CallKind::Redouble,
+        _ => crate::explain::CallKind::Bid,
+    };
+    announced.has_rule = step.rule.is_some();
+    announced.ask = now
+        .ask
+        .as_ref()
+        .filter(|a| a.by == caller && was.ask.as_ref() != Some(*a))
+        .map(|a| a.kind.clone());
+    announced.answers = was
+        .ask
+        .as_ref()
+        .filter(|a| a.by == caller.partner())
+        .map(|a| a.kind.clone());
     announced
 }
 

@@ -242,6 +242,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
         announced,
         alerts: Default::default(),
         tuning: std::sync::Arc::new(tuning),
+        convention_names: Default::default(),
     };
     Ok(match alerts {
         Some(a) => set.with_alerts(a),
