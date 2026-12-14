@@ -177,11 +177,8 @@ fn meanings_parse_does_not_misread_a_standard_line() {
 /// The acceptance test for Phase 1b (reading the standard in `meanings`):
 /// every HCP range `meanings::parse` reads from one of our own lines holds
 /// the caller's known range, as `tests/meanings.rs` asks of the other
-/// audiences. It fails today: `HCP=10-21,Total=12-24` reads as 12-21 HCP,
-/// so a robot that gets our standard lines through `meanings` would be told
-/// the wrong strength. Run with `--ignored` while building Phase 1b.
+/// audiences. (Before Phase 1b, `HCP=10-21,Total=12-24` read as 12-21 HCP.)
 #[test]
-#[ignore = "Phase 1b: meanings::parse does not read the standard's ranges yet"]
 fn meanings_parse_reads_every_standard_line_without_tightening() {
     for auction in ["1S", "1NT", "1NT P 2D", "1H 1S", "1C", "2H", "1NT P 2C"] {
         let calls: Vec<Call> = auction
