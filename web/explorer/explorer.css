@@ -59,3 +59,6 @@ label.check.nested:has(input:disabled) { opacity: .5; }
 .import-report .diag.info { color: var(--color-text-secondary); }
 .import-report .cov { margin-top: .3rem; }
 .import-report details summary { cursor: pointer; color: var(--color-text-secondary); }
+
+.hand { font-size: .82rem; color: var(--color-text-secondary); margin-top: .15rem; }
+.hand .chg { font-weight: 700; color: var(--color-text-primary); background: var(--color-background-info); border-radius: 3px; padding: 0 .15rem; }

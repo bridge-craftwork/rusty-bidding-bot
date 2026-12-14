@@ -13,7 +13,7 @@ import { SEAT_NAMES, SUIT_SYMBOLS, auctionComplete } from '../lib/deal.js'
 import {
   DEFAULTS, parseLink, linkQuery, seatOf as seatAt, sideOf, nextCalls, callMeaning,
   autoSide, fillPasses, pushCall, truncateTo, humanIndexes, stepBack,
-  browserStorage, loadView, saveView, ruleLine, loadCards, saveCard, removeCard, loadPrefs, savePrefs, uploadName,
+  browserStorage, loadView, saveView, ruleLine, meaningLines, loadCards, saveCard, removeCard, loadPrefs, savePrefs, uploadName,
 } from '../lib/explorer.js'
 
 await init()
@@ -115,7 +115,7 @@ function callHtml(c) {
 
 /** Suit names in a meaning shown with their symbols ("5+ spades" → "5+ ♠"). */
 function suitsHtml(text) {
-  return esc(text).replace(/\b(spade|heart|diamond|club)s?\b/gi, (w, s) => {
+  return esc(text).replace(/!([SHDC])/g, (_, k) => `<span class="s-${k}">${SUIT_SYMBOLS[k]}</span>`).replace(/\b(spade|heart|diamond|club)s?\b/gi, (w, s) => {
     const k = { spade: 'S', heart: 'H', diamond: 'D', club: 'C' }[s.toLowerCase()]
     return `<span class="s-${k}">${SUIT_SYMBOLS[k]}</span>`
   })
@@ -149,12 +149,25 @@ function renderAuction() {
 let tipFor = null
 let tipPinned = false
 
+/** A call's meaning for the chosen mode: its text, the whole hand (changed keys marked in "both"), the flags. */
+function meaningHtml(r) {
+  const m = meaningLines(r, view.meaning)
+  const mark = view.meaning === 'both'
+  const cls = (c) => (mark && c ? ' class="chg"' : '')
+  const hand = m.hand
+    ? `<div class="hand">${m.hand.keys.map((k) => {
+      const label = SUIT_SYMBOLS[k.key] ? `<span class="s-${k.key}">${SUIT_SYMBOLS[k.key]}</span>` : esc(k.key)
+      return `<span${cls(k.changed)}>${label}${SUIT_SYMBOLS[k.key] ? '' : ' '}${esc(k.value)}</span>`
+    }).join(' ')} ${m.hand.flags.map((f) => `<span${cls(f.changed)}>${esc(f.flag)}</span>`).join(' ')}</div>`
+    : ''
+  return `${m.text != null ? suitsHtml(m.text) : ''} ${flagChips(r.flags)}${hand}`
+}
+
 function tipHtml(i) {
   const r = callMeaning(rbb, engine, state, state.calls.slice(0, i + 1), meanings)
-  const text = r.known ? (r.step.announcement || r.step.explanation || '') : 'No meaning in this system'
   const line = ruleLine(r, view.showRule)
   const rule = line ? `<div class="reason"><code>${esc(line)}</code></div>` : ''
-  return `<div class="tip-head">${SEAT_NAMES[seatOf(i)]}: ${callHtml(state.calls[i])}</div>${suitsHtml(text)} ${flagChips(r.flags)}${rule}`
+  return `<div class="tip-head">${SEAT_NAMES[seatOf(i)]}: ${callHtml(state.calls[i])}</div>${meaningHtml(r)}${rule}`
 }
 
 function showTip(btn) {
@@ -199,14 +212,13 @@ function renderCalls(rows, complete, contract) {
   const body = rows
     .filter((r) => showUnknown || r.known)
     .map((r) => {
-      const text = r.known ? (r.step.announcement || r.step.explanation || '') : 'No meaning in this system'
       const reason = showReason && r.known && r.step.explanation && r.step.explanation !== r.step.announcement
         ? `<div class="reason">${suitsHtml(r.step.explanation)}</div>`
         : ''
       const line = ruleLine(r, view.showRule)
       const rule = line ? `<div class="reason"><code>${esc(line)}</code></div>` : ''
       return `<tr class="${r.known ? '' : 'unknown'}"><td class="call"><button type="button" class="xc" data-call="${esc(r.call)}">${callHtml(r.call)}</button></td>` +
-        `<td class="meaning">${suitsHtml(text)} ${flagChips(r.flags)}${reason}${rule}</td></tr>`
+        `<td class="meaning">${meaningHtml(r)}${reason}${rule}</td></tr>`
     })
   $('calls').innerHTML = `<thead><tr><th>Call</th><th>Meaning</th></tr></thead><tbody>${body.join('')}</tbody>`
 }
@@ -233,6 +245,7 @@ async function draw(push = true, remember = true) {
   fillCardSelects()
   for (const k of ['dealer', 'vul', 'scoring']) $(k).value = state[k]
   $('show-rule').checked = view.showRule
+  $('meaning-mode').value = view.meaning
   $('show-reason').disabled = !view.showRule
   $('ewpass').checked = state.ewpass
   $('nspass').checked = state.nspass
@@ -322,6 +335,7 @@ for (const [id, other] of [['ewpass', 'nspass'], ['nspass', 'ewpass']]) {
   })
 }
 for (const id of ['show-unknown', 'show-reason']) $(id).addEventListener('change', () => draw(false, false))
+$('meaning-mode').addEventListener('change', (e) => { view.meaning = e.target.value; saveView(store, view); draw(false, false) })
 $('show-rule').addEventListener('change', (e) => { view.showRule = e.target.checked; saveView(store, view); draw(false, false) })
 // ── Importing a card: .bbsa, Bridge-Classroom JSON, or a PDF through convention-card's importer ──
 

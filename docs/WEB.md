@@ -295,7 +295,14 @@ from this site), the importer's own report (where the card came from, edits,
 boxes it could not read) is shown, and so is the WASM `coverage` of the
 card: the share of the settings it switches on that Rusty reads, with the
 settings not played listed. The card then goes to Recent cards like any
-upload. Nothing is fetched: the cards are the build's stock cards. The logic
+upload.
+The *Meaning* setting (new information / whole hand / both, default
+both; remembered in `localStorage`, not in the link) chooses what each call
+shows, in the next-call list and the past-call tooltips: the call's own text,
+the seat's whole hand after the call (S H D C, HCP, Total and the flags, with
+edge brackets, as the step's `standard` has them: nothing is worked out in
+JS), or both, with the keys and flags this call changed marked. Nothing is
+fetched: the cards are the build's stock cards. The logic
 (legal calls, link, flags) is `lib/explorer.js`, tested in Node. It is also where a call
 that reads oddly shows up first: 3NT over Jacoby 2NT "unbalanced" on
 2026-10-29.

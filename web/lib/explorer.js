@@ -217,14 +217,38 @@ export const uploadName = (v) => (v.startsWith('upload:') ? v.slice(7) : null)
 
 export const VIEW_KEY = 'rbb.explorer.view'
 
-/** `{showRule}`: off unless the viewer turned it on. */
+export const MEANING_MODES = ['new', 'hand', 'both']
+
+/** `{showRule, meaning}`: the rule line is off unless turned on; `meaning` is new / hand / both, default both. */
 export function loadView(storage) {
   const v = readJson(storage, VIEW_KEY, {})
-  return { showRule: !!(v && v.showRule) }
+  return { showRule: !!(v && v.showRule), meaning: MEANING_MODES.includes(v?.meaning) ? v.meaning : 'both' }
 }
 
 export function saveView(storage, view) {
-  return writeJson(storage, VIEW_KEY, { showRule: !!view.showRule })
+  return writeJson(storage, VIEW_KEY, { showRule: !!view.showRule, meaning: MEANING_MODES.includes(view.meaning) ? view.meaning : 'both' })
+}
+
+export const SUIT_GLYPH = { S: '\u2660', H: '\u2665', D: '\u2666', C: '\u2663' }
+
+/** The standard's suit markers (`!S`) as symbols. */
+export const symbolize = (text) => String(text ?? '').replace(/!([SHDC])/g, (_, k) => SUIT_GLYPH[k])
+
+/**
+ * What to show for a call's meaning in a mode: `text` (the call's own text:
+ * new information) and `hand` (the whole hand after the call: the six ranges
+ * and the flags, each marked `changed` when this call changed it), both read
+ * from the step's `standard`, never worked out here. `new`: text only; `hand`:
+ * the hand (the text only when the engine sent no `standard`); `both`: both.
+ */
+export function meaningLines(r, mode = 'both') {
+  const text = r.known ? (r.step?.announcement || r.step?.explanation || '') : 'No meaning in this system'
+  const std = r.step?.standard
+  if (mode === 'new' || !std) return { text, hand: null }
+  const keys = std.keys.map((k) => ({ key: k.key, label: SUIT_GLYPH[k.key] ?? k.key, value: k.value, changed: !!k.changed }))
+  const flags = std.flags.map((f) => ({ flag: f.flag, changed: !!f.changed }))
+  const plain = [...keys.map((k) => (SUIT_GLYPH[k.key] ? `${k.label}${k.value}` : `${k.label} ${k.value}`)), ...flags.map((f) => f.flag)].join(' ')
+  return { text: mode === 'hand' ? null : text, hand: { keys, flags, plain } }
 }
 
 /** The rule line under a meaning (`module file:line`), or null: hidden unless `showRule`. */
