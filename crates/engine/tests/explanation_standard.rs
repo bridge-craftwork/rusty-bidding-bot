@@ -79,7 +79,7 @@ const CASES: [Case; 5] = [
     Case {
         auction: "1NT P 2D",
         draft: "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Transfer: 5+ !H",
-        ours: "S=0+,H=5+,D=0+,C=0+,HCP=0+,Total=1+,ART,TRF,F1 :: Jacoby Transfers: Transfer to hearts, 5+ !H",
+        ours: "S=0+,H=5+,D=0+,C=0+,HCP=0+,Total=1+,ART,TRF,F1 :: Jacoby Transfers: hearts, 5+ !H",
         differs: &["S", "D", "C", "Total"],
     },
     // The completion on this card is a super-accept and says so.

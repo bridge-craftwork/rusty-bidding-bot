@@ -279,6 +279,12 @@ The text is `[name ": "] rest`. The name comes from, in order:
   name, which is harmless. Fix them in the pack (a `desc_lint.py` check: a
   system-module description with a colon prefix), not in the engine.
 
+**Rick, 2026-12-13: no repeated name.** After the name, the leading words of
+the text that repeat the name or its key noun are dropped, with the
+connector left behind (`to`, `in`, `for`, `of`, `with`, `by`): "Transfer to
+!H" after "Jacoby Transfers" is `Jacoby Transfers: !H`. Words are compared
+by stem against the name's own words; a text made only of repeats is kept.
+
 ### D7. The text: what this call adds
 
 `rest` is built from:

@@ -765,6 +765,35 @@ fn write_key(
     }
 }
 
+/// The text after a convention name without the leading words that repeat
+/// the name or its key noun, and the connector left behind: "Transfer to
+/// !H" after "Jacoby Transfers" is "!H". A text that is only such words
+/// is kept as it is.
+fn drop_repeats(name: &str, text: &str) -> String {
+    let stem = |w: &str| {
+        let w = w
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
+        w.strip_suffix('s').map(str::to_string).unwrap_or(w)
+    };
+    let name_words: Vec<String> = name.split_whitespace().map(stem).collect();
+    let words: Vec<&str> = text.split(' ').collect();
+    let mut k = 0;
+    while k < words.len() && {
+        let w = stem(words[k]);
+        !w.is_empty() && name_words.contains(&w)
+    } {
+        k += 1;
+    }
+    if k > 0 && k < words.len() && matches!(words[k], "to" | "in" | "for" | "of" | "with" | "by") {
+        k += 1;
+    }
+    if k == 0 || k >= words.len() {
+        return text.to_string();
+    }
+    words[k..].join(" ")
+}
+
 /// Kinds of question a transfer sets.
 fn is_transfer_kind(kind: &str) -> bool {
     matches!(kind, "transfer" | "texas" | "texas2")
@@ -875,13 +904,16 @@ impl Announced {
                 let tail = rest.split_once(": ").map_or("", |(_, t)| t);
                 (
                     Some(name.to_string()),
-                    format!("{name}: {}", after_name(tail)),
+                    format!("{name}: {}", drop_repeats(name, &after_name(tail))),
                 )
             }
             _ => match &self.convention {
                 // Else the module's definition (rule 2).
                 Some(name) if rest.is_empty() => (Some(name.clone()), name.clone()),
-                Some(name) => (Some(name.clone()), format!("{name}: {}", after_name(&rest))),
+                Some(name) => (
+                    Some(name.clone()),
+                    format!("{name}: {}", drop_repeats(name, &after_name(&rest))),
+                ),
                 None => (None, after_name(&rest)),
             },
         };
@@ -1393,7 +1425,7 @@ mod tests {
         a.convention = Some("Jacoby Transfers".into());
         let s = a.standard();
         assert_eq!(s.convention.as_deref(), Some("Jacoby Transfers"));
-        assert_eq!(s.text, "Jacoby Transfers: Transfer to hearts, 5+ !H");
+        assert_eq!(s.text, "Jacoby Transfers: hearts, 5+ !H");
         // A system rule has no name, and no colon in its text.
         let a = announced("Major opening, 5+ hearts", &fresh, &after);
         let s = a.standard();
@@ -1410,6 +1442,38 @@ mod tests {
         // name has no colon.
         let a = announced("Shows 5+ hearts", &fresh, &fresh);
         assert!(!a.standard().text.contains(": "));
+    }
+
+    #[test]
+    fn words_repeating_the_name_are_dropped() {
+        assert_eq!(drop_repeats("Jacoby Transfers", "Transfer to !H"), "!H");
+        assert_eq!(
+            drop_repeats("Jacoby Transfers", "Transfer to !H, 5+ !H"),
+            "!H, 5+ !H"
+        );
+        assert_eq!(
+            drop_repeats("Stayman", "Stayman asks for a major"),
+            "asks for a major"
+        );
+        assert_eq!(
+            drop_repeats("Roman Keycard Blackwood", "Keycard ask, 5+ !S"),
+            "ask, 5+ !S"
+        );
+        // Nothing repeated: unchanged. Only repeats: kept.
+        assert_eq!(
+            drop_repeats("Stayman", "asks for a major"),
+            "asks for a major"
+        );
+        assert_eq!(drop_repeats("Stayman", "Stayman"), "Stayman");
+        // A connector is only dropped after a repeat.
+        assert_eq!(drop_repeats("Splinter", "to !H"), "to !H");
+        // Through the line, from a module name and from a description prefix.
+        let fresh = SeatKnowledge::default();
+        let mut a = announced("Transfer to !H", &fresh, &fresh);
+        a.convention = Some("Jacoby Transfers".into());
+        assert_eq!(a.standard().text, "Jacoby Transfers: !H");
+        let a = announced("Stayman: Stayman asks", &fresh, &fresh);
+        assert_eq!(a.standard().text, "Stayman: asks");
     }
 
     #[test]
@@ -1533,7 +1597,7 @@ mod tests {
         assert_eq!(j["flags"][1]["flag"], "TRF");
         assert_eq!(
             j["line"],
-            "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: Transfer to hearts, 0-4 !S, 5+ !H"
+            "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: hearts, 0-4 !S, 5+ !H"
         );
     }
 }
