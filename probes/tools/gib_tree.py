@@ -8,6 +8,7 @@
     probes/tools/gib_tree.py report   [--tag NAME] [--card 21GF-GIB] [--rules DIR]
     probes/tools/gib_tree.py agreed   [--tag NAME] [--card 21GF-GIB] [--rules DIR] [--set F=V] [--fresh]
     probes/tools/gib_tree.py run      --compare ALL.json [--top 2000]   # prefixes, fetch, report
+    probes/tools/gib_tree.py gaps     --compare ALL.json [--also AUCTIONS.txt] [--top 3000] [--items 300]
 
 BBO's GIB robot publishes what each call means in its system: for an
 auction so far, every call the next player can make with its meaning
@@ -67,10 +68,37 @@ with the positions and call-boards dropped below each. Our readings are
 kept in `ours/<tag>.jsonl` (`--fresh` after an engine or rules change).
 Writes `agreed-<tag>.md` and `.json`, with the share of call-boards on
 agreed paths by call number and the names neither table maps.
+
+**gaps**: the calls GIB's tree defines at a frequent position that we have no
+rule for, or read as another kind of call (Rick, 2026-12-13). Positions are
+ranked by the boards that reach them (a call's own frequency does not count),
+from the cached tree only: no request is made to BBO, and a position without
+an archived answer is skipped. Weights: `--compare` (a compare JSON, or a
+cached auctions list from `auctions/`) and any number of `--also` sources;
+with more than one, a position's rank is the mean of its share of each
+source's boards, and every source's count is listed. For each archived
+position among the top `--top`, `rbb bid rules -a ... --json` (card `--card`,
+default 21GF-GIB) says which rules can make each call; each call GIB gives a
+meaning is then
+- **missing rule**: no rule of ours can make it, or
+- **different kind**: a rule can, but `classify` reads none of them as the
+  kind GIB names (natural, artificial, transfer, cue, a double type, ...).
+Passes and calls GIB leaves blank are not listed; a missing rule at the 6 or
+7 level, at 30+ total points, or for an unnamed natural call at the 4 level or
+higher is `rare` (last in the
+JSON, not in the markdown). Each item carries the seat
+role of the caller (opener side, overcaller, advancer, balancing) and a
+trust flag: GIB's tree is unreliable for defenders' seats (at 1N-P-2D it
+lists 3H "25+ HCP" as if opener's), so defender-seat items are `low` trust,
+as are meanings whose HCP floor is 25 or more; treat GIB's ranges as hints
+and the item as a call to look at. `--fresh` reads ours again after an
+engine or rules change. Writes `gaps-<tag>.md` and `.json`; the readings are
+kept in `ours/gaps-<card>[-<hash of --rules/--set>].jsonl`.
 """
 
 import argparse
 import ast
+import hashlib
 import json
 import re
 import subprocess
@@ -490,8 +518,10 @@ OUR_NAMES = [
     (r"", r"[Nn]egative double", "negative_double"),
     (r"takeout-double", r"[Tt]akeout|unbid suits|Reopening double", "takeout_double"),
     (r"penalty-doubles", r"[Pp]enalty", "penalty_double"),
-    (r"", r"^Redouble", "redouble_values"),
+    (r"", r"^[Rr]edouble", "redouble_values"),
     (r"", r"^Values", "values_double"),
+    (r"", r"[Ll]ead-directing", "lead_directing_double"),
+    (r"", r"[Pp]ick a slam", "grand_slam_force"),
     (r"lebensohl", r"[Ll]ebensohl", "lebensohl"),
     (r"cappelletti", r"^Cappelletti", "cappelletti"),
     (r"new-minor-forcing|nmf-after-2nt|two-way-nmf", r"[Nn]ew [Mm]inor [Ff]orcing", "new_minor_forcing"),
@@ -501,7 +531,7 @@ OUR_NAMES = [
     (r"", r"Mixed raise", "mixed_raise"),
     (r"", r"^Strong 2♣", "strong_2c"),
     (r"", r"^Waiting|[Ss]econd negative", "waiting_2d"),
-    (r"", r"^Asks: how good|Ogust|[Ff]eature", "weak_two_ask"),
+    (r"", r"^[Aa]sks[:,] how good|Ogust|[Ff]eature", "weak_two_ask"),
     (r"game-tries", r"[Gg]ame try", "game_try"),
     (r"namyats", r"^Namyats", "namyats"),
 ]
@@ -548,7 +578,11 @@ def shows_suit(g, s):
 
 
 def gib_double(g):
-    """An unnamed GIB double: takeout when it shows three or more in two suits."""
+    """An unnamed GIB double: lead-directing when it names honours in a suit
+    (`!DKQ`), takeout when it shows three or more in two suits."""
+    if any(re.fullmatch(r"[CDHS][AKQ]{2,}", o) for o in g["other"]) or (
+            not g["len"] and any(o.startswith("rebiddable ") for o in g["other"])):
+        return "lead_directing_double"
     return "takeout_double" if sum((lo or 0) >= 3 for lo, _ in g["len"].values()) >= 2 \
         else "penalty_double"
 
@@ -1143,9 +1177,189 @@ def markdown(o, ngroups):
     return "\n".join(L)
 
 
+# ----------------------------------------------------------------- gaps
+
+def seat_role(prefix):
+    """Who is about to call, for GIB's trust: opening, opener side (opener or
+    responder), overcaller (their side has not bid yet, ours is the first
+    to), balancing (the auction would end: two passes after a bid), advancer
+    (partner made their side's last bid), defender (their side, later)."""
+    bids = [i for i, c in enumerate(prefix) if c != "P"]
+    n = len(prefix)
+    if not bids:
+        return "opening"
+    side = bids[0] % 2
+    if n % 2 == side:
+        return "opener side"
+    theirs = [i for i in bids if i % 2 != side]
+    if prefix[-1] == "P" and prefix[-2:] == ["P", "P"] and bids[-1] == n - 3:
+        return "balancing"
+    if not theirs:
+        return "overcaller"
+    return "advancer" if theirs[-1] == n - 2 else "defender"
+
+
+def gaps_ours_path(args):
+    extra = "|".join([args.rules or ""] + args.set)
+    sfx = "-" + hashlib.md5(extra.encode()).hexdigest()[:6] if extra.strip("|") else ""
+    return CACHE / "ours" / f"gaps-{Path(args.card).stem}{sfx}.jsonl"
+
+
+def read_rules_at(args, auctions):
+    """{position key: {call: [candidate]}}: what `rbb bid rules` says can make
+    each call, kept in ours/gaps-<card>.jsonl."""
+    p = gaps_ours_path(args)
+    have = {}
+    if p.exists() and not args.fresh:
+        for line in open(p):
+            d = json.loads(line)
+            have[d["a"]] = d["calls"]
+    todo = [a for a in auctions if a not in have]
+    if todo:
+        print(f"reading rules at {len(todo)} positions ({len(have)} kept) ...", file=sys.stderr, flush=True)
+        p.parent.mkdir(parents=True, exist_ok=True)
+
+        def work(a):
+            calls = split(a)
+            cmd = [args.rbb, "bid", "rules", "-a", " ".join(our_call(c) for c in calls), "-d", "N",
+                   "-c", resolve_card(args.card), "--json"]
+            if args.rules:
+                cmd += ["--rules", args.rules]
+            for kv in args.set:
+                cmd += ["--set", kv]
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode != 0:
+                return a, None
+            out = defaultdict(list)
+            for c in json.loads(r.stdout).get("candidates", []):
+                rule = c.get("rule") or {}
+                f = rule.get("file") or ""
+                rel = f.split("conventions/", 1)[-1] if "/conventions/" in f else f.split("rules/", 1)[-1]
+                out[gib_call(c["call"])].append(
+                    {"module": rule.get("module"), "rule": f"{rel}:{rule.get('line')}",
+                     "means": c.get("explanation") or "", "artificial": bool(c.get("artificial")),
+                     "priority": c.get("priority"), "read_as": c.get("read_as")})
+            return a, dict(out)
+        with open(p, "w" if args.fresh else "a") as f, ThreadPoolExecutor(args.jobs) as ex:
+            for n, (a, calls) in enumerate(ex.map(work, todo), 1):
+                if calls is None:
+                    continue
+                have[a] = calls
+                f.write(json.dumps({"a": a, "calls": calls}, ensure_ascii=False) + "\n")
+                if n % 500 == 0:
+                    print(f"  {n}/{len(todo)}", file=sys.stderr, flush=True)
+    return have
+
+
+NO_STATE = {"len": {s: (0, 13) for s in SUITS}}
+
+
+def judge_call(call, gib_m, cands):
+    """(gap type or None, our reading, why, GIB name, GIB key) for one GIB call."""
+    if not cands:
+        g = parse_meaning(gib_m)
+        return "missing rule", None, "no rule of ours", g["name"], gib_key(g["name"])
+    best = None
+    for c in cands:
+        row = {"rule": c["rule"], "module": c["module"], "means": c["means"],
+               "artificial": c["artificial"], "state": NO_STATE}
+        k, why, name, gk = classify(call, gib_m, row)
+        if k == "agreed":
+            return None, None, why, name, gk
+        if best is None:
+            best = (c, why, name, gk)
+    c, why, name, gk = best
+    kind = our_key(c["module"], c["means"]) or ("artificial" if c["artificial"] else "natural")
+    return "different kind", {"kind": kind, "rule": c["rule"], "means": c["means"],
+                              "artificial": c["artificial"]}, why, name, gk
+
+
+def cmd_gaps(args):
+    sources = [("main", args.compare)] if args.compare else []
+    sources += [(Path(a).stem, a) for a in args.also]
+    if not sources:
+        sys.exit("gaps needs --compare")
+    per = []
+    for name, src in sources:
+        if str(src).endswith(".txt"):
+            auctions = [split(l.strip()) for l in open(src) if l.strip()]
+        else:
+            auctions = load_auctions(src)
+        pos = positions(auctions)
+        per.append({"name": name, "source": str(src), "boards": len(auctions), "pos": pos})
+        print(f"{name}: {len(auctions)} auctions, {len(pos)} positions", file=sys.stderr)
+    keys = set().union(*[s["pos"] for s in per])
+
+    def share(k):
+        return sum(sum(s["pos"][k].values()) / s["boards"] for s in per if k in s["pos"]) / len(per)
+    ranked = sorted((k for k in keys if xml_path(split(k)).exists()),
+                    key=lambda k: (-share(k), len(split(k)), k))
+    skipped = sum(1 for k in keys if not xml_path(split(k)).exists())
+    ranked = ranked[: args.top]
+    trees = {k: tree(xml_path(split(k)).read_bytes()) for k in ranked}
+    rules = read_rules_at(args, ranked)
+    items, npos = [], 0
+    for rank, k in enumerate(ranked, 1):
+        if k not in rules:
+            continue
+        prefix = split(k)
+        role = seat_role(prefix)
+        by_src = {s["name"]: sum(s["pos"][k].values()) if k in s["pos"] else 0 for s in per}
+        npos += 1
+        for call, m in trees[k].items():
+            if call == "P" or not m.strip():
+                continue
+            gap, ours, why, name, gk = judge_call(call, m, rules[k].get(call, []))
+            if gap is None:
+                continue
+            g = parse_meaning(m)
+            low = []
+            if role not in ("opening", "opener side"):
+                low.append(f"defender seat ({role})")
+            if g["hcp"] and (g["hcp"][0] or 0) >= 25:
+                low.append("HCP floor 25+")
+            lvl = int(call[0]) if call[0].isdigit() else 0
+            tp = (g["total"] or (0, 0))[0] or 0
+            rare = gap == "missing rule" and (lvl >= 6 or tp >= 30 or (lvl >= 4 and not name))
+            items.append({"rare": rare, "position": k, "rank": rank, "role": role, "boards": by_src,
+                          "share": share(k), "call": call, "level": int(call[0]) if call[0].isdigit() else 0,
+                          "gib": m.strip(), "gib_name": name, "gib_kind": gk, "gap": gap,
+                          "ours": ours, "why": why, "trust": "low" if low else "ok",
+                          "trust_why": "; ".join(low)})
+    items.sort(key=lambda i: (i["rare"], -i["share"], i["rank"], i["level"], i["call"]))
+    tot = Counter(i["gap"] for i in items if not i["rare"])
+    res = {"card": args.card, "sources": [{k: s[k] for k in ("name", "source", "boards")} for s in per],
+           "positions_ranked": len(ranked), "positions_read": npos, "positions_without_tree": skipped,
+           "counts": dict(tot), "rare": sum(i["rare"] for i in items),
+           "trust": dict(Counter(i["trust"] for i in items if not i["rare"])), "items": items}
+    json.dump(res, open(CACHE / f"gaps-{args.tag}.json", "w"), indent=1, ensure_ascii=False)
+    (CACHE / f"gaps-{args.tag}.md").write_text(gaps_markdown(res, args.items))
+    print(f"{len(items)} gaps ({res['rare']} rare) at {npos} positions ({dict(tot)}) -> {CACHE}/gaps-{args.tag}.md/.json")
+
+
+def gaps_markdown(res, n):
+    srcs = ", ".join(f"{s['name']} ({s['boards']} boards)" for s in res["sources"])
+    L = ["# GIB tree gaps, by boards reaching the position", "",
+         f"Card {res['card']}; weights from {srcs}. {res['positions_read']} of the top "
+         f"{res['positions_ranked']} archived positions read ({res['positions_without_tree']} positions "
+         f"have no archived tree and are skipped). {len(res['items'])} gaps: "
+         f"{res['counts']} (rare ones left out: {res['rare']} missing rules at the 6 or 7 level, "
+         f"at 30+ total points or unnamed natural calls at the 4 level or higher, sorted last in the JSON); trust {res['trust']}. Calls GIB leaves blank and passes are not listed. "
+         "Trust `low`: a defender's seat, where GIB's tree is unreliable, or a 25+ HCP floor; "
+         "GIB's ranges are hints only.", "",
+         "| # | position | role | boards | call | GIB says | ours | gap | trust |", "|--|--|--|--|--|--|--|--|--|"]
+    for i, it in enumerate([x for x in res["items"] if not x["rare"]][:n], 1):
+        b = "/".join(str(v) for v in it["boards"].values())
+        o = "none" if not it["ours"] else f"{it['ours']['kind']} ({it['ours']['means'][:40]})"
+        t = it["trust"] if it["trust"] == "ok" else f"low: {it['trust_why']}"
+        L.append(f"| {i} | {it['position']} | {it['role']} | {b} | {it['call']} | {it['gib'][:70]} | {o} | "
+                 f"{it['gap']}: {it['why'][:45]} | {t} |")
+    return "\n".join(L) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["show", "coverage", "prefixes", "fetch", "report", "agreed", "run"])
+    ap.add_argument("cmd", choices=["show", "coverage", "prefixes", "fetch", "report", "agreed", "gaps", "run"])
     ap.add_argument("auction", nargs="?", help="show: the auction so far (P-P-1S-P)")
     ap.add_argument("--compare", help="a compare JSON (prefixes, run)")
     ap.add_argument("--top", type=int, default=2000, help="positions to keep (prefixes)")
@@ -1161,6 +1375,9 @@ def main():
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--groups", type=int, default=40, help="rules listed in the markdown")
     ap.add_argument("--fresh", action="store_true", help="agreed: read ours again (engine or rules changed)")
+    ap.add_argument("--also", action="append", default=[], metavar="SRC",
+                    help="gaps: another weight source (a compare JSON or an auctions/*.txt list)")
+    ap.add_argument("--items", type=int, default=300, help="gaps: items listed in the markdown")
     ap.add_argument("--ns", default="500,1000,2000,5000,10000,20000", help="coverage: the top Ns")
     ap.add_argument("--depth", type=int, default=12, help="coverage: call numbers in the table")
     args = ap.parse_args()
@@ -1182,6 +1399,8 @@ def main():
         cmd_report(args)
     elif args.cmd == "agreed":
         cmd_agreed(args)
+    elif args.cmd == "gaps":
+        cmd_gaps(args)
     else:
         if not args.compare:
             ap.error("run needs --compare")
