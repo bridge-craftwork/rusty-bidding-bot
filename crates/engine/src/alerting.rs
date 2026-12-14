@@ -230,6 +230,8 @@ fn parse_call(s: &str, after: &[Seg]) -> Result<Vec<Pat>, String> {
 pub struct Probe {
     pub calls: Vec<Call>,
     pub call: Call,
+    /// Which alternative of the entry's `call` this is, for its `text`.
+    pub alt: usize,
 }
 
 fn domain(v: char) -> Vec<Strain> {
@@ -381,6 +383,7 @@ fn expand(segs: &[Seg], call: &[Pat]) -> Vec<Probe> {
                         Probe {
                             calls: calls.clone(),
                             call: c,
+                            alt: i,
                         },
                     );
                 }
@@ -524,6 +527,8 @@ struct Resolved {
     fields: Vec<String>,
     are: FieldsAre,
     modules: BTreeSet<String>,
+    /// The entry's `only`: canonical enum field and the options it is for.
+    only: Vec<(String, Vec<String>)>,
     /// How many concrete auctions it stands for: of two entries that
     /// disagree about a call, the one written for fewer is the more
     /// specific (`1♣/1♦–(1♥/1♠)` before `1x–(overcall)`).
@@ -601,10 +606,13 @@ impl Fallback {
 
 /// What an entry decided: its 1-based index in `alerts.toml` and the
 /// regulator's kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Decided {
     pub entry: usize,
     pub rule: AlertRule,
+    /// What the entry has the announcement say for this call under this
+    /// regulator (`text`, `<regulator>_text`), if it words one.
+    pub text: Option<String>,
 }
 
 /// `alerts.toml` as the engine reads it: the entries, and for each
@@ -613,8 +621,9 @@ pub struct Decided {
 pub struct AlertTable {
     pub alerts: Alerts,
     resolved: Vec<Resolved>,
-    /// Auction key (`key`) to (index into `resolved`, seat condition).
-    index: HashMap<String, Vec<(usize, Lead)>>,
+    /// Auction key (`key`) to (index into `resolved`, seat condition,
+    /// alternative of the entry's call).
+    index: HashMap<String, Vec<(usize, Lead, usize)>>,
     /// Entries (1-based) that stand for no concrete auction, and why.
     pub unresolved: Vec<(usize, String)>,
 }
@@ -660,12 +669,44 @@ impl AlertTable {
             } else {
                 FieldsAre::Setting
             };
+            let mut only = Vec::new();
+            let mut bad = None;
+            for (path, opts) in &e.only {
+                match reg.get(path) {
+                    Some(d) => only.push((d.path.clone(), opts.clone())),
+                    None => bad = Some(path.clone()),
+                }
+            }
+            if let Some(path) = bad {
+                t.unresolved
+                    .push((e.index, format!("only: {path} is not a card field")));
+                continue;
+            }
+            // `text` is one text, or one per alternative of the call.
+            let alts = parse_after(&e.after)
+                .and_then(|(segs, _)| parse_call(&e.call, &segs))
+                .map(|c| c.len())
+                .unwrap_or(0);
+            let texts = std::iter::once(e.text.as_ref())
+                .chain(e.text_overrides.values().map(Some))
+                .flatten();
+            if let Some(bad) = texts.into_iter().find(|x| {
+                let n = x.split('/').count();
+                n != 1 && n != alts
+            }) {
+                t.unresolved.push((
+                    e.index,
+                    format!("text {bad:?} has parts that do not match the {alts} alternatives of the call"),
+                ));
+                continue;
+            }
             let r = t.resolved.len();
             t.resolved.push(Resolved {
                 entry: i,
                 fields: defs.iter().map(|d| d.path.clone()).collect(),
                 are,
                 modules: entry_modules(modules, vocab, &e.fields),
+                only,
                 breadth: probes.len(),
             });
             for p in probes {
@@ -677,8 +718,8 @@ impl AlertTable {
                     Seat::Any => Lead::Any,
                 };
                 let list = t.index.entry(k).or_default();
-                if !list.contains(&(r, lead)) {
-                    list.push((r, lead));
+                if !list.contains(&(r, lead, p.alt)) {
+                    list.push((r, lead, p.alt));
                 }
             }
         }
@@ -712,10 +753,15 @@ impl AlertTable {
         let Some(list) = self.index.get(&k) else {
             return Err(Fallback::NoEntry);
         };
+        let alt_of = |r: &Resolved| {
+            list.iter()
+                .find(|(i, lead, _)| std::ptr::eq(&self.resolved[*i], r) && lead.holds(passes))
+                .map_or(0, |(_, _, a)| *a)
+        };
         let here: Vec<&Resolved> = list
             .iter()
-            .filter(|(_, lead)| lead.holds(passes))
-            .map(|(r, _)| &self.resolved[*r])
+            .filter(|(_, lead, _)| lead.holds(passes))
+            .map(|(r, _, _)| &self.resolved[*r])
             .collect();
         if here.is_empty() {
             return Err(Fallback::NoEntry);
@@ -730,6 +776,11 @@ impl AlertTable {
         }
         let on: Vec<&Resolved> = firm
             .into_iter()
+            .filter(|r| {
+                r.only.iter().all(|(path, opts)| {
+                    matches!(card.effective(path), Some(Value::Text(v)) if opts.contains(v))
+                })
+            })
             .filter(|r| match r.are {
                 FieldsAre::Played => r.fields.iter().any(|f| plays(card, f)),
                 FieldsAre::Chosen | FieldsAre::Setting => {
@@ -791,9 +842,20 @@ impl AlertTable {
                 entries: chosen.iter().map(|r| entry(r).index).collect(),
             });
         }
+        let e = entry(chosen[0]);
+        let text = e.text_for(key).map(|t| {
+            let parts: Vec<&str> = t.split('/').collect();
+            parts[if parts.len() == 1 {
+                0
+            } else {
+                alt_of(chosen[0])
+            }]
+            .to_string()
+        });
         Ok(Decided {
-            entry: entry(chosen[0]).index,
+            entry: e.index,
             rule: first,
+            text,
         })
     }
 }
