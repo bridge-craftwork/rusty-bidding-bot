@@ -55,6 +55,7 @@ pub const ENGINE_TUNING: &[&str] = &[
     COMPETE_LEAVE_TO_PARTNER,
     COMPETE_P_PARTSCORE,
     COMPETE_P_HIGH,
+    ASK_TOP_SLICES,
 ];
 
 /// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
@@ -73,13 +74,28 @@ pub const COMPETE_LEAVE_TO_PARTNER: &str = "compete.leave_to_partner";
 pub const COMPETE_P_PARTSCORE: &str = "compete.p_partscore";
 pub const COMPETE_P_HIGH: &str = "compete.p_high";
 
+/// `reading.ask_top_slices` (an enum, `deny` or `skip`): whether a
+/// forcing artificial call with no strength top of its own (NMF, fourth
+/// suit forcing, Stayman, a transfer) takes the negative inference of the
+/// outranking rules that only cap it, those needing more strength than the
+/// call and having no top ("would have bid slam": Gerber, 6NT). Shape and
+/// band denials are always taken. Without the key, `deny`: every denial
+/// (docs/JUDGMENT-LAYER.md §4, "Asks and top slices").
+pub const ASK_TOP_SLICES: &str = "reading.ask_top_slices";
+
+/// Does `tuning` set `reading.ask_top_slices = skip`?
+pub fn ask_top_slices_skipped(tuning: &SideTuning) -> bool {
+    matches!(tuning.get(ASK_TOP_SLICES), Some(Value::Text(s)) if s == "skip")
+}
+
 /// The kind the engine reads an engine tuning name as: a yes/no for
-/// `compete.enforce`, a whole number for the rest.
+/// `compete.enforce`, `deny` or `skip` for `reading.ask_top_slices`, a
+/// whole number for the rest.
 pub fn engine_kind(name: &str) -> Kind {
-    if name == COMPETE_ENFORCE {
-        Kind::Bool
-    } else {
-        Kind::Int
+    match name {
+        COMPETE_ENFORCE => Kind::Bool,
+        ASK_TOP_SLICES => Kind::Enum,
+        _ => Kind::Int,
     }
 }
 

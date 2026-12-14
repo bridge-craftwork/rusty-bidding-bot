@@ -1320,6 +1320,17 @@ impl Engine {
                         })
                         .collect()
                 });
+            let own_meaning = if meanings.len() == matching.len() && !meanings.is_empty() {
+                Some(if meanings.len() == 1 {
+                    meanings[0].clone()
+                } else {
+                    Expr::Or {
+                        any: meanings.clone(),
+                    }
+                })
+            } else {
+                None
+            };
             if meanings.len() == matching.len() && !meanings.is_empty() {
                 let meaning = if meanings.len() == 1 {
                     meanings.into_iter().next().unwrap()
@@ -1351,6 +1362,14 @@ impl Engine {
                     });
                 }
             }
+            // `reading.ask_top_slices = skip`: an artificial forcing call
+            // whose own reading has no strength top does not take the
+            // denials that only cap it (`is_top_slice`).
+            let ask_own = (entry.rule.artificial
+                && sets_round_or_game_force(&entry.rule)
+                && crate::tuning::ask_top_slices_skipped(self.tuning[side(caller)].as_ref()))
+            .then(|| own_reading(k.valuation, &own_meaning))
+            .flatten();
             // Negative inference: the caller would have made any call that
             // outranks this one, had the hand qualified.
             for other in cands.iter().filter(|c| &c.call != call && c.outranks(best)) {
@@ -1376,6 +1395,13 @@ impl Engine {
                         .map(|p| ctx.resolve_denied(p, &mut ob))
                         .collect(),
                 });
+                if !is_const(&resolved)
+                    && ask_own
+                        .as_ref()
+                        .is_some_and(|own| is_top_slice(own, &resolved))
+                {
+                    continue;
+                }
                 if let Some(hb) = &mut hb {
                     let rh = crate::eval::simplify(Expr::And {
                         all: parts
@@ -2414,6 +2440,46 @@ fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
 /// value of the right form. Errors name the file and the rule's line:
 /// otherwise a misspelt state is only a warning in the trace when the
 /// rule is used, and the state is silently not set.
+/// The rule sets a round or game force (`sets forcing=round|game`).
+fn sets_round_or_game_force(rule: &bidspec::ast::Rule) -> bool {
+    rule.sets
+        .iter()
+        .any(|a| a.name == "forcing" && matches!(bare_word(&a.value), Some("round" | "game")))
+}
+
+/// The ranges a call's own `shows` leave on a hand that is otherwise
+/// unknown, when they leave no strength top (HCP, either total, declarer
+/// points): the reading of a forcing ask that caps nobody. `None` when the
+/// call has a top of its own or shows nothing to compare.
+fn own_reading(v: Valuation, meaning: &Option<Expr>) -> Option<SeatKnowledge> {
+    let base = SeatKnowledge::with_valuation(v);
+    let own = base.narrowed_view(meaning.as_ref()?);
+    (strength_tops(&own) == strength_tops(&base)).then_some(own)
+}
+
+/// The tops of the strength ranges: HCP, notrump and suit total points,
+/// declarer points.
+fn strength_tops(k: &SeatKnowledge) -> [i32; 4] {
+    [k.hcp.hi, k.pts[0].hi, k.pts[1].hi, k.dp.hi]
+}
+
+/// The floors of the same ranges.
+fn strength_floors(k: &SeatKnowledge) -> [i32; 4] {
+    [k.hcp.lo, k.pts[0].lo, k.pts[1].lo, k.dp.lo]
+}
+
+/// Is the denial of `resolved` a top slice of an ask whose own reading is
+/// `own`? Adding the denied rule's conditions to the ask's reading raises
+/// a strength floor and lowers no top: the rule needs more strength than
+/// the ask and has nothing above it, so its negation could only cap the
+/// ask (docs/JUDGMENT-LAYER.md §4, "Asks and top slices").
+fn is_top_slice(own: &SeatKnowledge, resolved: &Expr) -> bool {
+    let both = own.narrowed_view(resolved);
+    let (lo0, lo1) = (strength_floors(own), strength_floors(&both));
+    let (hi0, hi1) = (strength_tops(own), strength_tops(&both));
+    (0..4).any(|i| lo1[i] > lo0[i]) && (0..4).all(|i| hi1[i] >= hi0[i])
+}
+
 /// The rule sets a force (`sets forcing=...`).
 fn sets_forcing(rule: &bidspec::ast::Rule) -> bool {
     rule.sets.iter().any(|a| a.name == "forcing")
