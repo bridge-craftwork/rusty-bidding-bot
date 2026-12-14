@@ -551,6 +551,90 @@ await test('explorer: a PDF card is read by the vendored convention-card importe
   await assert.rejects(importCard(new TextEncoder().encode('%PDF-1.4 not really'), { from: 'pdf' }))
 })
 
+await test('explorer: a Bridgodex-shaped JSON card is read by the importer, not handed to the engine raw', async () => {
+  const vendor = path.join(dist, 'vendor', 'convention-card')
+  const importer = await import(pathToFileURL(path.join(vendor, 'importCard.js')).href)
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  // Synthetic: Bridgodex's export shape ({settings: {block: {box: value}}}), boxes from its map.
+  const bd = {
+    settings: {
+      names: { names: 'Test Pair' },
+      overview: { general_approach: '2/1', forcing_2c: 'on', '1nt_open_strong': 'on' },
+      '1_no_trump': { a_range_min: '15', a_range_max: '17', '2c_stayman': 'on', '2d_tfr': 'on', '2h_tfr': 'on' },
+      majors: { '1nt_semi_forcing': 'on', drury_2c: 'on' },
+      slams: { '4nt_rkc_1430': 'on', gerber_directly_over_nt: 'on' },
+    },
+    notes: '',
+  }
+  const text = JSON.stringify(bd)
+  // Raw, the engine reads nothing (the bug).
+  const rawSpec = { json: bd, name: 'raw' }
+  const rawMade = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: rawSpec, ew: '21GF-GIB' } })))
+  assert.equal(rawMade.ok, true)
+  const rawCov = JSON.parse(rbb.coverage(JSON.stringify({ engine: rawMade.engine, cards: { ns: rawSpec, ew: rawSpec } })))
+  assert.equal(rawCov.ns.read.length, 0)
+  // Through the page's reader it maps.
+  const { spec, diags } = await ex.jsonCardSpec(text, 'pair', importer)
+  assert.equal(diags[0].severity, 'info')
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: spec, ew: '21GF-GIB' } })))
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  const cov = JSON.parse(rbb.coverage(JSON.stringify({ engine: made.engine, cards: { ns: spec, ew: spec } })))
+  assert.ok(cov.ns.read.length >= 5, `settings read: ${cov.ns.read.length}`)
+  assert.ok(cov.ns.unmapped.length < 10, `unmapped: ${cov.ns.unmapped.length}`)
+  const nt = spec.json.card_data.notrump
+  assert.equal(nt.one_nt.range_min, 15)
+  assert.equal(nt.one_nt.range_max, 17)
+  assert.equal(nt.stayman.forcing, true)
+  // The editor's own shape still goes straight to the engine.
+  const own = await ex.jsonCardSpec(JSON.stringify({ name: 'mine', card_data: spec.json.card_data }), 'x', importer)
+  assert.equal(own.spec.name, 'mine')
+  assert.deepEqual(own.diags, [])
+})
+
+await test('explorer: forcing chips come from the engine\'s structured forcing, never guessed', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const state = { ...ex.DEFAULTS, calls: [] }
+  for (const calls of [['1NT', 'Pass', '2C'], ['1NT', 'Pass', '2D']]) {
+    const f = ex.callMeaning(rbb, made.engine, state, calls).flags
+    assert.equal(f.forcing, 'round', calls.join(' '))
+    assert.deepEqual(f.forcingFlags, ['F1'])
+  }
+  // A 2C opening: whatever the pack says (GF today, F1 soon), the chip agrees with the field.
+  const open2c = ex.callMeaning(rbb, made.engine, state, ['2C'])
+  const want = { round: ['F1'], game: ['FG'] }[open2c.step.forcing] ?? []
+  assert.deepEqual(open2c.flags.forcingFlags.filter((l) => l === 'F1' || l === 'FG'), want)
+  // A call that says nothing about forcing shows no chip.
+  const nt = ex.callMeaning(rbb, made.engine, state, ['1NT'])
+  assert.equal(nt.step.forcing, null)
+  assert.deepEqual(nt.flags.forcingFlags, [])
+  // Pure: INV and S/O pass through; an engine without the fields falls back to the words.
+  assert.deepEqual(ex.flagsOf({ forcing: null, forcing_flags: ['INV'] }).forcingFlags, ['INV'])
+  assert.deepEqual(ex.flagsOf({ explanation: 'Stayman, game forcing' }).forcingFlags, ['FG'])
+  assert.deepEqual(ex.flagsOf({ explanation: 'natural, non-forcing' }).forcingFlags, [])
+})
+
+await test('explorer: inside a game force every bid below game shows Forcing and GF, from the auction state', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const state = { ...ex.DEFAULTS, calls: [] }
+  const base = ['1S', 'Pass', '2D', 'Pass', '3C', 'Pass']
+  const show = (c) => ex.callMeaning(rbb, made.engine, state, [...base, c])
+  for (const c of ['3D', '3S']) {
+    const r = show(c)
+    assert.equal(r.step.forcing_before, 'game', c)
+    assert.equal(r.flags.gameForce.gf, true, c)
+  }
+  for (const c of ['3NT', '4S', '5D', '6C']) assert.equal(show(c).flags.gameForce, null, `${c} is game or slam: no badges`)
+  assert.equal(show('Pass').flags.gameForce, null, 'a pass is not marked')
+  assert.deepEqual([ex.GF_LABELS.forcing, ex.GF_LABELS.gf], ['Forcing', 'GF'])
+  // Outside a game force: nothing from the state.
+  const nt = ex.callMeaning(rbb, made.engine, state, ['1NT'])
+  assert.equal(nt.step.forcing_before, 'none')
+  assert.equal(nt.flags.gameForce, null)
+  assert.equal(ex.isGameBid('3NT') && ex.isGameBid('4H') && ex.isGameBid('5C') && !ex.isGameBid('3H') && !ex.isGameBid('4D'), true)
+})
+
 await test('explorer: the Meaning setting (new information / whole hand / both) from the step\'s standard', async () => {
   const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
   // The setting: both by default, remembered, not in the link, and fine without storage.
@@ -593,6 +677,11 @@ await test('explorer: the Meaning setting (new information / whole hand / both) 
   assert.ok(both.hand.keys.some((k) => k.changed), 'a key this call changed is marked')
   assert.deepEqual(both.hand.keys.map((k) => k.changed), std.keys.map((k) => !!k.changed))
   assert.ok(both.hand.flags.some((f) => f.flag === 'ART' && f.changed), '2C sets ART')
+  // NAT is not shown as a chip; the engine's standard line keeps it, and other flags stay.
+  const withNat = { known: true, step: { standard: { text: 'x', keys: [], flags: [{ flag: 'NAT' }, { flag: 'ART', changed: true }, { flag: 'F1' }] } } }
+  assert.deepEqual(ex.meaningLines(withNat, 'both').hand.flags.map((f) => f.flag), ['ART', 'F1'])
+  assert.ok(!ex.meaningLines(withNat, 'hand').hand.plain.includes('NAT'))
+  assert.ok(withNat.step.standard.flags.some((f) => f.flag === 'NAT'), 'the standard itself is untouched')
   // Edge brackets survive in the value, and the markers become symbols.
   assert.equal(ex.symbolize('5+ !H, !S=4'), '5+ \u2665, \u2660=4')
   const one = ex.callMeaning(rbb, made.engine, state, ['1NT'])

@@ -460,6 +460,19 @@ A **step**:
   (`"transfer to spades"` after Texas), and no negated *forcing* (`not
   forcing` is `passable`, `forcing to game` is `game forcing`). Only
   `announcement` changes; `explanation` is the rule's text either way.
+- `forcing` and `forcing_flags` (added after 0.25.0, optional, so `api` stays
+  1; on every step and on `meaning()`'s `step`): what the call says about
+  forcing, structured, from the rule's `sets forcing` (not read from the
+  text). `forcing` is `"round"` (one round, F1), `"game"` (FG) or `null`:
+  the call says nothing, which is never non-forcing. `forcing_flags` lists
+  the standard's own labels among `F1`, `FG`, `INV` and `S/O` that the call
+  carries (a viewer shows exactly these; `NF` is not written, the engine
+  never says it).
+- `forcing_before` (added after 0.25.0, optional, on `meaning()`'s `step`
+  only): the caller's side's forcing state in the auction before this call,
+  `"none"`, `"round"` or `"game"` (inside a game force every bid below
+  game is forcing, whatever its own rule says). This is the auction state;
+  `forcing` is the call's own rule.
 - `standard` (added after 0.25.0, on every step whatever the audience, and
   on `meaning()`'s `step`): the call as the robot explanation standard says
   it (Thorvald Aagaard's draft; docs/drafts/explanation-standard-plan.md),

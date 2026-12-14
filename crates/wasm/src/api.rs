@@ -1195,9 +1195,27 @@ fn step_json(s: &Step, index: usize, aud: Audience, d: &mut Diags) -> Json {
     for w in &s.warnings {
         d.warning(format!("call {} ({}): {w}", index + 1, s.call.to_pbn()));
     }
+    // What the call says about forcing, from the rule (`sets forcing`) and the
+    // standard line's flags: `forcing` is "round" (F1), "game" (FG) or null
+    // (the call says nothing: never read as non-forcing), `forcing_flags` the
+    // standard's own labels among F1, FG, INV and S/O.
+    let standard = s.announced.standard();
+    let forcing = match s.announced.forcing {
+        Forcing::Round => Json::from("round"),
+        Forcing::Game => Json::from("game"),
+        Forcing::None => Json::Null,
+    };
+    let forcing_flags: Vec<&str> = standard
+        .flags
+        .iter()
+        .map(|f| f.flag)
+        .filter(|f| matches!(*f, "F1" | "FG" | "INV" | "S/O"))
+        .collect();
     json!({
         "seat": seat_str(s.caller),
         "call": s.call.to_pbn(),
+        "forcing": forcing,
+        "forcing_flags": forcing_flags,
         "explanation": s.explanation,
         "announcement": s.announcement_for(aud),
         "alert": alert(&s.alert),
@@ -1206,7 +1224,7 @@ fn step_json(s: &Step, index: usize, aud: Audience, d: &mut Diags) -> Json {
         "knowledge": knowledge(&s.knowledge),
         // The robot explanation standard, for whatever audience: the line,
         // its keys and flags with what this call changed, the text.
-        "standard": serde_json::to_value(s.announced.standard()).unwrap_or(Json::Null),
+        "standard": serde_json::to_value(&standard).unwrap_or(Json::Null),
     })
 }
 
@@ -1914,6 +1932,17 @@ pub fn meaning(request: &str) -> String {
     let step = &interp.steps[index];
     let mut s = step_json(step, index, aud, &mut d);
     s["index"] = json!(index);
+    // The caller's side's forcing state before this call (the auction state,
+    // not the call's own rule): inside a game force every bid below game is
+    // forcing. "none", "round" or "game".
+    let before = engine
+        .interpret(dealer, vul, scoring, &calls[..index])
+        .position;
+    s["forcing_before"] = json!(match before.sides[rbb_engine::side(step.caller)].forcing {
+        Forcing::None => "none",
+        Forcing::Round => "round",
+        Forcing::Game => "game",
+    });
     respond(
         json!({
             "index": index,
@@ -2678,6 +2707,41 @@ mod tests {
             r#"{{"engine": {id}, "dealer": "N", "auction": "1NT", "regulator": "wbf"}}"#
         )));
         assert_eq!(other["ok"], false, "{other}");
+    }
+
+    #[test]
+    fn step_carries_forcing() {
+        let step = |auction: &str| {
+            let r = parse(&meaning(&format!(
+                r#"{{"cards": {{"ns": "21GF-DEFAULT"}}, "dealer": "N", "auction": "{auction}"}}"#
+            )));
+            assert_eq!(r["ok"], true, "{r}");
+            r["step"].clone()
+        };
+        for a in ["1NT Pass 2C", "1NT Pass 2D"] {
+            let st = step(a);
+            assert_eq!(st["forcing"], "round", "{a}: {st}");
+            assert!(st["forcing_flags"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("F1")));
+        }
+        // Whatever the card's 2C opening is, the field agrees with the standard's flags.
+        let st = step("2C");
+        let flags = st["forcing_flags"].as_array().unwrap();
+        match st["forcing"].as_str() {
+            Some("round") => assert!(flags.contains(&json!("F1")), "{st}"),
+            Some("game") => assert!(flags.contains(&json!("FG")), "{st}"),
+            _ => assert!(!flags.contains(&json!("F1")) && !flags.contains(&json!("FG"))),
+        }
+        // The state before the call: after 1S P 2D P 3C P the auction is a game force.
+        let r = parse(&meaning(
+            r#"{"cards": {"ns": "21GF-DEFAULT"}, "dealer": "N", "auction": "1S P 2D P 3C P 3D"}"#,
+        ));
+        assert_eq!(r["step"]["forcing_before"], "game", "{r}");
+        assert_eq!(step("1NT")["forcing_before"], "none");
+        // A call with no forcing information says null, not "non-forcing".
+        assert!(step("1NT")["forcing"].is_null());
     }
 
     #[test]
