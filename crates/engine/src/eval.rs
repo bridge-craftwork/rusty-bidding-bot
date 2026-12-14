@@ -346,12 +346,12 @@ const SELF_FUNCS: &[Term] = &[
     f(
         "maximum",
         "[(measure)]",
-        "my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points; in a three-point range the top one, and the middle one when `good_hand` (Rick 2026-12-10, ruling d)",
+        "my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points; in a three-point range the top one, and the middle one when `good_hand` (Rick 2026-12-10, ruling d). `maximum(tp(x))`: my support points in the top 40% (rounded up, at least two points) of the likely total-points range my calls have shown",
     ),
     f(
         "minimum",
         "[(measure)]",
-        "my hand in the bottom of the range my own calls have shown: the bottom two points; in a three-point range the bottom one, and the middle one when not `good_hand`",
+        "my hand in the bottom of the range my own calls have shown: the bottom two points; in a three-point range the bottom one, and the middle one when not `good_hand`. `minimum(tp(x))`: my support points in the bottom 40% (rounded up, at least two points) of the likely total-points range my calls have shown (Rick 2026-12-14, fast arrival: a 1S opener 15 or less)",
     ),
     f(
         "strength",
@@ -845,12 +845,45 @@ impl<'a> Ctx<'a> {
             return Ok(None);
         }
         let seg = &path[0];
+        // Support points, `minimum(tp(x))` (Rick 2026-12-14, fast
+        // arrival): the hand counted as the short-trump hand counts it,
+        // placed in the total-points range my calls have shown, at its
+        // likely ends: the bottom (top) 40% of it, rounded up, at least two
+        // points. A 1S opener (likely 12-19) is a minimum at 15 support
+        // points or less, a 2/1 responder (13-21) at 16 or less.
+        if let Some([Expr::Path { path: m }]) = seg.args.as_deref() {
+            if m.len() == 1 && m[0].name == "tp" && m[0].args.is_some() {
+                let measure = Expr::Path { path: m.clone() };
+                let r = self.self_knowledge().likely_points(0);
+                // The bottom 40%, rounded up: 15 or less for a 1S opener's
+                // likely 12-19 (the pack's measured cut); a third lost a
+                // point there (-65 IMPs on 2,000 selected deals).
+                let width = r.hi - r.lo + 1;
+                let third = ((width * 2 + 4) / 5).max(2);
+                let max = seg.name == "maximum";
+                let (cmp, n) = if max {
+                    (CmpOp::Ge, r.hi - third + 1)
+                } else {
+                    (CmpOp::Le, r.lo + third - 1)
+                };
+                return Ok(Some(Expr::Cmp {
+                    cmp,
+                    lhs: Box::new(measure),
+                    rhs: Box::new(Expr::Int { value: n as i64 }),
+                }));
+            }
+        }
         let measure = match seg.args.as_deref() {
             None => "hcp".to_string(),
             Some([Expr::Path { path: m }]) if m.len() == 1 && m[0].args.is_none() => {
                 m[0].name.clone()
             }
-            _ => return Err(format!("`{}(x)`: x is hcp or points", seg.name)),
+            _ => {
+                return Err(format!(
+                    "`{}(x)`: x is hcp, points, suit_points or tp(x)",
+                    seg.name
+                ))
+            }
         };
         let k = self.self_knowledge();
         let r = match measure.as_str() {
@@ -859,7 +892,7 @@ impl<'a> Ctx<'a> {
             "suit_points" => k.whole_points(1),
             m => {
                 return Err(format!(
-                    "`{}({m})`: the measure is hcp, points or suit_points",
+                    "`{}({m})`: the measure is hcp, points, suit_points or tp(x)",
                     seg.name
                 ))
             }
@@ -4740,6 +4773,44 @@ mod term_tests {
         let ctx3g = Ctx { pos: &pos3, ..ctxg };
         assert_eq!(ctx3g.cond(&when_of("maximum"), &mut b), Ok(Tri::True));
         assert_eq!(ctx3g.cond(&when_of("minimum"), &mut b), Ok(Tri::False));
+    }
+
+    #[test]
+    fn minimum_in_support_points_is_the_bottom_two_fifths_of_the_likely_range() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        let north = Direction::North.to_index();
+        // Shown 12-20 total points, no sample: nine points, 40% rounded up is four (12-15).
+        assert!(pos.knowledge[north].add(when_of("points >= 12, points <= 20")));
+        let params = Params::default();
+        // 13 HCP, 5-3-3-2 shape with spades long: tp(H) = 13 + 1 (doubleton).
+        let fourteen = Facts::new(&Hand::from_pbn("AQ874.K74.Q5.Q42").unwrap());
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&fourteen),
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        assert_eq!(ctx.cond(&when_of("minimum(tp(H))"), &mut b), Ok(Tri::True));
+        assert_eq!(ctx.cond(&when_of("maximum(tp(H))"), &mut b), Ok(Tri::False));
+        // 15 HCP and a doubleton: 16 support points, above 12-15.
+        let sixteen = Facts::new(&Hand::from_pbn("AQJ74.K74.Q5.K42").unwrap());
+        let ctx16 = Ctx {
+            hand: Some(&sixteen),
+            ..ctx
+        };
+        assert_eq!(
+            ctx16.cond(&when_of("minimum(tp(H))"), &mut b),
+            Ok(Tri::False)
+        );
     }
 
     /// A hand attribute must not share a name with a symbol: `good` is a
