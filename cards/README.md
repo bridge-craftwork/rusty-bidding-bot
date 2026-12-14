@@ -217,6 +217,15 @@ The `.bbsa` stays BBA's card, byte for byte. When the `.bbsa` changes
   `rules/base/preempts.notes.md`). Also on in `json/Brill.json`. Off by
   default, so 21GF-DEFAULT and the textbook cards keep the good suit.
 
+- GIB's tree, 2026-12-14 (Rick, "follow GIB on the GIB card", the GIB gap
+  scan; the pack's notes name each): `minor_suit_transfers.style =
+  two_nt_three_c` with `minor_suit_stayman` on over 1NT (2S Minor Stayman,
+  2NT a transfer to clubs, 3C to diamonds), `jacoby_transfers.
+  super_accept_doubleton`, and `splinters.opener_three_level` (opener's
+  jump below responder's major, 1C-1H-3D, is a splinter). The last needs the
+  pack that has the treatment (bridge-common-conventions `gap-fix-b`);
+  older rules read the field as unknown and play the natural jump shift.
+
 `rbb compare` reads Practice-Bidding-Scenarios' own `bbsa/` (BBA's
 cards), not these: there 21GF-GIB plays the field off unless the run sets
 it (`--ew-set preempts.vul_one_honour=true` for the random deals'
