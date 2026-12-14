@@ -1604,6 +1604,13 @@ fn narrow(k: Bounds, e: &Expr, positive: bool) -> Bounds {
         out.normalize();
         return out;
     }
+    // `hcp - hcp_in(s)` against a number: the HCP outside suit `s`. Read as
+    // HCP with the honours `s` can still hold added to the top end.
+    if positive {
+        if let Some(r) = rewrite_hcp_outside(&out, e) {
+            return narrow(out, &r, true);
+        }
+    }
     match e {
         Expr::And { all } if positive => {
             for sub in all {
@@ -1730,6 +1737,84 @@ fn narrow(k: Bounds, e: &Expr, positive: bool) -> Bounds {
     }
     out.normalize();
     out
+}
+
+/// The suit `s` of `hcp - hcp_in(s)`.
+fn hcp_outside_suit(e: &Expr) -> Option<usize> {
+    use bidspec::ast::ArithOp;
+    let Expr::Arith { arith: ArithOp::Sub, lhs, rhs } = e else { return None };
+    let is_hcp = matches!(&**lhs, Expr::Path { path } if path.len() == 1
+        && path[0].args.is_none() && path[0].name == "hcp");
+    if !is_hcp {
+        return None;
+    }
+    let Expr::Path { path } = &**rhs else { return None };
+    if path.len() != 1 || path[0].name != "hcp_in" {
+        return None;
+    }
+    match path[0].args.as_deref() {
+        Some([Expr::Path { path: a }]) if a.len() == 1 => suit_index(&a[0].name),
+        _ => None,
+    }
+}
+
+/// The most HCP a hand can hold in suit `s` given what is known: by its
+/// length (a singleton A 4, a doubleton AK 7, else 10), and by the A K Q
+/// the honour set allows, a jack besides (it is not tracked).
+fn hcp_in_max(b: &Bounds, s: usize) -> i32 {
+    let by_len = match b.len[s].hi {
+        i32::MIN..=0 => 0,
+        1 => 4,
+        2 => 7,
+        _ => 10,
+    };
+    let by_hon = b
+        .hon
+        .as_ref()
+        .filter(|_| b.track_hon)
+        .and_then(|h| {
+            h.range_of(|x| {
+                let c = |r: u32| ((x >> (3 * s + r as usize)) & 1) as i32;
+                4 * c(0) + 3 * c(1) + 2 * c(2)
+            })
+        })
+        .map(|r| r.hi + 1);
+    by_hon.map_or(by_len, |v| v.min(by_len))
+}
+
+/// `hcp - hcp_in(s) <op> n` or `= lo..hi` as a condition on HCP alone: the
+/// low end as written (`hcp_in` is not negative), the high end plus the
+/// most the suit can hold. `None` for any other expression.
+fn rewrite_hcp_outside(b: &Bounds, e: &Expr) -> Option<Expr> {
+    let hcp = || Box::new(crate::eval::path_expr("hcp"));
+    let int = |v: i64| Box::new(Expr::Int { value: v });
+    match e {
+        Expr::InRange { expr, lo, hi } => {
+            let s = hcp_outside_suit(expr)?;
+            let (lo, hi) = (int_of(lo)? as i64, int_of(hi)? as i64);
+            Some(Expr::InRange {
+                expr: hcp(),
+                lo: int(lo),
+                hi: int(hi + hcp_in_max(b, s) as i64),
+            })
+        }
+        Expr::Cmp { cmp, lhs, rhs } => {
+            let s = hcp_outside_suit(lhs)?;
+            let n = int_of(rhs)? as i64;
+            let m = hcp_in_max(b, s) as i64;
+            let (cmp, n) = match cmp {
+                CmpOp::Ge | CmpOp::Gt => (*cmp, n),
+                CmpOp::Le => (CmpOp::Le, n + m),
+                CmpOp::Lt => (CmpOp::Lt, n + m),
+                CmpOp::Eq => {
+                    return Some(Expr::InRange { expr: hcp(), lo: int(n), hi: int(n + m) })
+                }
+                CmpOp::Ne => return None,
+            };
+            Some(Expr::Cmp { cmp, lhs: hcp(), rhs: int(n) })
+        }
+        _ => None,
+    }
 }
 
 /// Is `e` held exactly by the ranges once narrowed by it: a conjunction
@@ -1959,6 +2044,25 @@ mod tests {
             losers: Range::new(3, 9),
         });
         assert_eq!(k.losers(0), Range::new(3, 6));
+    }
+
+    /// `hcp - hcp_in(s)` is read as HCP: the range's low end as written, the
+    /// high end plus what the suit can hold (a void nothing, a singleton an
+    /// ace, a longer suit more).
+    #[test]
+    fn hcp_outside_a_suit_is_read_as_hcp() {
+        let mut void = SeatKnowledge::default();
+        assert!(void.add(expr("S=0, hcp - hcp_in(S) = 10..12")));
+        assert_eq!((void.hcp.lo, void.hcp.hi), (10, 12));
+        let mut single = SeatKnowledge::default();
+        assert!(single.add(expr("S<=1, hcp - hcp_in(S) = 10..12")));
+        assert_eq!((single.hcp.lo, single.hcp.hi), (10, 16));
+        let mut open = SeatKnowledge::default();
+        assert!(open.add(expr("S>=4, hcp - hcp_in(S) >= 10")));
+        assert_eq!(open.hcp.lo, 10);
+        let mut atmost = SeatKnowledge::default();
+        assert!(atmost.add(expr("S<=1, hcp - hcp_in(S) <= 12")));
+        assert_eq!(atmost.hcp.hi, 16);
     }
 
     #[test]
