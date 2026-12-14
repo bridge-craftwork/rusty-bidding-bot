@@ -375,6 +375,11 @@ const SELF_FUNCS: &[Term] = &[
         "top honours (A, K, Q) in x: poor 0, fair 1, good 2, excellent 3",
     ),
     f("top5", "(x)", "how many of A K Q J T are held in x"),
+    f(
+        "hcp_in",
+        "(x)",
+        "my HCP in x (A 4, K 3, Q 2, J 1): `hcp - hcp_in(s)` leaves out a short suit's honour",
+    ),
     f("stop", "(x)", "a stopper in x: A, Kx, Qxx or Jxxx"),
     f(
         "bare",
@@ -1511,6 +1516,9 @@ impl<'a> Ctx<'a> {
             "top5" => Val::Num(Range::point(
                 self.suit_arg(args, 0, b)?.map_or(0, |s| f.top5(s)),
             )),
+            "hcp_in" => Val::Num(Range::point(
+                self.suit_arg(args, 0, b)?.map_or(0, |s| f.hcp_in(s)),
+            )),
             "stop" => Val::Bool(Tri::from_bool(
                 self.suit_arg(args, 0, b)?.is_some_and(|s| f.stop(s)),
             )),
@@ -1751,7 +1759,7 @@ impl<'a> Ctx<'a> {
                 Some(s) => Val::Num(self.seat_round(k, seat, s)),
                 None => Val::Num(Range::new(1, 4)),
             },
-            "losers" | "top5" | "quick_tricks" => Val::Num(Range::new(0, 40)),
+            "losers" | "top5" | "hcp_in" | "quick_tricks" => Val::Num(Range::new(0, 40)),
             "bare_suits" => Val::Num(Range::new(0, 4)),
             // BBA's fitted counts (Facts::bba_named; deprecated, see
             // `hand_quality(<table>)`) are about the actor's own hand; for
@@ -2994,7 +3002,7 @@ pub fn hand_only(e: &Expr, b: &Bindings, params: &Params) -> bool {
                 Some(args) => {
                     matches!(
                         seg.name.as_str(),
-                        "tp" | "keycards" | "quality" | "top5" | "stop" | "has"
+                        "tp" | "keycards" | "quality" | "top5" | "hcp_in" | "stop" | "has"
                     ) && args.iter().all(rec)
                 }
             }
@@ -3536,6 +3544,7 @@ const SEAT_ATTRS: &[Term] = &[
     t("trump", "length in our agreed suit (`partner.trump.min`)"),
     f("quality", "(x)", "A, K, Q in x as the honours shown allow"),
     f("top5", "(x)", "not tracked: 0..40"),
+    f("hcp_in", "(x)", "not tracked: 0..40"),
 ];
 /// `we.`: our partnership, my hand and partner's range together.
 const WE_ATTRS: &[Term] = &[
@@ -5344,6 +5353,38 @@ mod term_tests {
         assert!(errors("rho.last_artificial, !lho.last_artificial").is_empty());
     }
 
+    /// `hcp_in(x)`: my own HCP in a suit; `hcp - hcp_in(x)` leaves a short
+    /// suit's honour out.
+    #[test]
+    fn hcp_in_counts_my_honours_in_a_suit() {
+        use crate::facts::Facts;
+        use bridge_types::Hand;
+        let pos = Position::new(
+            Direction::South,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        let hand = Facts::new(&Hand::from_pbn("AQ5.8765.KQJ.K32").unwrap());
+        let params = Params::default();
+        let holds = |e: &str| {
+            let ctx = Ctx {
+                pos: &pos,
+                actor: Direction::North,
+                hand: Some(&hand),
+                params: &params,
+                valuation: Valuation::default(),
+                private: None,
+            };
+            let e = crate::macros::Defines::default().expand(&when_of(e), &mut Vec::new());
+            ctx.cond(&e, &mut Bindings::default())
+        };
+        assert_eq!(
+            holds("hcp_in(S) = 6, hcp_in(H) = 0, hcp_in(D) = 6, hcp_in(C) = 3"),
+            Ok(Tri::True)
+        );
+        assert_eq!(holds("hcp - hcp_in(D) = 9"), Ok(Tri::True));
+    }
+
     /// `wasted_hcp` and `working_hcp`: honours opposite partner's shown
     /// shortness (Rick, 2026-11-07).
     #[test]
@@ -5428,7 +5469,7 @@ mod term_tests {
         };
         let arg = |n: &str| match n {
             "has" => "(A, S)",
-            "bypassed" | "denied" | "cued" | "tp" | "keycards" | "stop" | "quality" | "top5"
+            "bypassed" | "denied" | "cued" | "tp" | "keycards" | "stop" | "quality" | "top5" | "hcp_in"
             | "under_game" | "cheapest_rank" | "bare" | "safe_level" | "fit" | "named"
             | "seat_vul" | "control" | "first_control" | "control_round" => "(S)",
             _ => "",

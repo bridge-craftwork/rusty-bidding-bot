@@ -759,6 +759,15 @@ impl Facts {
         (0..4).map(|s| (self.len[s] - 4).max(0)).sum()
     }
 
+    /// My HCP in one suit: A 4, K 3, Q 2, J 1.
+    pub fn hcp_in(&self, suit: usize) -> i32 {
+        [(ACE, 4), (KING, 3), (QUEEN, 2), (JACK, 1)]
+            .iter()
+            .filter(|&&(r, _)| self.has(suit, r))
+            .map(|&(_, v)| v)
+            .sum()
+    }
+
     /// How many of the top five honours (A K Q J T) are held.
     pub fn top5(&self, suit: usize) -> i32 {
         [ACE, KING, QUEEN, JACK, TEN]

@@ -862,6 +862,7 @@ Bare or with `me.`. `x` is a suit, a suit variable or `trump`.
 | `has(rank, x)` | holds that card (A K Q J T) in x |
 | `quality(x)` | top honours (A, K, Q) in x: poor 0, fair 1, good 2, excellent 3 |
 | `top5(x)` | how many of A K Q J T are held in x |
+| `hcp_in(x)` | my HCP in x (A 4, K 3, Q 2, J 1): `hcp - hcp_in(s)` leaves out a short suit's honour |
 | `stop(x)` | a stopper in x: A, Kx, Qxx or Jxxx |
 | `bare(x)` | x is a side suit (not the agreed trump) of 2+ cards without the ace or king |
 | `hand_quality(table)` | a fitted count's margin, in hundredths: the hand's count by the fitted table `tuning.valuation.hand_quality.fitted.<table>` (weights by shape for honours, tens, short majors without A or K, shape and short suits) less the table's threshold; 0 or more reaches it. Unknown for another seat |
@@ -952,6 +953,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `partner.trump` | length in our agreed suit (`partner.trump.min`) |
 | `partner.quality(x)` | A, K, Q in x as the honours shown allow |
 | `partner.top5(x)` | not tracked: 0..40 |
+| `partner.hcp_in(x)` | not tracked: 0..40 |
 
 ### Our partnership
 
