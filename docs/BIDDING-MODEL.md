@@ -766,6 +766,23 @@ profile) against partner's shown range, and the notrump rebid counts are
 `points + partner.hcp.min`. The bidder's own five- and six-card suits
 count, partner's do not.
 
+**Follow-up (Rick, 2026-12-13): 25 over 24 is intended; not lowered.**
+With `invite_points.imps_vul` 25 above `game_points.imps_vul` 24, the
+vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 - p.lo`) is empty
+opposite a partner whose likely range is under two points wide, so
+`strength=invite` cannot be reached there: vulnerable at IMPs we bid game
+rather than invite. Lowering the invite floor to 23 (game minus one) was
+tested and not adopted (pack PR bridge-common-conventions#253, closed).
+Targeted run: 2,100 selected Pavlicek deals reaching invitational
+sequences, NS vulnerable at IMPs, paired `--rules-at` base against variant
+on one binary; 145 boards changed. The actor's contract errors, p default,
+-30 IMPs, halves +33 / -63 (differ); taken as doubled (p = 1) -257, halves
+agree; DD IMPs -64; distance from par +14. By group: 1NT +5 (20 boards),
+major raises +19 (73), 1x-1y-1NT -54 (52). The loss runs mostly through
+`responder-rebids.bid`, whose `nt_rebid_*` counts read `invite_points`:
+at 23 responder invites with 2NT on hands that bid game before, and opener
+passes short of games that make.
+
 ### 3.19 Openings have a standard meaning; systems override it (Rick, 2026-12-09)
 
 Decided for the Precision project (docs/precision-plan.md §5.1, Q4).
