@@ -12,6 +12,9 @@ use crate::HeardRead;
 #[derive(Debug, Clone)]
 struct Planned {
     text: String,
+    /// An unannounced runout after a doubled 1NT: read as natural (Rick,
+    /// 2026-12-14), as a transfer would have been alerted.
+    natural: bool,
     /// The name matched and the card changes it makes.
     name: Option<(String, Vec<String>)>,
 }
@@ -86,6 +89,31 @@ pub fn condition(text: &str) -> Option<Expr> {
         .first()?
         .shows
         .clone()
+}
+
+/// Whether call `i` is the runout of a doubled 1NT overcall: a suit bid
+/// right after the double of its partner's 1NT, which itself answered a
+/// bid by the doubling side. Such a bid that nobody announced or alerted
+/// is natural (Rick, 2026-12-14): a transfer would have been alerted.
+fn is_runout(calls: &[Call], i: usize) -> bool {
+    use bridge_types::Strain;
+    if i < 2 || !matches!(calls[i], Call::Bid { strain, .. } if strain != Strain::NoTrump) {
+        return false;
+    }
+    if calls[i - 1] != Call::Double
+        || !matches!(
+            calls[i - 2],
+            Call::Bid {
+                level: 1,
+                strain: Strain::NoTrump
+            }
+        )
+    {
+        return false;
+    }
+    (0..i - 2)
+        .filter(|j| (i - 1 - j) % 2 == 0)
+        .any(|j| matches!(calls[j], Call::Bid { .. }))
 }
 
 /// The least length a rule's promise counts as its main one: a text
@@ -214,7 +242,14 @@ impl Engine {
                 }
                 plan.calls[i] = Some(Planned {
                     text: text.to_string(),
+                    natural: false,
                     name,
+                });
+            } else if heard.supplied() && heard.hears(caller) && is_runout(calls, i) {
+                plan.calls[i] = Some(Planned {
+                    text: String::new(),
+                    natural: true,
+                    name: None,
                 });
             }
             pos.calls.push(call.clone());
@@ -291,6 +326,12 @@ impl Engine {
         // What the reading may need to go back to: every seat's knowledge
         // and the caller's side state before the call.
         let before = planned.map(|_| (pos.knowledge.clone(), pos.sides.clone()));
+        if planned.is_some_and(|p| p.natural) {
+            let step = self.advance_natural(pos, call);
+            let at = pos.calls.len() - 1;
+            push_heard(pos, at, "natural");
+            return step;
+        }
         let mut step = self.advance(pos, call);
         let Some(planned) = planned else {
             return step;
@@ -544,7 +585,7 @@ impl Engine {
         calls: &[Call],
         heard: &Meanings,
     ) -> Interpretation {
-        if heard.is_empty() {
+        if !heard.supplied() {
             return self.interpret(dealer, vul, scoring, calls);
         }
         let (reader, plan, warnings) = self.reader(dealer, calls, heard);
@@ -570,7 +611,7 @@ impl Engine {
     ) -> Decision {
         let seat = Position::new(dealer, vul, scoring).caller(calls.len());
         let heard = Meanings::heard_by(seat, texts.to_vec());
-        if heard.is_empty() {
+        if !heard.supplied() {
             return self.bid(hand, dealer, vul, scoring, calls);
         }
         let (reader, plan, mut warnings) = self.reader(dealer, calls, &heard);

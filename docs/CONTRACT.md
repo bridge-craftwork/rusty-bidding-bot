@@ -209,6 +209,14 @@ Rick's rulings (2026-11-20) on how a text is read:
   with what the caller showed before the call is it ignored
   (`contradicts`, with a warning) and our reading kept. Without a rule
   reading the call, the text's flags count as well.
+- **An unannounced runout is natural** (Rick, 2026-12-14). When texts are
+  given at all (`meanings` present, even every entry blank: the listener
+  hears alerts, so a blank is a call nobody alerted), a suit bid right
+  after the double of its partner's 1NT overcall is read with the rules
+  that do not mark it artificial or alert it, so a rule of ours that would
+  transfer there does not read it (`Position::heard` records `natural`).
+  Texts that name it still go through the rules above; no texts at all
+  leave our card's reading as it was.
 - **Drury is Reverse Drury.** A plain "Drury" switches on
   `bidding_conventions/drury` with `:reverse`; "Original Drury" or
   "Standard Drury" sets `:reverse=false` (the pack's table).

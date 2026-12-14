@@ -1083,6 +1083,23 @@ impl Engine {
         self.advance_from(pos, call, &cands.0, cands.1.clone())
     }
 
+    /// `advance`, reading the call as natural: the rules that mark it
+    /// artificial or alert it are left out (an unannounced runout).
+    pub(crate) fn advance_natural(&self, pos: &mut Position, call: &Call) -> Step {
+        let cands = self.cands_at(pos, &pos_key(pos));
+        let sys = &self.systems[side(pos.next_caller())];
+        let kept: Vec<Cand> = cands
+            .0
+            .iter()
+            .filter(|c| {
+                let r = &sys.rules[c.entry].rule;
+                !r.artificial && r.alert.is_none()
+            })
+            .cloned()
+            .collect();
+        self.advance_from(pos, call, &kept, cands.1.clone())
+    }
+
     /// Choose a call for `hand` at the current position.
     pub fn choose(&self, pos: &Position, hand: &Hand) -> Choice {
         let cands = self.cands_at(pos, &pos_key(pos));
