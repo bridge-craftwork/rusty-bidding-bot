@@ -468,6 +468,14 @@ A **step**:
   the standard's own labels among `F1`, `FG`, `INV` and `S/O` that the call
   carries (a viewer shows exactly these; `NF` is not written, the engine
   never says it).
+- `slam_try` (added after 0.25.0, optional boolean, on every step and on
+  `meaning()`'s `step`): the call is a slam try (its question is
+  `slam_try` or a slam invitation such as `major_slam_invite`). It invites
+  slam, not game, so it carries no `INV` in `forcing_flags` and the
+  standard line has no flag for it (the draft defines none); a viewer shows
+  its own "slam try" chip from this field. Before this field, such a call
+  read as `INV` (rusty-bidding-bot, 2026-12-14: 1NT-2D-2S-4H, "mild slam
+  interest").
 - `forcing_before` (added after 0.25.0, optional, on `meaning()`'s `step`
   only): the caller's side's forcing state in the auction before this call,
   `"none"`, `"round"` or `"game"` (inside a game force every bid below

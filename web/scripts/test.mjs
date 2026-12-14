@@ -610,6 +610,8 @@ await test('explorer: forcing chips come from the engine\'s structured forcing, 
   assert.deepEqual(nt.flags.forcingFlags, [])
   // Pure: INV and S/O pass through; an engine without the fields falls back to the words.
   assert.deepEqual(ex.flagsOf({ forcing: null, forcing_flags: ['INV'] }).forcingFlags, ['INV'])
+  assert.equal(ex.flagsOf({ forcing: null, forcing_flags: [], slam_try: true }).slamTry, true)
+  assert.equal(ex.flagsOf({ forcing: null, forcing_flags: [] }).slamTry, false)
   assert.deepEqual(ex.flagsOf({ explanation: 'Stayman, game forcing' }).forcingFlags, ['FG'])
   assert.deepEqual(ex.flagsOf({ explanation: 'natural, non-forcing' }).forcingFlags, [])
 })

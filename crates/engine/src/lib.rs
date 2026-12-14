@@ -60,6 +60,7 @@ pub use facts::{Facts, Valuation};
 pub use knowledge::{Range, SeatKnowledge, Tri};
 pub use position::{side, Ask, Forcing, Position, SideState};
 pub use review::{
+    is_slam_try,
     heard_text, knowledge_full, knowledge_parts, review_text, side_text, strain_symbol, FitView,
     Flags, Narrowed, OwnView, Part, ReviewRow, Role,
 };
