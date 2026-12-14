@@ -261,6 +261,16 @@ local checkouts").
   PBS-shaped dirs under `.rbb-cache/conv-ab/<name>/`, `compare
   --par-all` replays each; Rusty's gain minus BBA's on the changed
   boards, halves, no-rule check. `results.json` feeds the status page.
+- `probes/tools/conv_priority_sweep.py --rules <pack> --compare ALL.json --out DIR [--only soloway]`:
+  where a generic (system, judgement) rule outranks a convention's own
+  follow-ups (Rick, 2026-12-14: a convention's continuations outrank the
+  generic rules in its auctions). Every convention module's `after`
+  written out as auctions plus the corpus's most frequent positions,
+  each asked of `bid rules --json` on 21GF-DEFAULT and 21GF-GIB; a
+  position belongs to a convention that wrote it or made one of our
+  side's last two calls. `report.md`: offenders by priority and by
+  descriptiveness (same call flagged), leaks (generic fallbacks below the
+  convention's rules), weighted by corpus visits. `--check` for CI.
 - `./dev-build.sh run -q --release -p rbb-cli -- probe --hand S=<S.H.D.C> --vary-tens --prefix "1NT Pass 2NT Pass" --dealer S`:
   ask bba-cli how it bids chosen hands and compare (`--ns-card bare:2/1`,
   `--set Texas=0`, `--script file.dlr`, `--scoring IMP`).
