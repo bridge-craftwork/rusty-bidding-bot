@@ -1030,6 +1030,16 @@ enum BidCommand {
         /// inactive, warnings, knowledge}`; docs/CONTRACT.md).
         #[arg(long)]
         json: bool,
+        /// Read positions from stdin, one JSON object a line: `{"auction":
+        /// "1C P 1D 1H", "dealer": "N", "vul": "None", "scoring": "MP",
+        /// "card": "21GF-GIB", "ew_card": ..., "call": "2S", "knowledge":
+        /// true, "id": ...}` (all optional; missing ones take the command
+        /// line's values). Prints one line each, in order: the listing as
+        /// --json prints it, plus `id` when given, or `{"id", "error"}`
+        /// for a position that cannot be read. The rules load once and an
+        /// engine is kept per card pair (conv_priority_sweep.py)
+        #[arg(long)]
+        batch: bool,
     },
     /// Check each rule's alert flag against the pack's alerts.toml: for
     /// every entry, the card with the entry's fields on, the rules that
@@ -3374,6 +3384,7 @@ fn bid(cmd: BidCommand) -> Result<()> {
             all,
             no_knowledge,
             json,
+            batch,
         } => bid_rules(&BidRulesArgs {
             auction: &auction,
             dealer,
@@ -3391,6 +3402,7 @@ fn bid(cmd: BidCommand) -> Result<()> {
             all,
             knowledge: !no_knowledge,
             json,
+            batch,
         })?,
         BidCommand::Alerts {
             rules,

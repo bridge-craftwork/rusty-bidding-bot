@@ -431,3 +431,75 @@ fn bad_rule_spec_lists_near_matches() {
         assert!(err.contains(near), "{spec}: {err}");
     }
 }
+
+/// `bid rules --batch`: JSON lines in, one listing a line out, in order,
+/// the same as one `bid rules --json` each; the card may change per line.
+#[test]
+fn batch_answers_each_line_as_one_call_would() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let input = [
+        r#"{"auction": "1NT P", "id": 1}"#,
+        "",
+        "not json",
+        r#"{"auction": "1NT P 2C P", "card": "cards/bbsa/21GF-GIB.bbsa", "knowledge": false, "id": "gib"}"#,
+        r#"{"auction": "1NT P P P", "id": 4}"#,
+        r#"{"auction": "1H P 2NT P", "call": "3S"}"#,
+    ]
+    .join("\n");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rbb"))
+        .args([
+            "bid",
+            "rules",
+            "--batch",
+            "-c",
+            "cards/bbsa/21GF-DEFAULT.bbsa",
+        ])
+        .current_dir(ROOT)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let out = String::from_utf8(out.stdout).unwrap();
+    let rows: Vec<Value> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    // The blank line is skipped; every other line answers.
+    assert_eq!(rows.len(), 5, "{out}");
+    assert_eq!(rows[0]["id"], 1);
+    let one = rules_json(&["-a", "1NT P"]);
+    assert_eq!(calls(&rows[0]), calls(&one));
+    assert!(rows[0]["knowledge"].is_array());
+    assert!(rows[1]["error"].as_str().unwrap().starts_with("not JSON"));
+    assert_eq!(rows[2]["id"], "gib");
+    assert!(rows[2].get("knowledge").is_none());
+    let gib: Value = serde_json::from_str(&rbb(&[
+        "bid",
+        "rules",
+        "--json",
+        "-c",
+        "cards/bbsa/21GF-GIB.bbsa",
+        "-a",
+        "1NT P 2C P",
+    ]))
+    .unwrap();
+    assert_eq!(calls(&rows[2]), calls(&gib));
+    assert_eq!(rows[3]["id"], 4);
+    assert!(rows[3]["error"]
+        .as_str()
+        .unwrap()
+        .contains("auction is over"));
+    assert!(rows[4].get("id").is_none());
+    let only = rules_json(&["-a", "1H P 2NT P", "--call", "3S"]);
+    assert_eq!(calls(&rows[4]), calls(&only));
+    assert!(calls(&rows[4]).iter().all(|(c, _)| c == "3S"));
+}
