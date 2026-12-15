@@ -20,14 +20,11 @@ Press, 2021), Rick's private copy. It is copyrighted, so this note cites
 chapter and page only and describes the system in its own words: it
 quotes nothing and reproduces no tables. Precision: Neill, *Standard
 Modern Precision*, Rick's private copy, cited by page in the same way.
-Rules: bridge-common-conventions `origin/bottom-review` at 1d890ee
-(the files cited in sections 2a-2c are unchanged since 0e1d0a6), cited
-as file:line. Engine:
-rusty-bidding-bot `main` at 8e669ac. The rules were read from the files
-(`git show`), not by asking the engine: the only binary available was
-built before rule language 8, which bottom-review is written in, and a
-rebuild would have run into a CPU quiet window. Confirm with `rbb bid
-rules --rules-at origin/bottom-review` on a current build.
+Rules: bridge-common-conventions `origin/bottom-review` at 57e20a3
+(every cited file unchanged since 0e1d0a6), cited as file:line. Engine:
+rusty-bidding-bot `main` at f367d26 (rbb 0.27.0). Every pack citation
+was checked with `rbb bid rules` and `explain-auction`; see
+"Verification" at the end of section 2.
 
 Terms used below. The **asker** is the 1♣ opener, who relays; the
 **teller** is the responder, who describes. **Controls** count an ace as
@@ -360,58 +357,115 @@ Never the exact pattern. Then control bids and RKCB add sections 2a-2b.
 ### 2d. Routes that do reach exact or near-exact shape (L2)
 
 The slam routes above never give the pattern. A few of our conventions
-do. They come up rarely, but when they do the odds function should see
+do. They are rare, but when they come up the odds function should see
 what they showed. In the table, **full** L2 means all four lengths are
 known. **Partial** means some suits are pinned and the rest are a short
-list of patterns. "Card" says when the route is in play.
+list of patterns. "Card" says when the route is in play. **Engine
+reading** is what `explain-auction` ends with for the bidder (rbb 0.27.0,
+2026-12-15). Where it differs from the meaning, it is marked as a
+disagreement (also listed at the end of this section).
 
-| Route | Card | What is known about shape, suit by suit | L2 |
-|---|---|---|---|
-| **Mini-Roman 2♦** then 2NT ask (mini-roman.bid:34-42 opening, 48-59 ask, 99-103 answers) | `mini_roman_2d` | The opening shows 11-15 HCP and 4-4-4-1 or 5-4-4-0. A 5-4-4-0 has its five in a minor (the define at :34; with five in a major the hand opens 1M). The answer 3x names the short suit x (at most one card). The other three suits are 4+, and at most one of them, a minor, is 5. So short ♥ means 4=1=4=4, 4=0=5=4 or 4=0=4=5. Every suit is known to within one card, but singleton versus void is not separated. | **Partial**, near-full: the short suit and the three long suits, 4441 versus 5440 open |
-| Mini-Roman with **Rowberg** (mini-roman.bid:121-300) | `mini_roman_2d:rowberg`, default off | Shape: the same as the basic 2NT ask. **Correction to the brief:** in our rules the basic 2NT ask already locates the shortness (:48-52 with `!rw`, answers :99-103 for both). Rowberg changes the ask to invitational, then adds strength steps (:144-159, 162-170) and 1430 asks in opener's three long suits (:171-236). It adds no shape information. | **Partial** (as above) |
-| **Precision 2♦** (precision-2d.bid:42-49) | `precision_2d` | The opening shows 11-15 HCP, short diamonds: 4=4=1=4 or 4=4=0=5. With `shapes = with_4315` (or no strong club and weak clubs) 4=3=1=5 and 3=4=1=5 are added (:38-43; Neill p. 81, p. 83). | **Partial** after the opening: majors 4-4 (or 4-3) and diamonds ≤1 known |
-| Precision 2♦ - 2NT, **Bridge Bum** answers, card without the strong club (precision-2d.bid:89-103) | `precision_2d`, not `precision_1c` | Every answer names the pattern: 3♣ 3=4=1=5, 3♦ 4=3=1=5, 3♥/3♠/3NT 4=4=1=4 (by strength, 3NT with the ♦A or ♦K), 4♣/4♦ 4=4=0=5 (by strength). | **Full** |
-| Precision 2♦ - 2NT, **SMP** answers (precision-2d.bid:105-145; Neill pp. 83-84) | `precision_1c` | Maximum: 3♥ 4=3=1=5 or 3♠ 3=4=1=5 (full); 3♦ means 4-4 majors, which leaves 4=4=1=4 against 4=4=0=5 open. Minimum: 3♣, then responder's 3♦ asks for a three-card major. The answer is 3♥/3♠ (full), or 3NT for 4-4 majors (4414 against 4405 open). Neill's optional split of 4414 and 4405 (note 7, p. 84) is not written in our rules (precision-2d.bid:105-110). | **Full** for 4315/3415; **partial** (one card in ♦/♣) for the 4-4 major hands |
-| Precision 1♣ - 1♥ - **2♠** (opener 4441), 2NT asks the singleton (precision-1c-after-1h.bid:46-52, 65-74; Neill p. 41) | `precision_1c` | 2♠ shows some 4-4-4-1. The answer 3♣/3♦/3♥/3♠ names the singleton, so the pattern is exact. | **Full** |
-| Precision 1♣ - **2♠** (responder 4441; 12+ at precision-1c-responses.bid:68-69, passed hand 8-10 at :92), opener's 2NT asks (precision-1c-after-1h.bid:76-86; Neill p. 45) | `precision_1c` | As above, with responder as the 4-4-4-1 hand. | **Full** |
-| **Modified Jacoby 2NT**, opener's rebid (modified-jacoby-2nt.bid:36-55) | `modified_jacoby_2nt` | 4M: minimum 5-3-3-2 (doubleton unknown). 3♥: 15+ and 5-4-2-2, then 3♠ asks for the four-card suit (:278-280; answers :410-417), which pins the **exact 5422 by suit**. 3♠: 15+, six or more trumps and no singleton or void, so **6-3-2-2 or 7-2-2-2**, with the three-card suit not named. 3NT: 15+ 5-3-3-2 (doubleton unknown). 3♦: 15+ with a singleton or void; 3♥ asks which (:359-390): a singleton in a named suit, or a void then located by 3NT (:394-407). The other two side suits stay open. 4x: a good five-card side suit. | **Full** for 5422 after the ask; **partial** for the rest: 6322/7222 (the three-card suit open), 5332 (the doubleton open), shortness named (two lengths open) |
-| Modified Jacoby, the **minimum** branch (3♣, then 3♦ asks; modified-jacoby-2nt.bid:261-354) | as above | The same schedule one step up (:285-354). Responder asks only with 15+ HCP (:243-268, Rick 2026-11-07). After the minimum's 5-4-2-2 he never makes the 3NT ask for the four-card suit himself (:321-323), so in practice the minimum 5422 stays a class. | **Partial** |
-| **2/1 opener's pattern**: 1M - 2x - 2y or 3y (rebids.bid:680-845; Bergen style the default, :135-141) | 2/1 cards | A new suit shows M 5+ and y 4+, the **54xx class**. By frequency the most common pattern in it is 5-4-3-1 or 5-4-2-2, but nothing in the auction says which. A reverse (1♥-2m-2♠) shows ♥ longer than ♠ (:811-830). Opener's jump shift after a 2/1 shows **5-5** in M and z (rebids.bid:2078-2097). Opener's three-card support for responder's suit after his own rebid (rebids.bid:2066-2077) shows **6 + 3** in two suits. No rule I found completes a 5-4 pattern by showing the three-card suit after 1M-2x-2y. I am confirming this with `bid rules` (below). | **Partial**: two suits' floors, the other two open |
+| Route | Card | What the calls mean, suit by suit | Engine reading | L2 |
+|---|---|---|---|---|
+| **Mini-Roman 2♦**, then the 2NT ask (mini-roman.bid:34-42 opening, rule at :39; ask :48; answers :100-103) | `mini_roman_2d` | 11-15 HCP, 4-4-4-1 or 5-4-4-0, the five in a minor (the define at :34). The answer 3x names the short suit x (0-1). The other three suits are 4+, and at most one of them, a minor, is five. Short ♥ is 4=1=4=4, 4=0=5=4 or 4=0=4=5. Every suit is known to within one card; singleton against void is open. | **Disagrees.** After 2♦: 11-15 HCP only, no lengths. After 3♥: ♥0-1, and ♠ ♦ ♣ **2-8** each (should be 4-5). After 3♣: ♣0-1 only. The three-suiter shape (a disjunction) does not reach the per-suit ranges. | **Partial**, near-full, by the rules; the engine keeps only the short suit |
+| Mini-Roman with **Rowberg** (mini-roman.bid:121-300) | `mini_roman_2d:rowberg`, default off | Shape as above. **Correction to the brief:** the basic 2NT ask already locates the shortness. The ask rule without Rowberg is at :48, and the answers at :100-103 serve both; the engine gives the same four answers with Rowberg on and off. Rowberg makes the ask invitational and adds strength steps and 1430 asks in the three long suits (:144-236). It adds no shape. | As above | **Partial** |
+| **Precision 2♦** opening (precision-2d.bid:42-49, rule at :48) | `precision_2d` | 11-15, short diamonds: 4=4=1=4 or 4=4=0=5. With `shapes = with_4315` 4=3=1=5 and 3=4=1=5 are added (:38-43; Neill p. 81, p. 83). | SMP card: ♠3-4 ♥3-4 ♦0-1 ♣4-5 | **Partial** |
+| Precision 2♦ - 2NT, **Bridge Bum** answers (precision-2d.bid:89-103) | `precision_2d`, not `precision_1c` | Each answer names the pattern: 3♣ 3=4=1=5, 3♦ 4=3=1=5, 3♥/3♠/3NT 4=4=1=4 by strength (3NT with the ♦A or ♦K), 4♣/4♦ 4=4=0=5 by strength. | Confirmed: e.g. 3♦ gives ♠4 ♥3 ♦1 ♣5, and 4♣ gives ♠4 ♥4 ♦0 ♣5 | **Full** |
+| Precision 2♦ - 2NT, **SMP** answers (precision-2d.bid:105-145, rules at :113-125 and :139-145; Neill pp. 83-84) | `precision_1c` (SMP card) | Maximum: 3♥ 4=3=1=5 or 3♠ 3=4=1=5; 3♦ 4-4 majors (4414 against 4405 open). Minimum 3♣, then 3♦ asks: 3♥/3♠ the three-card major, 3NT 4-4. Neill's optional split of 4414 and 4405 (note 7, p. 84) is not written (:105-110). | Confirmed: 3♥ gives ♠4 ♥3 ♦1 ♣5; 3♦ gives ♠4 ♥4 ♦0-1 ♣4-5 | **Full** (4315/3415), **partial** (one card in ♦/♣) |
+| Precision 1♣ - 1♥ - **2♠**, 2NT asks the singleton (precision-1c-after-1h.bid:51, ask :67, answers :71-74; Neill p. 41) | `precision_1c` | 2♠ is some 4-4-4-1. The answer names the singleton. | Confirmed: after 3♦, ♠4 ♥4 ♦1 ♣4 | **Full** |
+| Precision 1♣ - **2♠**, responder 4441 (12+ at precision-1c-responses.bid:68, passed hand 8-10 at :91); opener's 2NT asks (precision-1c-after-1h.bid:78, answers :83-86; Neill p. 45) | `precision_1c` | As above, responder holding the 4-4-4-1. | Rules confirmed | **Full** |
+| **Modified Jacoby 2NT**, opener's rebid (modified-jacoby-2nt.bid:37-55) | `modified_jacoby_2nt` | 4M (:37): minimum 5-3-3-2. 3♥ (:46): 15+ 5-4-2-2; 3♠ asks (:279) for the four-card suit (answers :411-413), which pins **5422 by suit**. 3♠ (:49): 15+, six or more trumps, no singleton or void, so **6-3-2-2 or 7-2-2-2** with the three-card suit unnamed. 3NT (:52): 15+ 5-3-3-2. 3♦ (:43): 15+, shortness; 3♥ asks which (:272, answers :360-372), and a void is located by 3NT (:395, answers :401-403). 4x (:54): a good five-card side suit. | 5422 after the ask: ♠5 ♥2 ♦2 ♣4 (full). 3NT and 4♠: ♠5, others 2-3. Singleton ♦: ♦1, ♥1-5, ♣2-5. **Disagrees** on 3♠: ♠6-8 but ♥ ♦ ♣ **0-6** each; "no singleton or void" does not reach the ranges (should be 2-3) | **Full** (5422), **partial** (the rest) |
+| Modified Jacoby, the **minimum** branch (3♣ :40, then 3♦ asks :262; answers :287-302) | as above | The same schedule. Responder asks only with 15+ HCP (:243-268, Rick 2026-11-07). After the minimum's 5-4-2-2 responder never asks for the four-card suit (:321-323). The engine offers only the 4NT keycard ask there (:446). | Confirmed | **Partial** |
+| **2/1 opener's pattern**: 1M - 2x - new suit (rebids.bid:680-845; Bergen style, the default, :135-141) | 2/1 cards | A new suit shows M 5+ and the suit 4+, the 54xx class. Under Bergen a 2M rebid shows six, so the new suit **caps M at five**. A jump shift after a 2/1 shows 5-5 (rebids.bid:2086). Three-card support for responder's suit after opener's own rebid exists only below 3NT (rebids.bid:2069-2078: `cheapest_rank(x) <= 18`). | 1♠-2♣-2♥ (:761): ♠5 ♥4-5 ♦0-3 ♣0-3. 1♠-2♣-2♦ (:760): ♠5 ♦4-5 ♥0-4 ♣0-4. 1♠-2♦-3♥ (:2086): ♠5-7 ♥5-6, minors 0-3. **No rule** completes the pattern: after 1♠-2♣-2♥-2NT opener's 3♦ has no rule (the engine offers 3NT, 4NT, 6NT at rebids.bid:627-635) | **Partial**: two suits pinned within a card or two |
 
 ### 2e. The common two-suited sequences
 
 These carry most of the L2 information in practice, because they are
-frequent. Each row gives the per-suit ranges partner's view should end
-with, which two suits are known, and what stays open. **Frequency** is
-the share of 100,000 random deals (Random_Pavlicek_21GF; our own
-auctions on 21GF-DEFAULT from the compare JSON
-`prim-runs/k100-CTSbase.json`, 2026-12-10) on which the pattern occurs
-uncontested (counting method below).
+frequent. **Frequency** is the share of 100,000 random deals on which
+the sequence type occurs in our own uncontested auctions. The deals are
+Random_Pavlicek_21GF on 21GF-DEFAULT, from the compare JSON
+`bcc-worktrees/prim-runs/k100-CTSbase.json` (2026-12-10, rules of that
+date). The counting method is at the end of this section. The ranges are
+the engine's (`explain-auction`, rbb 0.27.0, pack 57e20a3, 21GF-DEFAULT)
+for the bidder at the end of the shown sequence.
 
-| Sequence (one player's calls) | Example | Suits known | Per-suit ranges at the end | Open | Frequency |
-|---|---|---|---|---|---|
-| Long suit, new suit, **rebid the first** (6-4) | 1♥ - 1♠ - 2♣ - 2♦ - 2♥ (opener: 1♥, 2♣, 2♥) | X 6+, Y 4+ | X 6+, Y 4+, the other two 0-3 with X+Y+other = 13 | How the last 3 cards split between the other two suits (3-0, 2-1): doubleton against singleton | opener 0.51%, responder 0.06% |
-| New suit **bid twice** (5-5 or better) | 1♥ - 1♠ - 2♣ - 2♦ - 3♣ (opener: 1♥, 2♣, 3♣) | X 5+, Y 5+ | X 5+, Y 5+, the other two 0-3 | 5-5 against 6-5 (unless X was rebid), and the doubleton against the singleton | opener 0.25%, responder 0.03% |
-| **Reverse** | 1♦ - 1♠ - 2♥; 1♦ - 2♣ - 2♥ | X 5+ and longer than Y, Y 4+ | X 5+, Y 4 (as a rule), the other two open | Everything outside the two suits | 1.35% |
-| **Jump shift** (opener) | 1♦ - 1♠ - 3♣; after a 2/1, 1♠ - 2♦ - 3♥ (5-5, rebids.bid:2078) | X 5+, Y 4+ (5+ after a 2/1) | as shown | The other two | 0.94% (includes some splinters) |
-| New suit after a 2/1 | 1♠ - 2♣ - 2♦ | M 5+, y 4+ | as shown | The other two | 1.64% |
-| Plain new suit, not a reverse (for scale) | 1♠ - 1NT - 2♣; 1♦ - 1♠ - 2♣ | X 5+ (or 4+ for a minor opening), Y 4+ (3+ for some minors) | as shown | The other two; for 1♣/1♦ openings often not even a 5-4 | 8.30% |
+| Type | Sequence | Rule | Engine ranges (♠ ♥ ♦ ♣) | Two suits known | Open | Frequency |
+|---|---|---|---|---|---|---|
+| **6-4** (first suit rebid after a new suit) | 1♥-1♠-2♣-2♠-3♥ | rebids.bid:959, "invitation, six or more ♥, 16-18" | 0-2, 6-7, 0-3, 4-5 | ♥ six, ♣ four | doubleton against singleton in ♠/♦ (2-1, 1-2, 3-0 shapes) | opener 0.51% (all 6-4 repeats), responder 0.06% |
+| 6-4 | 1♥-1♠-2♣-2NT-3♥ | rebids.bid:2038, "six or more hearts, not a maximum" | 0-3, 6-7, 0-3, 4-5 | ♥ six, ♣ four | as above | (in the 0.51%) |
+| 6-**3+** | 1♥-1NT-2♣-2♦-2♥ | rebids.bid:955, "six or more ♥, to play" | 0-4, 6-8, 0-4, 3-6 | ♥ six; ♣ only 3+ (over the forcing 1NT, 2♣ may be three) | the other two, and ♣ 3 against 4 | (in the 0.51%) |
+| 6-4 per Rick, but **5+** in the engine | 1♥-1♠-2♣-2♦ (fourth suit)-2♥ | fourth-suit-forcing.bid:83, "Five or more ♥" | 0-2, **5-7**, 0-4, 4-6 | ♥ five+, ♣ four+ | ♥ five against six | (in the 0.51%) |
+| **5-5** (second suit bid twice) | 1♥-1♠-2♣-2♦ (fourth suit)-3♣ | fourth-suit-forcing.bid:85, "Five or more ♣ as well" | 0-2, 5-7, 0-3, 5-6 | ♥ and ♣ five+ | 5-5 against 6-5; doubleton against singleton | opener 0.25%, responder 0.03% |
+| 5-5 | 1♥-1♠-2♣-2NT-3♣ | **no rule** | (after the no-rule call: 0-3, 5-7, 0-3, 5-6) | as above | as above | (in the 0.25%) |
+| 6-5 / 5-5 (Rick's 1♥, 2♠, 3♠) | 1♥-1NT-2♠ (reverse)-2NT-3♠ | **no rule** | (0-2 ♣/♦, ♠5, ♥6-7 after the no-rule call) | ♥ and ♠ | the minors | (in the 0.25%) |
+| 5-5 | 1♦-1♠-2♥ (reverse)-2NT-3♥ | **no rule** | (♠0-2, ♥5, ♦6-7, ♣0-2) | ♦ and ♥ | the black suits | (in the 0.25%) |
+| 5-5 | 1♦-1♠-3♣ (jump shift)-3♦-4♣ | **no rule** | (♦5-7, ♣5-6, majors 0-3) | ♦ and ♣ | the majors | (in the 0.25%) |
+| **Reverse** | 1♥-1NT-2♠ | rebids.bid:403, "Reverse: 4+ spades, longer hearts, 17+" | 4-5, 5-7, 0-4, 0-4 | ♥ longer than ♠ | the minors | 1.35% (all reverses) |
+| Reverse | 1♦-1♠-2♥ | rebids.bid:332 | 0-3, 4-5, 5-7, 0-4 | ♦ longer than ♥ | ♠/♣ | (in the 1.35%) |
+| **Jump shift** | 1♦-1♠-3♣ | rebids.bid:335, "jump shift, 4+ clubs, 19+" | 0-3, 0-4, 4-7, 4-6 | ♦ and ♣ (4+ each) | the majors | 0.94% (includes opener's splinters) |
+| Jump shift after a 2/1 | 1♠-2♦-3♥ | rebids.bid:2086, 5-5, good suits | 5-7, 5-6, 0-3, 0-3 | ♠ and ♥ | the minors | (in the 0.94%) |
+| New suit after a 2/1 | 1♠-2♣-2♥ | rebids.bid:761 (Bergen) | 5, 4-5, 0-3, 0-3 | ♠ five, ♥ four+ | the minors | 1.64% |
+| Plain new suit (for scale) | 1♠-1NT-2♣; 1♦-1♠-2♣ | rebids.bid | 5+ and 4+ (minors less) | two floors | the other two | 8.30% |
 
-The repeat sequences (the first two rows) are rarer than the second-call
-shows. Their per-deal frequency is under 1%, but they narrow two suits
-to within a card or two, where a second-call new suit leaves a 5-4
-**floor** in two suits and nothing else. The first-round two-suiters
-(reverses, jump shifts, new suits after a 2/1, about 4% of deals
-together) are where most L2 information enters an auction. Counting
-method: our side's auction uncontested; the second and third suits not
-ones partner has bid or raised; the second call not a fourth-suit bid
-(script in the session scratchpad, not committed; rerun it on a new
-compare JSON with `python3 patterns.py ALL.json`). These are counts of
-our own auctions on random deals. The per-suit ranges in the table are
-the meaning of the calls as our rules state them; the engine's actual
-reading is checked below.
+**What this says.** The repeat sequences (6-4, 5-5) are rare: under 1% of
+deals together. They pin two suits within a card, but four of the five
+5-5 lines checked have **no rule** for the repeat call. The first-round
+two-suiters are much more frequent: reverses, jump shifts and new suits
+after a 2/1, about 4% of deals together. They are where most two-suit
+L2 information enters our auctions. The plain new suit, at 8%, adds a
+floor and little more.
+
+**Counting method.** Our side's auction uncontested. Three consecutive
+calls by one player, X - Y - X (6-4) or X - Y - Y (5-5), with no notrump
+among them. Y and the third call are not suits partner has bid or raised
+before the third call. Y is not the fourth suit, i.e. our side had not
+already bid the other three. The second-call types are classed against
+responder's first call: a jump, a 2-level reverse, a new suit after a
+2/1, or other. The scripts are in the session scratchpad (not
+committed): `patterns.py` and `second.py`, which take any compare JSON.
+
+### Verification (2026-12-15)
+
+Every pack citation in this document was checked against the engine:
+`rbb bid rules --rules-at origin/bottom-review` and `explain-auction`,
+with rbb 0.27.0 built from main f367d26, pack 57e20a3. All cited files
+are unchanged since 0e1d0a6. Cards: 21GF-DEFAULT; `--set
+bidding_conventions/mini_roman_2d=true`, `.../precision_2d=true`,
+`.../modified_jacoby_2nt=true`; Standard-Modern-Precision.bbsa.
+
+- **Confirmed (rules offered where cited, with the stated meaning):**
+  - splinters (splinters.bid:82, follow-ups :209, :228, :244);
+  - control bids: opening :67-88, answers :258-310;
+  - Jacoby 2NT: :17, answers :25-29, 4NT :39, after 4M :65 and :68;
+  - RKCB: answers :366-384, queen ask :617, queen answers :655-700,
+    king count :462-465;
+  - Gerber :54, :176-179, :212-215;
+  - Mini-Roman :39, :48, :100-103, the same with Rowberg;
+  - Precision 2♦ in both answer styles, and the 4441 relays
+    (1♣-1♥-2♠-2NT, 1♣-2♠-2NT, the passed hand's 2♠ at :91);
+  - Modified Jacoby at every relay step;
+  - the 2/1 new suits and jump shift;
+  - the 6-4 and reverse rows of 2e.
+- **Disagreements, engine against the rules' stated meaning:**
+  1. **Mini-Roman's three-suiter shape is not kept.** After 2♦ the
+     engine knows only 11-15 HCP. After the shortness answer the three
+     long suits read 2-8, not 4-5.
+  2. **Modified Jacoby 3♠ "no singleton or void"** does not narrow the
+     side suits (0-6 each; should be 2-3 given six or seven trumps).
+  3. **1♥-1♠-2♣-2♦ (fourth suit)-2♥ reads ♥5-7**, not six. It answers
+     the fourth suit with "five or more", which sits against Rick's
+     2026-10-16 ruling that a major rebid reads six in any context.
+  4. **No rule** for the repeat calls 1♥-1♠-2♣-2NT-3♣,
+     1♥-1NT-2♠-2NT-3♠ (Rick's 6-5 / 5-5 example),
+     1♦-1♠-2♥-2NT-3♥, 1♦-1♠-3♣-3♦-4♣. Opener's pattern completion
+     1♠-2♣-2♥-2NT-3♦ also has no rule.
+- **Citation corrections made:**
+  - the passed hand's 4441 response is at :91, not :92;
+  - the 2/1 jump-shift rule is rebids.bid:2086;
+  - 1♥-1NT-2♣-2♦-2♥ shows 6-3+, not 6-4.
 
 ---
+
 
 ## 3. The levels
 
@@ -514,7 +568,10 @@ or a 6-4 with a known side suit plays very differently from "four
 trumps, singleton somewhere", and today `PartnerView` keeps only the
 latter. The odds function then needs either table keys for the side
 suits (which suit is short against my honours, a second fit) or a
-simulation that deals partner's hand from those ranges.
+simulation that deals partner's hand from those ranges. First, the knowledge itself has to hold these shapes. Mini-Roman's
+three-suiter and Modified Jacoby's "no shortness" are lost before
+they reach the ranges (Verification, disagreements 1 and 2), so a
+richer view built on today's ranges would still not see them.
 
 The engine knows more than `PartnerView` carries. Its honour model
 keeps the exact set of A-K-Q holdings each seat may have, all twelve
