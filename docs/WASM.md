@@ -489,9 +489,9 @@ A **step**:
 
   ```json
   "standard": {
-    "line": "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: Transfer to !H, 5+ !H",
+    "line": "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: 5+ !H",
     "ranges": "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1",
-    "text": "Jacoby Transfers: Transfer to !H, 5+ !H",
+    "text": "Jacoby Transfers: 5+ !H",
     "convention": "Jacoby Transfers",
     "keys": [
       {"key": "S", "value": "0-4", "min": 0, "max": 4, "open": false,

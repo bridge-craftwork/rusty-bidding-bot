@@ -185,7 +185,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
             sources.push((name, text));
         }
     }
-    let (manifest, vocab, announced, alerts, tuning) = match &pack_dir {
+    let (manifest, vocab, announced, alerts, tuning, known) = match &pack_dir {
         Some(tmp) => {
             let read = rbb_engine::read_manifest(tmp)
                 .map_err(|d| fail(d.to_string()))
@@ -195,7 +195,10 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
                     let alerts = bidspec::alerts::load(tmp).map_err(fail)?;
                     let tuning = rbb_engine::load_tuning(tmp, &v)
                         .map_err(|d| fail(crate::diagnostics(d)))?;
-                    Ok((m, v, names, alerts, tuning))
+                    // The definitions' names for the convention modules (the
+                    // robot explanation standard's first words).
+                    let known = rbb_engine::rules_definitions(tmp).ok();
+                    Ok((m, v, names, alerts, tuning, known))
                 });
             let _ = std::fs::remove_dir_all(tmp);
             read?
@@ -222,6 +225,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
                 rbb_engine::AnnouncedNames::default(),
                 None,
                 tuning,
+                None,
             )
         }
     };
@@ -235,6 +239,9 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
         sources.iter().map(|(n, s)| (n.as_str(), s.as_str())),
     )
     .map_err(|d| fail(crate::diagnostics(d)))?;
+    let names = known
+        .map(|k| rbb_engine::convention_names(&modules, &k))
+        .unwrap_or_default();
     let set = RuleSet {
         manifest,
         vocab,
@@ -242,7 +249,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
         announced,
         alerts: Default::default(),
         tuning: std::sync::Arc::new(tuning),
-        convention_names: Default::default(),
+        convention_names: std::sync::Arc::new(names),
     };
     Ok(match alerts {
         Some(a) => set.with_alerts(a),
