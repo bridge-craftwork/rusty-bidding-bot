@@ -2404,10 +2404,11 @@ pub const SET_KEYS: &[crate::eval::Term] = &[
     },
     crate::eval::Term {
         name: "limit",
-        args: "=preempt",
-        meaning: "the call limits its bidder whatever its range (a weak two, a \
-                  preempt, a weak jump overcall or shift): partner is the \
-                  captain (`we.captain`), unless one of us limited earlier",
+        args: "=preempt/splinter",
+        meaning: "the call limits its bidder whatever its range (`preempt`: a \
+                  weak two, a preempt, a weak jump overcall or shift; \
+                  `splinter`: responder's splinter, a limited raise): partner \
+                  is the captain (`we.captain`), unless one of us limited earlier",
     },
     crate::eval::Term {
         name: "ask",
@@ -2441,6 +2442,12 @@ fn strain_form(e: &Expr) -> bool {
 }
 
 /// What is wrong with one `sets` assignment, if anything.
+/// What `sets limit=...` may name: a call that limits its bidder whatever
+/// its range. A preempt (a weak two, a weak jump overcall or shift) and
+/// responder's splinter (Rick 2026-12-14: a limited raise, so opener is the
+/// captain).
+const LIMIT_KINDS: &[&str] = &["preempt", "splinter"];
+
 fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
     let v = &a.value;
     match a.name.as_str() {
@@ -2460,8 +2467,11 @@ fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
             )),
         },
         "limit" => match bare_word(v) {
-            Some("preempt") => None,
-            _ => Some(format!("sets limit: `{v}` is not preempt")),
+            Some(w) if LIMIT_KINDS.contains(&w) => None,
+            _ => Some(format!(
+                "sets limit: `{v}` is not {}",
+                LIMIT_KINDS.join(" or ")
+            )),
         },
         "ask" => match v {
             Expr::Path { path } if path.len() == 1 => {
@@ -3202,6 +3212,7 @@ mod sets_tests {
             "ladder=stopper",
             "ask=signoff",
             "limit=preempt",
+            "limit=splinter",
             "ask=invite(x)",
             "ask=keycards(trump)",
             "ask=control(S), forcing=game",
