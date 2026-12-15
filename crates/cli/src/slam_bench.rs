@@ -1,0 +1,1086 @@
+//! `rbb slam-bench`: the slam-odds benchmark (docs/slam-bench/SCORER.md, SCHEMA.md; Rick
+//! 2026-12-15). The odds functions (`slam::odds` through `slam::odds_from`, and `slam::worth`)
+//! are scored on their own, without rules or an auction, against a double-dummy truth.
+//!
+//! - `cases`: our own deals (dealer3, our seed), the N/S pair of each kept when it makes
+//!   eleven or more tricks in some strain on the actual deal and E/W are silent, drawn by bin
+//!   to targets from aggregate bin frequencies (a JSON file of counts, read at run time).
+//! - `truth`: per case, E/W's 26 cards dealt `n` times under the case's E/W constraint
+//!   (silent), each deal solved double dummy (the full table). Resumable and chunked.
+//! - `score`: per case, decision maker and strain, each arm's choice from the menu and its
+//!   regret against the truth, for IMPs not vulnerable, vulnerable and matchpoints.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use bridge_types::{
+    Call, Card as BCard, Deal, Direction, Hand, Rank, ScoringMethod, Strain, Suit, Vulnerability,
+    DECLARERS, STRAINS,
+};
+use clap::{Args as ClapArgs, Subcommand};
+use rayon::prelude::*;
+use rbb_engine::menu::{self, Scoring};
+use rbb_engine::slam::{self, PartnerRanges};
+use rbb_engine::Facts;
+use serde_json::{json, Value};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+pub const SCHEMA_CASE: &str = "slam-bench/case/1";
+pub const SCHEMA_TRUTH: &str = "slam-bench/truth/1";
+pub const SCORER_VERSION: &str = "slam-bench/scorer/1";
+
+#[derive(Subcommand, Debug)]
+pub enum SlamBenchCommand {
+    /// Draw the test set from our own deals (dealer3, `--seed`), by bin.
+    Cases(CasesArgs),
+    /// Deal E/W `--n` times per case and solve every deal (resumable; `--limit` cases a run).
+    Truth(TruthArgs),
+    /// Score the arms against the truth.
+    Score(ScoreArgs),
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct CasesArgs {
+    /// The bin frequencies: JSON `{"counts": [1080 numbers], "source": ...}` (aggregates).
+    #[arg(long)]
+    cells: PathBuf,
+    /// The run directory: writes cases.jsonl and manifest.json there.
+    #[arg(long)]
+    dir: PathBuf,
+    #[arg(long, default_value_t = 1)]
+    seed: u32,
+    /// Cases wanted.
+    #[arg(long, default_value_t = 20_000)]
+    total: usize,
+    /// Every populated bin gets at least this many (or all it has).
+    #[arg(long, default_value_t = 20)]
+    floor: usize,
+    /// Stop after this many deals even when some bins are short.
+    #[arg(long, default_value_t = 20_000_000)]
+    max_deals: usize,
+    /// Solves a bin may spend on pairs it does not keep, before it stays short.
+    #[arg(long, default_value_t = 1_000)]
+    miss_cap: usize,
+    /// Stop after this many actual deals solved, even when some bins are short.
+    #[arg(long, default_value_t = 600_000)]
+    max_solves: usize,
+    /// The card E/W bid with when the case's silence is checked.
+    #[arg(long, default_value = "21GF-DEFAULT")]
+    ew_card: String,
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct TruthArgs {
+    #[arg(long)]
+    dir: PathBuf,
+    /// Shuffles per case.
+    #[arg(long, default_value_t = 100)]
+    n: usize,
+    /// At most this many new cases this run (a chunk), then stop.
+    #[arg(long)]
+    limit: Option<usize>,
+    /// Shuffles tried per case at most, as a multiple of `n`.
+    #[arg(long, default_value_t = 50)]
+    max_tries: usize,
+    /// Threads (0: RBB_CPUS, else every core).
+    #[arg(long, default_value_t = 0)]
+    threads: usize,
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct ScoreArgs {
+    #[arg(long)]
+    dir: PathBuf,
+    /// Per-decision rows (default DIR/scores.jsonl).
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Weight cap for the headline (1/P11 capped).
+    #[arg(long, default_value_t = 10.0)]
+    cap: f64,
+}
+
+pub fn run(cmd: SlamBenchCommand) -> Result<()> {
+    match cmd {
+        SlamBenchCommand::Cases(a) => cases(a),
+        SlamBenchCommand::Truth(a) => truth(a),
+        SlamBenchCommand::Score(a) => score(a),
+    }
+}
+
+// ---- Cards, hands, features ---------------------------------------------
+
+const SUIT_CHARS: [char; 4] = ['C', 'D', 'H', 'S'];
+const STRAIN_NAMES: [&str; 5] = ["C", "D", "H", "S", "NT"];
+
+fn deck() -> Vec<BCard> {
+    let mut v = Vec::with_capacity(52);
+    for suit in [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs] {
+        for r in (2..=14).rev() {
+            v.push(BCard {
+                suit,
+                rank: rank_of(r),
+            });
+        }
+    }
+    v
+}
+
+fn rank_of(r: u8) -> Rank {
+    match r {
+        2 => Rank::Two,
+        3 => Rank::Three,
+        4 => Rank::Four,
+        5 => Rank::Five,
+        6 => Rank::Six,
+        7 => Rank::Seven,
+        8 => Rank::Eight,
+        9 => Rank::Nine,
+        10 => Rank::Ten,
+        11 => Rank::Jack,
+        12 => Rank::Queen,
+        13 => Rank::King,
+        _ => Rank::Ace,
+    }
+}
+
+fn pbn(h: &Hand) -> String {
+    h.to_pbn()
+}
+
+fn hand(s: &str) -> Result<Hand> {
+    Hand::from_pbn(s).ok_or_else(|| format!("not a hand: {s}").into())
+}
+
+/// The bin features of a pair (docs/slam-bench/SCHEMA.md, "Bins"), as the Pavlicek counts
+/// were made (`probes/tools/slam_bench_cells.py`).
+#[derive(Debug, Clone, Copy)]
+pub struct PairFeatures {
+    pub hcp: i32,
+    /// Role count of the best 8+ fit (0 without one).
+    pub role: i32,
+    /// The best fit's suit (engine index) and length.
+    pub suit: Option<usize>,
+    pub fit: i32,
+    /// Role count, else combined HCP.
+    pub s: i32,
+    pub short: usize,
+    pub controls: i32,
+    pub kcmiss: i32,
+    pub cell: usize,
+}
+
+fn side_short_pts(f: &Facts, t: usize) -> i32 {
+    (0..4)
+        .filter(|&s| s != t)
+        .map(|s| match f.len[s] {
+            0 => 5,
+            1 => 3,
+            2 => 1,
+            _ => 0,
+        })
+        .sum::<i32>()
+        .min(f.len[t])
+}
+
+pub fn features(a: &Facts, b: &Facts) -> PairFeatures {
+    let hcp = a.hcp + b.hcp;
+    let (mut role, mut suit, mut fit) = (0, None::<usize>, 0);
+    let mut best_key = -1;
+    for t in 0..4 {
+        let (la, lb) = (a.len[t], b.len[t]);
+        if la + lb < 8 {
+            continue;
+        }
+        let rc = if la > lb {
+            a.hcp + a.length_points() + b.hcp + side_short_pts(b, t)
+        } else if lb > la {
+            b.hcp + b.length_points() + a.hcp + side_short_pts(a, t)
+        } else {
+            a.hcp + b.hcp + side_short_pts(a, t).max(side_short_pts(b, t))
+        };
+        // Ties: the longer fit, then the higher suit.
+        let key = rc * 100 + (la + lb) * 4 + t as i32;
+        if key > best_key {
+            best_key = key;
+            role = rc;
+            suit = Some(t);
+            fit = la + lb;
+        }
+    }
+    let s = if suit.is_some() { role } else { hcp };
+    let aces = (0..4)
+        .map(|x| a.has(x, 14) as i32 + b.has(x, 14) as i32)
+        .sum::<i32>();
+    let kings = (0..4)
+        .map(|x| a.has(x, 13) as i32 + b.has(x, 13) as i32)
+        .sum::<i32>();
+    let controls = 2 * aces + kings;
+    let (short, kcmiss) = match suit {
+        Some(t) => {
+            let mut sc = 0;
+            for f in [a, b] {
+                for x in (0..4).filter(|&x| x != t) {
+                    match f.len[x] {
+                        0 => sc = 2,
+                        1 => sc = sc.max(1),
+                        _ => {}
+                    }
+                }
+            }
+            let kc = aces + a.has(t, 13) as i32 + b.has(t, 13) as i32;
+            (sc, 5 - kc)
+        }
+        None => (0, 4 - aces),
+    };
+    let sb = [22, 25, 28, 31, 34].iter().filter(|&&e| s >= e).count();
+    let fc = if suit.is_none() {
+        0
+    } else {
+        (fit.min(10) - 7) as usize
+    };
+    let cb = [6, 8, 10, 12].iter().filter(|&&e| controls >= e).count();
+    let kb = kcmiss.clamp(0, 2) as usize;
+    let cell = (((sb * 4 + fc) * 3 + short) * 5 + cb) * 3 + kb;
+    PairFeatures {
+        hcp,
+        role,
+        suit,
+        fit,
+        s,
+        short,
+        controls,
+        kcmiss,
+        cell,
+    }
+}
+
+pub const CELLS: usize = 6 * 4 * 3 * 5 * 3;
+
+// ---- E/W silence --------------------------------------------------------
+
+static EW_CARD: OnceLock<String> = OnceLock::new();
+
+thread_local! {
+    static ENGINE: RefCell<Option<rbb_engine::Engine>> = const { RefCell::new(None) };
+}
+
+/// E/W both pass at their first turn, N/S passing in the frame (docs/slam-bench/SCORER.md,
+/// "E/W silent"): each had the chance to open and passed.
+fn silent(dealer: Direction, east: &Hand, west: &Hand) -> bool {
+    ENGINE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let engine = slot.get_or_insert_with(|| {
+            // One engine a thread, on the rules built into rbb.
+            let r = crate::embedded_rules().expect("the embedded rules compile");
+            let name = EW_CARD.get().map(String::as_str).unwrap_or("21GF-DEFAULT");
+            let card = crate::card_or_stock(&r.vocab, name).expect("the E/W card loads");
+            rbb_engine::Engine::new(&card, &card, &r)
+        });
+        let mut calls: Vec<Call> = Vec::new();
+        let mut seat = dealer;
+        let mut asked = 0;
+        while asked < 2 {
+            let h = match seat {
+                Direction::East => Some(east),
+                Direction::West => Some(west),
+                _ => None,
+            };
+            if let Some(h) = h {
+                let d = engine.bid(h, dealer, Vulnerability::None, ScoringMethod::IMP, &calls);
+                if d.call != Call::Pass {
+                    return false;
+                }
+                asked += 1;
+            }
+            calls.push(Call::Pass);
+            seat = seat.next();
+        }
+        true
+    })
+}
+
+// ---- Seeded shuffles (portable: SplitMix64 and Fisher-Yates) ---------------
+
+struct SplitMix(u64);
+
+impl SplitMix {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    /// Uniform in 0..n (n small; the bias of a plain modulus is below 2^-58).
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+/// The stream of shuffle `k` of case `id`: FNV-1a of the id, then the shuffle number.
+fn shuffle_seed(id: &str, seed: u64, k: u64) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in id.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h ^ seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k.wrapping_mul(0xD1B5_4A32_D192_ED03)
+}
+
+/// E/W's cards dealt again: Fisher-Yates over the 26 cards in deck order, East the first 13.
+fn reshuffle(cards: &[BCard], s: u64) -> (Hand, Hand) {
+    let mut v = cards.to_vec();
+    let mut rng = SplitMix(s);
+    for i in (1..v.len()).rev() {
+        let j = rng.below(i + 1);
+        v.swap(i, j);
+    }
+    let mut e = Hand::from_cards(v[..13].to_vec());
+    let mut w = Hand::from_cards(v[13..].to_vec());
+    e.sort();
+    w.sort();
+    (e, w)
+}
+
+fn ew_cards(north: &Hand, south: &Hand) -> Vec<BCard> {
+    deck()
+        .into_iter()
+        .filter(|c| !north.has_card(*c) && !south.has_card(*c))
+        .collect()
+}
+
+/// A table as 20 hex digits: declarers N E S W, strains C D H S NT.
+fn table_hex(t: &bridge_types::DdTable) -> String {
+    let mut s = String::with_capacity(20);
+    for d in DECLARERS {
+        for st in STRAINS {
+            s.push(std::char::from_digit(u32::from(t.tricks(d, st)), 16).unwrap());
+        }
+    }
+    s
+}
+
+fn hex_tricks(s: &str) -> Option<[[u8; 5]; 4]> {
+    let b: Vec<u8> = s
+        .chars()
+        .map(|c| c.to_digit(16).map(|d| d as u8))
+        .collect::<Option<_>>()?;
+    if b.len() != 20 {
+        return None;
+    }
+    let mut out = [[0u8; 5]; 4];
+    for (i, x) in b.into_iter().enumerate() {
+        out[i / 5][i % 5] = x;
+    }
+    Some(out)
+}
+
+fn solve(deal: &Deal) -> bridge_types::DdTable {
+    rbb_sim::solve::table(deal)
+}
+
+fn pool(threads: usize) -> Result<rayon::ThreadPool> {
+    let n = if threads == 0 {
+        std::env::var("RBB_CPUS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    } else {
+        threads
+    };
+    Ok(rayon::ThreadPoolBuilder::new().num_threads(n).build()?)
+}
+
+// ---- cases ------------------------------------------------------------------
+
+fn cases(a: CasesArgs) -> Result<()> {
+    let _ = EW_CARD.set(a.ew_card.clone());
+    let text = fs::read_to_string(&a.cells)?;
+    let cells: Value = serde_json::from_str(&text)?;
+    let counts: Vec<f64> = cells["counts"]
+        .as_array()
+        .ok_or("cells: no counts")?
+        .iter()
+        .map(|v| v.as_f64().unwrap_or(0.0))
+        .collect();
+    if counts.len() != CELLS {
+        return Err(format!("cells: {} counts, expected {CELLS}", counts.len()).into());
+    }
+    // Targets: min(N, floor) per populated bin, the rest in proportion to N.
+    let total_n: f64 = counts.iter().sum();
+    let mut target: Vec<usize> = counts.iter().map(|&n| (n as usize).min(a.floor)).collect();
+    let rest = a.total.saturating_sub(target.iter().sum());
+    for (t, &n) in target.iter_mut().zip(&counts) {
+        *t = (n as usize).min(*t + (rest as f64 * n / total_n).floor() as usize);
+    }
+    let want: usize = target.iter().sum();
+    fs::create_dir_all(&a.dir)?;
+    let mut have = vec![0usize; CELLS];
+    // Per bin: pairs whose actual deal was solved (11+ or not), 11+, and 11+ with E/W silent.
+    let mut solved = vec![0usize; CELLS];
+    let mut made = vec![0usize; CELLS];
+    let mut quiet = vec![0usize; CELLS];
+    let mut out = fs::File::create(a.dir.join("cases.jsonl"))?;
+    let mut dealt = 0usize;
+    let mut chunk = 0u32;
+    let mut n_cases = 0usize;
+    let mut dd_solves = 0usize;
+    let started = std::time::Instant::now();
+    while n_cases < want && dealt < a.max_deals && dd_solves < a.max_solves {
+        let open = (0..CELLS).any(|c| have[c] < target[c] && solved[c] - have[c] < a.miss_cap);
+        if !open {
+            break;
+        }
+        let batch = 50_000;
+        let deals = rbb_sim::deal::one_stream(
+            &format!("produce {batch}\n"),
+            a.seed.wrapping_mul(100_003).wrapping_add(chunk),
+            batch,
+            batch,
+            1,
+        )?
+        .deals
+        .iter()
+        .map(Deal::from)
+        .collect::<Vec<Deal>>();
+        // Candidates: pairs (N/S, and E/W rotated to N/S) in a bin with room, at most what
+        // the bin's acceptance rate says it needs this batch, and within its miss budget.
+        let mut allow: Vec<usize> = (0..CELLS)
+            .map(|c| {
+                let need = target[c].saturating_sub(have[c]);
+                let left = a.miss_cap.saturating_sub(solved[c] - have[c]);
+                if need == 0 || left == 0 {
+                    return 0;
+                }
+                let rate = (have[c] as f64 + 1.0) / (solved[c] as f64 + 2.0);
+                left.min((need as f64 / rate * 1.5).ceil() as usize + 2)
+            })
+            .collect();
+        let mut cand: Vec<(usize, usize, PairFeatures)> = Vec::new();
+        for (i, d) in deals.iter().enumerate() {
+            let f = [&d.north, &d.east, &d.south, &d.west].map(Facts::new);
+            for (side, pf) in [features(&f[0], &f[2]), features(&f[1], &f[3])]
+                .into_iter()
+                .enumerate()
+            {
+                if allow[pf.cell] > 0 {
+                    allow[pf.cell] -= 1;
+                    cand.push((i, side, pf));
+                }
+            }
+        }
+        // The pair's best over 5 strains and its two declarers, on the actual deal.
+        let best: Vec<u8> = cand
+            .par_iter()
+            .map(|&(i, side, _)| {
+                let (x, y) = if side == 0 {
+                    (Direction::North, Direction::South)
+                } else {
+                    (Direction::East, Direction::West)
+                };
+                let pairs: Vec<(Direction, Strain)> = [x, y]
+                    .iter()
+                    .flat_map(|&d| STRAINS.iter().map(move |&st| (d, st)))
+                    .collect();
+                rbb_sim::solve::tricks(std::slice::from_ref(&deals[i]), &pairs)[0]
+                    .iter()
+                    .copied()
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+        dd_solves += cand.len();
+        let mut accepted: Vec<(usize, usize, PairFeatures, Direction)> = Vec::new();
+        for (&(i, side, pf), &b) in cand.iter().zip(&best) {
+            if have[pf.cell] >= target[pf.cell] {
+                continue;
+            }
+            solved[pf.cell] += 1;
+            if b < 11 {
+                continue;
+            }
+            made[pf.cell] += 1;
+            let d = &deals[i];
+            let (e, w) = if side == 0 {
+                (&d.east, &d.west)
+            } else {
+                (&d.south, &d.north)
+            };
+            let dealer = DECLARERS[((dealt + i) * 2 + side) % 4];
+            if !silent(dealer, e, w) {
+                continue;
+            }
+            quiet[pf.cell] += 1;
+            have[pf.cell] += 1;
+            n_cases += 1;
+            accepted.push((i, side, pf, dealer));
+        }
+        let tables: Vec<bridge_types::DdTable> = accepted
+            .par_iter()
+            .map(|&(i, ..)| solve(&deals[i]))
+            .collect();
+        for (&(i, side, pf, dealer), table) in accepted.iter().zip(&tables) {
+            let d = &deals[i];
+            let (n, e, s, w, pn, ps) = if side == 0 {
+                (
+                    &d.north,
+                    &d.east,
+                    &d.south,
+                    &d.west,
+                    Direction::North,
+                    Direction::South,
+                )
+            } else {
+                // E/W as the pair: rotated so the pair sits N/S.
+                (
+                    &d.east,
+                    &d.south,
+                    &d.west,
+                    &d.north,
+                    Direction::East,
+                    Direction::West,
+                )
+            };
+            let idx = dealt + i;
+            let id = format!(
+                "s{}:{}:{}",
+                a.seed,
+                idx,
+                if side == 0 { "NS" } else { "EW" }
+            );
+            let actual: Vec<Vec<u8>> = [pn, pn.next(), ps, ps.next()]
+                .iter()
+                .map(|&dir| STRAINS.iter().map(|&st| table.tricks(dir, st)).collect())
+                .collect();
+            let rec = json!({
+                "schema": SCHEMA_CASE,
+                "id": id,
+                "source": {"kind": "dealer3", "seed": a.seed, "stream": chunk, "index": i},
+                "dealer": dir_name(dealer),
+                "north": pbn(n), "east": pbn(e), "south": pbn(s), "west": pbn(w),
+                "actual_dd": actual,
+                "ew": {"kind": "silent", "card": a.ew_card},
+                "features": {"hcp": pf.hcp, "role": pf.role, "S": pf.s, "fit": pf.fit,
+                             "suit": pf.suit.map(|t| SUIT_CHARS[t].to_string()),
+                             "short": pf.short, "controls": pf.controls, "kcmiss": pf.kcmiss},
+                "cell": pf.cell,
+            });
+            writeln!(out, "{rec}")?;
+        }
+        dealt += deals.len();
+        chunk += 1;
+        eprintln!(
+            "slam-bench cases: {n_cases}/{want} from {dealt} deals, {dd_solves} solved, {:.0} s",
+            started.elapsed().as_secs_f64()
+        );
+    }
+    // Cell weights: the bin's population (aggregates) times its silent share among 11+
+    // pairs (ours), over the cases drawn.
+    let mut weights = vec![0.0; CELLS];
+    for c in 0..CELLS {
+        if have[c] > 0 {
+            let silent_share = quiet[c] as f64 / made[c].max(1) as f64;
+            weights[c] = counts[c] * silent_share / have[c] as f64;
+        }
+    }
+    let manifest = json!({
+        "schema": "slam-bench/manifest/1",
+        "rbb": env!("CARGO_PKG_VERSION"),
+        "git": option_env!("RBB_GIT_SHA").unwrap_or("unknown"),
+        "rules": rbb_assets::PACK_ID,
+        "seed": a.seed,
+        "deals": dealt,
+        "dd_solves_actual": dd_solves,
+        "cells_source": cells.get("source").cloned().unwrap_or(Value::Null),
+        "cells_file": a.cells.display().to_string(),
+        "total": a.total, "floor": a.floor, "miss_cap": a.miss_cap, "max_solves": a.max_solves,
+        "selection": "best DD of the pair over 5 strains and both declarers >= 11 on the actual deal, and E/W silent (both pass at their first turn, N/S passing)",
+        "ew_card": a.ew_card,
+        "bins": {"S": [22, 25, 28, 31, 34], "fit": "none 8 9 10+", "short": "none singleton void",
+                 "controls": [6, 8, 10, 12], "kcmiss": "0 1 2+"},
+        "target": target, "have": have, "solved": solved, "made11": made, "silent": quiet,
+        "cell_weight": weights,
+        "cases": n_cases,
+    });
+    fs::write(
+        a.dir.join("manifest.json"),
+        serde_json::to_string_pretty(&manifest)?,
+    )?;
+    let short: usize = (0..CELLS).filter(|&c| have[c] < target[c]).count();
+    eprintln!("slam-bench cases: {n_cases} cases; {short} bins short of target");
+    Ok(())
+}
+
+fn dir_name(d: Direction) -> &'static str {
+    match d {
+        Direction::North => "N",
+        Direction::East => "E",
+        Direction::South => "S",
+        Direction::West => "W",
+    }
+}
+
+fn dir_of(s: &str) -> Direction {
+    match s {
+        "E" => Direction::East,
+        "S" => Direction::South,
+        "W" => Direction::West,
+        _ => Direction::North,
+    }
+}
+
+fn read_jsonl(path: &Path) -> Result<Vec<Value>> {
+    let f = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut v = Vec::new();
+    for line in BufReader::new(f).lines() {
+        let line = line?;
+        if !line.trim().is_empty() {
+            v.push(serde_json::from_str(&line)?);
+        }
+    }
+    Ok(v)
+}
+
+// ---- truth ------------------------------------------------------------------
+
+fn truth(a: TruthArgs) -> Result<()> {
+    let cases = read_jsonl(&a.dir.join("cases.jsonl"))?;
+    let path = a.dir.join("truth.jsonl");
+    let done: HashSet<String> = if path.exists() {
+        read_jsonl(&path)?
+            .iter()
+            .filter_map(|v| v["id"].as_str().map(String::from))
+            .collect()
+    } else {
+        HashSet::new()
+    };
+    let todo: Vec<&Value> = cases
+        .iter()
+        .filter(|c| !done.contains(c["id"].as_str().unwrap_or("")))
+        .take(a.limit.unwrap_or(usize::MAX))
+        .collect();
+    if let Some(card) = cases.first().and_then(|c| c["ew"]["card"].as_str()) {
+        let _ = EW_CARD.set(card.to_string());
+    }
+    eprintln!(
+        "slam-bench truth: {} done, {} to do this run",
+        done.len(),
+        todo.len()
+    );
+    let pool = pool(a.threads)?;
+    let started = std::time::Instant::now();
+    let out = std::sync::Mutex::new(
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)?,
+    );
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let n = a.n;
+    let max_tries = a.max_tries * n;
+    pool.install(|| {
+        todo.par_iter().try_for_each(|c| -> Result<()> {
+            let id = c["id"].as_str().unwrap_or("");
+            let north = hand(c["north"].as_str().unwrap_or(""))?;
+            let south = hand(c["south"].as_str().unwrap_or(""))?;
+            let dealer = dir_of(c["dealer"].as_str().unwrap_or("N"));
+            let cards = ew_cards(&north, &south);
+            let mut tables = Vec::with_capacity(n);
+            let mut tries = 0usize;
+            let mut k = 0u64;
+            while tables.len() < n && tries < max_tries {
+                let (e, w) = reshuffle(&cards, shuffle_seed(id, 1, k));
+                k += 1;
+                tries += 1;
+                if !silent(dealer, &e, &w) {
+                    continue;
+                }
+                let deal = Deal {
+                    north: north.clone(),
+                    east: e,
+                    south: south.clone(),
+                    west: w,
+                };
+                tables.push(table_hex(&solve(&deal)));
+            }
+            let k11 = tables
+                .iter()
+                .filter(|t| {
+                    hex_tricks(t).is_some_and(|x| (0..5).any(|s| x[0][s].max(x[2][s]) >= 11))
+                })
+                .count();
+            let rec = json!({
+                "schema": SCHEMA_TRUTH,
+                "id": id,
+                "n": tables.len(),
+                "tries": tries,
+                "accept": tables.len() as f64 / tries.max(1) as f64,
+                "shuffle": "splitmix64(fnv1a(id) ^ seed*0x9E3779B97F4A7C15 ^ k*0xD1B54A32D192ED03), fisher-yates over E/W cards in deck order, east first 13; seed 1",
+                "solver": "bridge-solver par::solve_dd_table",
+                "k11": k11,
+                "tables": tables,
+            });
+            writeln!(out.lock().unwrap(), "{rec}")?;
+            let d = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if d % 50 == 0 {
+                eprintln!(
+                    "slam-bench truth: {d}/{} in {:.0} s",
+                    todo.len(),
+                    started.elapsed().as_secs_f64()
+                );
+            }
+            Ok(())
+        })
+    })?;
+    eprintln!(
+        "slam-bench truth: {} cases in {:.1} s",
+        todo.len(),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+// ---- score ------------------------------------------------------------------
+
+/// What the provider sees of the case: my hand, partner's real hand (to grade), the level.
+pub struct CaseView<'a> {
+    pub me: &'a Facts,
+    pub partner: &'a Facts,
+    pub level: Level,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    L0,
+    L1,
+    L2,
+    L3,
+    L4,
+}
+
+impl Level {
+    pub const ALL: [Level; 5] = [Level::L0, Level::L1, Level::L2, Level::L3, Level::L4];
+    fn name(self) -> &'static str {
+        match self {
+            Level::L0 => "L0",
+            Level::L1 => "L1",
+            Level::L2 => "L2",
+            Level::L3 => "L3",
+            Level::L4 => "L4",
+        }
+    }
+}
+
+/// An odds provider: per strain (C D H S NT), the distribution of declarer's tricks 0..=13,
+/// or `None` where it has no estimate (docs/slam-bench/SCORER.md).
+pub trait OddsProvider {
+    fn tricks(&self, case: &CaseView, strain: usize) -> Option<[f64; 14]>;
+}
+
+/// Partner's ranges at a grey level (generic: L1 a 3-point HCP band; Rick 2026-12-15).
+pub fn ranges_at(level: Level, partner: &Facts, trump: usize) -> PartnerRanges {
+    let open = PartnerRanges {
+        len: (0, 13),
+        side: [(0, 13); 3],
+        hcp: (0, 37),
+        dp: (0, 40),
+        tp: (0, 40),
+        q: None,
+        keycards: 0b11_1111,
+    };
+    if level == Level::L0 {
+        return open;
+    }
+    let lo = partner.hcp / 3 * 3;
+    let band = (lo, lo + 2);
+    let mut r = PartnerRanges { hcp: band, ..open };
+    if level == Level::L1 {
+        return r;
+    }
+    // L2: exact shape (L3, controls by suit, has no input today: the same view).
+    r.len = (partner.len[trump], partner.len[trump]);
+    let mut side = [(0, 0); 3];
+    for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != trump)) {
+        *slot = (partner.len[s], partner.len[s]);
+    }
+    r.side = side;
+    let lp = partner.length_points();
+    let sp = partner.total_points(Some(trump)) - partner.hcp;
+    r.dp = (band.0 + lp, band.1 + lp);
+    r.tp = (band.0 + sp, band.1 + sp);
+    if level == Level::L4 {
+        r.keycards = 1 << partner.keycards(Some(trump));
+        r.q = Some(partner.has(trump, 12));
+    }
+    r
+}
+
+/// Today's Layer 1 (`slam::odds_from`) read as a distribution (`menu::lumped`).
+pub struct TodayOdds;
+
+impl OddsProvider for TodayOdds {
+    fn tricks(&self, case: &CaseView, strain: usize) -> Option<[f64; 14]> {
+        if strain == menu::NOTRUMP {
+            return None;
+        }
+        let r = ranges_at(case.level, case.partner, strain);
+        let (o, _) = slam::odds_from(case.me, strain, &r)?;
+        Some(menu::lumped(o.p11, o.p12, o.p13))
+    }
+}
+
+/// The truth itself, through the provider interface (a self-check: regret 0).
+pub struct TruthOdds<'a>(pub &'a [[f64; 14]; 5]);
+
+impl OddsProvider for TruthOdds<'_> {
+    fn tricks(&self, _case: &CaseView, strain: usize) -> Option<[f64; 14]> {
+        Some(self.0[strain])
+    }
+}
+
+/// Today's Layer 2 (`slam::worth`, keycards taken as known, c = 0): six when the chance of
+/// twelve reaches the break-even, seven when thirteen does too; else game.
+fn today_worth(dist: &[f64; 14], strain: usize, sc: Scoring) -> i32 {
+    if strain == menu::NOTRUMP {
+        return menu::game_level(strain);
+    }
+    let minor = strain < 2;
+    let ctx = slam::Ctx {
+        minor,
+        vul: sc.vul(),
+        imps: sc.imps(),
+    };
+    let none = [slam::Missing::default(); 3];
+    let yes = |level: i32, p: f64| {
+        let st = slam::stakes(level, minor, sc.vul(), sc.imps());
+        slam::worth(level, st, ctx, 0.0, p, p, &none, true) == slam::Worth::Yes
+    };
+    let (p12, p13) = (menu::at_least(dist, 12), menu::at_least(dist, 13));
+    if yes(6, p12) {
+        if yes(7, p13) {
+            7
+        } else {
+            6
+        }
+    } else {
+        menu::game_level(strain)
+    }
+}
+
+/// The fixed declarer of a strain (Rick 2026-12-15): the longer trump hand (ties: more HCP,
+/// then North); in notrump the stronger hand (ties: North). 0 North, 2 South.
+fn declarer(n: &Facts, s: &Facts, strain: usize) -> usize {
+    let key = |f: &Facts| {
+        if strain == menu::NOTRUMP {
+            (f.hcp, 0)
+        } else {
+            (f.len[strain], f.hcp)
+        }
+    };
+    if key(s) > key(n) {
+        2
+    } else {
+        0
+    }
+}
+
+fn score(a: ScoreArgs) -> Result<()> {
+    let cases = read_jsonl(&a.dir.join("cases.jsonl"))?;
+    let truths = read_jsonl(&a.dir.join("truth.jsonl"))?;
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(a.dir.join("manifest.json"))?)?;
+    let cw: Vec<f64> = manifest["cell_weight"]
+        .as_array()
+        .map(|v| v.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect())
+        .unwrap_or_default();
+    let by_id: BTreeMap<&str, &Value> = truths
+        .iter()
+        .filter_map(|t| Some((t["id"].as_str()?, t)))
+        .collect();
+    let out_path = a.out.unwrap_or_else(|| a.dir.join("scores.jsonl"));
+    let mut out = fs::File::create(&out_path)?;
+    // Summary: weighted regret by arm and scoring, primary strain, capped weights.
+    let mut sum: BTreeMap<String, [f64; 3]> = BTreeMap::new();
+    let mut wsum = 0.0;
+    let mut rows = 0usize;
+    for c in &cases {
+        let id = c["id"].as_str().unwrap_or("");
+        let Some(t) = by_id.get(id) else { continue };
+        let tables: Vec<[[u8; 5]; 4]> = t["tables"]
+            .as_array()
+            .map(|v| {
+                v.iter()
+                    .filter_map(|x| x.as_str().and_then(hex_tricks))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let n = tables.len();
+        if n == 0 {
+            continue;
+        }
+        let north = Facts::new(&hand(c["north"].as_str().unwrap_or(""))?);
+        let south = Facts::new(&hand(c["south"].as_str().unwrap_or(""))?);
+        let k11 = t["k11"].as_u64().unwrap_or(0) as f64;
+        let p11 = (k11 + 1.0) / (n as f64 + 2.0);
+        let cell = c["cell"].as_u64().unwrap_or(0) as usize;
+        let w_cell = cw.get(cell).copied().unwrap_or(1.0);
+        let w_sel = 1.0 / p11;
+        let w_cap = w_sel.min(a.cap);
+        // Truth per strain: the fixed declarer's distribution, and the better declarer's.
+        let mut fixed = [[0.0; 14]; 5];
+        let mut better = [[0.0; 14]; 5];
+        for (si, row) in fixed.iter_mut().enumerate() {
+            let d = declarer(&north, &south, si);
+            for tb in &tables {
+                row[tb[d][si] as usize] += 1.0 / n as f64;
+                let b = tb[0][si].max(tb[2][si]);
+                better[si][b as usize] += 1.0 / n as f64;
+            }
+        }
+        let pf = features(&north, &south);
+        let primary = pf.suit.unwrap_or(menu::NOTRUMP);
+        // Strains decided: every suit with an 8+ fit, and notrump.
+        let strains: Vec<usize> = (0..4)
+            .filter(|&s| north.len[s] + south.len[s] >= 8)
+            .chain([menu::NOTRUMP])
+            .collect();
+        for (me_name, me, partner) in [("N", &north, &south), ("S", &south, &north)] {
+            for &st in &strains {
+                let truth = &fixed[st];
+                let mut arms = serde_json::Map::new();
+                let mut add = |name: String, regs: [f64; 3], extra: Value| {
+                    arms.insert(name, json!({"regret": regs, "info": extra}));
+                };
+                let sc = Scoring::ALL;
+                // Self-check 1: the best of the menu under the truth.
+                let r_best = sc.map(|s| menu::regret(truth, st, menu::best(truth, st, s).0, s));
+                add("check_best".into(), r_best, Value::Null);
+                // W: today's worth fed the true chances.
+                let r_w = sc.map(|s| menu::regret(truth, st, today_worth(truth, st, s), s));
+                add("W".into(), r_w, Value::Null);
+                // Better declarer, for the side figure: regret of the fixed-declarer best.
+                let r_bd = sc.map(|s| menu::regret(&better[st], st, menu::best(truth, st, s).0, s));
+                add("fixed_vs_better".into(), r_bd, Value::Null);
+                for lv in Level::ALL {
+                    let view = CaseView {
+                        me,
+                        partner,
+                        level: lv,
+                    };
+                    // Self-check 2: the truth through the provider interface and the menu.
+                    if lv == Level::L0 {
+                        let tp = TruthOdds(&fixed);
+                        let d = tp.tricks(&view, st).unwrap();
+                        let r = sc.map(|s| menu::regret(truth, st, menu::best(&d, st, s).0, s));
+                        add("check_provider".into(), r, Value::Null);
+                    }
+                    let est = TodayOdds.tricks(&view, st);
+                    let (r0, r1, info) = match est {
+                        Some(d) => (
+                            sc.map(|s| menu::regret(truth, st, today_worth(&d, st, s), s)),
+                            sc.map(|s| menu::regret(truth, st, menu::best(&d, st, s).0, s)),
+                            json!({"p11": menu::at_least(&d, 11), "p12": menu::at_least(&d, 12),
+                                   "p13": menu::at_least(&d, 13)}),
+                        ),
+                        None => {
+                            let g = menu::game_level(st);
+                            let r = sc.map(|s| menu::regret(truth, st, g, s));
+                            (r, r, Value::Null)
+                        }
+                    };
+                    add(format!("A0.{}", lv.name()), r0, info.clone());
+                    add(format!("A1.{}", lv.name()), r1, Value::Null);
+                }
+                let is_primary = st == primary;
+                if is_primary {
+                    let w = 0.5 * w_cell * w_cap;
+                    wsum += w;
+                    for (name, v) in &arms {
+                        let r = &v["regret"];
+                        let e = sum.entry(name.clone()).or_insert([0.0; 3]);
+                        for i in 0..3 {
+                            e[i] += w * r[i].as_f64().unwrap_or(0.0);
+                        }
+                    }
+                }
+                let row = json!({
+                    "id": id, "me": me_name, "strain": STRAIN_NAMES[st], "primary": is_primary,
+                    "cell": cell, "w_cell": w_cell, "w_sel": w_sel, "n": n,
+                    "truth": {"p11": menu::at_least(truth, 11), "p12": menu::at_least(truth, 12),
+                              "p13": menu::at_least(truth, 13),
+                              "best": sc.map(|s| menu::best(truth, st, s).0)},
+                    "arms": arms,
+                });
+                writeln!(out, "{row}")?;
+                rows += 1;
+            }
+        }
+    }
+    println!(
+        "slam-bench score ({SCORER_VERSION}): {rows} decisions; primary strain, weights cell x min(1/P11, {}), IMPs a board (MP: fraction)",
+        a.cap
+    );
+    println!("{:<18} {:>8} {:>8} {:>8}", "arm", "imp_nv", "imp_vul", "mp");
+    for (name, v) in &sum {
+        println!(
+            "{:<18} {:>8.3} {:>8.3} {:>8.4}",
+            name,
+            v[0] / wsum.max(1e-12),
+            v[1] / wsum.max(1e-12),
+            v[2] / wsum.max(1e-12)
+        );
+    }
+    eprintln!("rows in {}", out_path.display());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shuffles_are_reproducible_and_keep_the_cards() {
+        let n = Hand::from_pbn("AKQ52.KQ5.A83.72").unwrap();
+        let s = Hand::from_pbn("J43.AJ7.KQ54.AK3").unwrap();
+        let cards = ew_cards(&n, &s);
+        assert_eq!(cards.len(), 26);
+        let (e1, w1) = reshuffle(&cards, shuffle_seed("x", 1, 0));
+        let (e2, w2) = reshuffle(&cards, shuffle_seed("x", 1, 0));
+        assert_eq!(e1.to_pbn(), e2.to_pbn());
+        assert_eq!(w1.to_pbn(), w2.to_pbn());
+        assert_eq!(e1.len() + w1.len(), 26);
+        let (e3, _) = reshuffle(&cards, shuffle_seed("x", 1, 1));
+        assert_ne!(e1.to_pbn(), e3.to_pbn());
+    }
+
+    #[test]
+    fn features_match_the_count() {
+        // N AKT6543.A7.6.KQ5, S Q98.K93.KQT94.94: spades 10-card fit, N long.
+        let n = Facts::new(&Hand::from_pbn("AKT6543.A7.6.KQ5").unwrap());
+        let s = Facts::new(&Hand::from_pbn("Q98.K93.KQT94.94").unwrap());
+        let f = features(&n, &s);
+        assert_eq!(f.hcp, 26);
+        assert_eq!(f.suit, Some(3));
+        assert_eq!(f.fit, 10);
+        // N declares: 16 HCP + 3 length; S supports: 10 HCP + 1 (doubleton club).
+        assert_eq!(f.role, 16 + 3 + 10 + 1);
+        assert_eq!(f.controls, 2 * 2 + 4);
+        assert_eq!(f.kcmiss, 5 - (2 + 1));
+        assert!(f.cell < CELLS);
+    }
+
+    #[test]
+    fn hex_tables_round_trip() {
+        let t = bridge_types::DdTable::from_fn(|d, s| {
+            (DECLARERS.iter().position(|&x| x == d).unwrap() * 3
+                + STRAINS.iter().position(|&x| x == s).unwrap()) as u8
+        });
+        let h = table_hex(&t);
+        let back = hex_tricks(&h).unwrap();
+        assert_eq!(back[2][4], 2 * 3 + 4);
+    }
+}

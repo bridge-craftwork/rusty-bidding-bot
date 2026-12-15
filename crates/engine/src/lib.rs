@@ -21,6 +21,7 @@ mod knowledge;
 mod lru;
 mod macros;
 pub mod meanings;
+pub mod menu;
 pub mod model;
 mod position;
 mod review;

@@ -1,0 +1,147 @@
+# Slam-odds benchmark: the scorer
+
+What the benchmark measures and how a choice is scored, written so that another
+implementation can reproduce the numbers from the files in [SCHEMA.md](SCHEMA.md).
+
+## What it tests
+
+It tests the slam odds functions on their own, without rules or an auction:
+
+- Layer 1, `slam::odds`: the chances of 11+, 12+ and 13 tricks for a trump suit, from my
+  hand and what is known of partner (`PartnerView` and the keycard weights, built by
+  `slam::partner_view` from plain ranges, the same function `we.slam`, `we.grand` and
+  `we.worth_*` use).
+- Layer 2, `slam::worth`: whether six or seven is worth bidding.
+
+Each is compared with a double-dummy truth for a fixed N/S pair: the 26 E/W cards dealt
+again `n` times (100) under the case's E/W constraint, every deal solved.
+
+## The test set
+
+The deals are our own: dealer3, our seed (Rick 2026-12-15). The odds table was built from
+Pavlicek's deals, so testing on them would be testing on the training set. Pavlicek's
+library gives only the aggregate bin frequencies that size the draw.
+
+A pair is a case when:
+
+- on its actual deal it makes 11+ tricks double dummy in some strain, by either of its
+  declarers; and
+- E/W are silent: both pass at their turn, North and South passing, each E/W hand asked
+  once by our engine on 21GF-DEFAULT. This is the only scenario in version 1.
+
+This selects distributional hands that an HCP gate would miss.
+
+The draw is stratified by 1,080 bins (SCHEMA.md, "Bins"). The target is min(N, 20) per
+populated bin plus the rest of 20,000 in proportion to N, where N is the bin's population
+of 11+ pairs. Bins that our deals cannot fill within the deal budget stay short, and the
+manifest says by how much.
+
+## Weights
+
+Each decision carries two weights:
+
+- **Cell weight**: N(cell) × silent share(cell) / cases(cell). It scales the cell back to
+  the population of 11+ pairs with E/W silent.
+- **Selection weight**: 1 / P̂11, where P̂11 = (k11 + 1)/(n + 2) is the chance the pair
+  makes 11+ (given E/W silent), measured by the truth's reshuffles. It undoes the
+  selection, so that the weighted sample stands for every pair that could have been
+  chosen.
+
+Headline: cell × min(1/P̂11, 10) (Rick 2026-12-15). Beside it, the unbiased cell × 1/P̂11
+with a bootstrap 95% interval (cases resampled). Each case has two decision makers, North
+and South, weighted ½ each.
+
+## The truth of a decision
+
+- Declarer is fixed (Rick 2026-12-15): in a suit, the hand with more trumps (ties: more
+  HCP, then North); in NT, the hand with more HCP (ties: North).
+- The truth distribution P(t), t = 0..13, is the share of reshuffles where that declarer
+  takes exactly t tricks.
+- The better-declarer figure (either N/S declarer, whichever takes more) is reported
+  beside it (`fixed_vs_better`).
+
+## The menu and its values
+
+- **Menu** of a strain: its game (3NT, 4M, 5m), the five level, six and seven: 3/5/6/7 NT,
+  4/5/6/7 of a major, 5/6/7 of a minor. No part scores or doubled contracts in version 1;
+  those come with the E/W scenarios and the doubling model.
+- **Scores**: undoubled duplicate scores. Not vulnerable for `imp_nv` and `mp`, vulnerable
+  for `imp_vul`.
+- **Value of a level** L in strain s against the game g in the same strain, on a
+  distribution P:
+
+  EV(L) = Σ_t P(t) · f(score(L, t) − score(g, t))
+
+  where f is the IMP scale (`slam::imps`) or, at matchpoints, the sign of the difference.
+  Both contracts are in the same strain with the same declarer, so one strain's
+  distribution is enough.
+- **Best**: the level with the highest EV. A tie goes to the lowest level.
+- **Regret** of choosing L: EV_true(best_true) − EV_true(L), never negative, 0 ideal. It is
+  in IMPs a board, or for `mp` in sign units, where 1.0 is the whole span from losing to
+  winning against the other table.
+
+## Odds providers
+
+A provider returns, per strain, a distribution of declarer's tricks, or nothing.
+
+- **Today** (`TodayOdds`): `slam::odds_from` gives p11, p12, p13, read as P(13) = p13,
+  P(12) = p12 − p13, P(11) = p11 − p12, and the rest at 10 tricks (as `slam::trick_odds`
+  reads them). It gives nothing for NT, and nothing below a role count of 24.
+- **Truth** (`TruthOdds`): the truth distribution itself, for the self-check.
+
+Later providers (trick counting, BEN, the sim, `we.game`'s inputs) plug in the same way.
+
+## Partner levels (what the provider sees of partner)
+
+| Level | Partner's ranges |
+|---|---|
+| L0 | nothing: length 0–13 in every suit, HCP 0–37, points open, queen and keycards unknown |
+| L1 | his exact 3-point HCP band, 3k to 3k + 2 (generic, Rick 2026-12-15) |
+| L2 | + exact shape: trump and side-suit lengths exact; declarer and support points = band + his length or shortness points |
+| L3 | + controls by suit: no input today, so the same as L2 (a structural zero) |
+| L4 | + keycards (his count exact) and the trump queen |
+
+## Arms
+
+| Arm | Odds | Decision |
+|---|---|---|
+| `A0.Lk` | today's, at level k | today's `slam::worth` (keycards taken as known, c = 0): six when P(12) reaches six's break-even, seven when P(13) reaches seven's; else game. Never the five level |
+| `A1.Lk` | today's, at level k | the menu's best under the estimated distribution |
+| `W` | the truth | today's `worth`: its error given perfect chances |
+| `check_best` | the truth | the menu's best: 0 by construction |
+| `check_provider` | the truth through the provider interface | the menu's best: 0 by construction |
+
+A0 − A1 is the cost of today's break-even formula p* = L/(L + (1 − c)G). That formula
+assumes the contract one level lower always makes, which matters most in the five-level
+and preempted cases. Where a provider has no estimate, the arm plays game.
+
+## Report
+
+`probes/tools/slam_bench.py report` gives the weighted mean regret per arm for each
+scoring, on the primary strain (the best fit, or NT). It also gives slices by role-count
+band and fit, and the Brier score of today's P(12) and P(13) per level, with the truth's
+own shuffle noise p(1 − p)/n removed.
+
+## Reproducibility
+
+- Results are tagged by the rbb version, the rules id and this scorer's version
+  (`slam-bench/scorer/1`).
+- The same `cases.jsonl` and `truth.jsonl` give the same scores.
+- The reshuffles are specified bit for bit (SCHEMA.md), so another implementation can
+  regenerate and check the truth.
+
+## Licensing
+
+- Cases and truths are drawn from our own deals, so they are ours to publish once Rick
+  agrees.
+- The bin frequencies are aggregate counts of Richard Pavlicek's library ((c) 2007
+  rpbridge.net, used with his permission, noncommercial). They are read from a file
+  outside the repository and never committed or published until Rick has checked the
+  terms.
+- bridge_deals_db is not used.
+
+## Known limitation
+
+Double dummy gives the opponents' knowledge of the cards no value, so the benchmark cannot
+price what an auction tells the defenders or a declaring opponent. That is a future term
+in `worth` (the design note's roadmap).
