@@ -108,6 +108,36 @@ commit they were synced from, expecting identical calls. It checks the
 build (a bad merge, a wrong compiled pack), not judgment. GitHub's release
 CI (about 12 minutes, mostly compiling) builds and tests on every OS.
 
+**Against the previous release, a foreign partner too** (2026-12-15).
+When the release changes calls (a new pack snapshot, an engine change),
+the check also compares it with the previous release on BBA's auctions,
+not only on our self-play: `compare --limit 20` with each binary over
+the same corpus copies (one per stock card: 21GF-DEFAULT, 21GF-GIB,
+Brill, Brill-GIB-BBO), then `probes/tools/bba_positions_check.py
+PREV.json NEW.json --base-rbb PREV --new-rbb NEW` on each pair. It
+reports three things:
+
+1. self-play: the boards whose own auction changed (what tripwire.py
+   sees);
+2. our call at BBA's positions: where `replay` (our call with BBA's
+   calls before it) changed, with the rule and meaning each binary gives
+   there (`call --batch`);
+3. the readings of BBA's auctions: every auction reviewed call by call
+   by both binaries (`call --batch --knowledge`, the `explain-auction`
+   review). A call one binary read by a rule and the new one reads by
+   none ("(no rule)") is **newly unread**, and blocks the release until
+   explained.
+
+Every changed position in 2 is attributed (the PR that moved it) and
+every newly unread call in 3 is fixed or explained before the release
+ships. The reason is the v0.27.0 release (pack #317): captaincy gates
+written in a rule's public `when` hid partner's 4NT and control bids
+from our reading. Self-play moved by 7 calls and looked harmless; the
+BBA replay showed 39 changed positions, and they were the hole (fixed
+by pack #326: captaincy gates which calls we choose, never how we read
+partner). Our own robot never bids what our reading cannot read, so
+self-play cannot see a reading hole; a foreign partner can.
+
 The **Brill replay** (`probes/tools/brill_replay.py`) is a development
 tool, not a release gate: a few dozen to a hundred changed boards can't
 resolve anything the adoption rule hasn't. Use it after a bad daily

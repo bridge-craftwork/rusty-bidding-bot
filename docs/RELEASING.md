@@ -131,7 +131,12 @@ To release:
    and `manifest.json`). Commit `pack/pack.json`; the tests read it. It is
    the rules `rbb` bids with when given no `--rules`, and the WASM build's
    when a host hands it no `pack`.
-2. `git tag v0.1.0 && git push origin v0.1.0`.
+2. Before tagging, the release check of docs/WORKFLOW.md 5b: the
+   scenario tripwire, and when the release changes calls, the comparison
+   with the previous release on BBA's auctions
+   (`probes/tools/bba_positions_check.py`: our call at BBA's positions,
+   and no call newly read as "(no rule)").
+3. `git tag v0.1.0 && git push origin v0.1.0`.
 
 ### macOS signing and notarization
 
