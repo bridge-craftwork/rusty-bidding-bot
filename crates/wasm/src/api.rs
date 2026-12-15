@@ -2732,7 +2732,13 @@ mod tests {
         // A slam try is no invitation to game: its own field, no INV.
         let st = step("1NT Pass 2D Pass 2H Pass 4H");
         assert_eq!(st["slam_try"], true, "{st}");
-        assert!(!st["forcing_flags"].as_array().unwrap().contains(&json!("INV")), "{st}");
+        assert!(
+            !st["forcing_flags"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("INV")),
+            "{st}"
+        );
         assert_eq!(step("1NT Pass 2D")["slam_try"], false);
         // Whatever the card's 2C opening is, the field agrees with the standard's flags.
         let st = step("2C");

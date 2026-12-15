@@ -1742,13 +1742,22 @@ fn narrow(k: Bounds, e: &Expr, positive: bool) -> Bounds {
 /// The suit `s` of `hcp - hcp_in(s)`.
 fn hcp_outside_suit(e: &Expr) -> Option<usize> {
     use bidspec::ast::ArithOp;
-    let Expr::Arith { arith: ArithOp::Sub, lhs, rhs } = e else { return None };
+    let Expr::Arith {
+        arith: ArithOp::Sub,
+        lhs,
+        rhs,
+    } = e
+    else {
+        return None;
+    };
     let is_hcp = matches!(&**lhs, Expr::Path { path } if path.len() == 1
         && path[0].args.is_none() && path[0].name == "hcp");
     if !is_hcp {
         return None;
     }
-    let Expr::Path { path } = &**rhs else { return None };
+    let Expr::Path { path } = &**rhs else {
+        return None;
+    };
     if path.len() != 1 || path[0].name != "hcp_in" {
         return None;
     }
@@ -1807,11 +1816,19 @@ fn rewrite_hcp_outside(b: &Bounds, e: &Expr) -> Option<Expr> {
                 CmpOp::Le => (CmpOp::Le, n + m),
                 CmpOp::Lt => (CmpOp::Lt, n + m),
                 CmpOp::Eq => {
-                    return Some(Expr::InRange { expr: hcp(), lo: int(n), hi: int(n + m) })
+                    return Some(Expr::InRange {
+                        expr: hcp(),
+                        lo: int(n),
+                        hi: int(n + m),
+                    })
                 }
                 CmpOp::Ne => return None,
             };
-            Some(Expr::Cmp { cmp, lhs: hcp(), rhs: int(n) })
+            Some(Expr::Cmp {
+                cmp,
+                lhs: hcp(),
+                rhs: int(n),
+            })
         }
         _ => None,
     }
