@@ -484,6 +484,11 @@ fn transfer_from_call(call: Option<&Call>) -> Option<usize> {
 /// Read an announced meaning. `call` is the call it explains, when known:
 /// it places a transfer whose text does not name the suit.
 pub fn parse(text: &str, call: Option<&Call>) -> Parsed {
+    // A line of the robot explanation standard (`<ranges> :: <text>`, or the
+    // ranges alone) is read key by key, never as free text.
+    if let Some(p) = parse_standard(text) {
+        return p;
+    }
     let mut p = Parsed::default();
     let mut conflict = [false; 6];
     let mut explicit_len = [false; 4];
@@ -742,6 +747,107 @@ pub fn parse(text: &str, call: Option<&Call>) -> Parsed {
     p
 }
 
+/// A key's value as a hard range: `(14)15-17` is 14-17, `15-17(18)` is
+/// 15-18, `n+` runs to `max`, `n` is exact. `None` when it is not a value.
+fn standard_value(v: &str, max: i32) -> Option<Range> {
+    let num = |t: &str| {
+        (!t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| t.parse::<i32>().ok())
+            .flatten()
+    };
+    let (edge_lo, v) = match v.strip_prefix('(') {
+        Some(r) => {
+            let (n, rest) = r.split_once(')')?;
+            (Some(num(n)?), rest)
+        }
+        None => (None, v),
+    };
+    let (core, edge_hi) = match v.find('(') {
+        Some(k) => {
+            let e = v[k..].strip_prefix('(')?.strip_suffix(')')?;
+            (&v[..k], Some(num(e)?))
+        }
+        None => (v, None),
+    };
+    let (lo, hi) = if let Some(n) = core.strip_suffix('+') {
+        (num(n)?, max)
+    } else if let Some((a, b)) = core.split_once('-') {
+        (num(a)?, num(b)?)
+    } else {
+        let n = num(core)?;
+        (n, n)
+    };
+    let r = Range::new(edge_lo.unwrap_or(lo).max(0), edge_hi.unwrap_or(hi).min(max));
+    (!r.is_empty()).then_some(r)
+}
+
+/// Read a line of the robot explanation standard (Thorvald Aagaard's draft;
+/// docs/drafts/explanation-standard-plan.md): the keys S H D C HCP Total and
+/// the flags straight from the ranges, and the readable text not at all.
+/// `None` when the text is not such a line (fewer than three of the six
+/// keys with values), so free text keeps its heuristic reading. An unknown
+/// key or flag is ignored; an `OR`, `NOT` or bracketed item is not certain
+/// and is skipped; a key with a value that is no range is skipped.
+fn parse_standard(text: &str) -> Option<Parsed> {
+    let line = text.trim();
+    let line = ["Infos.", "Alert."]
+        .iter()
+        .find_map(|m| line.strip_prefix(m))
+        .unwrap_or(line)
+        .trim_start();
+    let ranges = line.split_once(" :: ").map_or(line, |(r, _)| r);
+    let ranges = ranges.trim_end_matches('.');
+    // Items at the top level, split on commas outside brackets.
+    let mut items = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    for (k, c) in ranges.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                items.push(&ranges[start..k]);
+                start = k + 1;
+            }
+            _ => {}
+        }
+    }
+    items.push(&ranges[start..]);
+    let mut p = Parsed::default();
+    let mut keys = 0;
+    for item in items {
+        let item = item.trim();
+        if item.contains(" OR ") || item.starts_with("NOT ") {
+            continue;
+        }
+        if let Some((key, value)) = item.split_once('=') {
+            let (slot, max): (&mut Option<Range>, i32) = match key {
+                "S" => (&mut p.len[3], 13),
+                "H" => (&mut p.len[2], 13),
+                "D" => (&mut p.len[1], 13),
+                "C" => (&mut p.len[0], 13),
+                "HCP" => (&mut p.hcp, MAX_HCP),
+                "Total" => (&mut p.points, MAX_HCP + 13),
+                _ => continue,
+            };
+            if let Some(r) = standard_value(value, max) {
+                if slot.is_none() {
+                    *slot = Some(r);
+                    keys += 1;
+                }
+            }
+            continue;
+        }
+        match item {
+            "ART" | "TRF" | "(R)" | "ASK" | "CUE" => p.artificial = true,
+            "F1" | "F" => p.forcing = Forcing::Round,
+            "FG" | "GF" => p.forcing = Forcing::Game,
+            "BAL" => p.balanced = Some(true),
+            _ => {}
+        }
+    }
+    (keys >= 3).then_some(p)
+}
+
 /// `or` between two quantities with their units ("22+ HCP or 9+ playing
 /// tricks", "5+ hearts or 6+ clubs"): a choice.
 fn or_between_quantities(toks: &[Tok]) -> bool {
@@ -986,5 +1092,122 @@ mod tests {
     #[test]
     fn a_contradiction_drops_the_part() {
         assert_eq!(conds("15-17 HCP; 20+ HCP"), Vec::<String>::new());
+    }
+
+    // ── The robot explanation standard ───────────────────────────────
+
+    fn std(text: &str) -> Parsed {
+        parse_standard(text).unwrap_or_else(|| panic!("{text:?} is not read as a standard line"))
+    }
+
+    #[test]
+    fn standard_keys_are_read_one_by_one() {
+        let p = std(
+            "S=5+,H=0-6,D=0-6,C=2,HCP=10-21,Total=12-24,NAT :: Major opening: 5+ spades, 10-21 HCP",
+        );
+        assert_eq!(p.len[3], Some(Range::new(5, 13)));
+        assert_eq!(p.len[2], Some(Range::new(0, 6)));
+        assert_eq!(p.len[1], Some(Range::new(0, 6)));
+        assert_eq!(p.len[0], Some(Range::point(2)));
+        assert_eq!(p.hcp, Some(Range::new(10, 21)));
+        // Total is points, never HCP.
+        assert_eq!(p.points, Some(Range::new(12, 24)));
+        // Reached through `parse`, not the heuristic.
+        assert_eq!(
+            parse("S=5+,H=0-6,D=0-6,C=2,HCP=10-21,Total=12-24,NAT :: x", None),
+            p
+        );
+    }
+
+    #[test]
+    fn standard_open_and_exact_values() {
+        let p = std("S=0+,H=5+,D=4,C=0+,HCP=0+,Total=0+");
+        assert_eq!(p.len[3], Some(Range::new(0, 13)));
+        assert_eq!(p.len[2], Some(Range::new(5, 13)));
+        assert_eq!(p.len[1], Some(Range::point(4)));
+        assert_eq!(p.hcp, Some(Range::new(0, MAX_HCP)));
+        assert!(
+            p.conditions().iter().all(|c| !c.starts_with("hcp")),
+            "{:?}",
+            p.conditions()
+        );
+        assert_eq!(
+            std("S=2,H=2,D=2,C=2,HCP=15+,Total=8+").hcp,
+            Some(Range::new(15, MAX_HCP))
+        );
+    }
+
+    #[test]
+    fn standard_edges_are_the_hard_range() {
+        let p = std("S=2-5,H=2-5,D=2-5,C=2-5,HCP=(14)15-17,Total=15-18,NAT,BAL :: 15-17, balanced");
+        assert_eq!(p.hcp, Some(Range::new(14, 17)));
+        assert_eq!(
+            std("S=0+,H=0+,D=0+,C=0+,HCP=15-17(18)").hcp,
+            Some(Range::new(15, 18))
+        );
+        assert_eq!(
+            std("S=(4)5+,H=0+,D=0+,C=0+,HCP=(10)11+").len[3],
+            Some(Range::new(4, 13))
+        );
+        assert_eq!(
+            std("S=0+,H=0+,D=0+,C=0+,HCP=(10)11+").hcp,
+            Some(Range::new(10, MAX_HCP))
+        );
+    }
+
+    #[test]
+    fn standard_flags_where_there_is_a_slot() {
+        let p = std("S=0+,H=5+,D=0+,C=0+,HCP=0+,Total=0+,ART,TRF,F1 :: Transfer: 5+ !H");
+        assert!(p.artificial);
+        assert_eq!(p.forcing, Forcing::Round);
+        assert_eq!(
+            std("S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,ART,FG").forcing,
+            Forcing::Game
+        );
+        assert_eq!(
+            std("S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,GF").forcing,
+            Forcing::Game
+        );
+        assert_eq!(
+            std("S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,NAT,BAL").balanced,
+            Some(true)
+        );
+        assert!(std("S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,(R)").artificial);
+        let nat = std("S=0+,H=0+,D=0+,C=0+,HCP=0+,Total=0+,NAT,INV,S/O");
+        assert!(!nat.artificial);
+        assert_eq!(nat.forcing, Forcing::None);
+        assert_eq!(nat.balanced, None);
+    }
+
+    #[test]
+    fn standard_unknown_and_uncertain_items_are_ignored() {
+        let p = std("S=0+,H=0+,D=0+,C=0+,HCP=8-16,Total=9-18,ART,CUE,KC=2,Ctrl_H=1,SPL,C=5+ OR D=5+,NOT BAL,(S=6,H=0-3) OR (H=6,S=0-3) :: Michaels");
+        assert_eq!(p.hcp, Some(Range::new(8, 16)));
+        // The OR'd clubs are not a certain length.
+        assert_eq!(p.len[0], Some(Range::new(0, 13)));
+        assert_eq!(p.balanced, None);
+        // A key with no value, or a value that is no range, is skipped; so
+        // a line with too few valid keys is not a standard line at all.
+        assert!(parse_standard("S=x,H=,D=0+,C=0+").is_none());
+        assert_eq!(std("S=x,H=0+,D=0+,C=0+,HCP=3+").len[3], None);
+    }
+
+    #[test]
+    fn standard_markers_and_olympus_lines() {
+        let p = std("Infos. S=5+,H=0+,D=0+,C=0+,HCP=11+,Total=12+ :: 5+ !S");
+        assert_eq!(p.len[3], Some(Range::new(5, 13)));
+        // WBridge5's Olympus form: no HCP, a dot at the end.
+        let w = std("C=0-8,D=0-8,H=0-7,S=5-8,Total=2-25.");
+        assert_eq!(w.len[3], Some(Range::new(5, 8)));
+        assert_eq!(w.points, Some(Range::new(2, 25)));
+    }
+
+    #[test]
+    fn free_text_keeps_the_heuristic_reading() {
+        assert!(parse_standard("15-17 HCP, balanced").is_none());
+        assert!(parse_standard("Stayman: asks for a 4-card major; artificial, forcing").is_none());
+        assert_eq!(conds("5+ ♠; 11-21 HCP"), c(&["hcp=11..21", "S>=5"]));
+        // Two or fewer keys in free text is not a line.
+        assert!(parse_standard("HCP=15-17, Total=12+").is_none());
     }
 }

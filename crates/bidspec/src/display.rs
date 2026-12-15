@@ -26,6 +26,20 @@ impl fmt::Display for CallSpec {
             },
             CallSpec::Relative { func, arg: Some(a) } => write!(f, "{func}({a})"),
             CallSpec::Relative { func, arg: None } => write!(f, "{func}"),
+            CallSpec::Step { n, skip } => {
+                write!(f, "step({n} skip")?;
+                for s in skip {
+                    match s {
+                        crate::ast::StepSkip::Call { call } => write!(f, " {call}")?,
+                        crate::ast::StepSkip::Strain { strain } => match strain {
+                            StrainSpec::Lit(x) => write!(f, " {x}")?,
+                            StrainSpec::Var(v) => write!(f, " {v}")?,
+                            StrainSpec::Interp(n) => write!(f, " {n}")?,
+                        },
+                    }
+                }
+                write!(f, ")")
+            }
         }
     }
 }

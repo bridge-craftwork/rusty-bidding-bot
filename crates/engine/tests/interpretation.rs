@@ -190,6 +190,7 @@ when opening
         announced: Default::default(),
         alerts: Default::default(),
         tuning: Default::default(),
+        convention_names: Default::default(),
     };
     let engine = Engine::new(&card, &card, &rules);
     let i = engine.interpret(
@@ -303,13 +304,13 @@ fn announcements_by_audience() {
     let cases = [
         (
             "1NT Pass 2C",
-            "Stayman: asks for a 4-card major; artificial, forcing",
-            "Stayman: asks for a 4-card major; artificial, forcing",
+            "Stayman: asks for a 4-card major; artificial, forcing one round",
+            "Stayman: asks for a 4-card major; artificial, forcing one round",
         ),
         (
             "1NT Pass 2D",
-            "Transfer to hearts; 5+ hearts, artificial, forcing",
-            "Transfer to hearts; 5+ hearts, artificial, forcing",
+            "Transfer to hearts; 5+ hearts, artificial, forcing one round",
+            "Transfer to hearts; 5+ hearts, artificial, forcing one round",
         ),
         (
             "1NT Pass 4H",
@@ -319,28 +320,28 @@ fn announcements_by_audience() {
         ),
         (
             "1H 2D",
-            "Overcall: five diamonds, 12-17 total points; 11-16 HCP, 0-4 spades, 5+ diamonds, \
+            "overcall, five diamonds, 12-17 total points; 11-16 HCP, 0-4 spades, 5+ diamonds, \
              0-4 clubs",
-            "Overcall: 5 diamonds, 12-17 total points; 11-16 HCP, 0-4 spades, 5+ diamonds, \
+            "overcall, 5 diamonds, 12-17 total points; 11-16 HCP, 0-4 spades, 5+ diamonds, \
              0-4 clubs",
         ),
         (
             "2C",
-            "Strong 2C; 19+ HCP, artificial, game forcing",
-            "Strong 2C; 19+ HCP, artificial, game forcing",
+            "Strong 2C; 19+ HCP, artificial, forcing one round",
+            "Strong 2C; 19+ HCP, artificial, forcing one round",
         ),
         (
             "1S Pass 4D",
-            "Splinter: 4+ spades, game values, at most one diamonds; 10-12 HCP, 13-19 support \
+            "Splinter: 4+ spades, game values, at most one diamonds; 10+ HCP, 13+ support \
              points, unbalanced, 0-1 diamonds, artificial, game forcing",
-            "Splinter: 4+ spades, game values, 0-1 diamonds; 10-12 HCP, 13-19 support points, \
+            "Splinter: 4+ spades, game values, 0-1 diamonds; 10+ HCP, 13+ support points, \
              unbalanced, artificial, game forcing",
         ),
         (
             "2H",
-            "Weak two: six hearts, 4-10; 4-10 HCP, unbalanced, 1-4 spades, 6 hearts, 1-4 diamonds, \
+            "Weak two: six hearts; 4-10 HCP, unbalanced, 1-4 spades, 6 hearts, 1-4 diamonds, \
              1-4 clubs",
-            "Weak two: 6 hearts, 4-10; 4-10 HCP, unbalanced, 1-4 spades, 1-4 diamonds, 1-4 clubs",
+            "Weak two: 6 hearts; 4-10 HCP, unbalanced, 1-4 spades, 1-4 diamonds, 1-4 clubs",
         ),
     ];
     let read = |e: &Engine, a: &str| {
@@ -372,4 +373,114 @@ fn announcements_by_audience() {
         assert_eq!(s.announcement, brill, "{auction}");
         assert_eq!(s.announcement_for(Audience::Human), human, "{auction}");
     }
+}
+
+/// Their natural suit bid at the three level or higher that no rule reads
+/// shows five or more cards (Rick 2026-12-10, docs/phase-b/we-compete.md
+/// §12 decision 6); a cue of our suit and a call a rule reads do not.
+#[test]
+fn an_unread_natural_three_level_bid_shows_five() {
+    let read = |auction: &str| {
+        engine().interpret(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+            &calls(auction),
+        )
+    };
+    // (1NT P 2C 3D is now a preempt read by vs-1nt.)
+    let i = read("1S P 2C 3D");
+    let s = i.steps.last().unwrap();
+    assert!(s.rule.is_none(), "3D over 1S P 2C is read by no rule");
+    assert_eq!(s.knowledge.len[1].lo, 5, "{:?}", s.knowledge.len);
+    // Below the three level, nothing is read.
+    let i = read("1NT P 2C 2D");
+    let s = i.steps.last().unwrap();
+    if s.rule.is_none() {
+        assert!(s.knowledge.len[1].lo < 5);
+    }
+    // A cue of a suit we named: not natural.
+    let i = read("1C P 1H 3C");
+    let s = i.steps.last().unwrap();
+    if s.rule.is_none() {
+        assert!(s.knowledge.len[0].lo < 5, "{:?}", s.knowledge.len);
+    }
+}
+
+/// Captaincy (Rick 2026-12-14): the partner of the first hand to limit
+/// itself places the contract; while neither has, it is uncertain.
+#[test]
+fn captaincy_is_the_partner_of_the_first_hand_to_limit_itself() {
+    let limited = |auction: &str, dealer: Direction| {
+        engine()
+            .interpret(
+                dealer,
+                Vulnerability::None,
+                ScoringMethod::Matchpoints,
+                &calls(auction),
+            )
+            .position
+            .side_state(dealer)
+            .limited
+    };
+    let n = Direction::North;
+    // A limit raise limits responder: opener is the captain.
+    assert_eq!(limited("1S Pass 3S Pass", n), Some(Direction::South));
+    // A single raise limits responder too.
+    assert_eq!(limited("1H Pass 2H Pass", n), Some(Direction::South));
+    // A 1NT opening limits the opener.
+    assert_eq!(limited("1NT Pass", n), Some(n));
+    // A 2/1 game force: both hands still open.
+    assert_eq!(limited("1S Pass 2C Pass", n), None);
+    assert_eq!(limited("1S Pass", n), None);
+    // A forcing 1NT response (6-12) does not limit; responder's next call
+    // does (Rick 2026-12-14): preference, 2NT, the jump preference.
+    assert_eq!(limited("1S Pass 1NT Pass", n), None);
+    assert_eq!(
+        limited("1S Pass 1NT Pass 2C Pass 2S Pass", n),
+        Some(Direction::South)
+    );
+    assert_eq!(
+        limited("1S Pass 1NT Pass 2C Pass 2NT Pass", n),
+        Some(Direction::South)
+    );
+    assert_eq!(
+        limited("1S Pass 1NT Pass 2C Pass 3S Pass", n),
+        Some(Direction::South)
+    );
+    // Opener's minimum rebid limits him.
+    assert_eq!(limited("1D Pass 1S Pass 2D Pass", n), Some(n));
+    // The notrump ladder.
+    assert_eq!(limited("2NT Pass", n), Some(n));
+    // A preempt limits the preemptor, so partner is captain: a weak two,
+    // a three-level preempt, a weak jump overcall.
+    assert_eq!(limited("2S Pass", n), Some(n));
+    assert_eq!(limited("3H Pass", n), Some(n));
+    let wjo = engine().interpret(
+        n,
+        Vulnerability::None,
+        ScoringMethod::Matchpoints,
+        &calls("1C 2H"),
+    );
+    assert_eq!(
+        wjo.position.side_state(Direction::East).limited,
+        Some(Direction::East)
+    );
+    assert_eq!(wjo.position.side_state(n).limited, None);
+    // A strong 2C has no top: it does not limit.
+    assert_eq!(limited("2C Pass", n), None);
+    // A passed hand is limited, and it stays the limited hand.
+    assert_eq!(limited("Pass Pass 1S Pass 2C Pass", n), Some(n));
+    // Responder's one-level response leaves him open; opener's single
+    // raise limits opener (1x-1M-2M).
+    assert_eq!(limited("1C Pass 1S Pass 2S Pass", n), Some(n));
+    // The term, from each seat's view.
+    let i = engine().interpret(
+        n,
+        Vulnerability::None,
+        ScoringMethod::Matchpoints,
+        &calls("1S Pass 3S Pass"),
+    );
+    let st = i.position.side_state(n);
+    assert_eq!(st.limited, Some(Direction::South));
 }

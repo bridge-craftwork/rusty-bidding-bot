@@ -115,6 +115,7 @@
       "two_s": false
     },
     "bidding_conventions/roman_keycard": {
+      "self_correct": "never",
       "style": "0314"
     },
     "bidding_conventions/roudi": {
@@ -122,7 +123,7 @@
     },
     "bidding_conventions/smolen": {},
     "bidding_conventions/soloway": {
-      "play": false,
+      "play": true,
       "extended": false
     },
     "bidding_conventions/splinters": {},

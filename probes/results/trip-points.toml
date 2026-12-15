@@ -1,0 +1,51 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "trip-points"
+title = "Trip points: the chance game, slam or grand must have to be worth bidding, at IMPs (and 50% at MP and BAM)"
+date = "2026-12-08"
+steers = [
+  "Game at 24 vulnerable at IMPs (BIDDING-MODEL 3.18)",
+  "The break-even a sim verdict, triage verdict or threshold study compares P(makes) with",
+]
+consumers = [
+  "BIDDING-MODEL 3.18 (vul game at 24, IMPs)",
+  "simulation verdicts and threshold studies (ROADMAP 5.6)",
+]
+upstream = []
+notes = "Its only input is its own code: a change to the scoring or the IMP scale in trip_points.py makes it stale."
+
+[tool]
+name = "probes/tools/trip_points.py"
+version = "rbb 5371f60"
+command = "python3 probes/tools/trip_points.py --markdown"
+
+[run]
+seeds = "none: deterministic arithmetic"
+sample = "none: no deals"
+cpu = "negligible (under a second; rerun 2026-12-09 reproduces the table)"
+wall = "under a second"
+
+[outputs]
+paths = [
+  "docs/BIDDING-MODEL.md section 6.1 (the table)",
+]
+summary = "Game 45.5% NV / 37.5% vul (50.0% / 44.4% if doubled); small slam 50%; grand over small slam 56-57%; MP and BAM 50% at every level"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "5371f60"
+commit = "5371f60c0d33763bcebcfcdc73de5aa5acab4eef"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/trip_points.py"
+track = "origin/main"
+at = "5371f60"
+sha256 = "9d0ed3fb0d940197c49b6790b4733942bbab981f3ab0e7fa05ce3bb75f749466"
+
+[[input]]
+kind = "value"
+label = "scale"
+value = "WBF IMP scale; the higher contract makes or fails by one trick, the lower one makes with the same tricks"

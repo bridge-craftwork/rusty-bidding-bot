@@ -1,0 +1,471 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "ben-baseline-s8"
+title = "BEN baseline s8: Rusty 21GF-GIB +meanings against BEN GIB-BBO, 10,000 Pavlicek boards at double dummy, bidding only"
+date = "2026-12-04"
+steers = [
+  "Every BEN check's pairing (match.py --paired against this run)",
+  "ROADMAP section 2 (where we stand against BEN)",
+]
+consumers = [
+  "BEN checks of later rule changes (match.py --paired)",
+  "sim-offline-check: the s8 decision points",
+  "calibration of BBA and Brill against the same BEN (2026-12-07), paired with s8",
+]
+upstream = []
+notes = "The narrow fingerprint is the 37 rule modules Rusty's calls came from (read from boards.jsonl), the pack's shared files and settings, the engine and CLI source trees and the stock card, each checked at origin/main. The pack was a branch (open-fourth-4m), so these go stale as soon as main's copies differ from bba8707's.\nBEN's version is a value, not a fingerprint: its directory is not a git checkout; its GIB-BBO config file is hashed."
+
+[tool]
+name = "probes/tools/match.py"
+version = "match.py from ben-checkpoint 7a08388; rbb release binary built from freak-patterns 55620ab (crates, Cargo.toml and Cargo.lock identical to 55620ab)"
+command = "./cpu-gate.sh python3 probes/tools/match.py --run .rbb-cache/match/s8-open4bba8707-meanings-vs-ben-pavlicek-5000000-10k --a rusty:card=21GF-GIB,meanings,rules=<fresh pack clone at bba8707> --b ben:config=GIB-BBO --pbn .rbb-cache/match/rusty-meanings-vs-ben-pavlicek-5000000-10k/deals.pbn --workers 4 --resume"
+
+[run]
+seeds = "none: a fixed deal set (Pavlicek records 5,000,000 .. 5,009,999)"
+sample = "10,000 boards, 20,000 tables (seats swapped)"
+cpu = "about 9.3 core-hours (8,349 s x 4 workers; an estimate, not from the ledger)"
+wall = "8,349 s at 4 workers"
+
+[outputs]
+paths = [
+  ".rbb-cache/match/s8-open4bba8707-meanings-vs-ben-pavlicek-5000000-10k/summary.json",
+  ".rbb-cache/match/s8-open4bba8707-meanings-vs-ben-pavlicek-5000000-10k/boards.jsonl",
+  "docs/reviews/2026-12-02-ben-checkpoint.md section 13",
+]
+summary = "-1.193 IMPs a board to Rusty (95% -1.299 .. -1.088), even -1.173 / odd -1.213; MP 42.6%; paired against s7 +0.008 (+0.003 .. +0.013); original to s8 +0.139 (+0.087 .. +0.191)"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "55620ab"
+commit = "55620abeaf2063a4c6ae60508e760afcca6c176a"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "bba8707"
+commit = "bba8707a90fc7413cc86f8419b278eda1e4e830e"
+
+[[input]]
+kind = "tree"
+repo = "rbb"
+path = "crates/engine"
+track = "origin/main"
+at = "55620ab"
+tree = "4f84e93d46fa88ac54b0a738f110a45ee61f45b9"
+
+[[input]]
+kind = "tree"
+repo = "rbb"
+path = "crates/cli"
+track = "origin/main"
+at = "55620ab"
+tree = "7c7328b781bfc1b6d2927e0d30ad3739f8034700"
+
+[[input]]
+kind = "tree"
+repo = "pack"
+path = "settings"
+track = "origin/main"
+at = "bba8707"
+tree = "58a4b08c1b7612deee60855ab0a4173b147bff94"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "cards/bbsa/21GF-GIB.bbsa"
+track = "origin/main"
+at = "55620ab"
+sha256 = "edf0197a15d2914d2bd4a1fea23f478f86a4671f94da8891a93433257e989793"
+
+[[input]]
+kind = "file"
+repo = "main"
+path = ".rbb-cache/match/rusty-meanings-vs-ben-pavlicek-5000000-10k/deals.pbn"
+track = ""
+sha256 = "148e968edd1a3f15e388dd7d1ca49b4ba3c71ba126540cb7c7089cc581e09be6"
+
+[[input]]
+kind = "file"
+repo = "main"
+path = ".rbb-cache/ben/ben-0.9.0.5/src/config/GIB-BBO.conf"
+track = ""
+sha256 = "1a34212f9dd0c45ef52d344003cc2790dc515646e9ed7ac620cbe372c1a0783b"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/match.py"
+track = "origin/main"
+at = "7a08388"
+sha256 = "107e00f3e299e2b728169848cdb0a86acf7825719bf34eb7f1289e6e63f216a8"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/ben_bid.py"
+track = "origin/main"
+at = "7a08388"
+sha256 = "47a716e4a6476020ecc47d50120116996e7b4528e8fd4700571fd2e264eae173"
+
+[[input]]
+kind = "value"
+label = "ben"
+value = "BEN 0.9.0.5 (.rbb-cache/ben/ben-0.9.0.5, not a git checkout), config GIB-BBO"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-GIB, with BEN's explanations read as the opponents' meanings"
+
+[[input]]
+kind = "value"
+label = "deals"
+value = "Richard Pavlicek's solved-deal library, records 5,000,000 .. 5,009,999 (not bridge_deals_db)"
+
+[[input]]
+kind = "value"
+label = "scoring"
+value = "IMP"
+
+[[input]]
+kind = "value"
+label = "pack branch"
+value = "open-fourth-4m at bba8707 (base bottom-review f7bc07a), rule language 2"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/advances.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "b97e2036978e7f3ba68556a6e2b88c9ca8bf6c55fc8ccc2f6592ca2981ad1101"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/base.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "a46c2f399bc3e8cd42d46159e32f75a01eb7c9f3c8cb6994db6a4bc65b62ca3d"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/overcalls.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "41894b094f9fdf5c2e0a027b33b475daf8647e88622cf84d63e5ca5e18e8a74e"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/after-interference.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "ac1a93d0feec23b2a8e64815acac6725cc93b2cfa30b2aeecdfe890399d5ae06"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/rebids.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "8a8bc0f63ed75eca06efde7536dc6128ce9c227b54938242e52f899eaa275bf9"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/responses.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "a2ca375b18d60f46b58ee0165f6ebcbf960456e4b2ecf73a247d7a5685dbe481"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/responder-rebids.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "fdad976e3b6b61bf2039fd25d98d67309dd378b91068dfc1a829515a2e23c281"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/vs-preempts.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "8d17372de63e22a5c936fe24ac263d3e41dcb3f5c6e08ae5afca71862dbf98e1"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/one-nt.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "c0a7f8a05085651a93eb8e4c567a467b2effcfa4dc224a2908348bc97f0dc100"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/vs-1nt.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "b905cef7b1542bcc47b6378d664572f4578695367686bd5ddfde4f2d6e2f1638"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/takeout-double.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "02913c94ad1e3f7ba5187c57fea53fa3ca41a63ced965024f7f83fb6b6f1894a"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/penalty-doubles.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "8c559d26aa6b845bb4e840419c03e120005d06ca440312df196ab2a1b107f694"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/two-suited-overcalls.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "11a31c241282c0f047e98388d3b50fe1da4a691463c3a9b4f47cfcacaa0d893c"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/total-tricks.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "b59bdb87b96ff84ca32c662994d1f1f6b133d6624279ae1163a783433e129770"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/preempts.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "9f8b2973daa646218d206f00c951716f06eddf9058e4fd2905eecac9e6c0d08e"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/rkcb-1430.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "f60cc1e3c41e97b94e733306c48b043134f7f41d9c53ebd3b96a73d0cae3efa4"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/strong-openings.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "ae6141bf255b174076e345b39ad0e34e9825951b38afb73ed8620b9abf8299fa"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/weak-two-responses.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "48b6ba072a9b5d77a7328151b412ccdd76aa8c3d98787479e004c0d2d0826807"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/balancing.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "e86a580b1f9fd1c4f33b2d47c77cb19690de197f17b5f8a3aa116cf6ae21421c"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/cappelletti.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "99d67932242043519db0602fff3fcd26d3d01bf31e6ce4bf13efba69c146f686"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/two-nt-responses.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "6d454b36d8858ba8770d67aeec38037a756d693655392a5132b053016e5197d9"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/choice-of-games.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "b36e8030e38fa7b1204dddb71c83bca7b4be31ebb440661992b5bdff60df3ff1"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/nt-interference.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "7a99852ef7cf3cc669fb928a2dfd33cf9e23f36408fe0ba8a36364728dfdaf6f"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/majors/drury.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "2b1736b53a13393e7d6920d1821b70039ba7995e645095d624353db967d1991b"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/majors/jacoby-2nt.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "28efd9c1cc0d50f95a882317d5c9ac7625407038bd1383d56d974843fb911e7c"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/their-1nt-overcall.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "7d6163257a171e4fbc0020853f60567d2f1953701d40b54662f0a47aa9eb6454"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/minor-transfers.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "d3932e6aa64e56364a95b26ec60a411f82d4a212c72ea2b96f9b4a6834d6266a"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/fourth-suit-forcing.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "7d3cf7136ec51041d470185bdc6d9065d709e2078b8fdf5278c081a87dbc50d7"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/nmf-after-2nt.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "ececa136e2a0d74b54d23480b444807f3a5f2606e5af4dcc2241eb2f553646a6"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/slam-catch.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "6248c0f45909caa9673e25c7a90a36f2d01d906d8d9ad69829ff93a4ca119560"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/fit.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "400e1d0ae4def1a40aa78e54e1d0d983f61986ce6fd59316ed347f018288e747"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/vs-takeout-double.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "802e2b7dfeba880f614af554c12dc0e6f1cc9282c8fa3b6171d789a3a875e2f0"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/slam-entry.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "96794725f2bd093e39a02926ba35638bd0577e6dd96edc651f7589d70c26be18"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/over-3nt.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "59322b9aea8662740a439d59e18d08a75865d22d253504625355eef22c328433"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/majors/game-tries.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "3911a75c74221c906ab0326773040f5ca29057815ddf98fc97c7f402a7b5de3a"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/super-accept.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "9e39dcdaab9a663d201d6525f78876d3459cb67bd24f2fd6855e06f09e70948a"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/nt-splinter.bid"
+track = "origin/main"
+at = "bba8707"
+sha256 = "4c3adb9c77c290d6e4d8628ce08c9241ae1c145836ee93ac3aa4378a77a0f697"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "bridge-pack.toml"
+track = "origin/main"
+at = "bba8707"
+sha256 = "a753a452262d79cacf77f58e510ab113aaf1675cc56dcad703159e32ad5284e8"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "contexts.toml"
+track = "origin/main"
+at = "bba8707"
+sha256 = "61c8a486a945751fe85a76ef278b2850cf49566fbcd0af2271d8398ea24dc7df"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "functions.toml"
+track = "origin/main"
+at = "bba8707"
+sha256 = "6ef480d123f3dc4630274243e4089e940cfd416fa3f063eaddb970cfa6b8ac3c"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "levels.toml"
+track = "origin/main"
+at = "bba8707"
+sha256 = "8c11f47bd6f32059bb291ee79762e9281cc547150cb942b00c0c7c9b070e7e18"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "announced-names.toml"
+track = "origin/main"
+at = "bba8707"
+sha256 = "4158dca6a4f48a4096cf72980476e48b516c660f6332395dad7404bd64679093"

@@ -1,0 +1,295 @@
+[
+ {
+  "id": "mp4",
+  "hand": "AK652.A.KQ7532.5",
+  "auction": "1H Pass 4H",
+  "dealer": "W",
+  "vul": "All",
+  "scoring": "MP",
+  "seat": "S",
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "4S"
+   }
+  ],
+  "meanings": [
+   "5+ hearts \u2014 shapeopenings and max 21 HCP and 1!H opening or 12-21 HCP and 1!H opening or lightmajoropening !H or fourthseatopening !H and !H best suit",
+   "",
+   "preemptive, Shapely game raise: 4+ trumps, exactly 6 losers, under 10 HCP; partner passes without extras \u2014 max 8 HCP and 5+ !H or 4+ !H and fewer than 10 HCP and losers >= 6 and fitgame !H"
+  ],
+  "deal": "N:98743.Q6.AT4.T97 JT.T9874.86.AQ64 AK652.A.KQ7532.5 Q.KJ532.J9.KJ832",
+  "field": {
+   "4\u2665 W": 7,
+   "4\u2660 S": 18,
+   "6\u2660 N": 1,
+   "4\u2660 N": 1,
+   "5\u2666 S": 2
+  },
+  "actual": "4\u2665 W",
+  "note": "Brill 2026-12-07 strongest-hand board"
+ },
+ {
+  "id": "mp5",
+  "hand": "9.AKQJT8.AJ854.5",
+  "auction": "Pass 1C 2NT Pass 3H Pass",
+  "dealer": "N",
+  "vul": "NS",
+  "scoring": "MP",
+  "seat": "S",
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "4H"
+   }
+  ],
+  "meanings": [
+   "",
+   "3+ clubs \u2014 shapeopenings and max 21 HCP and (!C longest or shape 4=3=3=3, 3=4=3=3 or 4=4=2=3) or 12-21 HCP and (!C longest or shape 4=3=3=3, 3=4=3=3 or 4=4=2=3) or lightminoropening !C",
+   "",
+   "max 10 HCP",
+   "",
+   ""
+  ],
+  "deal": "N:KQ765.754.Q32.J2 JT82.6.9.AKQ8763 9.AKQJT8.AJ854.5 A43.932.KT76.T94",
+  "field": {
+   "4\u2665 N": 15,
+   "5\u2665 S": 6,
+   "4\u2665 S": 2,
+   "3\u2665 N": 3,
+   "4\u2663 E": 1,
+   "5\u2663X E": 1,
+   "6NTX S": 1
+  },
+  "actual": "3\u2665 N",
+  "note": "Brill 2026-12-07 strongest-hand board"
+ },
+ {
+  "id": "mp6",
+  "hand": "JT.A.AKT75.K9852",
+  "auction": "Pass 1D X 1H 1S",
+  "dealer": "E",
+  "vul": "EW",
+  "scoring": "MP",
+  "seat": "S",
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2D"
+   },
+   {
+    "call": "3C"
+   }
+  ],
+  "meanings": [
+   "No opening bid \u2014 fewer than 12 HCP and not shapeopenings",
+   "",
+   "T/O \u2014 18+ HCP or 12+ HCP and 3+ !S and 3+ !H and 3-6 !C and max 3 !D and S + H >= 7 or 10+ HCP and 4+ !S and 4+ !H and 3+ !C and max 1 !D or takeout of !D or double then !H or double then !S or double then !C",
+   "",
+   "S >= 4, SpadePoints >= 6, HCP <= 9 \u2014 4+ !S and 6+ pts in !S and max 9 HCP"
+  ],
+  "deal": "N:Q86.J742.9632.A4 K972.KT986.J4.63 JT.A.AKT75.K9852 A543.Q53.Q8.QJT7",
+  "field": {
+   "2\u2660 E": 13,
+   "3\u2666 S": 15,
+   "1NT S": 1
+  },
+  "actual": "1\u2660 E",
+  "note": "Brill 2026-12-07 strongest-hand board"
+ },
+ {
+  "id": "mp8",
+  "hand": "AJ2.KQT862.KQ9.3",
+  "auction": "Pass 2S X",
+  "dealer": "W",
+  "vul": "None",
+  "scoring": "MP",
+  "seat": "S",
+  "candidates": [
+   {
+    "call": "3S"
+   },
+   {
+    "call": "4S"
+   }
+  ],
+  "meanings": [
+   "No opening bid \u2014 fewer than 12 HCP and not shapeopenings",
+   "",
+   "(HCP >= 15, H >= 3, S <= 3) or (HCP >= 13, H >= 4, C >= 2, D >= 2, S <= 3) or (HCP >= 18, S <= 4) or DoubleThenOvercall(C) or DoubleThenOvercall(D) \u2014 15+ HCP and 3+ !H and max 3 !S or 13+ HCP and 4+ !H and 2+ !C and 2+ !D and max 3 !S or 18+ HCP and max 4 !S or double then !C or double then !D"
+  ],
+  "deal": "N:KQT964..T72.KT75 .A975.AJ654.AJ94 AJ2.KQT862.KQ9.3 8753.J43.83.Q862",
+  "field": {
+   "4\u2660 N": 27,
+   "3\u2660 N": 2
+  },
+  "actual": "3\u2660 N",
+  "note": "Brill 2026-12-07 strongest-hand board"
+ },
+ {
+  "id": "imp1",
+  "hand": "AJ76.AK72.KJ4.82",
+  "auction": "Pass 1C X Pass 1H Pass",
+  "dealer": "N",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "2H"
+   },
+   {
+    "call": "3H"
+   }
+  ],
+  "meanings": [
+   "",
+   "3+ clubs \u2014 shapeopenings and max 21 HCP and (!C longest or shape 4=3=3=3, 3=4=3=3 or 4=4=2=3) or 12-21 HCP and (!C longest or shape 4=3=3=3, 3=4=3=3 or 4=4=2=3) or lightminoropening !C",
+   "",
+   "max 5 HCP",
+   "",
+   ""
+  ],
+  "deal": "N:432.Q865.QT85.K3 QT95.J3.A3.AQJ75 AJ76.AK72.KJ4.82 K8.T94.9762.T964",
+  "field": {
+   "3\u2665 N": 2,
+   "2\u2665 N": 23,
+   "3\u2663 E": 2,
+   "2\u2663 E": 1,
+   "4\u2665 N": 2
+  },
+  "actual": "3\u2663 E",
+  "note": "Brill 2026-12-07 strongest-hand board"
+ },
+ {
+  "id": "imp4",
+  "hand": "72.AK5.AQ9.AKJ82",
+  "auction": "Pass Pass 2S X 3S Pass Pass",
+  "dealer": "W",
+  "vul": "All",
+  "scoring": "IMP",
+  "seat": "S",
+  "candidates": [
+   {
+    "call": "Pass"
+   },
+   {
+    "call": "X"
+   },
+   {
+    "call": "4D"
+   }
+  ],
+  "meanings": [
+   "No opening bid \u2014 fewer than 12 HCP and not shapeopenings",
+   "",
+   "Weak 2 S \u2014 5-11 HCP and exactly 6 !S and !S best suit and safe to 2-level and 6+ pts in !S and max 4 !H and not shapeopenings or 6+ !S and 3-10 HCP and 7+ total pts and max 3 !H and !S best suit and not shapeopenings or 5-11 HCP and exactly 6 !S and !S best suit and HasTopHonors('S', 2, 3) and max 3 !H and not shapeopenings",
+   "",
+   "Preemptive \u2014 6+ pts in !S and max 9 HCP and 3+ !S or competing in !S",
+   "",
+   ""
+  ],
+  "deal": "N:Q.74.876543.QT54 AK8654.QT6.JT.63 72.AK5.AQ9.AKJ82 JT93.J9832.K2.97",
+  "field": {
+   "5\u2666 N": 3,
+   "4\u2666 N": 15,
+   "5\u2663 S": 7,
+   "3\u2660 E": 5
+  },
+  "actual": "3\u2660 E",
+  "note": "Brill 2026-12-07 strongest-hand board"
+ },
+ {
+  "id": "imp7",
+  "hand": "Q9872.532.AT43.9",
+  "auction": "1NT Pass 2H Pass 3H Pass",
+  "dealer": "S",
+  "vul": "All",
+  "scoring": "IMP",
+  "seat": "N",
+  "candidates": [
+   {
+    "contract": "3S:S"
+   },
+   {
+    "contract": "4S:S"
+   }
+  ],
+  "meanings": [
+   "",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "knowledge_file": "imp7-seats.json",
+  "seat_extra": [
+   "S=hcp(south) >= 16 and spades(south) >= 4 and hearts(south) == 2 and shape(south, any 4333 + any 4432 + any 5332)"
+  ],
+  "deal": "N:Q9872.532.AT43.9 A63.QJ4.8.AJ8742 KJT54.AK.Q95.K63 .T9876.KJ762.QT5",
+  "field": {
+   "3\u2660 N": 5,
+   "4\u2660 N": 3,
+   "3\u2660 S": 15,
+   "4\u2660 S": 7
+  },
+  "actual": "3\u2660 N",
+  "note": "North's 3S/4S after 1NT P 2H P 3H P; South conditioned explicitly (16-17 balanced, 4+ spades, two hearts) on the knowledge after 2H, as in the fallback-stops run"
+ },
+ {
+  "id": "ref-1nt",
+  "hand": "J3.K85.AJ64.T853",
+  "auction": "1NT Pass",
+  "dealer": "N",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "candidates": [
+   {
+    "contract": "2NT:N"
+   },
+   {
+    "contract": "3NT:N"
+   }
+  ],
+  "meanings": [
+   "",
+   ""
+  ],
+  "deal": "N:AQT7.AJ6.85.KQJ7 K952.7.KT973.A96 J3.K85.AJ64.T853 864.QT9432.Q2.42",
+  "note": "Narrow reference: responder to a 15-17 1NT with 9 HCP balanced, 2NT against 3NT (board 37489 of the 100k Random_Pavlicek corpus, a range excluded from the library index)"
+ },
+ {
+  "id": "ref-1c",
+  "hand": "AK7.T9.Q764.QJT7",
+  "auction": "1C Pass",
+  "dealer": "N",
+  "vul": "None",
+  "scoring": "IMP",
+  "seat": "S",
+  "candidates": [
+   {
+    "contract": "2NT:N"
+   },
+   {
+    "contract": "3NT:N"
+   }
+  ],
+  "meanings": [
+   "",
+   ""
+  ],
+  "deal": "N:9432.K762.AK.K85 T86.AQJ3.53.9643 AK7.T9.Q764.QJT7 QJ5.854.JT982.A2",
+  "note": "Wide reference: responder to a 1C opening with 12 HCP balanced, 2NT against 3NT (board 53105 of the 100k corpus)"
+ }
+]

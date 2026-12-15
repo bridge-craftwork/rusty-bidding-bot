@@ -1,0 +1,31 @@
+== adv-1C-pa-21GF-DEFAULT  (500 hands)
+  2H    n= 99 hcp 8/9/10    len 4/4/4   ours-same  31  | bidable suit | 8 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 4 to 13 cards in hearts, 0 to 6 cards in spades.
+  1D    n= 74 hcp 4/6/8     len 4/5/5   ours-same  52  | bidable suit | 0 to 11 total points, 0 to 6 cards in clubs, 4 to 13 cards in diamonds, 0 to 4 cards in hearts, 0 to 4 cards in spades.
+  2S    n= 73 hcp 8/9/10    len 4/4/4   ours-same  20  | bidable suit | 8 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 6 cards in hearts, 4 to 13 cards in spades.
+  1H    n= 70 hcp 4/5/6     len 4/5/5   ours-same  70  | bidable suit | 0 to 9 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 4 to 13 cards in hearts, 0 to 6 cards in spades.
+  1S    n= 58 hcp 4/5/6     len 4/4/5   ours-same  57  | bidable suit | 0 to 9 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 6 cards in hearts, 4 to 13 cards in spades.
+  Pass  n= 49 hcp 5/8/10    len -       ours-same  11  | 0 to 11 total points, 5 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 13 cards in hearts, 0 to 13 cards in spades.
+  3H    n= 25 hcp 8/9/9     len 5/5/5   ours-same   0  | bidable suit | 9 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 5 to 13 cards in hearts, 0 to 6 cards in spades.
+  3S    n= 17 hcp 8/9/9     len 5/5/5   ours-same   0  | bidable suit | 9 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 6 cards in hearts, 5 to 13 cards in spades.
+  1N    n= 15 hcp 8/9/9     len -       ours-same   7  | stopper !C | 6 to 10 total points, 2 to 13 cards in clubs, 2 to 5 cards in diamonds, 2 to 13 cards in hearts, 2 to 13 cards in spades.
+  4H    n= 10 hcp 10/11/11  len 5/5/5   ours-same   0  | bidable suit | 9 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 5 to 13 cards in hearts, 0 to 6 cards in spades.
+  4S    n=  9 hcp 10/10/10  len 5/5/5   ours-same   0  | bidable suit | 9 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 6 cards in hearts, 5 to 13 cards in spades.
+  2N    n=  1 hcp 11/11/11  len -       ours-same   1  | stopper !C | 11 to 11 total points, 2 to 13 cards in clubs, 2 to 5 cards in diamonds, 2 to 4 cards in hearts, 2 to 4 cards in spades.
+== adv-1C-pa-21GF-GIB  (500 hands)
+  2H    n= 99 hcp 8/9/10    len 4/4/4   ours-same  31  | bidable suit | 8 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 4 to 13 cards in hearts, 0 to 6 cards in spades.
+  1D    n= 74 hcp 4/6/8     len 4/5/5   ours-same  52  | bidable suit | 0 to 11 total points, 0 to 6 cards in clubs, 4 to 13 cards in diamonds, 0 to 4 cards in hearts, 0 to 4 cards in spades.
+  2S    n= 73 hcp 8/9/10    len 4/4/4   ours-same  20  | bidable suit | 8 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 6 cards in hearts, 4 to 13 cards in spades.
+  1H    n= 70 hcp 4/5/6     len 4/5/5   ours-same  70  | bidable suit | 0 to 9 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 4 to 13 cards in hearts, 0 to 6 cards in spades.
+  1S    n= 58 hcp 4/5/6     len 4/4/5   ours-same  57  | bidable suit | 0 to 9 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 6 cards in hearts, 4 to 13 cards in spades.
+  Pass  n= 49 hcp 5/8/10    len -       ours-same  11  | 0 to 11 total points, 5 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 13 cards in hearts, 0 to 13 cards in spades.
+  3H    n= 25 hcp 8/9/9     len 5/5/5   ours-same   0  | bidable suit | 9 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 5 to 13 cards in hearts, 0 to 6 cards in spades.
+  3S    n= 17 hcp 8/9/9     len 5/5/5   ours-same   0  | bidable suit | 9 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 6 cards in hearts, 5 to 13 cards in spades.
+  1N    n= 15 hcp 8/9/9     len -       ours-same   7  | stopper !C | 6 to 10 total points, 2 to 13 cards in clubs, 2 to 5 cards in diamonds, 2 to 13 cards in hearts, 2 to 13 cards in spades.
+  4H    n= 10 hcp 10/11/11  len 5/5/5   ours-same   0  | bidable suit | 9 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 5 to 13 cards in hearts, 0 to 6 cards in spades.
+  4S    n=  9 hcp 10/10/10  len 5/5/5   ours-same   0  | bidable suit | 9 to 11 total points, 0 to 13 cards in clubs, 0 to 13 cards in diamonds, 0 to 6 cards in hearts, 5 to 13 cards in spades.
+  2N    n=  1 hcp 11/11/11  len -       ours-same   1  | stopper !C | 11 to 11 total points, 2 to 13 cards in clubs, 2 to 5 cards in diamonds, 2 to 4 cards in hearts, 2 to 4 cards in spades.
+Traceback (most recent call last):
+  File "/Volumes/Express2T/Development/GitHub/bcc-worktrees/brill-b4-rbb/probes/adv-x/tally.py", line 15, in <module>
+    d = json.load(open(os.path.join(g, "grid.json")))
+                  ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'brill-b4-runs/grids/adv-1C-pa-Brill/grid.json'

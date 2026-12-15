@@ -5,13 +5,14 @@ members = [
     "crates/engine",
     "crates/assets",
     "crates/compare",
+    "crates/sim",
     "crates/cli",
     "crates/workbench",
     "crates/wasm",
 ]
 
 [workspace.package]
-version = "0.21.0"
+version = "0.26.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/bridge-craftwork/rusty-bidding-bot"
@@ -19,8 +20,9 @@ repository = "https://github.com/bridge-craftwork/rusty-bidding-bot"
 [workspace.dependencies]
 bridge-types = { git = "https://github.com/bridge-craftwork/bridge-types", features = ["serde"] }
 # The card vocabulary, the pack reader and the .bbsa map (convention-card).
-bridge-card = { git = "https://github.com/bridge-craftwork/convention-card", tag = "v0.62.0" }
+bridge-card = { git = "https://github.com/bridge-craftwork/convention-card", tag = "v0.64.0" }
 bidspec = { path = "crates/bidspec" }
 rbb-engine = { path = "crates/engine" }
 rbb-compare = { path = "crates/compare" }
+rbb-sim = { path = "crates/sim" }
 rbb-assets = { path = "crates/assets" }

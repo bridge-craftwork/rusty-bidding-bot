@@ -48,6 +48,15 @@ pub struct System {
     pub forces: Vec<ForceEntry>,
     /// The active modules' `systems on` declarations, expanded.
     pub systems_on: Vec<SystemsEntry>,
+    /// The active modules' `compete when` scopes, expanded, in file order.
+    pub competes: Vec<CompeteEntry>,
+    /// What the active modules make the openings mean (`opening 1C =
+    /// strong_club`), by level and strain (`crate::eval::strain_index`);
+    /// an opening not here has its standard meaning.
+    pub opening_overrides: HashMap<(u8, usize), String>,
+    /// The standard meanings' names (`standard opening 1C = natural`),
+    /// from every module, active or not.
+    pub standard_openings: HashMap<(u8, usize), String>,
     /// Modules not active, and why.
     pub inactive: Vec<(String, String)>,
 }
@@ -65,6 +74,16 @@ pub struct ForceEntry {
 /// A `systems on when ...` declaration of an active module.
 #[derive(Debug, Clone)]
 pub struct SystemsEntry {
+    pub when: Expr,
+    pub module: usize,
+    pub source: RuleRef,
+}
+
+/// A `compete [name] [enforce] when ...` scope of an active module.
+#[derive(Debug, Clone)]
+pub struct CompeteEntry {
+    pub name: Option<String>,
+    pub enforce: bool,
     pub when: Expr,
     pub module: usize,
     pub source: RuleRef,
@@ -175,6 +194,32 @@ impl System {
             .filter(|m| active.contains(m.name.as_str()))
             .collect();
         by_name.sort_by(|a, b| a.name.cmp(&b.name));
+        let key = |d: &bidspec::ast::OpeningDecl| {
+            (
+                d.level,
+                crate::eval::strain_index(crate::eval::strain_from_spec(d.strain)),
+            )
+        };
+        for d in modules
+            .iter()
+            .flat_map(|m| &m.openings)
+            .filter(|d| d.standard)
+        {
+            sys.standard_openings
+                .entry(key(d))
+                .or_insert_with(|| d.meaning.clone());
+        }
+        // The first active module in name order wins a conflict
+        // (`check_openings` reports it).
+        for d in by_name
+            .iter()
+            .flat_map(|m| &m.openings)
+            .filter(|d| !d.standard)
+        {
+            sys.opening_overrides
+                .entry(key(d))
+                .or_insert_with(|| d.meaning.clone());
+        }
         for m in by_name {
             let idx = sys.modules.len();
             sys.modules.push(m.name.clone());
@@ -195,6 +240,19 @@ impl System {
                         module: m.name.clone(),
                         file: m.file.clone(),
                         line: s.line,
+                    },
+                });
+            }
+            for c in &m.competes {
+                sys.competes.push(CompeteEntry {
+                    name: c.name.clone(),
+                    enforce: c.enforce,
+                    when: defines.expand(&c.when, &mut Vec::new()),
+                    module: idx,
+                    source: RuleRef {
+                        module: m.name.clone(),
+                        file: m.file.clone(),
+                        line: c.line,
                     },
                 });
             }

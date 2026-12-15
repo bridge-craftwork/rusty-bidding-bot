@@ -2,7 +2,7 @@
 
 Where Rusty's bidding is going, where it stands, and the foundation pass now under way. The tools are docs/TOOLS.md; how a change is made and judged is docs/WORKFLOW.md.
 
-*As of 2026-12-05.*
+*As of 2026-12-05; Phase B and C status and Rick's rulings updated 2026-12-13 (5.6, 5.7, 6); release C, the December round robin, the 12-14 work and rulings updated 2026-12-14 (2, 3, 5.7, 5.11, 6).*
 
 ## 1. Goal
 
@@ -14,8 +14,8 @@ Challenge, where it plays every day as South beside three Brills.
 The work runs in two layers. The **bottom** (the call grid, conventions,
 the first rounds of the auction) is fixed first. Then the **top
 rebalance** (placement, game thresholds, competitive judgment, slam
-entry, doubling) tunes the judgment that sits on it. Both are done; none
-of it is released yet (section 3).
+entry, doubling) tunes the judgment that sits on it. Both are done and
+released (releases A-C, section 3).
 
 **Tuning is paused (Rick, 2026-12-05)** for a foundation pass (section
 5). A week of small fixes moved the BEN head-to-head only from −1.33 to
@@ -36,6 +36,29 @@ Paired, original to s8: **+0.139 a board** (+0.087 .. +0.191), on 1,980
 changed boards. The step-by-step record is in
 `docs/reviews/2026-12-02-ben-checkpoint.md` (branch `ben-checkpoint`,
 §§1-13).
+
+**Calibration: other robots against the same BEN** (12-07, the same
+10,000 deals, Pavlicek library from 5,000,000, at double dummy, bidding
+only):
+
+| Robot against BEN | IMPs a board (95%) | MP |
+|---|---|---|
+| BBA 21GF-GIB | −0.466 (−0.550 .. −0.382) | 47.5% |
+| Brill (local container, Brill-21GF, +meanings) | −0.647 (−0.747 .. −0.547) | 45.2% |
+| Rusty s8 | −1.193 (−1.299 .. −1.088) | 42.6% |
+
+Paired on the same boards: Brill minus BBA **−0.181** (−0.293 ..
+−0.068); Brill minus Rusty s8 **+0.546** (+0.430 .. +0.663); BBA minus
+Rusty s8 +0.727 (+0.610 .. +0.844). Brill's halves agree (even −0.622,
+odd −0.671). Brill loses to BEN mostly on declaring side (1,824
+boards, −2,488 IMPs) and strain (1,916 boards, −1,871); its first differing call costs
+it −0.439 a board in contract errors. So BEN at DD is a hard yardstick
+for every robot, and the gap from Rusty to Brill there (+0.55) is about
+the same size as in the Brill field (−0.49 ±0.18, below). The order of
+Brill and BBA flips between the two (BBA ahead against BEN, Brill ahead
+in the field, where play also counts). Data:
+`.rbb-cache/match/calib-brill-ben-2026-12-07/` and
+`bba-21gf-gib-vs-ben-pavlicek-5000000-10k/`.
 
 **What still loses to BEN** (s7/s8):
 - **The first four calls:** 58% of the boards that differ and about
@@ -75,28 +98,72 @@ IMPs per 100 boards (`docs/reviews/2026-11-30-expert-doubling.md`). The
 step 5 doubles moved toward it on random deals but were flat against
 BEN.
 
+**Thorvald's December robot round robin** (2026-12-13/14, 25 robots,
+16 boards a match; report `.rbb-cache/rr-2026-12/report.md`, internal):
+Rusty played rbb v0.22.x (seat v0.8.x, rules 39, card `Brill`), not
+v0.25.0. It finished **21st of 25** (162.1 VP, 5-1-18, −331 IMPs).
+- At double dummy the whole loss is the bidding: −329 IMPs (−0.86 a
+  board), play −2. Declaring was second best in the field, defence
+  slightly below average. On bidding alone Rusty is 21st of 25
+  (−0.47 a table).
+- Two rule problems caused about 80% of it: the strong takeout doubler
+  who never showed his strength (board 12) and the cue raise chosen over
+  a free 5-card major, then left in doubled (board 14). Both are fixed
+  on bottom-review (#287 +113.9, #285 +81.3), with the overcaller's
+  rebids (#291) and the penalty double of their 1NT overcall (#292,
+  +201 on natural runouts; it needs rbb #187 and seat #25 released).
+
 ## 3. Done, not yet released
 
-The Brill seat runs **rbb v0.19.0** (tagged 2026-11-20) on pack main of
-11-29. Waiting:
+**Released 2026-12-13 (release C).** The Brill seat runs **seat v0.11.0
+on rbb v0.25.0**, rules number 43, default card `Brill-GIB-BBO` (Brill's
+hosts pull at 06:15); rollback seat v0.10.0.
+- Release A (rbb v0.23.0, rules 41): the bottom review and rebalance,
+  the Precision fields.
+- Release B (rbb v0.24.0, rules 42): the 1x-1M-4M slam change, the
+  keycard asker through `roman_keycard.self_correct`.
+- Release C (rbb v0.25.0, rules 43): #157-#163, convention-card #176,
+  the Mathe and CRASH fixes, suction.
 
-- **Pack `bottom-review`:** 178 commits beyond pack main. This is the
-  bottom review (grid holes, Brill card conventions, the lower-level
-  items), the five rebalance steps and their follow-ups, vulnerable
-  preempts, fourth-seat openings, and `last_artificial`.
-- **rbb `freak-patterns`:** 33 commits beyond main, including the engine
-  term `last_artificial` (the pack needs rbb 55620ab or later) and
-  heard meanings replacing our reading.
-- **Not merged anywhere:** `ben-checkpoint` (the BEN record,
-  `match_families.py`, `match_game_split.py`); pack `overcalls-1m` (V4,
-  vulnerable weak jumps over a major, +54 on 100k, no BEN check yet);
-  `light-third-fourth` (a card field, off by default).
-
-On 100,000 random deals the rebalance steps gained, in the acting
-side's errors: placement +439, games +791, competition +1,935, slams
-+1,897, doubling +889. Against BEN they gained +0.006, +0.005, +0.013,
-+0.019 and +0.003 (after the artificial-call fix). The preempts gained
-+0.013 and fourth seat +0.008.
+**Waiting for the next release** (2026-12-14):
+- rbb main: #178 announcement texts by regulator and option matching
+  (rule language 7), #181 "forcing one round", #182 the slam-try
+  chip, #183 `minimum`/`maximum(tp(x))`, #185 `hcp_in(x)`, #187 an
+  unannounced runout after our penalty double reads as natural, #188
+  `rbb bid rules --batch` and the convention-priority sweep (#184),
+  #189 `likely_hcp`, #190 21GF-GIB plays Soloway. The explorer (#179)
+  is already live through Pages.
+- Pack drafts that need that engine: #270 (ACBL announces transfers by
+  the suit shown), #284 (fast-arrival cut as `minimum(tp)`), #296
+  (splinter singleton honour counted once), #303 (the CI tripwire for
+  generic rules over a convention's own).
+- Seat: #25 (an absent `meanings` becomes an all-blank array) is
+  merged; it acts once the seat pins an rbb with #187.
+- Pack `bottom-review`, merged 12-14 (one targeted A/B each, halves
+  noted in the PRs): strong 2C forcing one round (#267) and 2C
+  (overcall) X-bust / pass-GF (#279); super-accepts by doubleton, the
+  default (#269, #275); fast arrival in 2/1 (#274, #280); the gap-scan
+  fixes (#271, #282 high-jump overcalls on GIB's treatment); a strong
+  hand waits over their transfer or Stayman (#276); the round-robin
+  fixes (#285, #287, #291, #292, #297, #299); raise slam tries (#288,
+  #300); FSF and NMF continuations (#290, #298, #307, #311, #318: NMF
+  also after 1H-1S-1NT); the convention-priority fixes (#294, #301);
+  the Brill 1NT rebid read honestly (#302); competitive gaps (#304);
+  splinters read by their floor (#306, #309) and the singleton setting
+  (#281); weak jump shifts the 2/1 default with Soloway optional (#310;
+  Soloway follow-ups #286, #308, #272); the strong one-level route
+  (#312, #313, #314, #316); Rowberg Mini-Roman (#295); explanation
+  wording (#268).
+- **Release baseline** (12-14, rbb main 244cb92, one binary; bottom-review
+  1466384 vs dafae06, through #314; actor's contract errors, default p):
+  no set shows a halves-agreeing loss. Tripwire +212.8 on 479 changed
+  boards (+0.44, halves agree); S-FSFX +316.0, S-WJS +266.0, SC +217.7,
+  S-RST +95.9, S-SOLU +90.9, S-RR +77.3, S-OST +71.9 (all halves agree);
+  S-NMFX +154.9, S-SOLN +90.8 (halves differ). Soft negatives, halves
+  differ: S-OL12 −67.2 (the one-level jump-shift change; watch it),
+  S-STRX −14.6 (opener's game decisions after the strong X: we.game
+  territory), S-SPL −4.0 (8 boards). Report:
+  bcc-worktrees/release-baseline/report.md.
 
 ## 4. Forecast: what releasing it does to the ranking
 
@@ -338,7 +405,7 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
    draft until then, and the families in step 4 wait for it.
    - **Characterization** (measured, reported, no pass mark): ms per
      decision by type, deals and threads, on the Mac and on the droplet
-     the seat service runs on; acceptance rate and how often the real
+     (preview done 2026-12-06, sim-qualification.md); acceptance rate and how often the real
      hidden hands fit the sampler's conditions, by type; the sampled
      hands' HCP and length distributions against the real hands at the
      same positions; choice stability against a 500-deal reference by N
@@ -350,7 +417,9 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
      (same position, same answer, at 1 and N threads, on both machines);
      parity with the offline tools (`sim_script.py`, `ab_rescore.py`)
      on the B2 positions; identity with no decider attached; the
-     time budget met on the droplet at the chosen N; the referee's
+     time budget met on each live host at the chosen N (mark 4 per
+     host: Brill on Thorvald's hosts, the browser; the droplet must not
+     drive the design, Rick 2026-12-09/12-13); the referee's
      calibration within a stated error by contract type; sampler fit
      per decision type at or above a stated floor, or the type is not
      simulated live.
@@ -374,14 +443,17 @@ How simulation works (dealer3 scripts, the opponents' explanations, p, cost, lim
    sacrifice and part-score studies). The family's thresholds become band
    edges (5.7a, "Bands"): outside the band the rule decides, inside it the
    decision point does.
-   It's judged by the adoption rule (WORKFLOW 5), with the BEN check (3 minutes) and a fall in the
-   family's clause and priority counts.
+   It's judged by the adoption rule (WORKFLOW 5: Rusty before against
+   after, double dummy; BEN is a development reference, not a gate, Rick
+   2026-12-12) and a fall in the family's clause and priority counts.
+   This order is where live simulation goes first; the order the
+   primitives are built is 5.7's.
 
 **2b. Low-level close calls (Rick, 2026-12-05):** whether to open, overcall or double when it's close. These are the biggest early-call losses against BEN: passes where BEN opens or overcalls (base:66, overcalls:500, about −1,400 IMPs on the s8 boards). They need rollouts (TOOLS 4).
 - **How to test:** take the close opening, overcall and double decisions
   from the s8 boards and the 100k deals, choose by rollout simulation,
-  then run the 100k and the BEN check (3 minutes) with that choice in
-  place.
+  then run the 100k with that choice in place (adoption rule,
+  WORKFLOW 5).
 - **Order:** step 2 covers the late decisions first, since they need no
   rollout. The rollout is step 2b. It can start as soon as the script
   generator works, because the rollouts reuse `rbb call --batch`.
@@ -406,18 +478,104 @@ seat's likely HCP and lengths from fast generation, with no double
 dummy (TOOLS 4). It feeds the other primitives, and rules use it where
 partner still has a turn, replacing "what if partner has the top of the
 range" hedging with the measured odds. It's cheap enough to build early
-and to measure on its own with the 100k and the BEN check.
+and to measure on its own (adoption rule, WORKFLOW 5).
 
 1. Engine terms such as `we.game(x)`, `we.compete(x)`, `we.sacrifice(x)`
    (reading p), `we.penalty`, `we.best_strain`, `we.slam(x)`, with
    partner's losers, controls and quick tricks tracked where calls show
    them. Each gets a `rbb bid terms` entry and a CONTRACT.md line.
-2. Rewrite the families with the biggest BEN losses on them: game
-   decisions after a fit, contested game decisions, penalty doubles of
-   light overcalls, slam entry. Each rewrite replaces thresholds and
-   priorities with one primitive call.
+2. Rewrite the families in this order (Rick, 2026-12-13, from the rules
+   complexity audit and the BEN judgment reference): **slam**
+   (`we.slam`/`we.grand`, `worth`, the keycard asker), **game**
+   (`we.game`), **preempts**, **penalty doubles** (`we.penalty`),
+   **competing** (the `we.compete` ladder). Each rewrite replaces
+   thresholds and priorities with one primitive call.
 3. **Adopted by the adoption rule (WORKFLOW 5), plus complexity:** the family's clause and
-   priority counts must fall.
+   priority counts must fall. A migration that moves rule logic into a
+   primitive is judged "no worse" (Rick, 2026-12-12): not significantly
+   negative, and every changed call read and intended; real judgment
+   moves are split out and measured on their own.
+
+**Rulings for Phase C (Rick, 2026-12-12/13):**
+- **Judgment in code, not rules.** Multi-factor judgment and table data
+  belong in engine primitives that return a word; the rules read only
+  the word. The rules complexity audit (pack bottom-review cf28117,
+  2026-12-12) sorted its findings into judgment (four primitives absorb
+  about 145) and definition (about 170, which stay in rules as named
+  defines with card values; light openings stay a style setting).
+- **One shared break-even** p* = L / (L + (1−c)·G) for all primitives,
+  from scoring, vulnerability and c (partner's correction setting);
+  each family keeps its own words (yes/ask/try/no, bid/try/stop,
+  act/stop/double/defer, yes/no).
+- **`strength` cuts** move to `we.game` family by family, not as one
+  A/B over every site. The 12 fitted `hand_quality` tables and the
+  `band` switches stay only in the bba profile.
+- **Tables first, simulation where tables run out.** Slam odds come
+  from the pre-solved 10M index bid with our rules per card variant
+  (splinters on/off first), keeping the deals whose auction matches, so
+  every denial ("not a splinter", "not 2♣") is enforced. Table keys are
+  features of what the auction revealed (fit, shape class or exact,
+  shortness located, keycards and controls shown, HCP band), not
+  auction × card combinations. Relays and control auctions with
+  uncertain coverage go to live simulation. Tables are the baseline on
+  every host; live simulation is enabled per host, possibly by load.
+- **BEN judgment reference** (TOOLS, measurement session): BEN-BEN bid
+  once on area-stratified sets, compared with Rusty-Rusty per area, DD
+  scored; a development tool, never a gate. First run (2026-12-13,
+  9,000 boards, IMPs a board, Rusty minus BEN): slam −1.26, preempt
+  −0.44, game −0.43, sacrifice −0.22, penalty −0.16, balance −0.10,
+  compete −0.04.
+
+**Status (2026-12-13):** slam is first, and its first pass is released
+(rbb v0.24.0, rules 42): `we.slam`, `we.grand`, `worth`, the keycard
+asker `we.keycards_assume_high` and the fit keycard table. Next for slam:
+odds tables built by bidding the 10M index per card variant (keys are
+features of what the auction revealed), then `we.game`.
+
+**Status (2026-12-14):** a day of slam-entry work on the rules side,
+driven by the Soloway measurements (5.11): fast arrival, raise slam
+tries for responder and opener, the strong one-level route (responder's
+NT slams, keycard over partner's limited game, the minor-fit keycard
+route, the major-fit 4-level try), FSF/NMF continuations. On the
+targeted sets the one-level judgment work alone is about +304 (17-24
+responders), +64 (15-16), +99 (an unbiased pool), +226 (tripwire).
+Findings for the primitives:
+- No call on the one-level route shows responder's strength; after FSF
+  opener still read 7-30 HCP. `likely_hcp` (#189) exposes the engine's
+  realistic ends; a notrump slam primitive (`we.slam(N)`/`we.game(N)`,
+  a DD table by combined HCP, longest suit and shape) is designed in
+  #313's notes and would replace the literals 33/28/19.
+- `minimum`/`maximum(tp)` (#183) replaced the fast-arrival cut exactly
+  but lost as a slam-try gate (rbb #186 closed); `losers<=5` stays.
+- Keycard hygiene and a values check before the "all suits controlled"
+  ask changed nothing that gains; the queen-missing stop loses at DD
+  (55% of those slams make) and waits for the DD→SD ruler.
+- Captaincy becomes engine state (Rick 12-14; rbb #191, pack #317).
+Still not started: the 10M-index odds tables and `we.game`.
+
+**Build, then balance (Rick, 2026-12-14).** Holding each new primitive
+to "no worse" against thresholds tuned without the others is circular:
+a primitive's first version tends to come out neutral or slightly
+negative until its neighbours exist (rbb #186 is the example). So the
+rest of Phase C runs in two steps per family:
+1. **Build.** A primitive that replaces existing logic lands as
+   identity or "no worse" (the 12-12 migration ruling). New judgment it
+   enables lands behind a tuning switch, off by default, measured and
+   reported but not gating.
+2. **Balance.** When a family's primitives all exist, its switches and
+   thresholds are tuned together, DD tables first and simulation where
+   the tables run out, and adopted as one family bundle on unbiased sets
+   with halves.
+
+Order: **`we.game` next** (slam, compete, penalty and sacrifice all
+compare against game), then `we.compete`/`we.sacrifice`, `we.penalty`,
+the preempt primitive, `we.best_strain`. Still owed in slam:
+`we.slam(N)` (NT slams) and trick counting. Cross-cutting: grey level,
+sensitivity, concealment. A primitive that will later ask the simulation
+(B3 decision points, B4 competing with a known fit) gets a table-based
+version first behind the same interface, so switching to simulation
+doesn't touch the rules; simulation feeds the balance step, after sim
+qualification.
 
 **Explanation audit (Rick, 2026-12-05).** The same sampling checks what
 our calls tell other robots and partner, per card (TOOLS 4, "Auditing").
@@ -622,6 +780,40 @@ like BEN?") become card settings, not rule changes.
   Rick's call (6, item 3). Phase A's refactor starts from
   `bottom-review` either way.
 
+### 5.11 Rulings of 2026-12-14
+
+- **Jump shifts:** Soloway is an available convention, not the 2/1
+  default. 21GF-DEFAULT plays weak jump shifts; strong hands go through
+  the one level with NMF, FSF and 2-over-1. 21GF-GIB keeps Soloway
+  (JSON only; the .bbsa files stay BBA's byte for byte). A plain 15-16
+  jump below Soloway's floor was rejected. Pushed although strong
+  hands measure about −0.1 a board: the loss is judgment on the
+  one-level route, which the strong jump masked.
+- **A convention's own follow-ups outrank generic rules** in its
+  auctions (Soloway leaked through generic 2/1 lines). Checked by
+  `probes/tools/conv_priority_sweep.py`; a CI tripwire follows (#303).
+- **Floor, not width:** splinters are read by their floor (+138 on the
+  splinter scenarios); other conventions' caps mostly don't matter.
+- **The −0.1 a board line is per changed board.**
+- **Captaincy is auction state:** the partner of the first hand to
+  limit; uncertain with two unlimited hands. A limited hand never
+  initiates a slam move, but may ask keycard once the captain has
+  started control bids.
+- **System choices:** follow GIB's tree on 21GF-GIB, keep ours on
+  21GF-DEFAULT. Super-accepts by doubleton (Rick's scheme) and
+  retransfer sign-offs are the default; fast arrival in 2/1; strong 2C
+  forces one round; 2C (overcall): X = bust, pass = GF waiting;
+  non-serious 3NT stays off on DEFAULT (neutral) and is dropped after a
+  limit raise.
+- **Announcements (ACBL):** transfers announce the suit shown
+  ("Hearts", "Clubs"), Texas included; the relay minor transfer stays
+  an alert.
+- **Phase C runs build-then-balance** (5.7): primitives land as identity
+  or behind off switches; each family is tuned and adopted as a bundle
+  once complete; `we.game` next.
+- **Rowberg treatment** for Mini-Roman 2D, a card setting (default off);
+  the short-suit slam-interest rebid is left out.
+
 ## 6. Open for Rick now
 
 1. ~~Standing permissions~~: approved 2026-12-05 (WORKFLOW 9.2).
@@ -639,3 +831,22 @@ like BEN?") become card settings, not rule changes.
    - a cpu-gate change (a ledger line per job);
    - a launchd watchdog with Pushover, like `brill-daily`;
    - scheduled check-ins for delegated jobs.
+10. ~~Testing scope and BEN's role~~: decided 2026-12-12 (WORKFLOW 5). Narrow
+    changes are measured on ~2,000 selected deals, not hours-long random
+    runs; BEN is a development reference, not an adoption gate.
+11. ~~Phase C order and the audit questions~~: decided 2026-12-13 (5.7).
+12. ~~Where live simulation runs~~: decided 2026-12-13. The droplet must
+    not drive the simulation design (its users are some Bridge-Classroom
+    tables). It may still simulate where refined performance tests after
+    qualification allow, possibly by processor load. The Brill dailies
+    run on Thorvald's hosts.
+13. **The next release** (2026-12-14): rbb main plus pack bottom-review
+    (section 3), then the four engine-waiting pack drafts and the seat
+    pin. After the main-engine baseline (section 3).
+14. **Seat #24**, explanations in Thorvald's standard
+    (`RUSTY_EXPLANATIONS`): its own release, needs Rick's go and
+    Thorvald's confirmation.
+15. **rbb #191**, captaincy as auction state (rule language 8), when
+    ready; then pack #317.
+16. **Old PRs** (rbb #138, #132, #115, #110; pack #166, #242;
+    convention-card #173; seat #2): the worker's merge-or-close table.

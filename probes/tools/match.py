@@ -31,6 +31,9 @@ a board is table 1's North-South score minus table 2's.
 - `ben`: BEN through `ben_bid.py --worker` answering single positions,
   `config=` (default GIB-BBO), `fast` (no search), `set=section.key=value`
   (repeatable, `;`-separated).
+- `rustyadv`: Rusty with BEN as an adviser (ben-adviser-study, 2026-12-10;
+  measurement only): the `rusty` options plus `adviser=` (BEN config,
+  default BEN-21GF), `mode=edge` and `gap=`; see RustyAdvised.
 - `brill`: Brill's `GET /bid`. `url=local` (http://localhost:5200) or
   `url=URL`: the local container of Thorvald's private image (test use
   only; `scripts/brill-local.sh start`), `--workers` requests at once and
@@ -430,12 +433,10 @@ class Rusty(Robot):
         d, secs = pool.ask(req)
         if d.get("error"):
             return {"error": d["error"], "secs": secs}
-        c = d["call"]
-        if isinstance(c, dict):
-            b = c["Bid"]
-            call = f"{b['level']}{dict(Clubs='C', Diamonds='D', Hearts='H', Spades='S', NoTrump='N')[b['strain']]}"
-        else:
-            call = {"Pass": "Pass", "Double": "X", "Redouble": "XX"}[c]
+        return self.answer(req, d, secs, n)
+
+    def answer(self, req, d, secs, n):
+        call = call_str(d["call"])
         r = d.get("rule")
         out = {"call": call, "alert": d.get("alert") is not None, "explanation": d.get("explanation"),
                "rule": f"{r['module']} {r['file']}:{r['line']}" if r else None, "secs": secs}
@@ -600,9 +601,102 @@ class Brill(Robot):
                 "explanation": d.get("explanation"), "rule": d.get("ruleSet"), "secs": secs}
 
 
-ROBOTS = {"rusty": Rusty, "ben": Ben, "brill": Brill}
+def call_str(c):
+    """rbb's JSON call -> Pass, X, XX, 1C..7N."""
+    if isinstance(c, dict):
+        b = c["Bid"]
+        return f"{b['level']}{dict(Clubs='C', Diamonds='D', Hearts='H', Spades='S', NoTrump='N')[b['strain']]}"
+    return {"Pass": "Pass", "Double": "X", "Redouble": "XX"}[c]
 
-ANSWERS = os.path.join(MAIN, ".rbb-cache", "match", "answers")
+
+class RustyAdvised(Rusty):
+    """Rusty with BEN as an adviser (measurement only, ben-adviser-study,
+    2026-12-10). At each Rusty decision where two or more distinct calls
+    qualify (candidate outcome `chosen` or `outranked` in `call --json`),
+    BEN (`adviser=` config, default BEN-21GF, through its answer cache) is
+    asked; when BEN's call is one of the qualifying calls and differs from
+    ours, BEN's is made. `mode=edge` asks and takes only at close-candidate
+    positions: the runner-up call (the best qualifying rule for another
+    call, in the engine's own order) has the chosen rule's priority and a
+    descriptiveness within `gap=` (default 0.10) of it. Each decision with
+    two or more calls is recorded in the call's meta as `adv`."""
+    kind = "rustyadv"
+
+    @property
+    def name(self):
+        return (super().name + f" advised by BEN {self.opts.get('adviser', 'BEN-21GF')}"
+                + (" (edge)" if self.opts.get("mode") == "edge" else ""))
+
+    def start(self, workers, log_dir, threads=None):
+        super().start(workers, log_dir, threads)
+        opts = {"config": self.opts.get("adviser", "BEN-21GF")}
+        if self.opts.get("adv_fast"):
+            opts["fast"] = True
+        self.ben = with_cache(Ben(opts, self.args))
+        self.ben.start(workers, log_dir, threads)
+        self.stats_lock = threading.Lock()
+
+    def stop(self):
+        super().stop()
+        self.ben.stop()
+
+    def raw(self, pos):
+        n = len(pos["calls"])
+        seat = (SEATS.index(pos["dealer"]) + n) % 4
+        req = {"hand": pos["hand"], "auction": " ".join(pos["calls"]), "dealer": pos["dealer"],
+               "vul": pos["vul"], "scoring": pos["scoring"]}
+        if self.opts.get("meanings") and pos.get("texts"):
+            req["meanings"] = [(t or "") if (n - i) % 2 == 1 else "" for i, t in enumerate(pos["texts"])]
+        pool = self.pool_ew if (self.pool_ew and seat % 2 == 1) else self.pool
+        d, secs = pool.ask(req)
+        return req, d, secs
+
+    def call(self, pos):
+        req, d, secs = self.raw(pos)
+        if d.get("error"):
+            return {"error": d["error"], "secs": secs}
+        out = Rusty.answer(self, req, d, secs, len(pos["calls"]))
+        elig = [c for c in d.get("candidates") or [] if c.get("outcome") in ("chosen", "outranked")]
+        # The engine's order: priority, descriptiveness, prefer (file order breaks ties).
+        elig.sort(key=lambda c: (-c["priority"], -c["descriptiveness"], -(c.get("prefer") or 0.0)))
+        best = {}
+        for c in elig:
+            best.setdefault(call_str(c["call"]), c)
+        if len(best) < 2:
+            return out
+        ours = out["call"]
+        top = best.get(ours) or elig[0]
+        runner = next(c for k, c in best.items() if k != ours)
+        dp = top["priority"] - runner["priority"]
+        dd = round(top["descriptiveness"] - runner["descriptiveness"], 4)
+        edge = dp == 0 and dd <= float(self.opts.get("gap", 0.10))
+        adv = {"n": len(best), "edge": edge, "dp": dp, "dd": dd, "runner": call_str(runner["call"])}
+        if self.opts.get("mode") == "edge" and not edge:
+            out["adv"] = adv
+            return out
+        b = self.ben.call(pos)
+        if b.get("error"):
+            adv["ben_error"] = b["error"]
+            out["adv"] = adv
+            return out
+        bc = b["call"]
+        adv["ben"] = bc
+        adv["inside"] = bc in best
+        if bc != ours and bc in best:
+            c = best[bc]
+            r = c.get("rule")
+            out = {"call": bc, "alert": False,  # the candidate list carries no alert; BEN reads calls only
+                   "explanation": c.get("explanation"),
+                   "rule": f"{r['module']} {r['file']}:{r['line']}" if r else None,
+                   "secs": secs + b.get("secs", 0), "was": ours}
+            adv["took"] = True
+        out["adv"] = adv
+        return out
+
+
+ROBOTS = {"rusty": Rusty, "ben": Ben, "brill": Brill, "rustyadv": RustyAdvised}
+
+ANSWERS = os.environ.get("RBB_MATCH_ANSWERS") or os.path.join(MAIN, ".rbb-cache", "match", "answers")
 
 
 def pos_seat(pos):
@@ -952,6 +1046,10 @@ def play_table(hands, deal, robots, scoring):
             m["rule"] = r["rule"]
         if r.get("cached"):
             m["cached"] = True
+        if "adv" in r:  # ben-adviser-study: the adviser's record
+            m["adv"] = r["adv"]
+            if "was" in r:
+                m["was"] = r["was"]
         if "heard" in r:  # how this robot heard the call before it
             m["heard_prev"] = r["heard"]
         meta.append(m)
@@ -1297,14 +1395,16 @@ def heard_report(a, run, settings, top=25):
             print(f"    {v:6}  {k}")
 
 
-def paired(run1, run2):
-    """Two runs of the same deals against the same B: RUN2's A minus RUN1's
-    A in IMPs a board (one number a deal, so the deals' luck cancels), and
-    the boards where either table's auction changed."""
-    s1 = json.load(open(os.path.join(run1, "match.json")))
-    s2 = json.load(open(os.path.join(run2, "match.json")))
-    b1 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(run1).values()}
-    b2 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(run2).values()}
+def paired(run, base):
+    """Two runs of the same deals against the same B: RUN's A minus BASE's A
+    in IMPs a board (one number a deal, so the deals' luck cancels), and the
+    boards where either table's auction changed. `--run NEW --paired OLD`
+    gives NEW - OLD. Before 2026-12-10 this printed BASE - RUN (OLD - NEW
+    for that call): figures quoted before then have the opposite sign."""
+    s1 = json.load(open(os.path.join(base, "match.json")))
+    s2 = json.load(open(os.path.join(run, "match.json")))
+    b1 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(base).values()}
+    b2 = {b["deal"] + b["vul"] + b["dealer"]: b for b in load_boards(run).values()}
     keys = sorted(set(b1) & set(b2), key=lambda k: b1[k]["board"])
     d = [b2[k]["imps_a"] - b1[k]["imps_a"] for k in keys]
     changed = [k for k in keys if any(t1["calls"] != t2["calls"] for t1, t2 in zip(b1[k]["tables"], b2[k]["tables"]))]
@@ -1313,12 +1413,22 @@ def paired(run1, run2):
     for k in changed:
         kk = b2[k]["kind"]
         by.setdefault(kk, []).append(b2[k]["imps_a"] - b1[k]["imps_a"])
-    out = {"run1": s1["names"]["A"], "run2": s2["names"]["A"], "b": [s1["names"]["B"], s2["names"]["B"]],
+    name_run, name_base = os.path.basename(run.rstrip("/")), os.path.basename(base.rstrip("/"))
+    out = {"diff": f"{name_run} - {name_base}", "diff_direction": "run_minus_paired",
+           "run": run, "paired": base,
+           "run_a": s2["names"]["A"], "paired_a": s1["names"]["A"], "b": [s2["names"]["B"], s1["names"]["B"]],
            "boards": len(keys), "diff_imps_a": stats(d), "changed_boards": len(changed),
            "diff_on_changed": stats(dc),
-           "mp_a": [round(100 * sum(b1[k]["mp_a"] for k in keys) / max(1, len(keys)), 1),
-                    round(100 * sum(b2[k]["mp_a"] for k in keys) / max(1, len(keys)), 1)],
-           "changed_by_kind_in_run2": {k: {"boards": len(v), "imps": sum(v)} for k, v in by.items()}}
+           "mp_a": {"run": round(100 * sum(b2[k]["mp_a"] for k in keys) / max(1, len(keys)), 1),
+                    "paired": round(100 * sum(b1[k]["mp_a"] for k in keys) / max(1, len(keys)), 1)},
+           "changed_by_kind_in_run": {k: {"boards": len(v), "imps": sum(v)} for k, v in by.items()}}
+    dd, dch = out["diff_imps_a"], out["diff_on_changed"]
+    print(f"A's IMPs, {name_run} ({out['run_a']}) - {name_base} ({out['paired_a']}), "
+          f"positive = --run better:")
+    if dd.get("n"):
+        print(f"  all {dd['n']} boards: {dd['sum']:+} IMPs, {dd['mean']:+.3f} a board, 95% {dd['ci95']}")
+    if dch.get("n"):
+        print(f"  {dch['n']} changed boards: {dch['sum']:+} IMPs, {dch['mean']:+.3f} a board")
     print(json.dumps(out, indent=1))
     return out
 
@@ -1507,8 +1617,9 @@ def main():
     ap.add_argument("--bench", choices=["A", "B"], help="replay a robot's recorded positions, timed")
     ap.add_argument("--heard", action="store_true",
                     help="how much of the opponents' explanations a robot with meanings read")
-    ap.add_argument("--paired", metavar="RUN2",
-                    help="RUN2's A against this run's A on the deals both played (same B)")
+    ap.add_argument("--paired", metavar="BASE",
+                    help="this run's A minus BASE's A on the deals both played (same B): "
+                         "--run NEW --paired OLD gives NEW - OLD (BASE - RUN before 2026-12-10)")
     ap.add_argument("--bench-workers", type=int, default=1)
     ap.add_argument("--bench-positions", type=int,
                     help="positions to replay (--bench: a random 300 by default; --bench-diff: all)")

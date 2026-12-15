@@ -26,7 +26,7 @@ cache="$here/.cache"
 # The Dealer3 revision the site is built with. Bump it deliberately: the
 # run_json envelope (v: 1) is what lib/tool.js speaks.
 DEALER3_REPO=${DEALER3_REPO:-https://github.com/bridge-craftwork/Dealer3}
-DEALER3_REF=${DEALER3_REF:-e2963c831e630bdb20b16841dc1272fe4463d21c}
+DEALER3_REF=${DEALER3_REF:-8708a02aef078c6d6cd1fe761bfc000a0d18e75e}
 
 dev=
 dealer3=1
@@ -45,7 +45,7 @@ mkdir -p "$dist" "$cache"
 # works at / and under /rusty-bidding-bot/).
 cp "$here"/index.html "$here"/404.html "$here"/_headers "$here"/favicon.svg \
    "$here"/app.js "$here"/app.css "$here"/styles.css "$here"/status.html "$here"/brill.html "$here"/explorer.html "$here"/validate.html "$dist"/
-cp -R "$here"/lib "$here"/cards "$here"/status "$here"/brill "$here"/explorer "$here"/validate "$dist"/
+cp -R "$here"/lib "$here"/vendor "$here"/cards "$here"/status "$here"/brill "$here"/explorer "$here"/validate "$dist"/
 
 # The rule set, for the rule checker (validate.html checks files added to
 # it): the convention pack's snapshot the engine is built with.

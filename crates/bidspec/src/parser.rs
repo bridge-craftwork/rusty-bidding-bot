@@ -156,6 +156,8 @@ impl<'a> Parser<'a> {
             auctions: Vec::new(),
             forces: Vec::new(),
             systems: Vec::new(),
+            competes: Vec::new(),
+            openings: Vec::new(),
             contexts: Vec::new(),
         };
         for node in &first.children {
@@ -171,6 +173,16 @@ impl<'a> Parser<'a> {
                 Some("systems") => {
                     if let Some(s) = self.systems_on(node) {
                         module.systems.push(s);
+                    }
+                }
+                Some("compete") => {
+                    if let Some(c) = self.compete_scope(node) {
+                        module.competes.push(c);
+                    }
+                }
+                Some("opening" | "standard") => {
+                    if let Some(d) = self.opening(node) {
+                        module.openings.push(d);
                     }
                 }
                 Some("force") => {
@@ -200,7 +212,7 @@ impl<'a> Parser<'a> {
                 _ => self.error(
                     node.line,
                     Some(0),
-                    "expected a context (`after <auction>` or `when <condition>`), a `define`, a `force` or `systems on` at the left margin",
+                    "expected a context (`after <auction>` or `when <condition>`), a `define`, a `force`, `systems on` or `compete` at the left margin",
                 ),
             }
         }
@@ -440,6 +452,144 @@ impl<'a> Parser<'a> {
 
     /// `systems on when <condition>`, the condition continuing on indented
     /// lines, each one more part of it (joined like `,`).
+    /// `opening 1C = strong_club` or `standard opening 1C = natural`.
+    fn opening(&mut self, node: &Node) -> Option<OpeningDecl> {
+        let lines = self.lines;
+        let line = node.line;
+        let toks: Vec<&Tok> = lines[line].toks.iter().map(|t| &t.tok).collect();
+        let (standard, rest) = match toks.as_slice() {
+            [Tok::Word(a), Tok::Word(b), rest @ ..] if a == "standard" && b == "opening" => {
+                (true, rest)
+            }
+            [Tok::Word(a), rest @ ..] if a == "opening" => (false, rest),
+            _ => {
+                self.error(
+                    line,
+                    Some(0),
+                    "expected `opening 1C = <meaning>` or `standard opening 1C = <meaning>`",
+                );
+                return None;
+            }
+        };
+        let (level, letters, meaning) = match rest {
+            [Tok::Call(level, letters), Tok::Eq, Tok::Word(m)] => {
+                (*level, letters.as_str(), m.clone())
+            }
+            _ => {
+                self.error(
+                    line,
+                    None,
+                    "expected a bid, `=` and a meaning name: `opening 1C = strong_club`",
+                );
+                return None;
+            }
+        };
+        let strain = match letters {
+            "C" => Strain::C,
+            "D" => Strain::D,
+            "H" => Strain::H,
+            "S" => Strain::S,
+            "N" | "NT" => Strain::N,
+            _ => {
+                self.error(
+                    line,
+                    None,
+                    format!("{level}{letters}: an opening is a bid in C D H S or N"),
+                );
+                return None;
+            }
+        };
+        if !(1..=7).contains(&level) {
+            self.error(line, None, format!("level {level} is not 1 to 7"));
+            return None;
+        }
+        if let Some(g) = node.children.first() {
+            self.error(g.line, Some(0), "unexpected indentation under `opening`");
+        }
+        Some(OpeningDecl {
+            level,
+            strain,
+            meaning,
+            standard,
+            line,
+        })
+    }
+
+    /// `compete [<name>] [enforce] when <condition>`, the condition
+    /// continuing on indented lines (joined like `,`).
+    fn compete_scope(&mut self, node: &Node) -> Option<CompeteScope> {
+        let lines = self.lines;
+        let line = node.line;
+        let l = &lines[line];
+        let words: Vec<Option<&str>> = l
+            .toks
+            .iter()
+            .map(|t| match &t.tok {
+                Tok::Word(w) => Some(w.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut i = 1;
+        let mut name = None;
+        if let Some(Some(w)) = words.get(i) {
+            if *w != "when" && *w != "enforce" {
+                name = Some(w.to_string());
+                i += 1;
+            }
+        }
+        let mut enforce = false;
+        if words.get(i) == Some(&Some("enforce")) {
+            enforce = true;
+            i += 1;
+        }
+        if words.get(i) != Some(&Some("when")) {
+            self.error(
+                line,
+                None,
+                "expected `compete [<name>] [enforce] when <condition>`",
+            );
+            return None;
+        }
+        i += 1;
+        let mut parts = Vec::new();
+        if l.toks.len() > i {
+            match self.condition(&l.toks[i..], l.code) {
+                Ok(e) => parts.push(e),
+                Err(e) => {
+                    self.perror(line, e);
+                    return None;
+                }
+            }
+        }
+        for child in &node.children {
+            let cl = &lines[child.line];
+            if let Some(g) = child.children.first() {
+                self.error(g.line, Some(0), "unexpected indentation under `compete`");
+            }
+            match self.condition(&cl.toks, cl.code) {
+                Ok(e) => parts.push(e),
+                Err(e) => {
+                    self.perror(child.line, e);
+                    return None;
+                }
+            }
+        }
+        let when = match parts.len() {
+            0 => {
+                self.error(line, None, "`compete when` needs a condition");
+                return None;
+            }
+            1 => parts.pop().unwrap(),
+            _ => Expr::And { all: parts },
+        };
+        Some(CompeteScope {
+            name,
+            enforce,
+            when,
+            line: l.no,
+        })
+    }
+
     fn systems_on(&mut self, node: &Node) -> Option<SystemsOn> {
         let lines = self.lines;
         let line = node.line;
@@ -687,22 +837,24 @@ impl<'a> Parser<'a> {
             calls.push(PatternCall {
                 theirs: false,
                 call: CallSpec::Systems { level },
+                meaning: None,
             });
             last_theirs = Some(false);
         } else if let Some(name) = expr::pattern_name(&mut c) {
             calls.push(PatternCall {
                 theirs: false,
                 call: CallSpec::Named { name },
+                meaning: None,
             });
             last_theirs = Some(true);
         }
         while !c.at_end() {
             let theirs = c.peek() == Some(&Tok::LParen);
             let start = c.offset();
-            let call = if theirs {
-                expr::paren_call(&mut c)?
+            let (call, meaning) = if theirs {
+                expr::paren_pattern_call(&mut c)?
             } else {
-                expr::call(&mut c, CallPos::Pattern)?
+                expr::pattern_call(&mut c)?
             };
             if last_theirs == Some(theirs) {
                 return Err((
@@ -711,7 +863,11 @@ impl<'a> Parser<'a> {
                 ));
             }
             last_theirs = Some(theirs);
-            calls.push(PatternCall { theirs, call });
+            calls.push(PatternCall {
+                theirs,
+                call,
+                meaning,
+            });
         }
         match last_theirs {
             None => c.err("expected an auction after `after`"),

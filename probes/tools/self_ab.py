@@ -36,6 +36,10 @@ attributes most of that, but the other pair's errors then mix their
 reply to the convention with their own use of it. With `side = "ns"`
 only one pair has it, which is the "practice my card" question.
 
+Deals with no reference auction (`rbb select --pbn` output) work: they get a
+four-pass reference by `add_reference`, which both arms leave at the first
+call. `--self-test` checks that path.
+
 Each run is `compare` on every board of the scenarios (500 each; IMP
 verdicts need them), through ./cpu-gate.sh, with --par, writing
 `<out>/<name>.base.json` and `<out>/<name>.variant.json` (default out:
@@ -72,6 +76,16 @@ if not os.path.isdir(PBS):
     PBS = '/Volumes/Express2T/Development/GitHub/Practice-Bidding-Scenarios'
 
 
+PACK = os.path.abspath(os.path.join(ROOT, '..', 'bridge-common-conventions'))
+if not os.path.isdir(PACK):
+    # A worktree elsewhere: the pack checkout is beside the main checkout.
+    PACK = '/Volumes/Express2T/Development/GitHub/bridge-common-conventions'
+
+
+def rules_args(a):
+    """--rules for compare: the pack checkout (default), or none for `builtin`."""
+    return [] if a.rules == 'builtin' else ['--rules', a.rules]
+
 def set_args(changes, side):
     flag = {'ns': '--ns-set', 'ew': '--ew-set'}.get(side or 'both', '--set')
     out = []
@@ -80,11 +94,83 @@ def set_args(changes, side):
     return out
 
 
+def add_reference(pbs, scenarios, work):
+    """A PBS-shaped directory whose boards all carry an `[Auction]`.
+
+    `compare` replays a reference auction and takes the boards of a file
+    that has none for nothing (0 boards). A self A/B has no reference:
+    both arms are our own bidding. Deals straight from `rbb select --pbn`
+    therefore get a four-pass auction by the dealer, which our engine departs
+    from at its first call, so both arms bid every board in full. Only the
+    scenarios that need it are copied (to `work`); `pbs` itself is left
+    alone, and the other folders (bbsa, btn) are linked. Returns the
+    directory `compare` should read (`pbs` when nothing needed it)."""
+    import re
+    todo = {}
+    for name in scenarios:
+        f = os.path.join(pbs, 'bba', name + '.pbn')
+        if not os.path.exists(f):
+            continue
+        text = open(f, errors='replace').read()
+        parts = re.split(r'(?m)^(?=\[Event )', text)
+        if all(('[Auction ' in b) or not b.startswith('[Event ') for b in parts):
+            continue
+        out = []
+        for b in parts:
+            if b.startswith('[Event ') and '[Auction ' not in b:
+                m = re.search(r'\[Dealer "([NESW])"\]', b)
+                dealer = m.group(1) if m else 'N'
+                # before the first tag that follows the deal's own, or at the end
+                b = b.rstrip('\n') + f'\n[Auction "{dealer}"]\nPass Pass Pass Pass\n\n'
+            out.append(b)
+        todo[name] = ''.join(out)
+    if not todo:
+        return pbs
+    os.makedirs(os.path.join(work, 'bba'), exist_ok=True)
+    for entry in os.listdir(pbs):
+        dst = os.path.join(work, entry)
+        if entry != 'bba' and not os.path.lexists(dst):
+            os.symlink(os.path.join(pbs, entry), dst)
+    for f in os.listdir(os.path.join(pbs, 'bba')):
+        dst = os.path.join(work, 'bba', f)
+        if f[:-4] not in todo and not os.path.lexists(dst):
+            os.symlink(os.path.join(pbs, 'bba', f), dst)
+    for name, text in todo.items():
+        open(os.path.join(work, 'bba', name + '.pbn'), 'w').write(text)
+    return work
+
+
+def self_test():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, 'pbs', 'bba'))
+        os.makedirs(os.path.join(d, 'pbs', 'bbsa'))
+        deal = '[Deal "N:AQ.K.J.T 2.3.4.5 6.7.8.9 A.B.C.D"]'
+        bare = f'[Event "X"]\n[Board "1"]\n[Dealer "S"]\n[Vulnerable "None"]\n{deal}\n\n'
+        full = f'[Event "Y"]\n[Board "1"]\n[Dealer "N"]\n{deal}\n[Auction "N"]\n1C Pass\n\n'
+        open(os.path.join(d, 'pbs', 'bba', 'Bare.pbn'), 'w').write('% PBN 2.1\n' + bare + bare.replace('"1"', '"2"'))
+        open(os.path.join(d, 'pbs', 'bba', 'Full.pbn'), 'w').write(full)
+        pbs = os.path.join(d, 'pbs')
+        # nothing to add: the directory comes back unchanged
+        assert add_reference(pbs, ['Full'], os.path.join(d, 'w0')) == pbs
+        w = add_reference(pbs, ['Bare', 'Full'], os.path.join(d, 'w1'))
+        assert w != pbs
+        t = open(os.path.join(w, 'bba', 'Bare.pbn')).read()
+        assert t.count('[Auction "S"]\nPass Pass Pass Pass') == 2, t
+        assert t.startswith('% PBN 2.1'), t
+        # a file that has its auctions is linked, not copied; the source is untouched
+        assert os.path.islink(os.path.join(w, 'bba', 'Full.pbn'))
+        assert '[Auction' not in open(os.path.join(pbs, 'bba', 'Bare.pbn')).read()
+        assert os.path.islink(os.path.join(w, 'bbsa'))
+    print('self_ab self-test: ok')
+
+
 def run_compare(scenarios, changes, side, out, a):
     if a.reuse and os.path.exists(out):
         return
+    pbs = add_reference(a.pbs, scenarios, os.path.join(os.path.dirname(os.path.abspath(out)), '_pbs'))
     cmd = [os.path.join(ROOT, 'cpu-gate.sh'), os.path.join(ROOT, 'target/release/rbb'),
-           'compare', *scenarios, '--pbs', a.pbs, '--rules', os.path.join(ROOT, 'conventions'),
+           'compare', *scenarios, '--pbs', pbs, *rules_args(a),
            '--par', '--dd-cache', a.dd_cache, '--json', out, *set_args(changes, side)]
     print('$', ' '.join(cmd), file=sys.stderr)
     r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -163,6 +249,9 @@ def main():
     ap.add_argument('--side', choices=['ns', 'ew', 'both'])
     ap.add_argument('--out', default=os.path.join(ROOT, '.rbb-cache', 'self-ab'))
     ap.add_argument('--pbs', default=PBS)
+    ap.add_argument('--rules', default=PACK,
+                    help='rules for compare: a pack checkout or snapshot (default: the sibling '
+                    'bridge-common-conventions checkout, its working tree), or builtin for the compiled-in rules')
     ap.add_argument('--dd-cache', default=os.path.join(ROOT, '.rbb-cache', 'dd.jsonl'))
     ap.add_argument('--reuse', action='store_true', help='keep JSON files already written')
     ap.add_argument('--top', type=int, default=4)
@@ -170,7 +259,11 @@ def main():
     ap.add_argument('--p-model', default=errors_diff.P_DEFAULT, choices=errors_diff.P_PROFILES,
                     help="the doubling chance of errors_diff.py's verdict (default: the mean of BBA and Brill; "
                          "one: taken as doubled, the verdict before 2026-12-05)")
+    ap.add_argument('--self-test', action='store_true', help='test the no-reference path and exit')
     a = ap.parse_args()
+    if a.self_test:
+        self_test()
+        return
     if a.batch:
         specs = tomllib.load(open(a.batch, 'rb'))['ab']
         if a.only:

@@ -1,0 +1,128 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "ben-adviser-study"
+title = "BEN-21GF as an adviser to Rusty (ceiling): its call taken where it is one of our candidates, 10,000 Pavlicek boards against BEN GIB-BBO, all positions and close-candidate positions"
+date = "2026-12-11"
+steers = [
+  "Whether BEN's network as an optional adviser is worth more study (Rick, 2026-12-10: curiosity, lowest priority)",
+]
+consumers = [
+  "ROADMAP / BEN network advisor memory",
+]
+upstream = []
+notes = "Measurement only: nothing in the engine. Rusty base on these rules: -1.161 IMPs a board against BEN (v022-rules39 baseline -1.163). Test (b) (BEN trick network vs DD) not run (scope cut 2026-12-10)."
+
+[tool]
+name = "probes/tools/match.py"
+version = "match.py at 0ad87b1 (robot rustyadv); rbb release binary built at 88b455c (crates, Cargo.toml, Cargo.lock identical to 44b84ae)"
+command = "cpu-gate.sh -c 2 match.py --run RUN --a 'rustyadv:card=21GF-GIB,meanings,rules=<pack worktree at ed9d414>[,mode=edge]' --b ben:config=GIB-BBO --pbn .rbb-cache/match/rusty-meanings-vs-ben-pavlicek-5000000-10k/deals.pbn --workers 2 (base: --a rusty:card=21GF-GIB,meanings,rules=<same pack>); RBB_MATCH_ANSWERS=<main>/.rbb-cache/match/answers"
+
+[run]
+seeds = "none: a fixed deal set"
+sample = "10,000 boards x 3 runs (base, all, edge), 20,000 tables each"
+cpu = "about 8.1 core-hours (10,655 + 2,705 + 1,240 s at 2 workers)"
+wall = "10,655 s all, 2,705 s edge, 1,240 s base, at 2 workers"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/ben-adv-runs/match/base",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/ben-adv-runs/match/adv-all",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/ben-adv-runs/match/adv-edge",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/ben-adv-runs/all-vs-base.json",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/ben-adv-runs/edge-vs-base.json",
+  "docs/reviews/2026-12-11-ben-adviser-study.md",
+]
+summary = "NEW - base IMPs a board (boards.jsonl; match.py --paired agrees): all positions -0.085 (95% -0.157 .. -0.013), even -0.044 / odd -0.126; edge only -0.026 (95% -0.056 .. +0.003), even -0.013 / odd -0.040. BEN asked at 25,118 positions (all), outside our candidates 4,092 (16.3%), replaced our call 5,238; edge: 2,871 asked, 208 outside (7.2%), 554 replaced. Losses on slam (-490) and strain (-344) changes; declaring-side changes +124. Rusty contract errors 5.230 -> 5.115, doubling 1.286 -> 1.382; BEN doubling 0.872 -> 0.656."
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "0ad87b1"
+commit = "0ad87b1c72c30965a98407434706942ed5e85086"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ed9d414"
+commit = "ed9d414a54fd228fabb4a3b0880c7483bb602a95"
+
+[[input]]
+kind = "tree"
+repo = "rbb"
+path = "crates/engine"
+track = "origin/main"
+at = "44b84ae"
+tree = "ed71d64487c95057f6916faeb742bb44d122a815"
+
+[[input]]
+kind = "tree"
+repo = "rbb"
+path = "crates/cli"
+track = "origin/main"
+at = "44b84ae"
+tree = "d0aa36e2ed6349973bcf286ce4feb3a5cf0d953c"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "cards/bbsa/21GF-GIB.bbsa"
+track = "origin/main"
+at = "44b84ae"
+sha256 = "edf0197a15d2914d2bd4a1fea23f478f86a4671f94da8891a93433257e989793"
+
+[[input]]
+kind = "file"
+repo = "main"
+path = ".rbb-cache/match/rusty-meanings-vs-ben-pavlicek-5000000-10k/deals.pbn"
+track = ""
+sha256 = "148e968edd1a3f15e388dd7d1ca49b4ba3c71ba126540cb7c7089cc581e09be6"
+
+[[input]]
+kind = "file"
+repo = "main"
+path = ".rbb-cache/ben/ben-0.9.0.5/src/config/BEN-21GF.conf"
+track = ""
+sha256 = "5513335a64c94b570c1ef84594bb702b611c2e64b66f662242174856f22dd658"
+
+[[input]]
+kind = "file"
+repo = "main"
+path = ".rbb-cache/ben/ben-0.9.0.5/src/config/GIB-BBO.conf"
+track = ""
+sha256 = "1a34212f9dd0c45ef52d344003cc2790dc515646e9ed7ac620cbe372c1a0783b"
+
+[[input]]
+kind = "value"
+label = "ben"
+value = "BEN 0.9.0.5 (.rbb-cache/ben/ben-0.9.0.5); adviser config BEN-21GF full (search on, consults BBA as configured); opponents GIB-BBO"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-GIB, with BEN's explanations read as the opponents' meanings"
+
+[[input]]
+kind = "value"
+label = "pack"
+value = "main ed9d414 (rules 39), not the bottom-review branch: base and adviser runs use the same pack and binary, so like for like; acceptable for a ceiling study (coordinator, 2026-12-11)"
+
+[[input]]
+kind = "value"
+label = "candidates"
+value = "distinct calls with outcome chosen or outranked in rbb call --batch; BEN asked at 2+; taken when inside and different"
+
+[[input]]
+kind = "value"
+label = "edge flag"
+value = "the best qualifying rule for another call has the chosen rule's priority and descriptiveness within 0.10 (gap=0.10); no grey level in the engine yet"
+
+[[input]]
+kind = "value"
+label = "scoring"
+value = "IMP"
+
+[[input]]
+kind = "value"
+label = "deals"
+value = "Richard Pavlicek's solved-deal library, records 5,000,000 .. 5,009,999"

@@ -24,6 +24,8 @@ table.xcalls .reason code { font-size: .75rem; }
 
 .flag { display: inline-block; font-size: .7rem; padding: 0 .35rem; border-radius: 4px; vertical-align: middle; }
 .flag.alert { background: var(--color-background-warning); color: var(--color-text-warning); }
+.flag.art { background: var(--color-background-secondary); color: var(--color-text-secondary); }
+.flag.force { background: var(--color-background-success, var(--color-background-info)); color: var(--color-text-success, var(--color-text-info)); }
 .flag.announce { background: var(--color-background-info); color: var(--color-text-info); }
 
 .diag { margin: .2rem 0; }
@@ -33,3 +35,30 @@ table.xcalls .reason code { font-size: .75rem; }
 @media (max-width: 860px) {
   table.xauction { max-width: none; }
 }
+
+ol.crumbs { list-style: none; margin: .4rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .1rem .25rem; align-items: center; }
+ol.crumbs li + li::before { content: '\203A'; color: var(--color-text-tertiary); margin-right: .25rem; }
+ol.crumbs button.xc { border: 1px solid var(--color-border-tertiary); }
+
+table.xauction td.auto { opacity: .45; }
+button.xc.past { cursor: help; }
+.tip { position: absolute; z-index: 20; max-width: min(22rem, calc(100vw - 16px)); padding: .5rem .65rem; font-size: .88rem;
+  background: var(--color-background-primary); color: var(--color-text-primary); border: 1px solid var(--color-border-secondary);
+  border-radius: var(--border-radius-md); box-shadow: 0 4px 14px rgba(0, 0, 0, .25); text-align: left; }
+.tip[hidden] { display: none; }
+.tip .tip-head { font-weight: 600; margin-bottom: .15rem; }
+.tip .reason { font-size: .78rem; color: var(--color-text-secondary); margin-top: .15rem; }
+ul.recent { list-style: none; margin: 0 0 .5rem; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem; }
+ul.recent li { display: inline-flex; align-items: center; gap: .2rem; padding: .1rem .2rem .1rem .5rem; font-size: .85rem;
+  border: 1px solid var(--color-border-tertiary); border-radius: 999px; }
+ul.recent button.rm { border: none; background: none; cursor: pointer; font-size: 1rem; line-height: 1; padding: .1rem .35rem; color: var(--color-text-secondary); border-radius: 999px; }
+ul.recent button.rm:hover, ul.recent button.rm:focus-visible { background: var(--color-background-secondary); color: var(--color-text-danger); }
+label.check.nested { margin-left: 1.4rem; }
+label.check.nested:has(input:disabled) { opacity: .5; }
+.import-report { margin: .4rem 0; font-size: .85rem; }
+.import-report .diag.info { color: var(--color-text-secondary); }
+.import-report .cov { margin-top: .3rem; }
+.import-report details summary { cursor: pointer; color: var(--color-text-secondary); }
+
+.hand { font-size: .82rem; color: var(--color-text-secondary); margin-top: .15rem; }
+.hand .chg { font-weight: 700; color: var(--color-text-primary); background: var(--color-background-info); border-radius: 3px; padding: 0 .15rem; }

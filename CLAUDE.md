@@ -127,6 +127,8 @@ local checkouts").
   condition may use; the meanings live in the term tables in
   `crates/engine/src/eval.rs`, and after changing them run
   `rbb bid terms --doc docs/CONTRACT.md` (a test checks the doc).
+  docs/PRIMITIVES.md explains the judgment primitives behind the terms (inputs,
+  outputs, code, tests, rulings): update its section when a primitive changes.
 - Teaching skills: each module names the conventions and skills it
   implements (`skill bidding_conventions/stayman` header lines). Known IDs
   are the pack's definitions (a new one is a pull request there). `rbb bid
@@ -162,7 +164,12 @@ local checkouts").
   grep or sed over `.bid` files, to find which rules apply after an
   auction**; grep stays for finding text and comments. To troubleshoot a
   rule, `--rule file:line` (or a module, `module:line`, a file; repeatable):
-  its verdict here, matched or not, and why.
+  its verdict here, matched or not, and why. `--batch` answers many
+  positions with one engine, as `call --batch` does: JSON lines on stdin
+  (`{"auction", "dealer", "vul", "scoring", "card", "ew_card", "call",
+  "knowledge", "id"}`, all optional), one `--json` listing a line out
+  (~a few ms a position instead of ~0.4 s a process; an engine is kept
+  per card pair; `probes/tools/conv_priority_sweep.py` uses it).
 - `./dev-build.sh run -q -p rbb-cli -- bid alerts --rules <pack> [--regulator acbl|ebu|wbf] [-v] [--json] [--strict]`:
   each `alerts.toml` entry against what the engine alerts and against the
   rules' own `alert`/`announce` flags (the entry's fields on
@@ -259,6 +266,16 @@ local checkouts").
   PBS-shaped dirs under `.rbb-cache/conv-ab/<name>/`, `compare
   --par-all` replays each; Rusty's gain minus BBA's on the changed
   boards, halves, no-rule check. `results.json` feeds the status page.
+- `probes/tools/conv_priority_sweep.py --rules <pack> --compare ALL.json --out DIR [--only soloway]`:
+  where a generic (system, judgement) rule outranks a convention's own
+  follow-ups (Rick, 2026-12-14: a convention's continuations outrank the
+  generic rules in its auctions). Every convention module's `after`
+  written out as auctions plus the corpus's most frequent positions,
+  each asked of `bid rules --json` on 21GF-DEFAULT and 21GF-GIB; a
+  position belongs to a convention that wrote it or made one of our
+  side's last two calls. `report.md`: offenders by priority and by
+  descriptiveness (same call flagged), leaks (generic fallbacks below the
+  convention's rules), weighted by corpus visits. `--check` for CI.
 - `./dev-build.sh run -q --release -p rbb-cli -- probe --hand S=<S.H.D.C> --vary-tens --prefix "1NT Pass 2NT Pass" --dealer S`:
   ask bba-cli how it bids chosen hands and compare (`--ns-card bare:2/1`,
   `--set Texas=0`, `--script file.dlr`, `--scoring IMP`).
@@ -354,6 +371,16 @@ local checkouts").
   reports a problem as `file:line`, as `bid check` does; `run` writes the
   deals as PBN, the same deals dealer3 deals for that script and seed, for
   `bid-pbn` to bid.
+- `./dev-build.sh run -q --release -p rbb-cli -- sim <S.H.D.C> -a "1S P 2S P 3H P" -d N -c <card> --calls Pass --contracts 4S [-n 20] [--referee real|dd] [--p band|model|const:P|none] [--per-deal]`:
+  the simulator (`crates/sim`, docs/SIM.md): deals from the engine's
+  knowledge as a dealer3 script (sim_script.py's conditions, in process),
+  bridge-solver DD on `--threads`, the referee (DD plus the real-play
+  spread from `.rbb-cache/declarer-dd/expert.json` or `--spread`, read at
+  run time, never committed; our failing contracts p-weighted). JSON: per
+  candidate mean, IMPs/MP against the static choice (`--static`, paired
+  SE), acceptance rate, ms. Seeded by position; no decider. `--batch`
+  takes JSON lines as `call --batch`. Parity with the offline tools:
+  `probes/tools/sim_parity.py --check <sim_offline_check run>`.
 - `target/release/rbb dd FILE.pbn...`: double-dummy table and par of every
   distinct deal in PBN files, one JSON line each (tricks by declarer N E S
   W and strain C D H S NT, `par_ns`, `par`, `par_rank`), cached with
@@ -379,9 +406,12 @@ local checkouts").
   `probes/tools/brill_fetch.py [--report]` pulls new days into
   `.rbb-cache/brill/<day>/` through the script's token-protected web app
   (config `~/.config/rusty-bidding-bot/brill-drive.json`) and reports on them.
-  Then `probes/tools/brill_deployments.py` (rusty-seat-service's recorded
-  deployments, `ssh bridge-droplet` to its `/deployments`, appended to
-  `probes/brill-deployments.toml`; a no-op until that service is deployed)
+  Then `probes/tools/brill_deployments.py` (appended to
+  `probes/brill-deployments.toml`: each rusty-seat-service release tag as
+  `host = "brill"`, in force from the first 06:15 Copenhagen after its
+  `:latest-combined` image was published, when Thorvald's hosts pull it;
+  the droplet's recorded `/deployments` over `ssh bridge-droplet` as
+  `host = "droplet"`, the backup's record since 2026-12-08)
   and `probes/tools/brill_dd_data.py` (the mails' actual and double-dummy scores and
   `probes/brill-deployments.toml` into `web/brill/brill-dd.json`, the dashboard `web/brill.html`); commit the JSON.
 - `probes/tools/brill_probe.py run [--top 2000]`: where our reading of

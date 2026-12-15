@@ -141,8 +141,9 @@
     <h2 id="h-deploys">Deployments</h2>
     <p class="hint">From rusty-seat-service's tags and history and the platform's compose file
       (<code>probes/brill-deployments.toml</code>); "inferred" dates come from a merge time, not a recorded deploy;
-      "recorded" ones from the seat service's own deployment history (<code>probes/tools/brill_deployments.py</code>),
-      with its start time in UTC.</p>
+      "recorded" ones from the seat service's own deployment history on the droplet (<code>probes/tools/brill_deployments.py</code>),
+      with its start time in UTC; "scheduled" ones (from 2026-12-08, when Brill's own hosts took over) from a release's
+      image publish time and the hosts' daily pull at 06:15 Copenhagen time.</p>
     <div class="scroll"><table class="deploys" id="deploys"></table></div>
   </section>
 

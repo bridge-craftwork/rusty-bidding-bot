@@ -30,8 +30,13 @@ fn card() -> Card {
 }
 
 fn plain_card() -> Card {
+    sayc_in(rules())
+}
+
+/// SAYC in `rules`' vocabulary (a rule set made for a test has its own).
+fn sayc_in(rules: &RuleSet) -> Card {
     let text = std::fs::read_to_string(root().join("cards/json/SAYC.json")).unwrap();
-    Card::from_json(&rules().vocab, &text).unwrap().0
+    Card::from_json(&rules.vocab, &text).unwrap().0
 }
 
 fn calls(s: &str) -> Vec<Call> {
@@ -194,4 +199,120 @@ fn the_bidding_does_not_depend_on_the_regulator() {
         .collect();
     assert_eq!(auctions[0], auctions[1]);
     assert_eq!(auctions[0], auctions[2]);
+}
+
+/// A pack whose Jacoby entry words the announcement: `text` aligned with
+/// the call's alternatives, `ebu_text` for one regulator only. A pack
+/// without `text` (the snapshot above) announces the rule's own text.
+#[test]
+fn an_entry_can_word_the_announcement_per_call() {
+    let text = std::fs::read_to_string(root().join("pack/pack.json")).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let entry = doc["alerts"]["alert"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|e| e["call"] == "2♦/2♥" && e["after"] == "1NT")
+        .unwrap();
+    entry["acbl_text"] = "Hearts/Spades".into();
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let file = dir.join("alert-text-pack.json");
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let rules = rbb_engine::load_rules(&file).unwrap();
+    let mut c = sayc_in(&rules);
+    c.apply_change("bidding_conventions/stayman:forcing=true")
+        .unwrap();
+    let say = |r: Regulator, auction: &str| {
+        let e = Engine::new(&c, &c, &rules).with_regulator(r);
+        let i = e.interpret(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::IMP,
+            &calls(auction),
+        );
+        match i.steps.last().unwrap().alert.clone() {
+            Some(Alert::Announce { text }) => text,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(say(Regulator::Acbl, "1NT Pass 2D"), "Hearts");
+    assert_eq!(say(Regulator::Acbl, "1NT Pass 2H"), "Spades");
+    // Other regulators keep the rule's text.
+    let old = alert(Some(Regulator::Ebu), Direction::North, "1NT Pass 2D");
+    assert_eq!(
+        say(Regulator::Ebu, "1NT Pass 2D"),
+        match old {
+            Some(Alert::Announce { text }) => text,
+            _ => unreachable!(),
+        }
+    );
+}
+
+/// Minor-suit transfers over 1NT: `only` selects an entry by the card's
+/// style, so the ACBL announces the four-way and 2♠/3♣ structures ("Clubs",
+/// "Diamonds") while the relay style stays the rule's alert; the EBU and
+/// WBF keep the rule's alert in every style.
+#[test]
+fn only_selects_an_entry_by_a_style_value() {
+    let text = std::fs::read_to_string(root().join("pack/pack.json")).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let f = "bidding_conventions/minor_suit_transfers";
+    let entries = [
+        ("2♠/2NT", ["four_way", "four_way_reversed"].as_slice()),
+        ("2♠/3♣", ["two_s_three_c"].as_slice()),
+        ("2NT/3♣", ["two_nt_three_c"].as_slice()),
+    ];
+    for (call, styles) in entries {
+        doc["alerts"]["alert"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "fields": [format!("{f}:over_1nt")],
+                "call": call, "after": "1NT", "by": "responder",
+                "rule": "alert", "acbl": "announce", "acbl_text": "Clubs/Diamonds",
+                "only": { format!("{f}:style"): styles },
+            }));
+    }
+    let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("alert-only-pack.json");
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let rules = rbb_engine::load_rules(&file).unwrap();
+    let say = |style: &str, r: Regulator, auction: &str| {
+        let mut c = sayc_in(&rules);
+        c.apply_change(&format!("{f}:style={style}")).unwrap();
+        let e = Engine::new(&c, &c, &rules).with_regulator(r);
+        let i = e.interpret(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::IMP,
+            &calls(auction),
+        );
+        match i.steps.last().unwrap().alert.clone() {
+            Some(Alert::Announce { text }) => format!("announce {text}"),
+            Some(Alert::Alert { .. }) => "alert".to_string(),
+            None => "none".to_string(),
+        }
+    };
+    let acbl = Regulator::Acbl;
+    assert_eq!(say("four_way", acbl, "1NT Pass 2S"), "announce Clubs");
+    assert_eq!(say("four_way", acbl, "1NT Pass 2NT"), "announce Diamonds");
+    assert_eq!(say("two_s_three_c", acbl, "1NT Pass 2S"), "announce Clubs");
+    assert_eq!(
+        say("two_s_three_c", acbl, "1NT Pass 3C"),
+        "announce Diamonds"
+    );
+    assert_eq!(
+        say("two_nt_three_c", acbl, "1NT Pass 2NT"),
+        "announce Clubs"
+    );
+    assert_eq!(
+        say("two_nt_three_c", acbl, "1NT Pass 3C"),
+        "announce Diamonds"
+    );
+    // The relay style is not a plain transfer: the rule's alert stands.
+    assert_eq!(say("relay", acbl, "1NT Pass 2S"), "alert");
+    // Other regulators: the rule's alert in every style.
+    for r in [Regulator::Ebu, Regulator::Wbf] {
+        assert_eq!(say("four_way", r, "1NT Pass 2S"), "alert");
+        assert_eq!(say("two_s_three_c", r, "1NT Pass 3C"), "alert");
+    }
 }

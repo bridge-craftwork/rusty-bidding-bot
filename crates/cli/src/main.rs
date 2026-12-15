@@ -14,12 +14,32 @@ use bid_rules::{bid_rules, BidRulesArgs};
 mod coverage;
 mod dd;
 mod deal;
+mod index;
+mod select;
+mod sim;
+mod slam_check;
 
 #[derive(Parser)]
 #[command(name = "rbb", about = "rusty-bidding-bot command-line tools", version = version())]
 struct Cli {
     #[command(subcommand)]
     command: Command,
+    /// TEST ONLY (the oracle study): read partner's actual hand in place of
+    /// the auction's, to within N HCP and cards a suit (`exact` or 1-3):
+    /// `bid-pbn`, `call --batch` (a `partner_hand` field) and `compare`.
+    #[arg(long, global = true, hide = true, value_name = "exact|1|2|3", value_parser = parse_oracle)]
+    oracle: Option<i32>,
+}
+
+fn parse_oracle(s: &str) -> std::result::Result<i32, String> {
+    match s {
+        "exact" => Ok(0),
+        n => n
+            .parse::<i32>()
+            .ok()
+            .filter(|n| (1..=3).contains(n))
+            .ok_or_else(|| "exact, 1, 2 or 3".to_string()),
+    }
 }
 
 /// Which tuning profile each side plays (the rules' `tuning/<PROFILE>.toml`;
@@ -320,7 +340,8 @@ enum Command {
         #[arg(long)]
         all_meanings: bool,
         /// Notes (and `announcement` in --json) are what the table is told,
-        /// written for `human` or `brill` (the seat service's robots).
+        /// written for `human`, `brill` (the seat service's robots) or `standard`
+        /// (the robot explanation standard; `bid-pbn` notes read `Infos. <line>`).
         #[arg(long, value_name = "AUDIENCE")]
         audience: Option<rbb_engine::Audience>,
         /// Whose alert procedure decides which calls are alerted or
@@ -357,6 +378,74 @@ enum Command {
         #[arg(long, default_value = ".rbb-cache/dd.jsonl")]
         dd_cache: PathBuf,
     },
+    /// Build and inspect the hand index (docs/INDEX.md): `pavlicek` builds
+    /// the features sidecar of Pavlicek's rpdd.zrd, `expert` the expert deal
+    /// store from bridge_deals_db (internal only), `load-dd` fills the
+    /// expert store's missing tables from `rbb dd` output, `info` says what
+    /// is built. Files go under `.rbb-cache/index/` of the main checkout
+    /// (`RBB_INDEX` overrides).
+    #[command(subcommand)]
+    Index(IndexCommand),
+    /// Deals of the index that satisfy a dealer3 condition (docs/INDEX.md).
+    /// `tricks()`, `dds()` and `par()` read the stored double-dummy table.
+    /// Outputs: `--count`, `--rate EXPR [--by EXPR]` (rate with 95%
+    /// interval and halves), `--pbn FILE` (PBN 2.1 with
+    /// OptimumResultTable, Source, DealKey, RecordIndex, Rotation), `--ids
+    /// FILE` (`index rotation` lines, or u32 LE `index << 2 | rotation`
+    /// for a `.bin`), `--json FILE|-` (JSON lines).
+    ///
+    /// Example: rbb select --rotate --where 'hcp(north) >= 15 &&
+    /// hcp(north) <= 17' --rate 'tricks(north, notrumps) >= 9' --by
+    /// 'hcp(north) + hcp(south)'
+    Select {
+        /// Source: `pavlicek`, `pavlicek:1M@3` (every ~10th deal from
+        /// index 3) or `expert`.
+        #[arg(long, default_value = "pavlicek")]
+        from: String,
+        /// A dealer3 condition (default: every deal).
+        #[arg(long = "where", default_value = "1")]
+        where_: String,
+        /// Evaluate each deal in all four rotations (every seat takes
+        /// every role).
+        #[arg(long)]
+        rotate: bool,
+        /// Stop after this many matches (in index order).
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Print the number of matches.
+        #[arg(long)]
+        count: bool,
+        /// A dealer3 expression: print how often it is true among the
+        /// matches.
+        #[arg(long)]
+        rate: Option<String>,
+        /// A dealer3 expression to group `--rate` by.
+        #[arg(long, requires = "rate")]
+        by: Option<String>,
+        /// Write the matches as PBN 2.1.
+        #[arg(long)]
+        pbn: Option<PathBuf>,
+        /// Write the matches' index numbers.
+        #[arg(long)]
+        ids: Option<PathBuf>,
+        /// Write the matches as JSON lines (`-` for standard output).
+        #[arg(long)]
+        json: Option<PathBuf>,
+        /// Vulnerability for `par()`: none, ns, ew, all.
+        #[arg(long, default_value = "none")]
+        vul: String,
+        /// Do not use the features file to skip deals.
+        #[arg(long)]
+        no_prefilter: bool,
+        /// The `[Source]` tag of written deals (default: rpdd, bddb).
+        #[arg(long)]
+        source_tag: Option<String>,
+    },
+    /// The two slam layers checked without an auction (`rbb_engine::slam`): a hand and what
+    /// partner holds, or the deals of a PBN with their double-dummy tables.
+    ///
+    /// Example: rbb slam-check --hand AKQ52.KQ5.A83.7 --trump S --partner len=3-4,dp=13-15,tp=14-17
+    SlamCheck(slam_check::SlamCheckArgs),
     /// Double-dummy tables and par for the deals of PBN files: one JSON
     /// line per distinct (deal, vulnerability), with the tricks by declarer
     /// (N E S W) and strain (C D H S NT), par for North-South, the par
@@ -372,6 +461,292 @@ enum Command {
         /// Double-dummy cache file (shared with compare).
         #[arg(long, default_value = ".rbb-cache/dd.jsonl")]
         dd_cache: PathBuf,
+    },
+    /// Paired rescoring of `compare --json` runs under several yardsticks
+    /// (docs/ADOPT.md): the actor's contract errors p-weighted by a model
+    /// (`p:default`, `p:natural`, `p:one`, `p=0.03`), plain DD IMPs
+    /// (`ddimps`), distance from par (`par`), expected IMPs under the expert trick-offset
+    /// lookup (`pmake`), sliced by opening and grouped by vulnerability,
+    /// side or scoring. Replaces the per-question audit scripts. Prints one
+    /// table and a `VERDICT:` line (sign stable across yardsticks, or where
+    /// it splits).
+    ///
+    /// Example: rbb rescore i1-base.json i1-new.json i2-base.json i2-new.json
+    /// --yardstick p:default,p:natural,p=0.03,ddimps,par --slice open=1N --by vul
+    Rescore {
+        /// BASE VARIANT [BASE2 VARIANT2 ...] run files.
+        #[arg(required = true, num_args = 2..)]
+        runs: Vec<PathBuf>,
+        /// Yardsticks, comma separated: p:NAME, p=0.5, ddimps, par, pmake[:FILE].
+        #[arg(long, value_delimiter = ',', default_value = "p:default")]
+        yardstick: Vec<String>,
+        /// Keep boards matching key=value: open=1N (a trailing * matches a
+        /// prefix), vul=nv|vul (the actor's), actor=NS|EW, scoring=, scenario=.
+        #[arg(long)]
+        slice: Vec<String>,
+        /// Group the rows by: vul, actor, scoring, open, scenario.
+        #[arg(long, value_delimiter = ',')]
+        by: Vec<String>,
+        /// Score the p: yardsticks on DD tricks, the expert as-played
+        /// distribution, or both.
+        #[arg(long, default_value = "dd", value_parser = ["dd", "expert", "both"])]
+        target: String,
+        /// The internal expert lookup (offsets from DD tricks by class, strain, doubled, DD margin).
+        #[arg(long, default_value = rbb_compare::errors::DEFAULT_LOOKUP)]
+        lookup: PathBuf,
+        /// A doubling-p-model.json instead of the compiled-in one.
+        #[arg(long)]
+        model_file: Option<PathBuf>,
+        /// Judge the actor's contract or doubling errors.
+        #[arg(long, default_value = "contract", value_parser = ["contract", "doubling"])]
+        judge: String,
+        /// Write the rows as JSON.
+        #[arg(long)]
+        json: Option<PathBuf>,
+    },
+    /// The adoption rule (docs/WORKFLOW.md 5) in one command (docs/ADOPT.md):
+    /// bid test and the `compare --limit 50` tripwire, the 100k sets before
+    /// and after (`--rules-at`, one binary, base runs cached by rules
+    /// commit), the acting side's errors gain with both halves agreeing,
+    /// the BEN paired check. Prints one table per scoring target (dd, and
+    /// expert by the trick-offset lookup) and a mechanical `VERDICT:` line that
+    /// names the target(s) passed. Thresholds and sets: probes/adopt-sets.toml.
+    /// Heavy jobs run through cpu-gate.sh.
+    ///
+    /// Example: rbb adopt --rules ../bridge-common-conventions --base main
+    /// --variant my-branch --expect 'Weak_*'
+    Adopt {
+        /// The rules checkout (the pack).
+        #[arg(long)]
+        rules: PathBuf,
+        /// The base: a git ref of the rules checkout.
+        #[arg(long, default_value = "main")]
+        base: String,
+        /// The variant: a git ref, or WORKTREE for the files as they are.
+        #[arg(long, default_value = "HEAD")]
+        variant: String,
+        /// Thresholds and sets.
+        #[arg(long, default_value = "probes/adopt-sets.toml")]
+        config: PathBuf,
+        /// Only these sets (default: all of the config's).
+        #[arg(long, value_delimiter = ',')]
+        sets: Vec<String>,
+        /// The doubling-p model: default, brill, bba, natural, one, p=0.5.
+        #[arg(long, default_value = "default")]
+        p_model: String,
+        /// Judge the actor's contract errors (a bidding change) or doubling errors.
+        #[arg(long, default_value = "contract", value_parser = ["contract", "doubling"])]
+        judge: String,
+        /// Scoring target: dd, expert or both (default).
+        #[arg(long, default_value = "both", value_parser = ["dd", "expert", "both"])]
+        target: String,
+        /// The internal expert lookup.
+        #[arg(long, default_value = rbb_compare::errors::DEFAULT_LOOKUP)]
+        lookup: PathBuf,
+        #[arg(long)]
+        model_file: Option<PathBuf>,
+        /// Scenarios (globs) the change is meant to alter; the tripwire is
+        /// clean when no board changes outside them.
+        #[arg(long)]
+        expect: Vec<String>,
+        /// The BEN check: a `match.py` run of the variant (NEW)...
+        #[arg(long, requires = "ben_old")]
+        ben_new: Option<PathBuf>,
+        /// ... paired against this run of the base (OLD).
+        #[arg(long, requires = "ben_new")]
+        ben_old: Option<PathBuf>,
+        /// A refactor: everything must come out identical.
+        #[arg(long)]
+        refactor: bool,
+        /// Skip the screen (the tripwire and o1 first; the rest only if the
+        /// change passes) and run every step at once. A screened-out change
+        /// stops with SCREENED-OUT and the numbers, recorded in the results.
+        #[arg(long)]
+        full: bool,
+        /// Adopt over a failing mechanical verdict, on this reason (Rick's
+        /// call). The VERDICT line says OVERRIDDEN with the reason and the
+        /// mechanical result; the reason goes in the JSON and in a results
+        /// record (probes/results/adopt-VARIANT-over-BASE.toml).
+        #[arg(long = "override", value_name = "REASON")]
+        override_reason: Option<String>,
+        /// Write a results record of this name (default with --override:
+        /// adopt-VARIANT-over-BASE).
+        #[arg(long)]
+        record: Option<String>,
+        /// Do not run `bid test`.
+        #[arg(long)]
+        no_bid_test: bool,
+        /// Write the results as JSON.
+        #[arg(long)]
+        json: Option<PathBuf>,
+        /// The main checkout (cwd of the jobs; holds .rbb-cache and cpu-gate.sh).
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        /// The directory holding the bcc-worktrees data the sets name.
+        #[arg(long)]
+        worktrees: Option<PathBuf>,
+        /// Where base runs are cached.
+        #[arg(long)]
+        cache: Option<PathBuf>,
+        /// Cores to ask the gate for each job.
+        #[arg(long, default_value_t = 4)]
+        cpus: usize,
+    },
+    /// Simulate a decision (docs/SIM.md): deal hands consistent with what
+    /// the auction has shown (the engine's knowledge, as a dealer3 script),
+    /// solve them double dummy, and score each candidate final contract by
+    /// the referee (DD plus the real-play spread, our failing undoubled
+    /// contracts p-weighted). JSON out: per candidate the mean score, IMPs
+    /// and matchpoints against the static choice with paired standard
+    /// errors, the sampler's acceptance rate, and timings. No decision is
+    /// made: it scores the candidates it is given.
+    ///
+    /// Example: rbb sim AKJ32.5.AQ4.K932 -a "1S P 2S P 3H P" -d N -c 21GF-GIB
+    /// --calls Pass --contracts 4S -s IMP
+    Sim {
+        /// Our hand, S.H.D.C.
+        #[arg(required_unless_present = "batch")]
+        hand: Option<String>,
+        /// Calls so far, e.g. "1S P 2S P".
+        #[arg(short, long, default_value = "")]
+        auction: String,
+        /// Dealer: N, E, S or W.
+        #[arg(short, long, default_value = "N")]
+        dealer: char,
+        /// Vulnerability: None, NS, EW or All.
+        #[arg(short, long, default_value = "None")]
+        vul: String,
+        /// Scoring: IMP or MP (which measure picks `best`).
+        #[arg(short, long, default_value = "IMP")]
+        scoring: String,
+        /// Our seat (default: the seat whose turn it is).
+        #[arg(long)]
+        seat: Option<char>,
+        /// Card for both sides: a .bbsa or card JSON file, or a stock card.
+        #[arg(short, long, default_value = "21GF-DEFAULT")]
+        card: String,
+        /// A different card for East-West.
+        #[arg(long)]
+        ew_card: Option<String>,
+        /// A card change for both sides, `path=value` (repeatable).
+        #[arg(long = "set")]
+        card_changes: Vec<String>,
+        /// Directory of .bid modules.
+        #[arg(long, default_value_os_t = default_rules())]
+        rules: PathBuf,
+        /// The rules directory as it was at this git commit.
+        #[arg(long, value_name = "GIT_REF")]
+        rules_at: Option<String>,
+        /// Candidate final contracts, comma-separated, as sim_script.py
+        /// reads them: 4S, 3NTx, 4H:E (declarer; default the first of our
+        /// side to name the strain, else us).
+        #[arg(long)]
+        contracts: Option<String>,
+        /// Candidate calls, comma-separated (Pass, X, XX, 4S), each taken as
+        /// ending the auction; after --contracts in the candidate order.
+        #[arg(long)]
+        calls: Option<String>,
+        /// The candidate the others are measured against (0-based).
+        #[arg(long = "static", default_value_t = 0)]
+        static_choice: usize,
+        /// Deals to score (the budget).
+        #[arg(short = 'n', long, default_value_t = 20)]
+        deals: usize,
+        /// Deals the sampler may look at (dealer3's -g).
+        #[arg(long, default_value_t = 1_500_000)]
+        generate: usize,
+        /// Threads to deal and solve on (0: RBB_CPUS, else every core).
+        /// The answer does not depend on it.
+        #[arg(long, default_value_t = 0)]
+        threads: usize,
+        /// Replace the position's seed.
+        #[arg(long)]
+        seed: Option<u64>,
+        /// dealer3's seed for the deals, exactly (sim_script.py --seed).
+        #[arg(long)]
+        dealer_seed: Option<u32>,
+        /// Condition each seat on its `shown` lines and ranges (shown) or
+        /// on the ranges alone (ranges).
+        #[arg(long, default_value = "shown")]
+        conditions: String,
+        /// real: DD plus the real-play spread (needs the table); dd: double
+        /// dummy only.
+        #[arg(long, default_value = "real")]
+        referee: String,
+        /// The real-play spread table (expert_delta.py's JSON). Default
+        /// $RBB_SPREAD_TABLE, else .rbb-cache/declarer-dd/expert.json here
+        /// or in the main checkout.
+        #[arg(long)]
+        spread: Option<PathBuf>,
+        /// Our failing undoubled contract's doubling chance: none, band
+        /// (errors_p.py's table), const:P, or model[:PROFILE] (the fitted
+        /// model, probes/doubling-p-model.json; solves whole tables for par).
+        #[arg(long, default_value = "band")]
+        p: String,
+        /// The fitted p model's file.
+        #[arg(long)]
+        p_model_file: Option<PathBuf>,
+        /// What the opponents announced (JSON array aligned with the auction).
+        #[arg(long)]
+        meanings: Option<String>,
+        /// One call's announced meaning, `N=text` (repeatable).
+        #[arg(long = "meaning", value_name = "N=TEXT")]
+        meaning: Vec<String>,
+        /// The four seats' knowledge as explain-auction --json prints a
+        /// row's `seats` (N E S W), instead of asking the engine.
+        #[arg(long)]
+        knowledge: Option<PathBuf>,
+        /// Every deal's tricks and scores in the output.
+        #[arg(long)]
+        per_deal: bool,
+        /// Print the dealer3 script and stop.
+        #[arg(long)]
+        print_script: bool,
+        /// dealer3 text ahead of the condition, or @FILE: `predeal` lines
+        /// (hands or cards given), fragments.
+        #[arg(long)]
+        extra: Option<String>,
+        /// An extra dealer3 condition for one seat, `SEAT=condition`, ANDed
+        /// with its knowledge, e.g. "W=hcp(west) >= 12" (repeatable).
+        #[arg(long = "seat-extra", value_name = "SEAT=COND")]
+        seat_extra: Vec<String>,
+        /// Deals in a chunk of the dealer3 stream, the unit the threads
+        /// deal; 0: dealer3's own threads. The deals are the same either
+        /// way, the `dealer` binary's for the script and seed.
+        #[arg(long, default_value_t = rbb_sim::deal::DEFAULT_CHUNK)]
+        deal_chunk: usize,
+        /// With --conditions shown and fewer accepted deals than this, deal
+        /// again on the ranges alone and say so (`fallback`). Default: the
+        /// deals asked for (a thin sample falls back); 0: never.
+        #[arg(long)]
+        fallback_below: Option<usize>,
+        /// Condition opponents on their own explanations instead of our
+        /// reading of their calls: off; ignored (a seat with a text the
+        /// engine ignored as contradicting our reading); all (every
+        /// opponent with a text that says something, on its texts alone);
+        /// calls (every such opponent call by call: a call with a text read
+        /// as the text, every other call as our reading of it).
+        #[arg(long, default_value = "off")]
+        their_explanations: String,
+        /// Widen the bounds the opponents' texts state before dealing, by a
+        /// named profile of the tolerance table (e.g. ben: 2 HCP, 1 card);
+        /// only with --their-explanations ignored, all or calls. Default: none.
+        #[arg(long)]
+        their_tolerance: Option<String>,
+        /// The tolerance table (default probes/their-tolerance.json here or
+        /// in the main checkout).
+        #[arg(long)]
+        their_tolerance_file: Option<PathBuf>,
+        /// Positions from stdin, one JSON object a line: `{"hand", "auction",
+        /// "dealer", "vul", "scoring", "seat", "candidates": ["Pass", "4S",
+        /// {"call": "3S"}, "4H:E"], "static", "deals", "seed",
+        /// "dealer_seed", "per_deal", "meanings", "knowledge", "extra",
+        /// "seat_extra": ["W=..."], "deal_chunk", "fallback_below",
+        /// "their_explanations", "their_tolerance", "id"}` (all
+        /// but `hand` optional; missing ones take the command line's). One
+        /// result line each, in order, or `{"id", "error"}`.
+        #[arg(long)]
+        batch: bool,
     },
     /// Choose a call for a hand and show why. With --batch, many
     /// positions with one engine: JSON lines in, JSON lines out.
@@ -412,8 +787,9 @@ enum Command {
         #[arg(long)]
         json: bool,
         /// Who the announcements are written for: `human` (the default
-        /// text) or `brill` (the seat service's robots: every bound they can
-        /// use, lengths in digits, the transfer's suit). Also prints what
+        /// text), `brill` (the seat service's robots: every bound they can
+        /// use, lengths in digits, the transfer's suit) or `standard` (the
+        /// robot explanation standard: `<ranges> :: <text>`). Also prints what
         /// the table is told about the chosen call (`announcement` in --json).
         #[arg(long, value_name = "AUDIENCE")]
         audience: Option<rbb_engine::Audience>,
@@ -510,8 +886,9 @@ enum Command {
         #[arg(long)]
         json: bool,
         /// Who the announcements are written for: `human` (the default
-        /// text) or `brill` (the seat service's robots: every bound they can
-        /// use, lengths in digits, the transfer's suit).
+        /// text), `brill` (the seat service's robots: every bound they can
+        /// use, lengths in digits, the transfer's suit) or `standard` (the
+        /// robot explanation standard: `<ranges> :: <text>`).
         #[arg(long, value_name = "AUDIENCE")]
         audience: Option<rbb_engine::Audience>,
         /// Whose alert procedure decides which calls are alerted or
@@ -653,6 +1030,16 @@ enum BidCommand {
         /// inactive, warnings, knowledge}`; docs/CONTRACT.md).
         #[arg(long)]
         json: bool,
+        /// Read positions from stdin, one JSON object a line: `{"auction":
+        /// "1C P 1D 1H", "dealer": "N", "vul": "None", "scoring": "MP",
+        /// "card": "21GF-GIB", "ew_card": ..., "call": "2S", "knowledge":
+        /// true, "id": ...}` (all optional; missing ones take the command
+        /// line's values). Prints one line each, in order: the listing as
+        /// --json prints it, plus `id` when given, or `{"id", "error"}`
+        /// for a position that cannot be read. The rules load once and an
+        /// engine is kept per card pair (conv_priority_sweep.py)
+        #[arg(long)]
+        batch: bool,
     },
     /// Check each rule's alert flag against the pack's alerts.toml: for
     /// every entry, the card with the entry's fields on, the rules that
@@ -818,6 +1205,31 @@ enum TuningCommand {
 }
 
 #[derive(Subcommand)]
+enum IndexCommand {
+    /// Build the features sidecar (all four rotations) of Pavlicek's
+    /// rpdd.zrd, which is not modified.
+    Pavlicek {
+        /// Pavlicek's file (default: ../rpdd-library/rpdd.zrd).
+        #[arg(long)]
+        zrd: Option<PathBuf>,
+    },
+    /// Build the expert deal store from bridge_deals_db (internal only).
+    Expert {
+        /// A bridge_deals_db release folder (default: releases/current).
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Fill the expert store's missing tables from `rbb dd` output or
+    /// the cache `.rbb-cache/dd.jsonl`.
+    LoadDd {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// What is built.
+    Info,
+}
+
+#[derive(Subcommand)]
 enum DealCommand {
     /// Parse dealer scripts (directories are searched recursively for
     /// .dlr files) with dealer3's parser, the one that deals from them.
@@ -857,7 +1269,34 @@ enum DealCommand {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+fn index_command(cmd: IndexCommand) -> Result<()> {
+    let dir = index::index_dir();
+    match cmd {
+        IndexCommand::Pavlicek { zrd } => {
+            let zrd = zrd.unwrap_or_else(index::default_zrd);
+            let out = dir.join(index::FEAT_FILE);
+            let n = index::build_features(&zrd, &out)?;
+            println!("{}: {n} deals, 4 rotations", out.display());
+        }
+        IndexCommand::Expert { db } => {
+            let db = db.unwrap_or_else(index::default_deals_db);
+            let out = dir.join(index::XDD_FILE);
+            let r = index::build_expert(&db, &out)?;
+            println!("{}: {r:#?}", out.display());
+        }
+        IndexCommand::LoadDd { files } => {
+            let (filled, had, absent) = index::load_dd(&dir.join(index::XDD_FILE), &files)?;
+            println!(
+                "{filled} tables filled, {had} deals already had one, {absent} not in the store"
+            );
+        }
+        IndexCommand::Info => print!("{}", index::info()?),
+    }
+    Ok(())
+}
+
 fn run(cli: Cli) -> Result<()> {
+    rbb_engine::set_oracle(cli.oracle);
     match cli.command {
         Command::Card(cmd) => card(cmd),
         Command::Bid(cmd) => bid(cmd),
@@ -1152,7 +1591,145 @@ fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
+        Command::Rescore {
+            runs,
+            yardstick,
+            slice,
+            by,
+            target,
+            lookup,
+            model_file,
+            judge,
+            json,
+        } => {
+            let pairs = runs
+                .chunks(2)
+                .map(|c| (c[0].clone(), c.get(1).cloned().unwrap_or_default()))
+                .collect::<Vec<_>>();
+            if runs.len() % 2 != 0 {
+                return Err("rescore: runs come in BASE VARIANT pairs".into());
+            }
+            let out = rbb_compare::rescore::run(&rbb_compare::rescore::RescoreOpts {
+                pairs,
+                yardsticks: yardstick,
+                slices: slice,
+                by,
+                target,
+                lookup,
+                model_file,
+                judge: if judge == "doubling" {
+                    rbb_compare::errors::Judge::Doubling
+                } else {
+                    rbb_compare::errors::Judge::Contract
+                },
+                json,
+            })?;
+            print!("{out}");
+            Ok(())
+        }
+        Command::Adopt {
+            rules,
+            base,
+            variant,
+            config,
+            sets,
+            p_model,
+            judge,
+            target,
+            lookup,
+            model_file,
+            expect,
+            ben_new,
+            ben_old,
+            refactor,
+            full,
+            override_reason,
+            record,
+            no_bid_test,
+            json,
+            root,
+            worktrees,
+            cache,
+            cpus,
+        } => {
+            let root = fs::canonicalize(&root).unwrap_or(root);
+            let gate = root.join("cpu-gate.sh");
+            let out = rbb_compare::adopt::run(&rbb_compare::adopt::AdoptOpts {
+                rules: fs::canonicalize(&rules).unwrap_or(rules),
+                base,
+                variant,
+                config: if config.is_relative() && !config.exists() {
+                    root.join(&config)
+                } else {
+                    config
+                },
+                sets,
+                p_model,
+                judge: if judge == "doubling" {
+                    rbb_compare::errors::Judge::Doubling
+                } else {
+                    rbb_compare::errors::Judge::Contract
+                },
+                target,
+                lookup: if lookup.is_relative() {
+                    root.join(&lookup)
+                } else {
+                    lookup
+                },
+                model_file,
+                expect,
+                ben: ben_new.zip(ben_old),
+                refactor,
+                full,
+                override_reason,
+                record,
+                skip_bid_test: no_bid_test,
+                json,
+                worktrees: worktrees
+                    .or_else(|| std::env::var_os("RBB_WORKTREES").map(PathBuf::from))
+                    .unwrap_or_else(|| root.join("../bcc-worktrees")),
+                cache: cache.unwrap_or_else(|| root.join(".rbb-cache/adopt")),
+                workdir: root.join(".rbb-cache/adopt/work"),
+                gate: gate.exists().then_some(gate),
+                cpus,
+                match_py: root.join("probes/tools/match.py"),
+                root,
+            })?;
+            print!("{out}");
+            Ok(())
+        }
         Command::Dd { inputs, dd_cache } => Ok(dd::run(&inputs, &dd_cache)?),
+        Command::Index(cmd) => index_command(cmd),
+        Command::SlamCheck(a) => slam_check::run(a).map_err(Into::into),
+        Command::Select {
+            from,
+            where_,
+            rotate,
+            limit,
+            count,
+            rate,
+            by,
+            pbn,
+            ids,
+            json,
+            vul,
+            no_prefilter,
+            source_tag,
+        } => select::run(select::Args {
+            from,
+            where_,
+            rotate,
+            limit,
+            count,
+            rate,
+            by,
+            pbn,
+            ids,
+            json,
+            vul,
+            no_prefilter,
+            source_tag,
+        }),
         Command::BidPbn {
             input,
             output,
@@ -1205,6 +1782,7 @@ fn run(cli: Cli) -> Result<()> {
                 ns_card,
                 ew_card,
                 audience,
+                oracle: rbb_engine::oracle(),
             };
             let started = std::time::Instant::now();
             let cache = par.then(|| rbb_compare::par::DdCache::open(dd_cache));
@@ -1227,10 +1805,111 @@ fn run(cli: Cli) -> Result<()> {
                 },
                 started.elapsed().as_secs_f64()
             );
+            if std::env::var_os("RBB_STATS").is_some() {
+                let (hits, misses, kept) = engine.cand_cache_stats();
+                eprintln!(
+                    "candidate cache: {hits} hits, {misses} misses ({:.1}% hit), {kept} lists kept",
+                    100.0 * hits as f64 / (hits + misses).max(1) as f64
+                );
+            }
             if stats.auctions == 0 {
                 return Err("no auctions generated".into());
             }
             Ok(())
+        }
+        Command::Sim {
+            hand,
+            auction,
+            dealer,
+            vul,
+            scoring,
+            seat,
+            card,
+            ew_card,
+            card_changes,
+            rules,
+            rules_at,
+            contracts,
+            calls,
+            static_choice,
+            deals,
+            generate,
+            threads,
+            seed,
+            dealer_seed,
+            conditions,
+            referee,
+            spread,
+            p,
+            p_model_file,
+            meanings,
+            meaning,
+            knowledge,
+            per_deal,
+            print_script,
+            extra,
+            seat_extra,
+            deal_chunk,
+            fallback_below,
+            their_explanations,
+            their_tolerance,
+            their_tolerance_file,
+            batch,
+        } => {
+            let ruleset = rule_set(&rules, rules_at.as_deref())?;
+            let mut cards = [
+                card_or_stock(&ruleset.vocab, &card)?,
+                card_or_stock(&ruleset.vocab, ew_card.as_deref().unwrap_or(&card))?,
+            ];
+            for c in &mut cards {
+                for change in &card_changes {
+                    c.apply_change(change)?;
+                }
+            }
+            let engine = rbb_engine::Engine::new(&cards[0], &cards[1], &ruleset);
+            let args = sim::SimArgs {
+                contracts,
+                calls,
+                static_choice,
+                deals,
+                generate,
+                threads,
+                seed,
+                dealer_seed,
+                conditions,
+                referee,
+                spread,
+                p,
+                p_model_file,
+                per_deal,
+                print_script,
+                deal_chunk,
+                fallback_below,
+                extra: sim::extra_text(extra.as_deref())?,
+                seat_extra,
+                their_explanations,
+                their_tolerance,
+                their_tolerance_file,
+            };
+            let d = dealer.to_string();
+            if batch {
+                return sim::batch(&engine, [&d, &vul, &scoring, &auction], &args);
+            }
+            let pos = rbb_sim::Position::parse(
+                hand.as_deref().unwrap_or(""),
+                &auction,
+                &d,
+                &vul,
+                &scoring,
+                seat.map(|c| c.to_string()).as_deref(),
+            )?;
+            sim::one(
+                &engine,
+                pos,
+                &args,
+                &meaning_texts(meanings.as_deref(), &meaning)?,
+                knowledge.as_deref(),
+            )
         }
         Command::Call {
             hand,
@@ -1331,7 +2010,8 @@ fn tuning_command(cmd: TuningCommand) -> Result<()> {
         bridge_card::Value::Int(n) => n.to_string(),
         bridge_card::Value::Bool(b) => b.to_string(),
         bridge_card::Value::Text(t) => t.clone(),
-        bridge_card::Value::Ints(l) => format!("{l:?}"),
+        // Only a table keyed by shape is a list among tuning values.
+        bridge_card::Value::Ints(l) => bidspec::tuning::table_json(l).to_string(),
     };
     match cmd {
         TuningCommand::Show {
@@ -1352,7 +2032,9 @@ fn tuning_command(cmd: TuningCommand) -> Result<()> {
                     .filter(|m| m.params.iter().any(|p| p.path == path))
                     .map(|m| m.name.clone())
                     .collect();
-                if rbb_engine::tuning::ENGINE_TUNING.contains(&key) {
+                if rbb_engine::tuning::ENGINE_TUNING.contains(&key)
+                    || key.starts_with(rbb_engine::tuning::FITTED_PREFIX)
+                {
                     v.push("(engine)".into());
                 }
                 v
@@ -1367,11 +2049,16 @@ fn tuning_command(cmd: TuningCommand) -> Result<()> {
                             Some((v, o)) => (Some(v), Some(*o)),
                             None => (None, None),
                         };
+                        // A table as its rows by shape, not the packed list.
+                        let shown = |v: Option<&bridge_card::Value>| match v {
+                            Some(bridge_card::Value::Ints(l)) => bidspec::tuning::table_json(l),
+                            v => serde_json::json!(v),
+                        };
                         serde_json::json!({
                             "key": format!("tuning.{}", k.name),
-                            "value": v,
+                            "value": shown(v),
                             "origin": origin,
-                            "common": k.value,
+                            "common": shown(k.value.as_ref()),
                             "kind": k.kind.as_str(),
                             "class": k.class,
                             "min": k.min,
@@ -1736,6 +2423,38 @@ fn compare(
         );
     }
 
+    // `we.compete` at our own decisions (docs/phase-b/we-compete.md §3.6,
+    // §10): only where the rules declare a scope.
+    if !t.compete.is_empty() {
+        println!("\nwe.compete at our own calls, by scope (positions; answers; where the call differs; enforced: changed, no call fits):");
+        let map = |m: &std::collections::BTreeMap<String, usize>| {
+            m.iter()
+                .map(|(k, v)| format!("{k} {v}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        for (scope, c) in &t.compete {
+            println!(
+                "  {scope:16} {:>7}; {}; differs: {}{}",
+                c.positions,
+                map(&c.answers),
+                if c.differs.is_empty() {
+                    "none".into()
+                } else {
+                    map(&c.differs)
+                },
+                if c.enforced > 0 {
+                    format!(
+                        "; enforced {}: changed {}, no call fits {}",
+                        c.enforced, c.changed, c.no_call_fits
+                    )
+                } else {
+                    String::new()
+                }
+            );
+        }
+    }
+
     // Our calls partner reads by a higher rule than the one that chose
     // them (docs/JUDGMENT-LAYER.md, "Reading partner's judgment call").
     println!(
@@ -1985,6 +2704,8 @@ struct Position {
     scoring: bridge_types::ScoringMethod,
     /// What the opponents announced, aligned with `calls`.
     meanings: Vec<String>,
+    /// TEST ONLY (hidden `--oracle`, `Engine::choose_oracle`): partner's hand.
+    partner: Option<bridge_types::Hand>,
 }
 
 fn position(
@@ -2010,6 +2731,7 @@ fn position(
         vul: Vulnerability::from_pbn(vul).ok_or("vulnerability must be None, NS, EW or All")?,
         scoring: ScoringMethod::from_pbn(scoring).ok_or("scoring must be MP or IMP")?,
         meanings: Vec::new(),
+        partner: None,
     })
 }
 
@@ -2020,7 +2742,12 @@ fn decide(
     p: &Position,
     knowledge: bool,
 ) -> (rbb_engine::Decision, Option<Vec<rbb_engine::ReviewRow>>) {
-    let d = engine.bid_with(&p.hand, p.dealer, p.vul, p.scoring, &p.calls, &p.meanings);
+    let d = match (&p.partner, rbb_engine::oracle()) {
+        (Some(partner), Some(slack)) => engine.bid_oracle(
+            &p.hand, partner, slack, p.dealer, p.vul, p.scoring, &p.calls,
+        ),
+        _ => engine.bid_with(&p.hand, p.dealer, p.vul, p.scoring, &p.calls, &p.meanings),
+    };
     let rows = knowledge.then(|| {
         let mut hands: [Option<bridge_types::Hand>; 4] = Default::default();
         let seat = d.auction.position.next_caller();
@@ -2081,7 +2808,14 @@ fn call_batch(
                         &s("vul", vul),
                         &s("scoring", scoring),
                     )
-                    .map(|p| Position { meanings: m, ..p }),
+                    .map(|p| Position {
+                        meanings: m,
+                        // TEST ONLY: read only with --oracle given.
+                        partner: rbb_engine::oracle()
+                            .and(v.get("partner_hand").and_then(|x| x.as_str()))
+                            .and_then(bridge_types::Hand::from_pbn),
+                        ..p
+                    }),
                 };
                 (v.get("id").cloned().unwrap_or(serde_json::Value::Null), p)
             }
@@ -2415,7 +3149,12 @@ fn bid(cmd: BidCommand) -> Result<()> {
                 eprintln!("{e}");
                 errors += 1;
             }
-            for w in tuning.warnings(&modules, rbb_engine::tuning::ENGINE_TUNING) {
+            let engine_names: Vec<&str> = rbb_engine::tuning::ENGINE_TUNING
+                .iter()
+                .copied()
+                .chain([rbb_engine::tuning::FITTED_PREFIX])
+                .collect();
+            for w in tuning.warnings(&modules, &engine_names) {
                 eprintln!("warning: {w}");
                 warnings += 1;
             }
@@ -2645,6 +3384,7 @@ fn bid(cmd: BidCommand) -> Result<()> {
             all,
             no_knowledge,
             json,
+            batch,
         } => bid_rules(&BidRulesArgs {
             auction: &auction,
             dealer,
@@ -2662,6 +3402,7 @@ fn bid(cmd: BidCommand) -> Result<()> {
             all,
             knowledge: !no_knowledge,
             json,
+            batch,
         })?,
         BidCommand::Alerts {
             rules,
@@ -2911,21 +3652,42 @@ fn card_coverage(files: &[PathBuf], rules: &Path, verbose: bool) -> Result<()> {
 }
 
 fn print_load_report(load: &bridge_card::LoadReport) {
+    for line in load_report_lines(load) {
+        eprintln!("{line}");
+    }
+}
+
+/// The lines `print_load_report` writes: what the load read, renamed,
+/// could not place, and the choice groups or functions where the card plays
+/// two conventions (`conflict: <function part>: <the conventions>`).
+fn load_report_lines(load: &bridge_card::LoadReport) -> Vec<String> {
+    let mut lines = Vec::new();
     if let Some(schema) = &load.wrapper {
-        eprintln!("info: Bridge-Classroom export ({schema}): read its card_data");
+        lines.push(format!(
+            "info: Bridge-Classroom export ({schema}): read its card_data"
+        ));
     }
     for key in &load.ignored {
-        eprintln!("info: {key} ignored (not a card setting: a raw import record)");
+        lines.push(format!(
+            "info: {key} ignored (not a card setting: a raw import record)"
+        ));
     }
     for (from, to) in &load.aliased {
-        eprintln!("alias: {from} -> {to}");
+        lines.push(format!("alias: {from} -> {to}"));
     }
     for path in &load.unknown {
-        eprintln!("unknown: {path}");
+        lines.push(format!("unknown: {path}"));
     }
     for (path, problem) in &load.invalid {
-        eprintln!("invalid: {path}: {problem}");
+        lines.push(format!("invalid: {path}: {problem}"));
     }
+    for (part, on) in &load.conflicts {
+        lines.push(format!(
+            "conflict: {part}: the card plays {}",
+            on.join(" and ")
+        ));
+    }
+    lines
 }
 
 /// The time now in ISO 8601 (UTC, milliseconds), as JavaScript's
@@ -2966,5 +3728,31 @@ fn write(path: Option<&Path>, text: &str) -> Result<()> {
             println!("{text}");
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::load_report_lines;
+
+    #[test]
+    fn load_report_names_conflicts() {
+        let load = bridge_card::LoadReport {
+            conflicts: vec![(
+                "defence_to_strong_openings.strong_1c".into(),
+                vec![
+                    "competitive_bidding/suction".into(),
+                    "competitive_bidding/mathe".into(),
+                ],
+            )],
+            ..Default::default()
+        };
+        assert_eq!(
+            load_report_lines(&load),
+            vec![
+                "conflict: defence_to_strong_openings.strong_1c: the card plays competitive_bidding/suction and competitive_bidding/mathe"
+            ]
+        );
+        assert!(load_report_lines(&Default::default()).is_empty());
     }
 }

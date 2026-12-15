@@ -8,17 +8,25 @@
 
 pub mod alerting;
 pub mod cases;
+pub mod compete;
 mod contract;
 mod engine;
 mod eval;
 pub mod explain;
 mod facts;
+mod honours;
+mod keycard_table;
+mod keycards;
 mod knowledge;
+mod lru;
 mod macros;
 pub mod meanings;
+pub mod model;
 mod position;
 mod review;
 mod sample;
+pub mod slam;
+mod slam_table;
 mod system;
 pub mod tuning;
 
@@ -42,17 +50,18 @@ pub fn cpu_budget() -> usize {
 
 pub use alerting::{AlertTable, Regulator};
 pub use engine::{
-    check_sets, CandidateTrace, Choice, DealAuction, DealCall, Decision, Engine, Heard, HeardRead,
-    Interpretation, OnNoRule, RuleListing, RuleOption, RuleRejection, Step, StopReason, Table,
-    TableAuction, TableStop, SET_KEYS,
+    check_sets, heard_condition, CandidateTrace, Choice, CompeteListing, CompeteTrace, DealAuction,
+    DealCall, Decision, Engine, Heard, HeardRead, Interpretation, OnNoRule, RuleListing,
+    RuleOption, RuleRejection, Step, StopReason, Table, TableAuction, TableStop, SET_KEYS,
 };
+pub use engine::{oracle, set_oracle};
 pub use explain::Audience;
 pub use facts::{Facts, Valuation};
 pub use knowledge::{Range, SeatKnowledge, Tri};
 pub use position::{side, Ask, Forcing, Position, SideState};
 pub use review::{
-    heard_text, knowledge_full, knowledge_parts, review_text, side_text, strain_symbol, FitView,
-    Flags, Narrowed, OwnView, Part, ReviewRow, Role,
+    heard_text, is_slam_try, knowledge_full, knowledge_parts, review_text, side_text,
+    strain_symbol, FitView, Flags, Narrowed, OwnView, Part, ReviewRow, Role,
 };
 
 /// The playing suit of a strain (`None` for notrump).
@@ -70,7 +79,7 @@ pub use contract::{
     check_manifest, read_manifest, snapshot_manifest, splice_terms, LANGUAGE_VERSION,
     OLDEST_LANGUAGE_VERSION, TERMS_BEGIN, TERMS_END,
 };
-pub use eval::{check_terms, terms_reference, Term};
+pub use eval::{check_openings, check_terms, terms_reference, Term};
 pub use system::{check_card_refs, RuleRef, System};
 
 pub use bidspec::manifest::Manifest;
@@ -102,6 +111,34 @@ pub struct RuleSet {
     /// profiles a side may play (`tuning::resolve`). Empty for rules that
     /// bring none.
     pub tuning: std::sync::Arc<tuning::TuningSet>,
+    /// The name of the convention each `kind convention` or `kind defence`
+    /// module implements, by module name: the `name` of the definition its
+    /// `convention <id>` line names, else its first `skill` line's
+    /// ("Jacoby Transfers"). The robot explanation standard writes it
+    /// before the text (`Audience::Standard`). Empty for rules loaded
+    /// without the pack's definitions.
+    pub convention_names: std::sync::Arc<std::collections::HashMap<String, String>>,
+}
+
+/// The convention name of each convention or defence module, from the
+/// definitions (`RuleSet::convention_names`).
+pub fn convention_names(
+    modules: &[bidspec::Module],
+    known: &bridge_card::Skills,
+) -> std::collections::HashMap<String, String> {
+    use bidspec::ast::ModuleKind;
+    modules
+        .iter()
+        .filter(|m| matches!(m.kind, Some(ModuleKind::Convention | ModuleKind::Defence)))
+        .filter_map(|m| {
+            let id = m
+                .convention
+                .as_deref()
+                .or_else(|| m.skills.first().map(|s| s.path.as_str()))?;
+            let skill = known.get(id)?;
+            Some((m.name.clone(), skill.name.clone()))
+        })
+        .collect()
 }
 
 impl RuleSet {
@@ -215,6 +252,17 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
         })?;
         return compile_snapshot(&text, &name);
     }
+    if !dir.is_dir() {
+        // A missing directory would otherwise load as an empty rule set and
+        // bid Pass everywhere, as the old in-repo `conventions/` did once
+        // the rules moved to the pack.
+        return Err(vec![bidspec::Diagnostic {
+            file: dir.display().to_string(),
+            line: 0,
+            col: 0,
+            message: "no such rules directory or snapshot file".into(),
+        }]);
+    }
     let manifest = read_manifest(dir).map_err(|d| vec![d])?;
     let vocab = rules_vocabulary(dir).map_err(|e| vec![vocab_diagnostic(e)])?;
     let announced = read_announced_names(dir).map_err(|message| {
@@ -236,6 +284,9 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
     let tuning = load_tuning(dir, &vocab)?;
     let language = manifest.as_ref().map_or(LANGUAGE_VERSION, |m| m.language);
     compile_dir(dir, &vocab, &tuning, language).map(|modules| {
+        let names = rules_definitions(dir)
+            .map(|known| convention_names(&modules, &known))
+            .unwrap_or_default();
         let set = RuleSet {
             manifest,
             vocab,
@@ -243,6 +294,7 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
             announced,
             alerts: Default::default(),
             tuning: std::sync::Arc::new(tuning),
+            convention_names: std::sync::Arc::new(names),
         };
         match alerts {
             Some(a) => set.with_alerts(a),
@@ -296,6 +348,7 @@ pub fn compile_rules_tuned<'a>(
         announced: AnnouncedNames::default(),
         alerts: Default::default(),
         tuning: std::sync::Arc::new(tuning),
+        convention_names: Default::default(),
     })
 }
 
@@ -458,6 +511,9 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
         .and_then(|t| check_tuning_set(t, name))?;
     let language = manifest.language;
     compile_modules_with(&vocab, &tuning, language, snapshot_rule_files(&doc)).map(|modules| {
+        let names = bridge_card::Skills::from_snapshot(text)
+            .map(|known| convention_names(&modules, &known))
+            .unwrap_or_default();
         let set = RuleSet {
             manifest: Some(manifest),
             vocab,
@@ -465,6 +521,7 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
             announced,
             alerts: Default::default(),
             tuning: std::sync::Arc::new(tuning),
+            convention_names: std::sync::Arc::new(names),
         };
         match alerts {
             Some(a) => set.with_alerts(a),
@@ -591,6 +648,30 @@ pub fn compile_modules_with<'a>(
     for (name, src) in sources {
         match bidspec::compile_tuned(src, name, vocab.registry(), tuning) {
             Ok(m) => {
+                if language < 5 {
+                    if let Some((line, what)) = bidspec::language_5_use(&m) {
+                        diags.push(bidspec::Diagnostic {
+                            file: m.file.clone(),
+                            line,
+                            col: 0,
+                            message: format!(
+                                "{what} needs rule language 5; the manifest says {language}"
+                            ),
+                        });
+                    }
+                }
+                if language < 4 {
+                    if let Some((line, what)) = bidspec::language_4_use(&m) {
+                        diags.push(bidspec::Diagnostic {
+                            file: m.file.clone(),
+                            line,
+                            col: 0,
+                            message: format!(
+                                "{what} needs rule language 4; the manifest says {language}"
+                            ),
+                        });
+                    }
+                }
                 if language < 3 {
                     if let Some((line, what)) = bidspec::tuning::language_3_use(&m) {
                         diags.push(bidspec::Diagnostic {

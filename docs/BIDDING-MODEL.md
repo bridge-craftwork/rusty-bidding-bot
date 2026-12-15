@@ -46,9 +46,9 @@ captain after partner answers.
 **What exists** (`crates/engine/src/eval.rs`, `"captain"`,
 `CAPTAIN_WIDTH = 3`): I am captain when partner's whole-point range is
 four points wide or less and mine is wider, or partner has answered my
-question. It is recomputed at every call. Only two rules read it,
-both in the notrump game-or-not logic (responder-rebids); no keycard
-ask or control bid does.
+question. It is recomputed at every call. At the pack's `bottom-review` (2026-12-13)
+no rule reads the term at all (`grep -w captain --include='*.bid'` finds
+only comments that describe the idea); no keycard ask or control bid does.
 
 **Gaps against the 2026-11-25 ruling:**
 1. A top alone does not count as a limit: a passed hand (0-11 HCP) is
@@ -766,6 +766,50 @@ profile) against partner's shown range, and the notrump rebid counts are
 `points + partner.hcp.min`. The bidder's own five- and six-card suits
 count, partner's do not.
 
+**Follow-up (Rick, 2026-12-13): 25 over 24 is intended; not lowered.**
+With `invite_points.imps_vul` 25 above `game_points.imps_vul` 24, the
+vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 - p.lo`) is empty
+opposite a partner whose likely range is under two points wide, so
+`strength=invite` cannot be reached there: vulnerable at IMPs we bid game
+rather than invite. Lowering the invite floor to 23 (game minus one) was
+tested and not adopted (pack PR bridge-common-conventions#253, closed).
+Targeted run: 2,100 selected Pavlicek deals reaching invitational
+sequences, NS vulnerable at IMPs, paired `--rules-at` base against variant
+on one binary; 145 boards changed. The actor's contract errors, p default,
+-30 IMPs, halves +33 / -63 (differ); taken as doubled (p = 1) -257, halves
+agree; DD IMPs -64; distance from par +14. By group: 1NT +5 (20 boards),
+major raises +19 (73), 1x-1y-1NT -54 (52). The loss runs mostly through
+`responder-rebids.bid`, whose `nt_rebid_*` counts read `invite_points`:
+at 23 responder invites with 2NT on hands that bid game before, and opener
+passes short of games that make.
+
+### 3.19 Openings have a standard meaning; systems override it (Rick, 2026-12-09)
+
+Decided for the Precision project (docs/precision-plan.md §5.1, Q4).
+The pack holds one table of standard opening meanings, the common 2/1 /
+SAYC base: 1♣ and 1♦ natural 3+, 1M 5+, 1NT natural, 2♣ strong
+artificial, 2♦/2♥/2♠ weak, 2NT natural, 3- and 4-level preempts, 3NT
+natural (Rick, 2026-12-09: Gambling 3NT is an override its convention
+declares). A convention or system that the
+card turns on declares an override of an opening's meaning (`opening 1C =
+strong_club`; later Flannery 2♦, Multi, the Precision 2♦, Namyats).
+
+An `after` pattern (`1x`, `1m`, `1C`) binds an opening only in its
+standard meaning, so natural rules never read a strong 1♣ as clubs, on
+either side of the table. A rule for the overriding meaning names it
+(`after 1C:strong_club`); a rule that doesn't care writes `after any 1x`
+(Rick's addition), e.g. a preemptive jump overcall over any one-level
+opening. The engine supplies the mechanism only; the meanings live in the
+pack, so the convention layer stays engine-independent.
+
+Overrides are for a change of meaning, not of length: Precision's 1♦
+(2+) stays the standard natural meaning with a different range. Openings
+only for now; the mechanism is general and can reach responses later.
+Existing opening conventions move from `when` gates to overrides
+gradually. Chosen over gating each natural context with a card
+condition, an engine rule keyed on the `artificial` flag, and sweeping the
+natural patterns into named ones.
+
 ## 4. Checking ranges against GIB's bidding tree
 
 **Decided (Rick, 2026-11-25):** use GIB's bidding tree to check our
@@ -1011,10 +1055,10 @@ small part of the slam loss. Valuation and captaincy come first.
 
 **What exists:** `cued(x)` and `denied(x)` bitmasks from
 `sets ladder=control` (position.rs), and `control-bids.bid` (majors only,
-entered with slam values and an uncontrolled side suit). Not tracked yet:
-`partner.keycards`, `partner.controls`, `partner.losers`,
-`partner.quick_tricks`. `slam_try` and `grand_try` are placeholders
-(combined HCP 31 and 35).
+entered with slam values and an uncontrolled side suit). Tracked since
+then: `partner.keycards`, `partner.controls` and `partner.losers` (eval.rs
+`keycards`, `controls`, `losers`). Still not tracked: `partner.quick_tricks`.
+`slam_try` and `grand_try` are placeholders (combined HCP 31 and 35).
 
 ## 6. Evidence and yardsticks
 
@@ -1034,6 +1078,52 @@ entered with slam values and an uncontrolled side suit). Not tracked yet:
     loser cover, trick estimation) are a list of ideas, not a
     specification.
 - **GIB's tree** (section 4) is for ranges, not judgment.
+
+### 6.1 Trip points: when game, slam or grand is worth bidding
+
+The chance a higher contract must have, against stopping in the lower one,
+for bidding it to break even. A sim verdict, a triage verdict or a
+threshold study compares its P(makes) with these, for the event's scoring
+and vulnerability, under plain and biased double dummy (Rick, 2026-12-08:
+judge the decision by the sim, not by the one real layout).
+
+**IMPs.** Break-even = loss / (gain + loss), in IMPs on the WBF scale. The
+higher contract makes or fails by one trick; the lower one makes with the
+same tricks (so it scores an overtrick when the higher one makes).
+`probes/tools/trip_points.py --markdown` prints this table:
+
+| Decision | Contracts | NV | NV, doubled | Vul | Vul, doubled |
+|---|---|---|---|---|---|
+| Game | 4S over 3S | +6/-5: 45.5% | +6/-6: 50.0% | +10/-6: 37.5% | +10/-8: 44.4% |
+| Game | 3NT over 2NT | +6/-5: 45.5% | +6/-6: 50.0% | +10/-6: 37.5% | +10/-8: 44.4% |
+| Game | 5C over 4C | +6/-5: 45.5% | +6/-6: 50.0% | +10/-6: 37.5% | +10/-8: 44.4% |
+| Small slam | 6S over 4S | +11/-11: 50.0% | +11/-11: 50.0% | +13/-13: 50.0% | +13/-13: 50.0% |
+| Small slam | 6NT over 3NT | +11/-11: 50.0% | +11/-11: 50.0% | +13/-13: 50.0% | +13/-13: 50.0% |
+| Small slam | 6C over 5C | +11/-10: 47.6% | +11/-11: 50.0% | +13/-12: 48.0% | +13/-13: 50.0% |
+| Grand | 7S over 6S | +11/-14: 56.0% | +11/-14: 56.0% | +13/-17: 56.7% | +13/-17: 56.7% |
+| Grand | 7NT over 6NT | +11/-14: 56.0% | +11/-14: 56.0% | +13/-17: 56.7% | +13/-17: 56.7% |
+
+- Game: about **45%** not vulnerable, **37.5%** vulnerable (the basis of
+  game at 24 vulnerable at IMPs, section 3.18).
+- Small slam: **50%**, whatever the vulnerability. Grand over small slam:
+  about **56-57%**.
+- A double of the failing game raises its trip point: 50% not vulnerable,
+  44% vulnerable. Slams and grands are hardly moved. Whether they double
+  comes from the doubling model's p (docs/TOOLS.md 2.2).
+- Down two, or a lower contract that makes exactly, shifts these by a few
+  points either way.
+
+**Matchpoints and board-a-match.** Only winning the comparison counts, not
+by how much, so a choice against the tables in the other contract breaks
+even at **50%** at every level, vulnerable or not. Board-a-match is
+matchpoints against one other table. At matchpoints the field moves it:
+- a slam the field mostly stays out of breaks even at 50%;
+- a slam the field mostly bids costs little to bid too (staying out loses
+  to all of them);
+- a grand needs well over 50% when the field is mostly in game, since
+  failing scores below the game bidders as well as the small slams;
+- strain and overtricks count too: a notrump game can beat a safer suit
+  game.
 
 ## 7. Open questions for Rick
 
@@ -1289,3 +1379,6 @@ they are not forgotten. Highest first; "par" means settle by par tests.
 - GIB: BBO's published bidding tree via `gib_tree.py`, archived.
 - Bridge practice: captaincy, control bids and Serious 3NT are
   standard practice, not yet cited to a book.
+- Trip points (6.1): computed from the laws' duplicate scoring table and
+  the WBF IMP scale (`probes/tools/trip_points.py`); the matchpoint
+  reasoning is standard practice, not yet cited to a book.

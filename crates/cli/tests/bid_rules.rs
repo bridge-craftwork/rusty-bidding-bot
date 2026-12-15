@@ -161,7 +161,7 @@ fn call_filter_keeps_one_call() {
 
 #[test]
 fn all_shows_a_failed_when_with_its_reason() {
-    // Under BBA's style the standard Stayman rule's `style is not bba`
+    // Under BBA's style the standard Stayman rule's `stay_ask is shape`
     // fails; the BBA one applies.
     let v = rules_json(&[
         "-a",
@@ -183,7 +183,7 @@ fn all_shows_a_failed_when_with_its_reason() {
         failed["reason"]
             .as_str()
             .unwrap()
-            .contains("`style is not bba` is false"),
+            .contains("`stay_ask is shape` is false"),
         "{failed}"
     );
     // A rule whose `after` does not match says which line.
@@ -302,15 +302,35 @@ fn rebids_line(context: &str, rule: &str) -> usize {
     at + 2
         + lines[at + 1..]
             .iter()
-            .position(|l| l.trim_start().starts_with(rule))
+            .position(|l| {
+                l.trim_start()
+                    .to_lowercase()
+                    .starts_with(&rule.to_lowercase())
+            })
             .unwrap_or_else(|| panic!("no rule {rule:?} after {context:?}"))
+}
+
+/// The line of the 2D transfer to hearts in the Jacoby transfers module,
+/// found by its text so edits above it do not move the test's target.
+fn jacoby_transfer_line() -> usize {
+    let pack: Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{ROOT}/pack/pack.json")).unwrap())
+            .unwrap();
+    let text = pack["files"]
+        ["conventions/bidding_conventions/jacoby_transfers/jacoby-transfers.bid"]
+        .as_str()
+        .unwrap();
+    1 + text
+        .lines()
+        .position(|l| l.trim_start().starts_with("2D  \"Transfer to hearts\""))
+        .expect("the 2D transfer rule in jacoby-transfers.bid")
 }
 
 /// The four-card raise of responder's suit after their overcall.
 fn raise_after_overcall() -> usize {
     rebids_line(
         "after 1x (*) 1z (*) when they.bid, z is not x",
-        "cheapest(z) \"Raise: four or more {z}, minimum\"",
+        "cheapest(z) \"raise, four or more {z}, minimum\"",
     )
 }
 
@@ -343,7 +363,7 @@ fn rule_that_applies_reports_its_entry() {
 fn rule_rejected_by_after_says_which_line() {
     let line = rebids_line(
         "after 1x (P) 1y (P) when !tw(x)",
-        "2y  \"Raise: 4+ {y}, minimum\"",
+        "2y  \"raise, 4+ {y}, minimum\"",
     );
     let spec = format!("base/rebids.bid:{line}");
     let v = rules_json(&["-a", "1C P 1D 1H", "--rule", &spec]);
@@ -364,7 +384,7 @@ fn rule_rejected_by_when_names_the_conjunct() {
         "--set",
         "general.style=bba",
         "--rule",
-        "stayman.bid:37",
+        "stayman.bid:43",
     ]);
     let s = &selection(&v)[0];
     assert_eq!(s["verdict"], "fails");
@@ -372,7 +392,7 @@ fn rule_rejected_by_when_names_the_conjunct() {
     assert!(s["reasons"][0]
         .as_str()
         .unwrap()
-        .contains("`style is not bba` is false"));
+        .contains("`stay_ask is shape` is false"));
     // Without --all, the text form still reports it.
     let text = rbb(&[
         "bid",
@@ -385,7 +405,7 @@ fn rule_rejected_by_when_names_the_conjunct() {
         "general.style=bba",
         "--no-knowledge",
         "--rule",
-        "stayman.bid:37",
+        "stayman.bid:43",
     ]);
     assert!(text.contains("DOES NOT APPLY"), "{text}");
 }
@@ -399,13 +419,14 @@ fn module_selection_and_inactive_module() {
     assert!(s
         .iter()
         .any(|x| x["verdict"] == "applies" && x["candidates"][0]["call"] == "2D"));
+    let spec = format!("jacoby-transfers:{}", jacoby_transfer_line());
     let off = rules_json(&[
         "-a",
         "1N P",
         "--set",
         "notrump.jacoby_transfers.play=false",
         "--rule",
-        "jacoby-transfers:25",
+        &spec,
     ]);
     let s = &selection(&off)[0];
     assert_eq!(s["verdict"], "inactive");
@@ -430,4 +451,76 @@ fn bad_rule_spec_lists_near_matches() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains(near), "{spec}: {err}");
     }
+}
+
+/// `bid rules --batch`: JSON lines in, one listing a line out, in order,
+/// the same as one `bid rules --json` each; the card may change per line.
+#[test]
+fn batch_answers_each_line_as_one_call_would() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let input = [
+        r#"{"auction": "1NT P", "id": 1}"#,
+        "",
+        "not json",
+        r#"{"auction": "1NT P 2C P", "card": "cards/bbsa/21GF-GIB.bbsa", "knowledge": false, "id": "gib"}"#,
+        r#"{"auction": "1NT P P P", "id": 4}"#,
+        r#"{"auction": "1H P 2NT P", "call": "3S"}"#,
+    ]
+    .join("\n");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rbb"))
+        .args([
+            "bid",
+            "rules",
+            "--batch",
+            "-c",
+            "cards/bbsa/21GF-DEFAULT.bbsa",
+        ])
+        .current_dir(ROOT)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let out = String::from_utf8(out.stdout).unwrap();
+    let rows: Vec<Value> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    // The blank line is skipped; every other line answers.
+    assert_eq!(rows.len(), 5, "{out}");
+    assert_eq!(rows[0]["id"], 1);
+    let one = rules_json(&["-a", "1NT P"]);
+    assert_eq!(calls(&rows[0]), calls(&one));
+    assert!(rows[0]["knowledge"].is_array());
+    assert!(rows[1]["error"].as_str().unwrap().starts_with("not JSON"));
+    assert_eq!(rows[2]["id"], "gib");
+    assert!(rows[2].get("knowledge").is_none());
+    let gib: Value = serde_json::from_str(&rbb(&[
+        "bid",
+        "rules",
+        "--json",
+        "-c",
+        "cards/bbsa/21GF-GIB.bbsa",
+        "-a",
+        "1NT P 2C P",
+    ]))
+    .unwrap();
+    assert_eq!(calls(&rows[2]), calls(&gib));
+    assert_eq!(rows[3]["id"], 4);
+    assert!(rows[3]["error"]
+        .as_str()
+        .unwrap()
+        .contains("auction is over"));
+    assert!(rows[4].get("id").is_none());
+    let only = rules_json(&["-a", "1H P 2NT P", "--call", "3S"]);
+    assert_eq!(calls(&rows[4]), calls(&only));
+    assert!(calls(&rows[4]).iter().all(|(c, _)| c == "3S"));
 }

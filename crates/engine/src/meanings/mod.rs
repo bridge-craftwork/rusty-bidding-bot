@@ -48,6 +48,18 @@ impl Meanings {
         }
     }
 
+    /// Texts were given, even if every one is blank: the listener hears
+    /// the opponents' alerts, so a call with no text was not alerted.
+    pub fn supplied(&self) -> bool {
+        !self.texts.is_empty()
+    }
+
+    /// Whether the listener may read `caller`'s entry (an opponent's).
+    pub fn hears(&self, caller: Direction) -> bool {
+        self.listener
+            .is_some_and(|l| l != caller && l.partner() != caller)
+    }
+
     /// Nothing heard.
     pub fn is_empty(&self) -> bool {
         self.texts.iter().all(|t| t.trim().is_empty())

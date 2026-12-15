@@ -1,0 +1,155 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "sim-offline-check"
+title = "Simulation offline check on late decisions (game, slam, strain, competitive, double): sim against today's rule at double dummy"
+date = "2026-12-06"
+steers = [
+  "Which decision types use simulation (ROADMAP 5.6): competitive pass marked first, then game; strain is a rule fix; slam left to rollouts and controls",
+  "The online budget: N = 20 on 8 threads, adaptive to N = 50 under a 1-IMP margin",
+]
+consumers = [
+  "B2c trigger calibration (ROADMAP 5.6 step 2c)",
+  "B3 decision points in the engine",
+]
+upstream = [
+  "ben-baseline-s8",
+  "doubling-p-model",
+]
+notes = "The run folder is in an agent worktree (.claude/worktrees/agent-ad56ee4be09f33cea); if that worktree is removed, its file inputs show as unchecked (missing) rather than stale.\nNot narrow yet: the engine tree and the whole compiled pack stand for the rules that fired at the decision points; the s8 source's rules come through the upstream record ben-baseline-s8."
+
+[tool]
+name = "probes/tools/sim_offline_check.py"
+version = "rbb 40a8e5c (sim_offline_check.py, sim_script.py, errors_p.py); rbb 0.20.0 binary (copied into the run folder) for the random deals and the knowledge queries"
+command = "rbb bid-pbn -i $W/rp25k.pbn -o $W/rp25k.jsonl --json --ns-card 21GF-DEFAULT --ew-card 21GF-GIB; ./cpu-gate.sh -c 6 python3 probes/tools/sim_offline_check.py collect --out $W/full --s8 .rbb-cache/match/s8-open4bba8707-meanings-vs-ben-pavlicek-5000000-10k --s8-rules <pack open4-bba8707> --random $W/rp25k.jsonl --random-pbn $W/rp25k.pbn; ... sim --out $W/full --per-type 90 --generate 1500000; ... sim --out $W/full --per-type 40 --stratum strain:0 --stratum double:1 --generate 1500000; ... report --out $W/full --md report.md (W=.rbb-cache/simcheck)"
+
+[run]
+seeds = "decision sampling --seed 1 (+7 for the strata); dealer3 seed per decision = first 8 hex digits of sha1(decision id)"
+sample = "1,033 simulated decisions (90 per type per source, plus 40 per source in the strata strain:0 and double:1), 700 deals each (N = 20/50/100 from the first deals, the 500-deal reference from deals 200-699), 1,500,000 generated at most"
+cpu = "4.4 core-hours granted (cpu-gate ledger: simulations 2.9 incl. 0.3 lost to a resized run, knowledge queries 1.4, bid-pbn 0.2)"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.claude/worktrees/agent-ad56ee4be09f33cea/.rbb-cache/simcheck/full/report.md",
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.claude/worktrees/agent-ad56ee4be09f33cea/.rbb-cache/simcheck/full/report-rows.json",
+  "docs/reviews/2026-12-06-sim-offline-check.md",
+]
+summary = "IMPs a decision at N = 100 against today's rule: competitive +0.86 (+0.36 .. +1.36), game +0.62 (+0.10 .. +1.14), double +0.47 (-0.01 .. +0.96), strain +0.05, slam +0.09. N = 20 is enough for every type. The range estimate gains nothing."
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "40a8e5c"
+commit = "40a8e5c2ef41d7b6305c48c39a39b5be2ad884ed"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "bba8707"
+commit = "bba8707a90fc7413cc86f8419b278eda1e4e830e"
+
+[[input]]
+kind = "tree"
+repo = "rbb"
+path = "crates/engine"
+track = "origin/main"
+at = "v0.20.0"
+tree = "e714b96609226b46b36ce6d4316976d1ae21aa4a"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/sim_offline_check.py"
+track = "origin/main"
+at = "40a8e5c"
+sha256 = "6981665c6ba2f77793d21a4b95ca6aca910146aabc034ddffa9f5cbf3b76dd7d"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/sim_script.py"
+track = "origin/main"
+at = "40a8e5c"
+sha256 = "ee534dda87279aae3a2d1018c65cede94c25181ed85892228a5b83371af204c7"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/errors_p.py"
+track = "origin/main"
+at = "40a8e5c"
+sha256 = "3bb3bb0c89d94c9ac82996a336909ffc3b8f2485835b3fe44dda73574dbbc544"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/doubling-p-model.json"
+track = "origin/main"
+at = "40a8e5c"
+sha256 = "907186259d4910fe72986d71973e91201813ad7640e248ad3c53a1ecac50ad66"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "pack/pack.json"
+track = "origin/main"
+at = "v0.20.0"
+sha256 = "f397dde28f73b616128f456cddb164725036d33ff2c9e7a23a36548518bd50a1"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "cards/bbsa/21GF-DEFAULT.bbsa"
+track = "origin/main"
+at = "v0.20.0"
+sha256 = "d2dc479cdbd9e94c060009812f3f3d8ee0702f5778870fad7652cc848de13961"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "cards/bbsa/21GF-GIB.bbsa"
+track = "origin/main"
+at = "v0.20.0"
+sha256 = "edf0197a15d2914d2bd4a1fea23f478f86a4671f94da8891a93433257e989793"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.claude/worktrees/agent-ad56ee4be09f33cea/.rbb-cache/simcheck/rbb"
+track = ""
+sha256 = "75aaa13d014ce7f60404c3180dbdd2e3020931315360e56f7d9ce2d691d20653"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.claude/worktrees/agent-ad56ee4be09f33cea/.rbb-cache/simcheck/rp25k.pbn"
+track = ""
+sha256 = "1abca59db462aed7d84bfa1a838a91662fcd4d8bbfa7c8c457fc81229735d4cc"
+
+[[input]]
+kind = "file"
+repo = "main"
+path = ".rbb-cache/random/rpdd-100k-offset1.pbn"
+track = ""
+sha256 = "e4dc82f3540831c134e5c8d4db30948bf4ed7c32b64004fab293f417a7cebffe"
+
+[[input]]
+kind = "value"
+label = "dealer3"
+value = "the build of 2026-10-28 (binary since rebuilt; commit unknown)"
+
+[[input]]
+kind = "value"
+label = "solver"
+value = "dealer3's double-dummy solver (printrpt), same build"
+
+[[input]]
+kind = "value"
+label = "decision points"
+value = "late decisions: a Rusty call after which only passes and doubles follow; pool 43,801 (s8 13,295; random 30,506)"
+
+[[input]]
+kind = "value"
+label = "random source"
+value = "the first 25,000 boards of rpdd-100k-offset1.pbn (Random_Pavlicek_21GF), NS 21GF-DEFAULT, EW 21GF-GIB"

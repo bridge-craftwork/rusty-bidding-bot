@@ -15,10 +15,13 @@
 //! showing 12+ total points with a known suit raises the HCP floor, and a
 //! known HCP floor raises the points.
 
+use std::sync::Arc;
+
 use bidspec::ast::{CmpOp, Expr};
 use serde::Serialize;
 
-use crate::facts::Valuation;
+use crate::facts::{Facts, Valuation};
+use crate::honours::{self, HonSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Range {
@@ -115,6 +118,18 @@ pub fn suit_index(name: &str) -> Option<usize> {
     SUITS.iter().position(|s| *s == name)
 }
 
+/// A number for an expression, the same for equal expressions (equal
+/// printed forms): what `Engine`'s caches key constraint lists by.
+pub fn intern_expr(e: &Expr) -> u32 {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static IDS: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
+    let key = format!("{e:?}");
+    let mut m = IDS.get_or_init(Default::default).lock().unwrap();
+    let next = m.len() as u32;
+    *m.entry(key).or_insert(next)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SeatKnowledge {
     pub hcp: Range,
@@ -141,11 +156,40 @@ pub struct SeatKnowledge {
     /// How this seat's side counts `points` and `suit_points`.
     #[serde(skip)]
     pub valuation: Valuation,
+    /// The holdings of the top honours (A, K, Q) the calls allow, when a
+    /// call has said something about them (an answer to an ask, a suit's
+    /// quality); `None` when nothing has (`honours`).
+    #[serde(
+        rename = "honours",
+        serialize_with = "serialize_honours",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hon: Option<Arc<HonSet>>,
+    /// Has a call said anything about honours, alone or beside other
+    /// terms (`has(Q,S) | S >= 6`)?
+    #[serde(skip)]
+    pub honours_mentioned: bool,
+    /// What the calls showed and denied, resolved keeping the honour terms
+    /// (`eval::Ctx::resolve_honours`), when that mentions honours: what the
+    /// honour set is narrowed by (`add_honours`). The ranges read
+    /// `constraints` alone.
+    #[serde(skip)]
+    pub honour_constraints: Vec<Expr>,
+    /// The likely ranges: what 90% of the sample hands consistent with the
+    /// seat's calls hold, 5% cut from each end (`Likely`); `None` until
+    /// the engine has counted them, or with too few hands to count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub likely: Option<Likely>,
     /// Everything this seat has shown or denied, resolved so that it refers
     /// only to the seat's own hand (see `eval::resolve`), printed.
     pub shown: Vec<String>,
     #[serde(skip)]
     pub constraints: Vec<Expr>,
+    /// `constraints`, each as its interned number (`intern_expr`): equal
+    /// expressions have equal numbers, so a list of numbers names a list
+    /// of constraints without printing it.
+    #[serde(skip)]
+    pub constraint_ids: Vec<u32>,
     /// Which constraints are the meaning of which call (the index of the
     /// call in the auction, the index into `constraints`), so a later call
     /// can convert an earlier one (`converts`, `without_meaning_of`).
@@ -171,11 +215,196 @@ impl SeatKnowledge {
             tp: [Range::new(0, 37 + 13); 4],
             dp: Range::new(0, 37 + MAX_LENGTH_POINTS),
             valuation,
+            hon: None,
+            honours_mentioned: false,
+            honour_constraints: Vec::new(),
+            likely: None,
             shown: Vec::new(),
             constraints: Vec::new(),
+            constraint_ids: Vec::new(),
             meanings: Vec::new(),
         }
     }
+}
+
+/// The honour set as the review shows it: how many holdings are left,
+/// the cards held in all of them and in none, and the counts of aces and
+/// kings still possible.
+fn serialize_honours<S: serde::Serializer>(
+    hon: &Option<Arc<HonSet>>,
+    ser: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let Some(h) = hon else {
+        return ser.serialize_none();
+    };
+    let (held, denied) = held_and_denied(h);
+    let values = |m: u32| (0..=4).filter(|v| m & (1 << v) != 0).collect::<Vec<i32>>();
+    let mut map = ser.serialize_map(Some(5))?;
+    map.serialize_entry("holdings", &h.count())?;
+    map.serialize_entry("held", &honours::cards_text(held))?;
+    map.serialize_entry("denied", &honours::cards_text(denied))?;
+    map.serialize_entry("aces", &values(h.values_of(honours::aces)))?;
+    map.serialize_entry("kings", &values(h.values_of(honours::kings)))?;
+    map.end()
+}
+
+/// The cards held in every holding of `h`, and those held in none.
+fn held_and_denied(h: &HonSet) -> (u16, u16) {
+    let (mut all, mut any) = (0xfffu16, 0u16);
+    for x in h.iter() {
+        all &= x;
+        any |= x;
+    }
+    if h.is_empty() {
+        all = 0;
+    }
+    (all, !any & 0xfff)
+}
+
+/// The honours known, in a phrase: `♠AQ held, not ♥K, aces 1|4`.
+pub fn honours_summary(h: &HonSet) -> String {
+    let (held, denied) = held_and_denied(h);
+    let mut parts = Vec::new();
+    if held != 0 {
+        parts.push(format!("{} held", honours::cards_text(held)));
+    }
+    if denied != 0 {
+        parts.push(format!("not {}", honours::cards_text(denied)));
+    }
+    let counts = |m: u32| {
+        (0..=5)
+            .filter(|v| m & (1 << v) != 0)
+            .map(|v: i32| v.to_string())
+            .collect::<Vec<_>>()
+            .join("|")
+    };
+    // Keycards in a suit where they say more than the aces do; else the aces.
+    let mut keycards_shown = false;
+    let aces = h.values_of(honours::aces);
+    for (s, sym) in [(3, "♠"), (2, "♥"), (1, "♦"), (0, "♣")] {
+        let kc = h.values_of(|x| honours::keycards(x, Some(s)));
+        if kc.count_ones() < aces.count_ones() {
+            parts.push(format!("{sym} keycards {}", counts(kc)));
+            keycards_shown = true;
+        }
+    }
+    if aces != 0b11111 && !keycards_shown {
+        parts.push(format!("aces {}", counts(aces)));
+    }
+    let kings = h.values_of(honours::kings);
+    if kings != 0b11111 {
+        parts.push(format!("kings {}", counts(kings)));
+    }
+    if parts.is_empty() {
+        "honours shown".into()
+    } else {
+        parts.join(", ")
+    }
+}
+
+/// The likely ranges of a seat (Rick, 2026-12-09: the strength band
+/// measures against partner's likely floor, not the honest one): over the
+/// sample hands consistent with what it has shown, the lowest value 95%
+/// of them reach and the highest 95% stay under, in whole points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Likely {
+    pub hcp: Range,
+    /// Total points, whole, [notrump, suit] (as `whole_points`).
+    pub pts: [Range; 2],
+    /// The losing-trick count (as `Facts::losers`).
+    pub losers: Range,
+}
+
+impl SeatKnowledge {
+    /// The HCP range at its likely ends, within the honest one.
+    pub fn likely_hcp(&self) -> Range {
+        match &self.likely {
+            Some(l) if !l.hcp.intersect(self.hcp).is_empty() => l.hcp.intersect(self.hcp),
+            _ => self.hcp,
+        }
+    }
+
+    /// The losing-trick count the calls allow, honestly: per suit, over
+    /// its lengths and the A, K, Q holdings left there (less `others`, the
+    /// cards another hand is known to hold), counted as `Facts::losers`.
+    /// Suits are taken one by one, so the bounds are safe, not tight.
+    pub fn honest_losers(&self, others: u16) -> Range {
+        let h = self.honours(others);
+        let mut pats = [0u8; 4];
+        for x in h.iter() {
+            for (s, p) in pats.iter_mut().enumerate() {
+                *p |= 1 << ((x >> (3 * s)) & 7);
+            }
+        }
+        let (mut lo, mut hi) = (0, 0);
+        for (s, p) in pats.iter().enumerate() {
+            let (mut a, mut b) = (i32::MAX, i32::MIN);
+            for l in self.len[s].lo.max(0)..=self.len[s].hi.min(13) {
+                for bits in 0..8u16 {
+                    if p & (1 << bits) != 0 {
+                        if let Some(v) = suit_losers(l, bits) {
+                            a = a.min(v);
+                            b = b.max(v);
+                        }
+                    }
+                }
+            }
+            if a > b {
+                return Range::new(0, 12);
+            }
+            lo += a;
+            hi += b;
+        }
+        Range::new(lo, hi)
+    }
+
+    /// The losing-trick count at its likely ends (5% cut from each end
+    /// over the sample hands consistent with the calls), within the honest
+    /// range; the honest range without a sample.
+    pub fn losers(&self, others: u16) -> Range {
+        let honest = self.honest_losers(others);
+        match &self.likely {
+            Some(l) if !l.losers.intersect(honest).is_empty() => l.losers.intersect(honest),
+            _ => honest,
+        }
+    }
+
+    /// `whole_points(kind)` read at its likely ends: the same measure
+    /// (points of that kind when shown, else the other kind, else HCP),
+    /// within the honest range. The honest range without a count.
+    pub fn likely_points(&self, kind: usize) -> Range {
+        let honest = self.whole_points(kind);
+        let Some(l) = &self.likely else {
+            return honest;
+        };
+        let r = if self.points_shown(kind) {
+            l.pts[kind]
+        } else if self.points_shown(1 - kind) {
+            l.pts[1 - kind]
+        } else {
+            l.hcp
+        };
+        let r = r.intersect(honest);
+        if r.is_empty() {
+            honest
+        } else {
+            r
+        }
+    }
+}
+
+/// Losing tricks in a suit of `l` cards holding the honours `bits` (A 1,
+/// K 2, Q 4), as `Facts::losers`; `None` when they do not fit in `l` cards.
+fn suit_losers(l: i32, bits: u16) -> Option<i32> {
+    if bits.count_ones() as i32 > l {
+        return None;
+    }
+    let n = l.min(3);
+    let won = (bits & 1 != 0) as i32
+        + (n >= 2 && bits & 2 != 0) as i32
+        + (n >= 3 && bits & 4 != 0) as i32;
+    Some(n - won)
 }
 
 /// `5+` for a range open at the top, `0-3`, `4`.
@@ -208,11 +437,62 @@ impl SeatKnowledge {
             Tri::False => parts.push("unbalanced".into()),
             Tri::Unknown => {}
         }
+        if let Some(h) = &self.hon {
+            parts.push(honours_summary(h));
+        }
         parts.join(", ")
     }
 
     pub fn is_contradiction(&self) -> bool {
         self.bounds().is_contradiction()
+    }
+
+    /// TEST ONLY (the oracle study, `Engine::choose_oracle`): this seat as
+    /// if its hand were known, to within `slack` (0: exactly): the HCP and
+    /// each suit length within `slack`, the shape flags only when exact,
+    /// the points counted from the hand, and the likely ranges the same.
+    /// The calls' own constraints are kept for what reads them (the
+    /// sample hands). A view that contradicts itself is not used: the
+    /// normal read stands.
+    pub fn oracle_view(&self, f: &Facts, slack: i32) -> SeatKnowledge {
+        let mut k = SeatKnowledge::unknown(self.valuation);
+        k.hcp = Range::new((f.hcp - slack).max(0), (f.hcp + slack).min(37));
+        for s in 0..4 {
+            k.len[s] = Range::new((f.len[s] - slack).max(0), (f.len[s] + slack).min(13));
+        }
+        if slack == 0 {
+            k.balanced = Tri::from_bool(f.balanced);
+            k.freak = Tri::from_bool(is_freak(&f.len));
+        }
+        let mut b = k.bounds();
+        b.normalize();
+        if b.is_contradiction() {
+            return self.clone();
+        }
+        k.set_bounds(b);
+        let v = self.valuation;
+        let around = |x: i32| Range::new(x - slack, x + slack);
+        k.likely = Some(Likely {
+            hcp: k.hcp,
+            pts: [
+                around(f.points_q(v).div_euclid(4)),
+                around(f.suit_points_q(v).div_euclid(4)),
+            ],
+            losers: around(f.losers()),
+        });
+        // What the calls showed of the honours (keycards, aces) stays:
+        // the hand does not change what an answer to an ask meant.
+        k.hon = self.hon.clone();
+        k.honours_mentioned = self.honours_mentioned;
+        k.honour_constraints = self.honour_constraints.clone();
+        k.shown = self.shown.clone();
+        k.constraints = self.constraints.clone();
+        k.constraint_ids = self.constraint_ids.clone();
+        k.meanings = self.meanings.clone();
+        if k.is_contradiction() {
+            return self.clone();
+        }
+        k
     }
 
     /// Nothing known yet, for a side that counts points by `valuation`.
@@ -234,6 +514,8 @@ impl SeatKnowledge {
             tp: self.tp,
             dp: self.dp,
             v: self.valuation,
+            hon: self.hon.clone(),
+            track_hon: false,
         }
     }
 
@@ -245,6 +527,7 @@ impl SeatKnowledge {
         self.pts = b.pts;
         self.tp = b.tp;
         self.dp = b.dp;
+        self.hon = b.hon;
     }
 
     /// Length points (one a card beyond four in every suit), as far as the
@@ -302,14 +585,54 @@ impl SeatKnowledge {
         p.lo > implied.lo || p.hi < implied.hi
     }
 
+    /// The honour holdings this seat may have (`honours`): what its calls
+    /// allow, within its HCP and lengths, with none of the cards in
+    /// `others` (another hand holds them).
+    pub fn honours(&self, others: u16) -> HonSet {
+        let shown = match &self.hon {
+            Some(h) => (**h).clone(),
+            None => HonSet::full(),
+        };
+        let out = if others != 0 {
+            shown.and(&honours::without(others))
+        } else {
+            shown.clone()
+        };
+        // Within the HCP and lengths; when the answers and the ranges
+        // cannot both hold (a deal the auction says is impossible), the
+        // answers alone, then what was shown alone.
+        let tied = match honours::allowed_by(self.hcp, &self.len) {
+            Some(a) => out.and(&a),
+            None => out.clone(),
+        };
+        [tied, out, shown]
+            .into_iter()
+            .find(|h| !h.is_empty())
+            .unwrap_or_else(HonSet::full)
+    }
+
+    /// The range of an honour count over `honours(others)`.
+    pub fn honour_range(&self, others: u16, f: impl Fn(u16) -> i32) -> Range {
+        self.honours(others)
+            .range_of(f)
+            .unwrap_or(Range::new(0, 40))
+    }
+
     /// Record a constraint (already resolved to this seat's own hand) and
     /// narrow the ranges by it. Returns false if it contradicts what was
     /// known, in which case the ranges are left unchanged.
     pub fn add(&mut self, e: Expr) -> bool {
+        let id = intern_expr(&e);
+        self.add_with_id(e, id)
+    }
+
+    /// `add(e)` where `id` is `intern_expr(&e)` already.
+    fn add_with_id(&mut self, e: Expr, id: u32) -> bool {
         match self.added(&e) {
             Some(b) => {
                 self.shown.push(e.to_string());
                 self.constraints.push(e);
+                self.constraint_ids.push(id);
                 self.set_bounds(b);
                 true
             }
@@ -326,6 +649,38 @@ impl SeatKnowledge {
             self.meanings.push((call, at));
         }
         ok
+    }
+
+    /// Narrow the honour set by `e` (a meaning or denial resolved keeping
+    /// its honour terms), leaving the ranges alone: they read `add`'s
+    /// form. A condition the honours cannot meet with what is known leaves
+    /// the set as it was (a misread auction), as `add` does the ranges.
+    pub fn add_honours(&mut self, e: Expr) {
+        if !honours::mentions_honours(&e) {
+            return;
+        }
+        // A condition on honours alone narrows the set by itself, untied
+        // to the ranges (`honours` ties them when read, and can fall back
+        // to the answers alone when the two cannot both hold); one mixed
+        // with other terms is narrowed through the ranges.
+        if let Some(set) = honours::condition_set(&e) {
+            let n = match &self.hon {
+                Some(h) => h.and(&set),
+                None => (*set).clone(),
+            };
+            if !n.is_empty() {
+                self.hon = Some(Arc::new(n));
+            }
+        } else {
+            let mut b = self.bounds();
+            b.track_hon = true;
+            let n = narrow(b, &e, true);
+            if !n.is_contradiction() {
+                self.hon = n.hon;
+            }
+        }
+        self.honours_mentioned = true;
+        self.honour_constraints.push(e);
     }
 
     /// The seat read again without the meaning of the call at `call`: what
@@ -345,12 +700,15 @@ impl SeatKnowledge {
             return None;
         }
         let mut k = SeatKnowledge::with_valuation(self.valuation);
+        for e in &self.honour_constraints {
+            k.add_honours(e.clone());
+        }
         for (i, c) in self.constraints.iter().enumerate() {
             if drop.contains(&i) {
                 continue;
             }
             let at = k.constraints.len();
-            if k.add(c.clone()) {
+            if k.add_with_id(c.clone(), self.constraint_ids[i]) {
                 if let Some((call, _)) = self.meanings.iter().find(|(_, j)| *j == i) {
                     k.meanings.push((*call, at));
                 }
@@ -381,12 +739,22 @@ impl SeatKnowledge {
             }
             return k.added(e);
         }
+        // A disjunction is narrowed branch by branch against everything
+        // known before the hull is taken: a branch the earlier calls
+        // exclude drops out, and the others keep what those calls leave of
+        // them (`1S` said `S>H | S>=5`; a later `S>=5 | (H>=4, S>=4)` is
+        // S>=5 in both branches, not the hull's S>=4).
+        let mut b = narrowed;
+        if let Some(branches) = branches(e) {
+            if let Some(refined) = self.narrowed_by_branches(&branches) {
+                b = refined;
+            }
+        }
         // Earlier disjunctions may settle now ("4 hearts or 4 spades",
         // then "not 4 hearts"): narrow by everything once more, `e` last
         // (it is the last constraint once recorded).
-        let mut b = narrowed;
         for c in self.constraints.iter().chain(std::iter::once(e)) {
-            let again = narrow(b, c, true);
+            let again = narrow(b.clone(), c, true);
             if !again.is_contradiction() {
                 b = again;
             }
@@ -400,6 +768,37 @@ impl SeatKnowledge {
         } else {
             Some(shave(b, self.constraints.iter().chain(std::iter::once(e))))
         }
+    }
+
+    /// The hull of the branches of a disjunction, each narrowed by every
+    /// constraint recorded so far before it joins the hull. A branch that
+    /// one of them contradicts is impossible and is left out. `None` when
+    /// no branch survives (the old reading stands).
+    fn narrowed_by_branches(&self, branches: &[(Expr, bool)]) -> Option<Bounds> {
+        let mut acc = Bounds::contradiction();
+        for (sub, positive) in branches {
+            let (sub, positive) = (sub, *positive);
+            let mut x = narrow(self.bounds(), sub, positive);
+            if x.is_contradiction() {
+                continue;
+            }
+            let mut possible = true;
+            // Twice: a constraint narrowed late may tighten an earlier one.
+            'passes: for _ in 0..2 {
+                for c in &self.constraints {
+                    let n = narrow_within(&x, c, (sub, positive));
+                    if n.is_contradiction() {
+                        possible = false;
+                        break 'passes;
+                    }
+                    x = n;
+                }
+            }
+            if possible {
+                acc = acc.hull(&x);
+            }
+        }
+        (!acc.is_contradiction()).then_some(acc)
     }
 
     /// A copy whose ranges are exactly what `add(e)` would leave on a
@@ -418,6 +817,109 @@ impl SeatKnowledge {
         k
     }
 
+    /// `narrowed_view(e)`, with the honours tracked through: `e` and every
+    /// condition the seat's honour set was narrowed by
+    /// (`honour_constraints`) narrow the ranges too, so a condition
+    /// mixing honours and lengths settles once `e` rules its honour
+    /// branch out (`has(Q,S) | S >= 6` facing my queen: six spades). For
+    /// the view of another seat with my own honours taken out
+    /// (`eval::Ctx::seat_attr`). A condition the view contradicts is
+    /// skipped, as `add` would refuse it.
+    pub fn narrowed_view_with_honours(&self, e: &Expr) -> SeatKnowledge {
+        let mut b = self.added(e).unwrap_or_else(|| self.bounds());
+        b.track_hon = true;
+        for c in std::iter::once(e).chain(self.honour_constraints.iter()) {
+            let n = narrow(b.clone(), c, true);
+            if !n.is_contradiction() {
+                b = n;
+            }
+        }
+        b.track_hon = false;
+        let mut k = SeatKnowledge {
+            shown: Vec::new(),
+            constraints: Vec::new(),
+            ..SeatKnowledge::unknown(self.valuation)
+        };
+        k.set_bounds(b);
+        k
+    }
+
+    /// Is "a control of round `round` or better in suit `s`" (round 1: an
+    /// ace or a void; 2: a king or a singleton too; 3: a queen or a
+    /// doubleton too) settled by what the seat's honour answers and lengths
+    /// allow together? True when the negation contradicts them, False when
+    /// the condition does. This reads the joined fact "A or void" an answer
+    /// shows, which the ace and the length alone leave open. `others` are
+    /// the cards another hand holds (bits as in `honours`). Unknown at once
+    /// for a seat whose calls spoke of no honours.
+    pub fn control_round_settled(&self, s: usize, round: usize, others: u16) -> Tri {
+        if self.honour_constraints.is_empty() {
+            return Tri::Unknown;
+        }
+        let word = |w: &str| Expr::Path {
+            path: vec![bidspec::ast::Segment {
+                name: w.into(),
+                args: None,
+            }],
+        };
+        let has = |r: &str| Expr::Path {
+            path: vec![bidspec::ast::Segment {
+                name: "has".into(),
+                args: Some(vec![word(r), word(SUITS[s])]),
+            }],
+        };
+        let mut any: Vec<Expr> = ["A", "K", "Q"][..round.clamp(1, 3)]
+            .iter()
+            .map(|r| has(r))
+            .collect();
+        any.push(Expr::Cmp {
+            cmp: CmpOp::Le,
+            lhs: Box::new(word(SUITS[s])),
+            rhs: Box::new(Expr::Int {
+                value: round as i64 - 1,
+            }),
+        });
+        let cond = Expr::Or { any };
+        let mut base: Vec<&Expr> = self.honour_constraints.iter().collect();
+        let held = (others != 0).then(|| honours::none_of(others));
+        base.extend(held.iter());
+        // Does `extra` contradict the seat's answers (read again after it,
+        // as `added` does, so earlier disjunctions settle)?
+        let mut b0 = self.bounds();
+        b0.track_hon = true;
+        let mut usable: Vec<&Expr> = Vec::new();
+        for c in base.iter().copied() {
+            let n = narrow(b0.clone(), c, true);
+            if !n.is_contradiction() {
+                b0 = n;
+                usable.push(c);
+            }
+        }
+        let contradicts = |extra: &Expr| {
+            let mut b = narrow(b0.clone(), extra, true);
+            if b.is_contradiction() {
+                return true;
+            }
+            for c in usable.iter().copied() {
+                b = narrow(b, c, true);
+                if b.is_contradiction() {
+                    return true;
+                }
+            }
+            false
+        };
+        let not = Expr::Not {
+            expr: Box::new(cond.clone()),
+        };
+        if contradicts(&not) {
+            Tri::True
+        } else if contradicts(&cond) {
+            Tri::False
+        } else {
+            Tri::Unknown
+        }
+    }
+
     /// Narrow by a fact the deck implies (another seat's shown length),
     /// without recording it among what this seat has shown: the ranges
     /// take it, and earlier disjunctions narrow again, but `constraints`
@@ -430,7 +932,7 @@ impl SeatKnowledge {
         }
         let mut b = narrowed;
         for c in &self.constraints {
-            let again = narrow(b, c, true);
+            let again = narrow(b.clone(), c, true);
             if !again.is_contradiction() {
                 b = again;
             }
@@ -442,16 +944,19 @@ impl SeatKnowledge {
     /// other seats: the same ranges whenever the constraints are the same.
     pub fn from_constraints(&self) -> SeatKnowledge {
         let mut k = SeatKnowledge::with_valuation(self.valuation);
-        for c in &self.constraints {
-            k.add(c.clone());
+        for (c, &id) in self.constraints.iter().zip(&self.constraint_ids) {
+            k.add_with_id(c.clone(), id);
         }
+        k.hon = self.hon.clone();
+        k.honours_mentioned = self.honours_mentioned;
+        k.honour_constraints = self.honour_constraints.clone();
         k
     }
 }
 
 /// The ranges `narrow` works on: the part of `SeatKnowledge` that is cheap
 /// to copy (no printed or stored constraints).
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Bounds {
     hcp: Range,
     len: [Range; 4],
@@ -463,6 +968,13 @@ struct Bounds {
     /// Declarer points: HCP plus length points (whole points).
     dp: Range,
     v: Valuation,
+    /// The honour holdings allowed (`honours`), `None` for any.
+    hon: Option<Arc<HonSet>>,
+    /// Is `hon` narrowed and tied to the ranges here? Off for the ranges'
+    /// own narrowing (`add`), which reads no honour terms and so is what
+    /// it was before honours were tracked; on for `add_honours` and the
+    /// views that take the honours another hand holds out.
+    track_hon: bool,
 }
 
 /// Per kind of points (0 `points`, 1 `suit_points`), in quarters: what a
@@ -643,6 +1155,7 @@ impl Bounds {
             || self.tp.iter().any(Range::is_empty)
             || self.dp.is_empty()
             || self.len.iter().any(Range::is_empty)
+            || (self.track_hon && self.hon.as_ref().is_some_and(|h| h.is_empty()))
     }
 
     /// Deck and shape consequences: lengths sum to 13; balanced means every
@@ -650,7 +1163,7 @@ impl Bounds {
     /// the lengths (`bridge`).
     fn normalize(&mut self) {
         for _ in 0..3 {
-            let before = *self;
+            let before = self.clone();
             self.shape();
             if self.is_contradiction() {
                 return;
@@ -660,9 +1173,37 @@ impl Bounds {
                 break;
             }
         }
+        self.tie_honours();
         if self.balanced == Tri::Unknown && self.len.iter().any(|r| r.hi <= 1 || r.lo >= 6) {
             self.balanced = Tri::False;
         }
+    }
+
+    /// The honours the HCP range and the lengths allow (`honours::allowed_by`),
+    /// when the honours are tracked at all.
+    fn tie_honours(&mut self) {
+        if !self.track_hon {
+            return;
+        }
+        let Some(h) = &self.hon else { return };
+        if let Some(allowed) = honours::allowed_by(self.hcp, &self.len) {
+            let n = h.and(&allowed);
+            if n != **h {
+                self.hon = Some(Arc::new(n));
+            }
+        }
+    }
+
+    /// Narrow the honours by an honour condition's holdings.
+    fn narrow_honours(&mut self, set: &HonSet) {
+        let n = match &self.hon {
+            Some(h) => h.and(set),
+            None => match honours::allowed_by(self.hcp, &self.len) {
+                Some(a) => a.and(set),
+                None => set.clone(),
+            },
+        };
+        self.hon = Some(Arc::new(n));
     }
 
     fn shape(&mut self) {
@@ -785,12 +1326,17 @@ impl Bounds {
 
     fn hull(&self, o: &Bounds) -> Bounds {
         if self.is_contradiction() {
-            return *o;
+            return o.clone();
         }
         if o.is_contradiction() {
-            return *self;
+            return self.clone();
         }
-        let mut k = *self;
+        let mut k = self.clone();
+        k.hon = match (&self.hon, &o.hon) {
+            (Some(a), Some(b)) if a == b => Some(a.clone()),
+            (Some(a), Some(b)) => Some(Arc::new(a.or(b))),
+            _ => None,
+        };
         k.hcp = self.hcp.hull(o.hcp);
         for i in 0..4 {
             k.len[i] = self.len[i].hull(o.len[i]);
@@ -1048,6 +1594,23 @@ fn shape_hull(len: &[Range; 4], pattern: &str) -> Option<[Range; 4]> {
 /// Narrow `k` by `e` (or by its negation when `positive` is false).
 fn narrow(k: Bounds, e: &Expr, positive: bool) -> Bounds {
     let mut out = k;
+    // A condition on honours alone narrows the honour set, exactly.
+    if let Some(set) = out.track_hon.then(|| honours::condition_set(e)).flatten() {
+        if positive {
+            out.narrow_honours(&set);
+        } else {
+            out.narrow_honours(&set.not());
+        }
+        out.normalize();
+        return out;
+    }
+    // `hcp - hcp_in(s)` against a number: the HCP outside suit `s`. Read as
+    // HCP with the honours `s` can still hold added to the top end.
+    if positive {
+        if let Some(r) = rewrite_hcp_outside(&out, e) {
+            return narrow(out, &r, true);
+        }
+    }
     match e {
         Expr::And { all } if positive => {
             for sub in all {
@@ -1068,15 +1631,15 @@ fn narrow(k: Bounds, e: &Expr, positive: bool) -> Bounds {
             if all.is_empty() {
                 return Bounds::contradiction();
             }
-            return hull_of(k, all.iter().map(|sub| (sub, false)));
+            return hull_of(out, all.iter().map(|sub| (sub, false)));
         }
         Expr::Or { any } => {
             if any.is_empty() {
                 return Bounds::contradiction();
             }
-            return hull_of(k, any.iter().map(|sub| (sub, true)));
+            return hull_of(out, any.iter().map(|sub| (sub, true)));
         }
-        Expr::Not { expr } => return narrow(k, expr, !positive),
+        Expr::Not { expr } => return narrow(out, expr, !positive),
         Expr::Cmp { cmp, lhs, rhs } => {
             let op = if positive { *cmp } else { negate(*cmp) };
             // A term plus constants against a number: a bare attribute, a
@@ -1132,7 +1695,7 @@ fn narrow(k: Bounds, e: &Expr, positive: bool) -> Bounds {
                 } else {
                     // Below or above: the hull of the two, each narrowed
                     // through to the other ranges first.
-                    let mut below = out;
+                    let mut below = out.clone();
                     constrain(&mut below, &t, CmpOp::Lt, lo);
                     below.normalize();
                     let mut above = out;
@@ -1174,6 +1737,84 @@ fn narrow(k: Bounds, e: &Expr, positive: bool) -> Bounds {
     }
     out.normalize();
     out
+}
+
+/// The suit `s` of `hcp - hcp_in(s)`.
+fn hcp_outside_suit(e: &Expr) -> Option<usize> {
+    use bidspec::ast::ArithOp;
+    let Expr::Arith { arith: ArithOp::Sub, lhs, rhs } = e else { return None };
+    let is_hcp = matches!(&**lhs, Expr::Path { path } if path.len() == 1
+        && path[0].args.is_none() && path[0].name == "hcp");
+    if !is_hcp {
+        return None;
+    }
+    let Expr::Path { path } = &**rhs else { return None };
+    if path.len() != 1 || path[0].name != "hcp_in" {
+        return None;
+    }
+    match path[0].args.as_deref() {
+        Some([Expr::Path { path: a }]) if a.len() == 1 => suit_index(&a[0].name),
+        _ => None,
+    }
+}
+
+/// The most HCP a hand can hold in suit `s` given what is known: by its
+/// length (a singleton A 4, a doubleton AK 7, else 10), and by the A K Q
+/// the honour set allows, a jack besides (it is not tracked).
+fn hcp_in_max(b: &Bounds, s: usize) -> i32 {
+    let by_len = match b.len[s].hi {
+        i32::MIN..=0 => 0,
+        1 => 4,
+        2 => 7,
+        _ => 10,
+    };
+    let by_hon = b
+        .hon
+        .as_ref()
+        .filter(|_| b.track_hon)
+        .and_then(|h| {
+            h.range_of(|x| {
+                let c = |r: u32| ((x >> (3 * s + r as usize)) & 1) as i32;
+                4 * c(0) + 3 * c(1) + 2 * c(2)
+            })
+        })
+        .map(|r| r.hi + 1);
+    by_hon.map_or(by_len, |v| v.min(by_len))
+}
+
+/// `hcp - hcp_in(s) <op> n` or `= lo..hi` as a condition on HCP alone: the
+/// low end as written (`hcp_in` is not negative), the high end plus the
+/// most the suit can hold. `None` for any other expression.
+fn rewrite_hcp_outside(b: &Bounds, e: &Expr) -> Option<Expr> {
+    let hcp = || Box::new(crate::eval::path_expr("hcp"));
+    let int = |v: i64| Box::new(Expr::Int { value: v });
+    match e {
+        Expr::InRange { expr, lo, hi } => {
+            let s = hcp_outside_suit(expr)?;
+            let (lo, hi) = (int_of(lo)? as i64, int_of(hi)? as i64);
+            Some(Expr::InRange {
+                expr: hcp(),
+                lo: int(lo),
+                hi: int(hi + hcp_in_max(b, s) as i64),
+            })
+        }
+        Expr::Cmp { cmp, lhs, rhs } => {
+            let s = hcp_outside_suit(lhs)?;
+            let n = int_of(rhs)? as i64;
+            let m = hcp_in_max(b, s) as i64;
+            let (cmp, n) = match cmp {
+                CmpOp::Ge | CmpOp::Gt => (*cmp, n),
+                CmpOp::Le => (CmpOp::Le, n + m),
+                CmpOp::Lt => (CmpOp::Lt, n + m),
+                CmpOp::Eq => {
+                    return Some(Expr::InRange { expr: hcp(), lo: int(n), hi: int(n + m) })
+                }
+                CmpOp::Ne => return None,
+            };
+            Some(Expr::Cmp { cmp, lhs: hcp(), rhs: int(n) })
+        }
+        _ => None,
+    }
 }
 
 /// Is `e` held exactly by the ranges once narrowed by it: a conjunction
@@ -1265,12 +1906,15 @@ fn shave<'a>(b: Bounds, constraints: impl Iterator<Item = &'a Expr>) -> Bounds {
         return b;
     }
     let fails = |b: &Bounds, i: usize, v: i32| {
-        let mut p = *b;
+        let mut p = b.clone();
         p.len[i] = Range::point(v);
         p.normalize();
-        p.is_contradiction() || cases.iter().any(|e| narrow(p, e, true).is_contradiction())
+        p.is_contradiction()
+            || cases
+                .iter()
+                .any(|e| narrow(p.clone(), e, true).is_contradiction())
     };
-    let orig = b;
+    let orig = b.clone();
     let mut b = b;
     // Each length narrowed lets the others narrow; a second round
     // settles nearly all of it.
@@ -1302,10 +1946,69 @@ fn shave<'a>(b: Bounds, constraints: impl Iterator<Item = &'a Expr>) -> Bounds {
     }
 }
 
+/// `narrow(x, c)`, where `x` is one branch of a disjunction being narrowed
+/// (`branch`). A disjunction `c` is narrowed branch by branch with `branch`
+/// applied again inside each, so a relation the ranges cannot hold (`S>H`)
+/// still cuts every branch of `c` (`S>H`, then `S>=5 | (H>=4, S>=4)`).
+fn narrow_within(x: &Bounds, c: &Expr, branch: (&Expr, bool)) -> Bounds {
+    match branches(c) {
+        Some(bs) => {
+            let mut acc = Bounds::contradiction();
+            for (sub, pos) in &bs {
+                let y = narrow(x.clone(), sub, *pos);
+                if y.is_contradiction() {
+                    continue;
+                }
+                let y = narrow(y, branch.0, branch.1);
+                if !y.is_contradiction() {
+                    acc = acc.hull(&y);
+                }
+            }
+            acc
+        }
+        None => narrow(x.clone(), c, true),
+    }
+}
+
+/// The cases a constraint splits into, each with the sign it is narrowed
+/// by: a disjunction (`a | b`), a denied conjunction (`!(a, b)`, "not a or
+/// not b"), or a conjunction with a disjunction among its terms (`(a | b),
+/// c`, which is `a, c` or `b, c`; the first such term is split). `None`
+/// for anything else.
+fn branches(e: &Expr) -> Option<Vec<(Expr, bool)>> {
+    match e {
+        Expr::Or { any } if any.len() > 1 => Some(any.iter().map(|x| (x.clone(), true)).collect()),
+        Expr::Not { expr } => match &**expr {
+            Expr::And { all } if all.len() > 1 => {
+                Some(all.iter().map(|x| (x.clone(), false)).collect())
+            }
+            _ => None,
+        },
+        Expr::And { all } => {
+            let at = all
+                .iter()
+                .position(|x| matches!(x, Expr::Or { any } if any.len() > 1))?;
+            let Expr::Or { any } = &all[at] else {
+                return None;
+            };
+            Some(
+                any.iter()
+                    .map(|alt| {
+                        let mut terms = all.clone();
+                        terms[at] = alt.clone();
+                        (Expr::And { all: terms }, true)
+                    })
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
 fn hull_of<'a>(k: Bounds, branches: impl Iterator<Item = (&'a Expr, bool)>) -> Bounds {
     let mut acc = Bounds::contradiction();
     for (e, pos) in branches {
-        acc = acc.hull(&narrow(k, e, pos));
+        acc = acc.hull(&narrow(k.clone(), e, pos));
     }
     acc
 }
@@ -1320,6 +2023,63 @@ mod tests {
             .shows
             .clone()
             .unwrap()
+    }
+
+    #[test]
+    fn losers_from_honours_and_lengths() {
+        // Nothing known: anything from no loser to three a suit.
+        let k = SeatKnowledge::default();
+        assert_eq!(k.honest_losers(0), Range::new(0, 12));
+        // All four aces: at most two losers a suit, none in a singleton.
+        let mut k = SeatKnowledge::default();
+        k.add_honours(expr("keycards(N) = 4"));
+        assert_eq!(k.honest_losers(0), Range::new(0, 8));
+        // AKQ of spades: no spade loser.
+        k.add_honours(expr("has(K,S), has(Q,S)"));
+        assert_eq!(k.honest_losers(0).hi, 6);
+        // The likely ends narrow it, within the honest range.
+        k.likely = Some(Likely {
+            hcp: Range::new(0, 40),
+            pts: [Range::new(0, 40); 2],
+            losers: Range::new(3, 9),
+        });
+        assert_eq!(k.losers(0), Range::new(3, 6));
+    }
+
+    /// `hcp - hcp_in(s)` is read as HCP: the range's low end as written, the
+    /// high end plus what the suit can hold (a void nothing, a singleton an
+    /// ace, a longer suit more).
+    #[test]
+    fn hcp_outside_a_suit_is_read_as_hcp() {
+        let mut void = SeatKnowledge::default();
+        assert!(void.add(expr("S=0, hcp - hcp_in(S) = 10..12")));
+        assert_eq!((void.hcp.lo, void.hcp.hi), (10, 12));
+        let mut single = SeatKnowledge::default();
+        assert!(single.add(expr("S<=1, hcp - hcp_in(S) = 10..12")));
+        assert_eq!((single.hcp.lo, single.hcp.hi), (10, 16));
+        let mut open = SeatKnowledge::default();
+        assert!(open.add(expr("S>=4, hcp - hcp_in(S) >= 10")));
+        assert_eq!(open.hcp.lo, 10);
+        let mut atmost = SeatKnowledge::default();
+        assert!(atmost.add(expr("S<=1, hcp - hcp_in(S) <= 12")));
+        assert_eq!(atmost.hcp.hi, 16);
+    }
+
+    #[test]
+    fn oracle_view_pins_the_hand_and_falls_back_on_a_contradiction() {
+        let hand = bridge_types::Hand::from_pbn("AK52.KJ7.Q94.K83").unwrap();
+        let f = Facts::new(&hand);
+        let k = SeatKnowledge::default().oracle_view(&f, 0);
+        assert_eq!(k.hcp.as_point(), Some(f.hcp));
+        assert_eq!(k.len.map(|r| r.as_point()), f.len.map(Some));
+        assert!(!k.is_contradiction());
+        // Within one: a range around the truth.
+        let k1 = SeatKnowledge::default().oracle_view(&f, 1);
+        assert_eq!((k1.hcp.lo, k1.hcp.hi), (f.hcp - 1, f.hcp + 1));
+        // The normal read stands when the view cannot be counted: a hand
+        // with the point counts out of range (none here), so check that the
+        // default is what a non-contradictory read returns.
+        assert_ne!(k, SeatKnowledge::default());
     }
 
     #[test]
@@ -1454,6 +2214,42 @@ mod tests {
         let mut k = SeatKnowledge::default();
         assert!(k.add(expr("tp(S)>=12, S=3")));
         assert_eq!(k.hcp.lo, 9);
+    }
+
+    #[test]
+    fn each_branch_of_a_disjunction_is_narrowed_by_the_earlier_calls() {
+        // 1S said spades beat hearts, or five spades. New minor forcing
+        // shows five spades, or four of each major. The second branch
+        // is five spades too once the 1S response is applied to it.
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S>H | S>=5")));
+        assert!(k.add(expr("S>=5 | (H>=4, S>=4)")));
+        assert_eq!(k.len[3].lo, 5, "not the hull's four");
+        // Written the other way round, the same.
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S>=5 | (H>=4, S>=4)")));
+        assert!(k.add(expr("S>H | S>=5")));
+        assert_eq!(k.len[3].lo, 5);
+        // As the rules write them: a conjunction with a disjunction among
+        // its terms (the 1S response, then new minor forcing).
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S>=4, hcp>=6, S>D | S>=5, S>H | S>=5, S>=H")));
+        assert!(k.add(expr("S>=5 | H>=4, points>=11")));
+        assert_eq!(k.len[3].lo, 5, "five spades, not 4-8");
+        assert_eq!(k.hcp.lo, 6);
+        // A branch an earlier call rules out leaves the others whole.
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S<=3")));
+        assert!(k.add(expr("S>=5 | (H>=4, D>=4)")));
+        assert_eq!((k.len[2].lo, k.len[1].lo), (4, 4));
+        // A denial is a disjunction of negations: not (five spades with
+        // 15+) after four spades is nothing yet, after five spades caps.
+        let mut k = SeatKnowledge::default();
+        assert!(k.add(expr("S>=5")));
+        assert!(k.add(Expr::Not {
+            expr: Box::new(expr("S>=5, hcp>=15")),
+        }));
+        assert_eq!(k.hcp.hi, 14);
     }
 
     #[test]

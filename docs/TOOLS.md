@@ -100,9 +100,11 @@ par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
   `probes/declarer-dd/ab_rescore.py` (compare pairs and, with `--match`,
   BEN match runs) applies p after the trick spread, the undertricks
   from the drawn tricks (same `--p-model`, plus `none` for no p).
-  **p is not in the engine yet.** The design is one setting read by the valuation, plus a
-  rule term `they.double_rate` (BIDDING-MODEL 3.15). It was not needed
-  by any rebalance decision.
+  **p is not a setting in the engine yet.** `we.compete` uses fixed p
+  constants (`compete.p_partscore` 30, `compete.p_high` 50, the percent chance
+  that a failing contract is doubled). The design for a general p is one setting read
+  by the valuation, plus a rule term `they.double_rate` (BIDDING-MODEL 3.15).
+  It was not needed by any rebalance decision.
 
 ### 2.3 Where we measure
 
@@ -114,6 +116,20 @@ par, so a contract is charged `p × doubled + (1 − p) × undoubled`.
 | **Brill field** | Every entrant's DD cross-IMPs and MP% in the dailies, paired against each robot on the same boards (our Brill page) | The real ranking | ±0.2 IMPs a board after two months; slow to show a change |
 | **Bob Salita's Elo site** | Independent rankings: Elo, Bidding (DD cross-IMPs, the same measure as ours), Par, Declarer, Defender, Lead | A second opinion with the same data | Same noise as the field |
 | **Expert humans** | Doubling rates by auction type (bridge_deals_db) | The target for our own doubling | No partnership with Rusty |
+
+**The sign of a paired BEN check (`match.py --paired`, flipped
+2026-12-10).** `match.py --run NEW --paired OLD` prints NEW's A minus
+OLD's A, IMPs a board, positive when the `--run` rules did better; the
+output names both runs (`<run> - <paired>`) and the JSON carries
+`"diff_direction": "run_minus_paired"`. Before 2026-12-10 it printed the
+opposite, PAIRED minus RUN, so a figure quoted from a pairing run as
+`--run NEW --paired OLD` before then has the wrong sign unless the note
+says it was re-derived (the 2026-12-10 audit corrected the pack's notes:
+#184 +34 on 9 boards, #187 +16 on 2; the bottom-review runs against the
+v0.22.0 baseline are all gains, +38 to +95). The older reviews ran it as
+`--run OLD --paired NEW`, which read NEW minus OLD then; rerun today,
+those commands print OLD minus NEW. When in doubt, re-derive from the
+two runs' `boards.jsonl` (mean `imps_a` on the shared deals).
 
 **Card source differs by tool (2026-12-05).** `rbb compare` (the 100k
 runs) reads the stock **`.bbsa`** cards. `match.py` and
@@ -319,7 +335,8 @@ BEN, 70% are BEN's hands outside BEN's own explanation.
   - **IMPs:** the risk is lopsided. A vulnerable 2S doubled and making
     scores 670 against 110, while setting it one more trick gains only
     100. So the decision is the expected IMPs of doubled against
-    undoubled, using `imps()`.
+    undoubled, using `imps()` (the WBF scale since dealer3 1.2.0; earlier
+    versions gave one IMP too many at the top of every band).
   - **MP:** the double turns the board into roughly top-or-bottom. The
     decision is the chance it improves the score against the chance it
     worsens it: `average` of indicator expressions such as
@@ -726,3 +743,57 @@ leaves it current.
 setting, the setting's notes cite the record. A setting such as a
 trigger threshold, a primitive weight or p for a robot can then always
 be traced back to the run that set it, and re-derived from it.
+
+**Built (2026-12-09): `probes/tools/results.py`** (standard library and
+git only; its docstring has every option).
+
+- `results.py record NAME --title T --tool T --command C [inputs] [facts]`
+  writes `probes/results/NAME.toml`; recording again under the same name
+  after a re-run replaces it. Inputs, repeatable, with REPO an alias
+  (`rbb`, `main` for the main checkout's gitignored files, `pack`, or a
+  sibling checkout's name), TRACK the ref it is checked against later and
+  AT the ref it was made from:
+  - `--file [REPO:]PATH[@TRACK][=AT]`: sha256 of the file, at a ref
+    (`git show`) or on disk; `--files-from LIST` for many (the rule
+    modules that fired);
+  - `--tree [REPO:]PATH[@TRACK][=AT]`: git's tree hash of a directory
+    (`crates/engine`);
+  - `--commit REPO[@TRACK][=AT]`: a commit. Without a TRACK it is
+    provenance only, since any commit would stale it;
+  - `--link [REPO:]PATH`: a symlink's target (`bridge_deals_db`'s
+    `releases/current`);
+  - `--value LABEL=TEXT`: a fact that isn't checked (BEN's version, the
+    scoring, a data set that can't be hashed);
+  - `--upstream NAME`: another record this one is built on.
+
+  The facts are `--seeds --sample --cpu --wall --date --tool-version
+  --output --summary --steers --consumer --note`. Anything not given is
+  written "unknown".
+- `results.py status` gives one line a record: its state and how many
+  inputs are the same, changed, accepted or unchecked.
+- `results.py stale [--fetch] [-v] [--json] [--exit-code]` recomputes
+  every fingerprint and lists each stale record with the inputs that
+  changed (recorded → now), the re-run cost and the consumers. A missing
+  file or checkout is "unchecked", not stale. A stale upstream record
+  makes its dependants stale. `--fetch` runs `git fetch origin` in the
+  tracked repos first.
+- `results.py accept NAME --reason TEXT` keeps a stale record as "stale,
+  accepted", until one of its inputs changes again.
+
+**Seeded 2026-12-09** from the docs, with what the docs don't say marked
+unknown:
+- `ben-baseline-s8`: 57 inputs. The 37 rule modules Rusty's calls came
+  from, read from the run's boards.jsonl, plus the pack's shared files
+  and settings at bba8707, the engine and CLI trees at 55620ab, the
+  stock card, the deal file, BEN's GIB-BBO config and match.py. It is
+  stale against main: the pack branch has moved on. A new baseline run
+  re-records it, or `accept` keeps it on purpose.
+- `doubling-p-model`: doubling_model.py, doubling_study.py and the model
+  JSON at 5ebd532 (the JSON is a tripwire for a refit nobody recorded),
+  and bridge_deals_db named by release (`releases/current` → v2.1) and
+  its Summary.csv hash. None of that data is copied or committed.
+- `trip-points`: trip_points.py at 5371f60. Re-running it reproduces
+  BIDDING-MODEL 6.1.
+- `sim-offline-check`: its tools at 40a8e5c, rbb 0.20.0's engine tree,
+  pack.json and cards, the rbb binary and the deal files of the run.
+  Upstream: ben-baseline-s8 and doubling-p-model, so it is stale too.

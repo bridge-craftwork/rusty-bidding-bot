@@ -4,7 +4,7 @@
 use bridge_types::{Call, Direction, ScoringMethod, Strain, Vulnerability};
 use serde::Serialize;
 
-use crate::knowledge::SeatKnowledge;
+use crate::knowledge::{Range, SeatKnowledge};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -49,6 +49,12 @@ pub struct SideState {
     /// Patterns reach it with `systems 1N` / `systems 2N`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub systems: Option<usize>,
+    /// Captaincy (Rick 2026-11-25 and 2026-12-14): the first of us to
+    /// limit his hand (`limits_hand`). His partner is the captain, who
+    /// places the contract; while neither has limited, captaincy is
+    /// uncertain. Sticky: set once, at the call that limits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limited: Option<Direction>,
 }
 
 impl SideState {
@@ -62,6 +68,65 @@ impl SideState {
             self.forcing_by = None;
         }
     }
+}
+
+/// How wide (high less low) a shown range may be and still limit the
+/// hand (Rick 2026-12-14: "about a 4-point range"): high less low at most
+/// 4, so 15-17, 6-9, 10-12, 18-19, a single raise's 6-10 and a minimum
+/// rebid's 11-15 limit, and a forcing 1NT's 6-12, an opening's 12-21 or a
+/// 2/1's 13+ do not.
+pub const LIMIT_WIDTH: i32 = 4;
+
+/// Whether `caller`'s call limited his hand (captaincy, `SideState::
+/// limited`), judged after the call with what it showed (`k`):
+/// - a pass he was free to make (not in a game force, not partner's round
+///   force): a passed hand is limited (Rick 2026-11-25: a passed hand,
+///   then Drury);
+/// - a sign-off: the rule that made it `sets ask=signoff`;
+/// - a narrow range: his HCP or total points (either kind) at their
+///   likely ends, or his support points in the agreed suit or the suit he
+///   bid, span
+///   `LIMIT_WIDTH` or less (a 1NT opening, a single or limit raise, a
+///   minimum rebid, the call after a forcing 1NT);
+/// - a preempt: the rule `sets limit=preempt` (applied with the sets).
+pub fn limits_hand(
+    k: &SeatKnowledge,
+    call: &Call,
+    forced: bool,
+    signoff: bool,
+    trump: Option<Strain>,
+) -> bool {
+    if call.is_pass() {
+        return !forced;
+    }
+    if !matches!(call, Call::Bid { .. }) {
+        return false;
+    }
+    if signoff {
+        return true;
+    }
+    // At the likely ends (5% cut from each end of the hands his calls
+    // allow), as partner reads him: a minimum rebid's honest 10-15 HCP is
+    // a likely 11-15 in suit points.
+    // The likely ends may trim a light floor but not invent a top: a strong
+    // 2C's likely 22-26 is still 22+, so its honest top must be the likely
+    // one (within a point).
+    let narrow = |r: Range| r.hi - r.lo <= LIMIT_WIDTH;
+    let likely = |l: Range, honest: Range| narrow(l) && honest.hi - l.hi <= 1;
+    likely(k.likely_hcp(), k.hcp)
+        || likely(k.likely_points(0), k.whole_points(0))
+        || likely(k.likely_points(1), k.whole_points(1))
+        || trump
+            .and_then(crate::eval::suit_of_strain)
+            .is_some_and(|t| narrow(k.tp[t]))
+        // Support points in the suit he bid (a jump preference, 10-12, before
+        // any rule sets the trump).
+        || match call {
+            Call::Bid { strain, .. } => {
+                crate::eval::suit_of_strain(*strain).is_some_and(|t| narrow(k.tp[t]))
+            }
+            _ => false,
+        }
 }
 
 /// 0 for North-South, 1 for East-West.
@@ -109,6 +174,23 @@ pub struct Position {
     /// that differ only here are different positions to the caches.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub heard: String,
+    /// What the opening bid means, once it is made (docs/BIDDING-MODEL.md
+    /// 3.19): an override its side's system declares, or the standard
+    /// meaning (named when the table names it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening: Option<OpeningMeaning>,
+}
+
+/// The meaning of the opening bid (`Position::opening`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpeningMeaning {
+    /// Its index in the auction.
+    pub at: usize,
+    /// The meaning's name: the override's, or the standard one's when the
+    /// table names it.
+    pub name: Option<String>,
+    /// An override (`opening 1C = strong_club`), not the standard meaning.
+    pub overridden: bool,
 }
 
 impl Position {
@@ -125,6 +207,7 @@ impl Position {
             knowledge: Default::default(),
             sides: Default::default(),
             heard: String::new(),
+            opening: None,
         }
     }
 

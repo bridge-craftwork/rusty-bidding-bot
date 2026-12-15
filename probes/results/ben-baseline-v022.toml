@@ -1,0 +1,76 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "ben-baseline-v022"
+title = "BEN baseline v0.22.0: Rusty 21GF-GIB +meanings (release binary, rules 39) against BEN GIB-BBO, 10,000 Pavlicek boards at double dummy, bidding only"
+date = "2026-12-09"
+steers = [
+  "Every BEN check's pairing from v0.22.0 on (match.py --paired against this run)",
+  "ROADMAP section 2 (where we stand against BEN)",
+]
+consumers = [
+  "BEN checks of the primitives and behaviour-track changes",
+]
+upstream = [
+  "ben-baseline-s8",
+]
+notes = ""
+
+[tool]
+name = "probes/tools/match.py"
+version = "match.py at v0.22.0 (4541ba6); rbb v0.22.0 release binary, compiled-in pack rules 39 (pack ed9d414)"
+command = "./cpu-gate.sh -c 4 python3 probes/tools/match.py --run .rbb-cache/match/v022-rules39-meanings-vs-ben-pavlicek-5000000-10k --a rusty:card=21GF-GIB,meanings --b ben:config=GIB-BBO --pbn .rbb-cache/match/rusty-meanings-vs-ben-pavlicek-5000000-10k/deals.pbn --rbb <v0.22.0 release binary> --workers 4 --resume"
+
+[run]
+seeds = "none: a fixed deal set (Pavlicek records 5,000,000 .. 5,009,999)"
+sample = "10,000 boards, 20,000 tables (seats swapped)"
+cpu = "about 0.4 core-hours (389 s x 4 workers; BEN answers cached)"
+wall = "389 s at 4 workers"
+
+[outputs]
+paths = [
+  ".rbb-cache/match/v022-rules39-meanings-vs-ben-pavlicek-5000000-10k/summary.json",
+  ".rbb-cache/match/v022-rules39-meanings-vs-ben-pavlicek-5000000-10k/boards.jsonl",
+]
+summary = "-1.163 IMPs a board to Rusty (95% -1.269 .. -1.058), even -1.159 / odd -1.168; MP 42.6%; paired against s8 +0.030 (+0.009 .. +0.050), 328 boards changed, +297 IMPs: strain +140, game +120, competition +92, level +3; slam -21, same contract -26, declarer -11"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "4541ba6"
+commit = "4541ba6fa62f34ad27e647c0379d3d27beded5e8"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ed9d414"
+commit = "ed9d414a54fd228fabb4a3b0880c7483bb602a95"
+
+[[input]]
+kind = "tree"
+repo = "rbb"
+path = "crates/engine"
+track = "origin/main"
+at = "4541ba6"
+tree = "f1c4f382c9fc0269168cb2167bfc175db6fc6625"
+
+[[input]]
+kind = "tree"
+repo = "pack"
+path = "rules"
+track = "origin/main"
+at = "ed9d414"
+tree = "eeb4d4461d6ca30f47384538f3e60224334cfb45"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "cards/bbsa/21GF-GIB.bbsa"
+track = "origin/main"
+at = "4541ba6"
+sha256 = "edf0197a15d2914d2bd4a1fea23f478f86a4671f94da8891a93433257e989793"
+
+[[input]]
+kind = "value"
+label = "BEN"
+value = "GIB-BBO config, all 101,720 BEN answers from the cache (same as s8)"

@@ -17,9 +17,36 @@ second is what a good convention file does.
 ### The language, and its version
 
 The grammar and the model are in [LANGUAGE.md](LANGUAGE.md). This engine
-reads **rule language 3** and still reads 2 and 1: `rbb --version` prints it
-(`rbb 0.21.0 (rule language 3)`), and so does the last line of
+reads **rule language 6** and still reads 5, 4, 3, 2 and 1: `rbb --version`
+prints it (`rbb 0.22.0 (rule language 6)`), and so does the last line of
 `rbb bid check`.
+
+**Language 6 is language 5 plus the reading of forcing asks** (2026-12-13,
+docs/JUDGMENT-LAYER.md §4, "Asks and top slices"): the engine tuning key
+`reading.ask_top_slices` (`deny`, the default, or `skip`; "Tuning" below)
+decides whether an artificial call that sets `forcing=round|game` and has
+no strength top of its own takes the negative inference of the outranking
+rules that only cap it. No file changes; the version exists so that a rule
+set that relies on `skip` is refused by an engine that does not read it.
+
+**Language 5 is language 4 plus step skips** (2026-12-12, docs/precision-plan.md
+5.4): `step(n skip <reserved>...)` (LANGUAGE.md §5, "Calls") is the n-th
+cheapest legal bid, any strain, not counting the reserved calls and strains
+it lists: `step(2 skip 3N 4x trump)`. A plain `step(n)` reads as before and
+no older file loads or reads differently; the version exists so that an
+older engine refuses a pack using the new form with "a newer engine is
+needed" rather than a parse error. A rule set whose manifest says 4 or less
+may not use it (the load is refused, naming the file and line).
+
+**Language 4 is language 3 plus opening meanings** (2026-12-09,
+docs/BIDDING-MODEL.md 3.19, LANGUAGE.md §3 "Opening meanings"):
+`standard opening 1C = natural` and `opening 1C = strong_club` at a
+module's margin, and pattern calls that name a meaning (`1C:strong_club`)
+or take any (`any 1x`). A pattern written plainly binds an opening in its
+standard meaning only, which is how every pattern read before, since no
+module of language 3 or earlier could declare an override: no older file
+loads or reads differently. A rule set whose manifest says 3 or less may
+not use them (the load is refused, naming the file and line).
 
 **Language 3 is language 2 plus tuning** (2026-12-05,
 docs/phase-a/tuning-layer.md): `param x = tuning.<key>` reads a tuning
@@ -66,6 +93,9 @@ reference](#term-reference) at the end of this document, with its meaning.
 `rbb bid terms` prints the same list; it comes from the tables in
 `crates/engine/src/eval.rs`, which are also what the load-time check
 accepts.
+
+What the judgment primitives behind those terms compute, what they read,
+and where their code, tests and rulings are: [PRIMITIVES.md](PRIMITIVES.md).
 
 ### Loading
 
@@ -179,6 +209,14 @@ Rick's rulings (2026-11-20) on how a text is read:
   with what the caller showed before the call is it ignored
   (`contradicts`, with a warning) and our reading kept. Without a rule
   reading the call, the text's flags count as well.
+- **An unannounced runout is natural** (Rick, 2026-12-14). When texts are
+  given at all (`meanings` present, even every entry blank: the listener
+  hears alerts, so a blank is a call nobody alerted), a suit bid right
+  after the double of its partner's 1NT overcall is read with the rules
+  that do not mark it artificial or alert it, so a rule of ours that would
+  transfer there does not read it (`Position::heard` records `natural`).
+  Texts that name it still go through the rules above; no texts at all
+  leave our card's reading as it was.
 - **Drury is Reverse Drury.** A plain "Drury" switches on
   `bidding_conventions/drury` with `:reverse`; "Original Drury" or
   "Standard Drury" sets `:reverse=false` (the pack's table).
@@ -222,6 +260,13 @@ declares them; where it does not, the built-in behaviour applies and
 | Tuning value | Kind | What it does | Without it |
 |---|---|---|---|
 | `tuning.valuation.nt_length_points` | int | total points in notrump count length from this length (0: none) | 4, or 0 under `general.style = bba` |
+| `tuning.valuation.hand_quality.{ace,king,queen,jack,ten,nine,length,length_honours,unguarded}` | int | `hand_quality`, in hundredths of a point: each honour's deviation from 4-3-2-1; a ten, a nine in a suit with an honour or four cards; a card beyond four; more for such a card in a suit with two of A, K, Q; an unguarded honour (singleton K/Q/J, Qx, QJ, Jx) | the double-dummy fit (Rick 2026-12-10, ruling d): +8, -9, -7, +8, +37, +18, +25, 0, -36 |
+| `tuning.valuation.hand_quality.fitted.<name>` | table | a fitted count, `hand_quality(<name>)`: rows keyed by shape (spades-hearts-diamonds-clubs, `any` for the rest), each the threshold then weights in hundredths for aces, kings, queens, jacks, tens, a spade and a heart holding of two or fewer cards without A or K, the shapes 4-3-3-3, 4-4-3-2, 5-3-3-2, 5-4-2-2, a five-card or longer minor, each doubleton, singleton and void (16 numbers at most; weights left off are 0). `hand_quality(<name>)` is the hand's weighted count less the threshold, so `>= 0` reaches the fit. BBA's counts opposite 1NT and after Stayman live in the pack's `bba` profile this way (they were the engine terms `bba_nt_*` and `bba_stay_*`, deprecated 2026-12-10 and removed once a release sync brought a pack without them) | `hand_quality(<name>)` is an error when a rule reaches it |
+| `tuning.valuation.good_hand.{mp,imps_nonvul,imps_vul}` | int | `good_hand` (and the middle point of a three-point range for `maximum` / `minimum`): `hand_quality` at or above this cut, by scoring and the bidder's vulnerability | 60, 32, -11 |
+| `tuning.compete.enforce` | bool | act on `we.compete` in every `compete when` scope (a scope may say `enforce` for itself); off, shadow mode: the answer is reported in `call --json` (`compete`) and nothing else changes | false |
+| `tuning.compete.{hcp_per_trick,spread}` | int | `we.compete`'s trick model, version 0: HCP of power a trick and the spread of the split, in hundredths | 300, 125 |
+| `tuning.compete.{margin,leave_to_partner}` | int | act must beat stop by `margin` (points at IMPs, percent at matchpoints); in the direct seat with partner still to call, `leave_to_partner` more | 0, 0 |
+| `tuning.compete.{p_partscore,p_high}` | int | their chance of doubling a failing contract of ours, percent: below the five level, and from it | 30, 50 |
 
 ### Tuning
 
@@ -237,7 +282,14 @@ docs/phase-a/tuning-layer.md.
   section, one key per line, `"<key>" = { value = 19, min = 15, max = 22,
   kind = "agreement", desc = "..." }`. The value's type gives its kind
   (int, bool, or an enum with `options`); `min`/`max` bound an int; `kind`
-  is Phase A's class (`agreement`, `judgment`, `switch`). A key that
+  is Phase A's class (`agreement`, `judgment`, `switch`). A value may also
+  be a **table keyed by shape**, `value = { "2-2-4-5" = [738, 425, 300],
+  any = [800, 400, 300] }`: a list of whole numbers per hand shape
+  (spades-hearts-diamonds-clubs, 13 cards) and `any` for the other shapes,
+  written in a profile as `[tuning."<key>"]` with one row a line. The
+  engine reads tables by name (today the fitted counts,
+  `valuation.hand_quality.fitted.*`); a rule's `param` cannot read one
+  (`bidspec::tuning::Kind::Table`, `table_rows`). A key that
   became a card setting is a tombstone, `{ graduated = "<setting>" }`:
   reading or setting it is refused with that name. A dotted key written
   unquoted (TOML nested tables) names the same key.
@@ -337,9 +389,40 @@ is automatic: the call also denies every candidate that outranks it on
 priority and descriptiveness. A term that cannot be judged for another
 hand (`has(A,x)`, `stop(x)`) counts as false inside the denial, so the
 denial keeps what is sound: "not (A or B)" still denies A, "not (A and
-B)" denies nothing. `denies` adds one by hand. What a reading knows is
+B)" denies nothing. `denies` adds one by hand. With `reading.ask_top_slices
+= skip`, a call whose rule is `artificial`, `sets forcing=round|game` and
+whose `shows` leaves the strength top open (HCP, total points and
+declarer points) does not deny a **top slice**: an outranking rule that,
+added to the call's own reading, raises a strength floor and lowers no
+top (Gerber or 6NT under a Stayman or new-minor-forcing ask). Shape
+denials (a rule needing no more strength than the ask) and band denials
+(a rule with a top) stay. What a reading knows is
 **sound**: the ranges (`partner.hcp`, `partner.points`, suit lengths,
 support and declarer points) never exclude a hand the calls allow.
+
+**Honours** are known exactly, not as ranges: each seat carries the set
+of holdings of the twelve top honours (A, K, Q of each suit) its calls
+allow. A `shows` (or a denial) written in honour terms, `keycards(x)`,
+`has(rank,x)` for A K Q, `controls`, `quality(x)` and arithmetic over
+them (`controls - keycards(N) - keycards(N) - has(K,t) = 1`), filters
+that set; "1 or 4" stays 1 or 4. The set is read within the seat's HCP
+range (A 4, K 3, Q 2; the jacks add at most 4) and suit lengths (no
+more of a suit's honours than its length). `partner.keycards(x)`,
+`partner.has(rank,x)`, `partner.controls` and `partner.quality(x)` read
+it, and when I am choosing a call the cards I hold are out of it: the
+"1 or 4" facing my three keycards reads 1. The ranges themselves are
+narrowed only by what they always read (an honour term inside a range
+condition counts as unknown there, as above), so tracking honours
+changes no public range. Two things read the honours into a decision:
+`we.keycards(x)` counts partner's keycards from the set (his answer, my
+own keycards, and his HCP: "0 or 3" from a 15-17 notrump that would
+hold at most 13 without an ace or the trump king is 3); and when I am
+choosing, a seat whose calls spoke of honours is read again with my
+honours out and its honour conditions narrowing the ranges too, so a
+condition mixing honours and lengths settles (his "trump queen or ten
+trumps between us", `has(Q,t) | t >= 10 - my shown length`, facing my
+queen says ten trumps). Jacks and tens are not tracked (`has(J,x)` is
+unknown).
 
 ### State: `sets` and questions
 
@@ -376,7 +459,7 @@ descriptiveness sample is fixed (seeded), and ties end in file order.
 | `rbb bid skills [--rules DIR] [--doc F]` | the teaching-skill map: each skill, the card fields and the modules that name it, and the gaps |
 | `rbb bid reference [--rules DIR]` | every module and what each call means after each auction |
 | `rbb bid compile FILE [--rules DIR]` | a file's compiled JSON IR |
-| `rbb bid rules -a "1C P 1D 1H" [-d N] [-c CARD] [--set path=value] [--rules DIR] [--call X] [--rule SPEC] [--all] [--json]` | the rules that can make the next call, before the hand is known, in the engine's ranking; with `--all` every rule that failed and why; with `--rule` the verdict on chosen rules |
+| `rbb bid rules -a "1C P 1D 1H" [-d N] [-c CARD] [--set path=value] [--rules DIR] [--call X] [--rule SPEC] [--all] [--json]` | the rules that can make the next call, before the hand is known, in the engine's ranking; with `--all` every rule that failed and why; with `--rule` the verdict on chosen rules; with `--batch` many positions from JSON lines on stdin, one `--json` listing a line (`id` echoed, `{"id", "error"}` for a bad line) |
 | `rbb call S.H.D.C -a "1NT Pass" -d S -c CARD [--rules DIR] [--json] [--knowledge]` | the engine's call with every candidate and why it lost |
 | `rbb explain-auction -a "1NT Pass 2C" -d N -c CARD [--deal PBN] [--set path=value] [--json]` | the auction reviewed call by call: what is known about every seat after each call, the flags, each side's state, each hand's own view |
 | `rbb compare [SCENARIO...] --rules DIR [--json F]` | compare with BBA's auctions in Practice-Bidding-Scenarios: agreement, distance from par, "no rule" in live auctions |
@@ -411,6 +494,51 @@ when the board carries a double-dummy table or `--par` solved one, `dd`:
 `tricks` (declarer's, in the contract's strain), `score_ns` (North-South's
 score for the contract at that result), `par_ns`, `par`, `source` (`file`
 or `solved`). A board that cannot be bid is `{"board", "error"}`.
+
+#### `alerts.toml`: announcement text (rule language 7)
+
+An `[[alert]]` entry may word what an announcement says: `text`, or
+`<regulator>_text` (`acbl_text`) for one regulator, which wins. It is one
+text, or one per alternative of `call` split by `/` in the same order
+(`call = "2♦/2♥"`, `acbl_text = "Hearts/Spades"`); a count that matches
+neither leaves the entry unresolved (`rbb bid alerts` says so). It applies
+where the regulator's kind for the call is `announce`, and replaces the
+rule's own announce text (and its explanation); without `text` the
+announcement is the rule's, as before. Every earlier file loads and reads
+the same, but an engine older than 7 refuses a pack that uses the keys
+("unknown key"), so such a pack asks for `rule_language_version = 7`.
+
+`only` selects an entry by a card value, on top of `fields`: a table from
+an enum field's path to the option, or list of options, the card must hold
+(`only = { "bidding_conventions/minor_suit_transfers:style" = ["four_way",
+"four_way_reversed"] }`). The entry applies only where every named field
+holds one of its options (an unset field reads at its default); a path
+that is not a card field leaves the entry unresolved. `bid alerts` plays
+the first option when it builds the entry's card. Together: the minor
+transfers over 1NT are announced "Clubs" / "Diamonds" in the structures
+that are plain transfers (one entry a structure, `call = "2♠/2NT"` and so
+on, `acbl = "announce"`, `acbl_text = "Clubs/Diamonds"`), while the relay
+style's entry is absent and the rule's alert stands.
+
+#### `we.captain`: captaincy as auction state (rule language 8)
+
+The engine keeps, for each side, the first of its players to limit his
+hand (Rick 2026-11-25 and 2026-12-14: the captain is the partner of the
+first hand to limit itself). `we.captain is me` when partner limited
+first, `is partner` when I did, `is uncertain` while neither has. A call
+limits its bidder when it is a pass he was free to make (not in a game
+force, not under partner's round force: a passed hand is limited), a
+sign-off (the rule that made it `sets ask=signoff`), a preempt (the rule
+`sets limit=preempt`: weak twos, preempts, weak jump overcalls and shifts,
+preemptive raises, Gambling 3NT, Namyats; or `sets limit=splinter`: responder's splinter, a limited raise), or a bid after which his HCP or
+total points (either kind) at their likely ends, or his support points in
+the agreed suit, span about four points (`LIMIT_WIDTH`, high less low at
+most 4, Rick 2026-12-14: 15-17, 6-9, 10-12, a minimum rebid; a forcing
+1NT's 6-12 does not, the call after it does). It is set once, at that
+call, and never moves. `captain` (no `we.`) keeps its per-call reading.
+Every earlier file loads and reads the same, but an engine older than 8
+refuses the term, so a pack that uses it asks for
+`rule_language_version = 8`.
 
 #### `rbb bid rules --json`
 
@@ -495,6 +623,16 @@ language version; so did, 2026-10-15, suit lengths shaved through the
 deck, so that a 1♣ opening's `C>D | (C=3, D=3)` with no major above four
 reads as three or more clubs.)
 
+**Removed without a new version (deprecated 2026-12-10, removed after the release sync that followed): the fourteen `bba_nt_*` and
+`bba_stay_*` terms** (BBA's fitted counts opposite 1NT and after Stayman),
+now the tuning tables `valuation.hand_quality.fitted.*` read by
+`hand_quality(<table>)`. Strictly a term leaving the vocabulary needs a new
+language version; it came without one because a bump would not help: a
+language-4 file that uses them fails on this engine either way, and the
+only rules that did (the pack's `one-nt.bid` and `stayman.bid`) moved with
+the engine. An older engine refuses the new pack too: `hand_quality(x)` is
+an unknown function there, and a table an unreadable tuning value.
+
 Additions that no existing file can notice may come without a new version:
 a new term, a new function, a new tool or option. A rule set that uses one
 does not load on an older engine (the unknown-term check refuses it), so
@@ -546,7 +684,8 @@ These are the habits the rule set in bridge-common-conventions follows
 - **Every module has a `.test` file** next to it, with a case for each
   rule a hand can reach: `seat hand | auction | expect | why`, under
   `card` / `dealer` / `vul` / `scoring` headers (DESIGN.md, "Rule-level
-  tests"). Call expectations go there, not in Rust tests. `rbb bid test`
+  tests"); an `ew-card` line after `card` gives East-West a different card
+  (a later `card` line sets both sides again). Call expectations go there, not in Rust tests. `rbb bid test`
   and `cargo test` must pass.
 - **Every module has a `.notes.md`**: the agreed guidance (who ruled, and
   when), the probe and corpus evidence behind each decision, the accepted
@@ -581,6 +720,16 @@ These are the habits the rule set in bridge-common-conventions follows
   not, write the trade in the notes and ask. **Par decides, BBA teaches**
   (DESIGN.md): where agreeing with BBA and par disagree, par wins. Restrict
   corpus tables to one card when cards differ.
+- **An answer shows what it tells the asker, in honour terms.** A
+  keycard, queen, king or control answer writes its meaning in `shows`
+  (`keycards(t) in 1|4`, `has(Q,t), has(K,C)`, `!has(K,t)`), not only in
+  its text or its `when`: a `when` is the condition for choosing the
+  call, and is never recorded as what partner learns. Where the answer
+  can come from more than the honour (a queen answer made on ten trumps
+  between us), the `shows` says so: `shows has(Q,t) | we.fit(t).min >=
+  10` (the partnership sum resolves to the answerer's own length against
+  the asker's shown minimum), so that the asker holding the queen reads
+  the trump length instead.
 - **Find what a decision turns on by making hands** (`rbb grid` specs in
   `probes/`), not by searching the corpus.
 - **Name the teaching skills.** A module lists the skills it implements
@@ -701,21 +850,9 @@ Exact while I choose a call; what I have shown when my call is being read. Bare 
 | `longest` | length of the longest suit |
 | `second_longest` | length of the second-longest suit |
 | `length_points` | one for each card beyond four in every suit |
-| `bba_nt_points` | BBA's count opposite 1NT, scaled so it invites from 8 (matchpoints) |
-| `bba_nt_game_points` | BBA's count opposite 1NT, scaled so it bids game from 10 (matchpoints) |
-| `bba_nt_imp_points` | `bba_nt_points` at IMPs |
-| `bba_nt_imp_game_points` | `bba_nt_game_points` at IMPs |
-| `bba_stay_nt_points` | BBA's count after Stayman, no fit: 3NT rather than 2NT from 10 (matchpoints) |
-| `bba_stay_nt_imp_points` | `bba_stay_nt_points` at IMPs |
-| `bba_stay_raise_points` | BBA's count after Stayman, heart fit: invite rather than pass from 8 (matchpoints) |
-| `bba_stay_raise_imp_points` | `bba_stay_raise_points` at IMPs |
-| `bba_stay_game_points` | BBA's count after Stayman, heart fit: game rather than invite from 10 (matchpoints) |
-| `bba_stay_game_imp_points` | `bba_stay_game_points` at IMPs |
-| `bba_stay_sraise_points` | BBA's count after Stayman, spade fit: invite rather than pass from 8 (matchpoints) |
-| `bba_stay_sraise_imp_points` | `bba_stay_sraise_points` at IMPs |
-| `bba_stay_sgame_points` | BBA's count after Stayman, spade fit: game rather than invite from 10 (matchpoints) |
-| `bba_stay_sgame_imp_points` | `bba_stay_sgame_points` at IMPs |
 | `controls` | controls: ace 2, king 1 |
+| `hand_quality` | what the hand is worth beyond its HCP, in hundredths of a point: each honour against 4-3-2-1, tens and nines with an honour or four cards, length beyond four, unguarded honours (tuning `valuation.hand_quality.*`) |
+| `good_hand` | a hand that plays better than its HCP: `hand_quality` at or above the cut for the scoring and my vulnerability (tuning `valuation.good_hand.*`) |
 | `losers` | losing-trick count |
 | `quick_tricks` | quick tricks, whole part: A-K 2, A-Q 1½, A 1, K-Q 1, K-x ½ (Culbertson) |
 | `bare_suits` | how many side suits are `bare(x)`: 2+ cards without the ace or king |
@@ -726,13 +863,19 @@ Bare or with `me.`. `x` is a suit, a suit variable or `trump`.
 
 | Term | Meaning |
 |---|---|
+| `power[(measure)]` | the balance of power in a measure (`power(points) is ours`); bare `power` is HCP |
+| `maximum[(measure)]` | my hand in the top of the range my own calls have shown (HCP, or `maximum(points)`): the top two points; in a three-point range the top one, and the middle one when `good_hand` (Rick 2026-12-10, ruling d). `maximum(tp(x))`: my support points in the top 40% (rounded up, at least two points) of the likely total-points range my calls have shown |
+| `minimum[(measure)]` | my hand in the bottom of the range my own calls have shown: the bottom two points; in a three-point range the bottom one, and the middle one when not `good_hand`. `minimum(tp(x))`: my support points in the bottom 40% (rounded up, at least two points) of the likely total-points range my calls have shown (Rick 2026-12-14, fast arrival: a 1S opener 15 or less) |
+| `strength(mine, his[, at])` | a band (`strength(points, hcp) >= game`): my measure (hcp, points, tp(x), hcp + length_points, ...) against partner's likely floor in his (hcp, points, suit_points), at the rules' combined values: invite 23, game 25, slam try 31, slam `valuation.slam_points`, whatever the scoring. A third argument reads him elsewhere: `top` his likely top (game opposite his maximum), or a nominal floor, a number or parameter (the card's minimum for his call, `strength(points, hcp, min_open)`), never below his honest floor |
 | `tp(x)` | total points with x as trump: support points, shortness capped by trumps held |
 | `keycards(x)` | aces plus the king of x (`keycards(N)`: the four aces) |
 | `has(rank, x)` | holds that card (A K Q J T) in x |
 | `quality(x)` | top honours (A, K, Q) in x: poor 0, fair 1, good 2, excellent 3 |
 | `top5(x)` | how many of A K Q J T are held in x |
+| `hcp_in(x)` | my HCP in x (A 4, K 3, Q 2, J 1): `hcp - hcp_in(s)` leaves out a short suit's honour |
 | `stop(x)` | a stopper in x: A, Kx, Qxx or Jxxx |
 | `bare(x)` | x is a side suit (not the agreed trump) of 2+ cards without the ace or king |
+| `hand_quality(table)` | a fitted count's margin, in hundredths: the hand's count by the fitted table `tuning.valuation.hand_quality.fitted.<table>` (weights by shape for honours, tens, short majors without A or K, shape and short suits) less the table's threshold; 0 or more reaches it. Unknown for another seat |
 | `safe_level(x)` | the level our trumps make safe, the Law of Total Tricks: `we.fit(x).min - 6` |
 
 ### Auction state
@@ -751,12 +894,13 @@ Bare or with `me.`. Public, so fine in a context's `when`, except the judgment h
 | `invite_points` | the combined total points from which a hand invites game rather than signing off, at this scoring and my side's vulnerability (tuning `valuation.invite_points.*`, 25 unless a profile moves it) |
 | `vul` | my side is vulnerable |
 | `game_reached` | our side's last bid is game or higher and it is our contract |
+| `pass_forcing` | my pass would be forcing (docs/phase-b/we-compete.md §5.1): RHO's bid holds the contract, partner has not called over it, and we are in a game force, or the shown power is ours and they bid at the three level or higher over our part score, or they bid over our game and the shown power is not theirs; a pass rule here may `sets forcing=round` (a forcing pass), and survives a game force |
 | `artificial_contract` | our side made the auction's last bid, a rule marks it artificial, and it answered no question of partner's (relay completions and keycard answers are left out): passing it out plays a contract nobody chose |
 | `imps` | IMPs or other total-point scoring |
 | `matchpoints` | matchpoints or board-a-match |
 | `favourable` | we are not vulnerable and they are |
 | `unfavourable` | we are vulnerable and they are not |
-| `captain` | I place the contract: partner's shown points span 4 or fewer (12-15) and mine more, or partner has answered my question |
+| `captain` | I place the contract: partner's shown points span 4 or fewer (12-15) and mine more, or partner has answered my question; read afresh at each call (the auction's captaincy, set once, is `we.captain`) |
 | `trump` | `we.trump` |
 | `slam_try` | judgment hook: slam is worth trying (placeholder: combined HCP >= 31) |
 | `grand_try` | judgment hook: grand slam is worth trying (placeholder: combined HCP >= 35) |
@@ -780,9 +924,12 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | Term | Meaning |
 |---|---|
 | `partner.hcp` | HCP shown |
+| `partner.likely_hcp` | HCP shown, at its likely ends: 5% cut from each end of the hands the calls allow, the floor and top the strength bands read (after 1D-1S-2C-2H, fourth suit forcing on 13 total points: 11-18 where `hcp` is 7-30); the shown range without a sample |
 | `partner.working_hcp` | HCP shown, less what may be wasted opposite a shortness that seat's partner has shown |
 | `partner.wasted_hcp` | what of the HCP shown may be wasted opposite a shortness that seat's partner has shown |
 | `partner.tens` | tens (never tracked: 0..4) |
+| `partner.hand_quality` | not tracked: -1000..1000 |
+| `partner.good_hand` | not tracked: unknown |
 | `partner.points` | total points shown (HCP when no call showed points) |
 | `partner.suit_points` | suit points shown |
 | `partner.balanced` | shown balanced |
@@ -801,19 +948,23 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `partner.cued(x)` | in the control-bid dialogue that seat has shown a control in x |
 | `partner.bypassed(x[, call])` | that seat's last bid went past an available bid in x (above `call` when given) |
 | `partner.named(x)` | that seat has made a natural bid in x (a suit or N) at any point; calls a rule marks artificial do not count (`me.named(x)`: I have) |
-| `partner.has(rank, x)` | not tracked: unknown |
+| `partner.has(rank, x)` | A, K or Q in x as the calls show it (an answer to an ask, a quality), less my own cards; J and T unknown |
 | `partner.stop(x)` | not tracked: unknown |
 | `partner.semibalanced` | not tracked: unknown |
 | `partner.tp(x)` | support points with x as trump, when a raise showed them; else HCP |
-| `partner.keycards(x)` | not tracked: 0..40 (see `we.keycards`) |
-| `partner.controls` | not tracked: 0..40 |
-| `partner.losers` | not tracked: 0..40 |
+| `partner.keycards(x)` | aces plus the king of x as shown ("1 or 4" reads 1-4 publicly, exact once my own keycards are out) |
+| `partner.controls` | ace 2, king 1, as the honours shown allow |
+| `partner.losers` | losing-trick count: what that seat's honours and lengths allow, at its likely ends (5% cut from each end of the hands its calls allow); my own while my call is read: 0..40 |
+| `partner.control(x)` | a second-round control in x or better, as the calls show it: an ace, a king, a singleton or void, or a control bid in x |
+| `partner.first_control(x)` | a first-round control in x (an ace or void) as the calls show it; a control bid that skipped x denies it |
+| `partner.control_round(x)` | the round of the best control in x as the calls show it, 1..4: 1 ace or void, 2 king or singleton, 3 queen or doubleton, 4 none; a range while open ("ace or void" is 1 with the ace unknown); `control(x)` is `<= 2`, `first_control(x)` is `= 1` |
 | `partner.quick_tricks` | not tracked: 0..40 |
 | `partner.bare_suits` | not tracked: 0..4 |
 | `partner.bare(x)` | not tracked: unknown |
 | `partner.trump` | length in our agreed suit (`partner.trump.min`) |
-| `partner.quality(x)` | not tracked: 0..40 |
+| `partner.quality(x)` | A, K, Q in x as the honours shown allow |
 | `partner.top5(x)` | not tracked: 0..40 |
+| `partner.hcp_in(x)` | not tracked: 0..40 |
 
 ### Our partnership
 
@@ -823,6 +974,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.forcing` | `none`, `round` or `game` |
 | `we.named(x)` | either of us has made a natural bid in x (a suit or N) at any point; artificial calls do not count |
 | `we.gf` | we are in a game force (`we.forcing = game`) |
+| `we.captain` | who places the contract, compared with `is`: `we.captain is me` when partner was the first of us to limit his hand, `is partner` when I was, `is uncertain` while neither has (Rick 2026-12-14). A call limits its bidder when it is a pass he was free to make (a passed hand), a sign-off (its rule `sets ask=signoff`), a preempt or responder's splinter (`sets limit=preempt`, `limit=splinter`), or leaves his HCP or total points at their likely ends, or his support points in our suit, within about four points (high less low at most 4: 15-17, 6-9, 10-12, a minimum rebid; not a forcing 1NT's 6-12); set once, at that call |
 | `we.systems_on` | partner's last call is the notrump where our notrump system came on (`systems on`): I am answering it |
 | `we.hcp` | my HCP plus partner's range: `hcp + partner.hcp` (`.min`, `.max` are partner's ends) |
 | `we.points` | my points plus partner's range: `points + partner.points` |
@@ -830,6 +982,19 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.fit(x)` | my length in x plus partner's range: `x + partner.x`; `.min` is the known fit |
 | `we.tp(x)` | my support points with x as trump plus partner's: `tp(x) + partner.tp(x)` |
 | `we.keycards(x)` | my keycards plus partner's answer, within the deck's five |
+| `we.keycards_high(x)` | the odds, in percent, that partner holds the higher of the keycard counts his answer and the deck leave ("1 or 4" facing my 1: 1 or 4), from the combined HCP range and my own keycards (a table of random solved deals with an eight-card trump fit, the pack's keycards-fit.txt); 100 when one count is left, unknown without the hand |
+| `we.keycards_assume_high(x, style)` | bid six now on the higher keycard count rather than sign off in five and let partner correct: the odds of `we.keycards_high` reach L / (L + (1 - c) G) of six over five at this scoring and vulnerability, `c` the chance partner corrects a wrong stop from the card's style (`always`, `never`, `unless_strong`; true is unless_strong, false never) and the teller's shown HCP floor; unknown without the hand |
+| `we.slam(x)` | layer 1: the chance, percent, of twelve tricks with x trumps, from a table of double-dummy counts (the pack's slam-odds) over what partner may hold: his length, declarer and support points ranges, and the keycards once answered; unknown without the hand |
+| `we.grand(x)` | layer 1: the chance, percent, of thirteen tricks with x trumps (as `we.slam`; the trump queen is a key of the table) |
+| `we.worth_yes(level, x, c)` | layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop |
+| `we.worth_ask(level, x, c)` | layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it |
+| `we.worth_try(level, x, c)` | layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid) |
+| `we.control(x)` | a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`) |
+| `we.uncontrolled([round])` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one. With a round (`we.uncontrolled(1)`) the suits without a control of that round or better: 1 is the grand gate (first-round controls); no round is 2 |
+| `we.control_round(x)` | the round of our best control in x, 1..4 (see `partner.control_round`): mine exactly, partner's as the calls show it, the better of the two |
+| `we.quality(x)` | how many of A, K, Q in x we hold together: mine and partner's shown range, limited by the deck (`we.quality(t) = 3` is a solid trump suit) |
+| `we.losers` | my losing-trick count plus partner's (`partner.losers`) |
+| `we.compete(x)` | the competitive answer (docs/phase-b/we-compete.md), compared with `is`: `we.compete(x) is act` in our strain x (or `stop`, `double`, `defer`), bare `we.compete is act` for some strain; from the trick model (the Law's total split by power, `tuning.compete.*`), my HCP and my lengths in x and their suit, partner's shown ranges, vulnerability and scoring; false where their contract is not a suit bid; `defer` only where my pass is forcing |
 
 ### The opponents
 
@@ -843,6 +1008,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `they.strain` | the strain of the opponents' last bid, usable as a suit |
 | `they.still_bidding` | one of the opponents' last calls is not a pass (or one has not called yet) |
 | `they.game_reached` | the opponents' last bid is game or higher and it is their contract |
+| `they.over_our_game` | their last bid holds the contract and was made over our bid of game or higher |
 
 ### Other names
 
@@ -850,8 +1016,9 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 |---|---|
 | `N` | notrump, as a strain (`NT` too) |
 | `NT` | notrump, as a strain |
-| `strength` | my total points as a band: `strength=invite`, `strength>=game` |
+| `strength` | my total points as a band against partner's likely range (5% cut from each end of the hands his calls allow): `strength=invite`, `strength>=game`, `strength is game`; game from `valuation.game_points.*`, slam from `valuation.slam_points` (33) |
 | `suit_strength` | the same with suit points |
+| `power` | the balance of power: `power is ours` (our likely combined HCP, my own and partner's likely range, at least `valuation.power_majority`, 21), `power is theirs` (at most 40 less that), `power is even`; theirs narrowed by their shown floors and tops; `power(points)` with total points |
 
 ### Words
 
@@ -864,6 +1031,7 @@ Values compared with `=` or `is`.
 | `none` | no forcing level; with `is`, no trump agreed (`we.trump is none`) |
 | `suit` | with `is`: the agreed trump is a suit (`we.trump is suit`) |
 | `notrump` | with `is`: the agreed strain is notrump |
+| `top` | in `strength(mine, his, top)`: partner's likely top, not his floor |
 | `poor` | suit quality 0: none of A, K, Q |
 | `fair` | suit quality 1: one of A, K, Q |
 | `good` | suit quality 2: two of A, K, Q |
@@ -887,7 +1055,6 @@ Checked by shape rather than listed.
 | `S H D C` | a suit: its length in a comparison (`S>=5`), else the suit (`stop(S)`) |
 | `M, m, x, y, z, t, ...` | suit variables, bound by a pattern (`after 1M (P)`) or a question; `M` a major, `m` a minor |
 | `<param>` | a module `param`, the card value it names |
-| `partner.bba_*` | any `bba_` count of another seat: unknown (0..40) |
 | `.min / .max` | the ends of a range: `partner.hcp.min` |
 
 ### State set by `sets`
@@ -899,6 +1066,7 @@ Not conditions: what a rule's `sets` clause may assign (`sets forcing=game, trum
 | `sets forcing=round/game/none` | `round`: partner may not pass if RHO passes; `game`: neither partner may pass below game (a round force never weakens it); `none` ends a force |
 | `sets trump=x` | the agreed strain: a suit, `N`/`NT`, a suit variable or `trump` |
 | `sets ladder=control/stopper` | a ladder call (control or stopper bids, recorded alike): the suits it skipped, other than trump, become `denied(x)` for the caller, the suit it names `cued(x)` |
+| `sets limit=preempt/splinter` | the call limits its bidder whatever its range (`preempt`: a weak two, a preempt, a weak jump overcall or shift; `splinter`: responder's splinter, a limited raise): partner is the captain (`we.captain`), unless one of us limited earlier |
 | `sets ask=kind(x, ...)` | a question to partner, read by `asked kind(...)` and `answered kind(...)`; the kind is a free name, the arguments (optional) each a suit, `N`/`NT`, a suit variable or `trump` |
 
 <!-- END GENERATED: rbb bid terms -->

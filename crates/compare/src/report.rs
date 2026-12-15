@@ -64,6 +64,21 @@ pub struct DoubleTally {
     pub bailed_out: usize,
 }
 
+/// `we.compete` in one scope: positions, answers, where today's call
+/// differs from the answer, and what the enforced answer did.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct CompeteTally {
+    pub positions: usize,
+    pub enforced: usize,
+    pub answers: BTreeMap<String, usize>,
+    pub differs: BTreeMap<String, usize>,
+    /// The enforced answer changed the call (a pass lifted, a bid above
+    /// the ceiling removed).
+    pub changed: usize,
+    /// Enforced act or double with no call that admits the hand.
+    pub no_call_fits: usize,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Stats {
     pub name: String,
@@ -99,6 +114,9 @@ pub struct Stats {
     /// Decisions of our own auctions made after partner had bid, and how
     /// many of them knew partner's HCP floor above 0.
     pub knowledge: crate::board::KnowledgeCount,
+    /// `we.compete` at our own decisions, by scope (`BoardResult::compete`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub compete: BTreeMap<String, CompeteTally>,
     /// Boards by the reference's scoring and generator.
     pub boards_by_scoring: BTreeMap<String, usize>,
     pub boards_by_generator: BTreeMap<String, usize>,
@@ -114,6 +132,19 @@ impl Stats {
         self.boards_with_no_rule +=
             b.problems.iter().any(|p| p.kind == ProblemKind::NoRule) as usize;
         self.read_as += b.read_as.len();
+        for m in &b.compete {
+            let t = self.compete.entry(m.scope.clone()).or_default();
+            t.positions += 1;
+            t.enforced += m.enforced as usize;
+            *t.answers
+                .entry(m.answer.clone().unwrap_or_else(|| "none".into()))
+                .or_default() += 1;
+            if let Some(d) = &m.differs {
+                *t.differs.entry(d.clone()).or_default() += 1;
+            }
+            t.changed += m.effect.is_some() as usize;
+            t.no_call_fits += m.fallback.is_some() as usize;
+        }
         self.knowledge.after_partner_bid += b.knowledge.after_partner_bid;
         self.knowledge.partner_hcp_floor += b.knowledge.partner_hcp_floor;
         let scoring = scoring_name(b);
