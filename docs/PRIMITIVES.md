@@ -327,6 +327,41 @@ describe it in comments.
 slam move on its own). docs/BIDDING-MODEL.md section 2 lists the gaps: a top
 alone does not limit, captaincy is not sticky, the slam rules ignore it.
 
+### 2.4a The game decision (`we.game`), cuts model
+
+**Computes.** `we.game(x[, at[, at_try[, measure]]]) is bid | try | stop`:
+game in x now, a try, or a stop. The cuts model (Rick 2026-12-15, Phase C
+build step G1) is today's arithmetic: `bid` when my count plus partner at
+`at` reaches `game_points`, `try` when my count plus partner at `at_try`
+reaches `invite_points`, `stop` otherwise. My count by role (notrump:
+points; a suit: HCP plus length as the long hand, `tp(x)` as the short),
+or the `measure` a rule names; partner in his role's measure (HCP
+opposite N, support points or declarer points); the anchors are words
+(`likely`, `floor`, `mid`, `top`) or a card parameter (a nominal floor).
+
+**Reads.** My hand; partner's HCP (likely and honest), lengths, `tp`, `dp`;
+tuning `valuation.game_points.*`, `valuation.invite_points.*`; card or
+tuning parameters named as anchors.
+
+**Provides.** A condition on my count, branch by branch on my length in x
+against partner's shown floor there, so a call that shows it narrows the
+reader as the arithmetic it replaces did. Hand-dependent.
+
+**Code.** `Ctx::game_cond` (eval.rs), `is_game`, `game_args`; the term
+check in `check_path`; `hand_terms` and `hand_dependent` list it.
+
+**Tests.** Rust: `eval.rs` module `we_game` (the limit-raise accept at
+`mid`, the notrump ladder at `floor` and `top` at both game values, a
+nominal floor as a parameter, the words and arguments checked); each
+compares the term with the arithmetic it replaces on 4,000 random hands
+and on the reader's narrowing.
+
+**Why.** Phase C, "build, then balance" (ROADMAP 5.7; the design in
+bcc-worktrees/game-design-notes/we-game-design.md, approved 2026-12-15):
+rules move onto the term with no change of calls, and the table model
+(layer 1 from the 10M index, layer 2 the expected score against the
+break-even) comes behind `tuning.game.model`, off by default, in G2.
+
 ### 2.5 The scoring context
 
 `imps`, `matchpoints`, `vul`, `they.vul`, `favourable`, `unfavourable`,
@@ -783,9 +818,9 @@ Rick 2026-12-05 "values to card, judgment to primitives".
 
 ## 10. Planned, not built
 
-Listed so nobody searches for them. ROADMAP Phase C, section 5.6: `we.game`
-(bid / try / stop, the game sibling of `we.compete`; design on branch
-`b3-design`), `we.sacrifice`, `we.penalty`, `we.best_strain`, a `they.double_rate`
+Listed so nobody searches for them. ROADMAP Phase C, section 5.6: `we.game`'s
+table model (layer 1, `we.game_odds`, and the switches; the cuts model is
+2.4a), `we.sacrifice`, `we.penalty`, `we.best_strain`, a `they.double_rate`
 reading p, the grand-slam ask words (`we.grand_ask`, `we.grand_bid`; removed
 in the 2026-12-13 cleanup together with the dead `grand.*` tuning), and the
 live simulator (`crates/sim`, docs/SIM.md): built, not yet characterized, and
