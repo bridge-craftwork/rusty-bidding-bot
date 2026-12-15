@@ -42,6 +42,26 @@ pub enum SlamBenchCommand {
     Truth(TruthArgs),
     /// Score the arms against the truth.
     Score(ScoreArgs),
+    /// The accepted E/W reshuffles of cases as deals (no solving), for other entrants.
+    Deals(DealsArgs),
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct DealsArgs {
+    #[arg(long)]
+    dir: PathBuf,
+    /// Case ids, one a line (default: every case).
+    #[arg(long)]
+    ids: Option<PathBuf>,
+    /// Output JSONL: {"id", "dealer", "deals": ["N:... ... ... ...", ...]}.
+    #[arg(long)]
+    out: PathBuf,
+    #[arg(long, default_value_t = 100)]
+    n: usize,
+    #[arg(long, default_value_t = 50)]
+    max_tries: usize,
+    #[arg(long, default_value_t = 0)]
+    threads: usize,
 }
 
 #[derive(ClapArgs, Debug)]
@@ -118,6 +138,7 @@ pub fn run(cmd: SlamBenchCommand) -> Result<()> {
         SlamBenchCommand::Cases(a) => cases(a),
         SlamBenchCommand::Truth(a) => truth(a),
         SlamBenchCommand::Score(a) => score(a),
+        SlamBenchCommand::Deals(a) => deals(a),
     }
 }
 
@@ -655,6 +676,74 @@ fn read_jsonl(path: &Path) -> Result<Vec<Value>> {
     Ok(v)
 }
 
+/// The accepted reshuffles of a case, in stream order (as `truth` deals them).
+fn accepted_deals(c: &Value, n: usize, max_tries: usize) -> Result<(Vec<Deal>, usize)> {
+    let id = c["id"].as_str().unwrap_or("");
+    let north = hand(c["north"].as_str().unwrap_or(""))?;
+    let south = hand(c["south"].as_str().unwrap_or(""))?;
+    let dealer = dir_of(c["dealer"].as_str().unwrap_or("N"));
+    let seed_id = c["shuffle_id"].as_str().unwrap_or(id);
+    let cards = ew_cards(&north, &south);
+    let mut out = Vec::with_capacity(n);
+    let mut tries = 0usize;
+    let mut k = 0u64;
+    while out.len() < n && tries < max_tries {
+        let (e, w) = reshuffle(&cards, shuffle_seed(seed_id, 1, k));
+        k += 1;
+        tries += 1;
+        if !silent(dealer, &e, &w) {
+            continue;
+        }
+        out.push(Deal {
+            north: north.clone(),
+            east: e,
+            south: south.clone(),
+            west: w,
+        });
+    }
+    Ok((out, tries))
+}
+
+fn deals(a: DealsArgs) -> Result<()> {
+    let cases = read_jsonl(&a.dir.join("cases.jsonl"))?;
+    let want: Option<HashSet<String>> = match &a.ids {
+        Some(p) => Some(
+            fs::read_to_string(p)?
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect(),
+        ),
+        None => None,
+    };
+    if let Some(card) = cases.first().and_then(|c| c["ew"]["card"].as_str()) {
+        let _ = EW_CARD.set(card.to_string());
+    }
+    let todo: Vec<&Value> = cases
+        .iter()
+        .filter(|c| {
+            want.as_ref()
+                .is_none_or(|w| w.contains(c["id"].as_str().unwrap_or("")))
+        })
+        .collect();
+    let pool = pool(a.threads)?;
+    let rows: Vec<Result<String>> = pool.install(|| {
+        todo.par_iter()
+            .map(|c| {
+                let (ds, _) = accepted_deals(c, a.n, a.max_tries * a.n)?;
+                let v: Vec<String> = ds.iter().map(|d| d.to_pbn(Direction::North)).collect();
+                Ok(json!({"id": c["id"], "dealer": c["dealer"], "deals": v}).to_string())
+            })
+            .collect()
+    });
+    let mut out = fs::File::create(&a.out)?;
+    for r in rows {
+        writeln!(out, "{}", r?)?;
+    }
+    eprintln!("slam-bench deals: {} cases", todo.len());
+    Ok(())
+}
+
 // ---- truth ------------------------------------------------------------------
 
 fn truth(a: TruthArgs) -> Result<()> {
@@ -696,31 +785,8 @@ fn truth(a: TruthArgs) -> Result<()> {
     pool.install(|| {
         todo.par_iter().try_for_each(|c| -> Result<()> {
             let id = c["id"].as_str().unwrap_or("");
-            let north = hand(c["north"].as_str().unwrap_or(""))?;
-            let south = hand(c["south"].as_str().unwrap_or(""))?;
-            let dealer = dir_of(c["dealer"].as_str().unwrap_or("N"));
-            // A perturbed copy of a case names the original's id here, so both see the same
-            // permutations of E/W's cards (common random numbers).
-            let seed_id = c["shuffle_id"].as_str().unwrap_or(id);
-            let cards = ew_cards(&north, &south);
-            let mut tables = Vec::with_capacity(n);
-            let mut tries = 0usize;
-            let mut k = 0u64;
-            while tables.len() < n && tries < max_tries {
-                let (e, w) = reshuffle(&cards, shuffle_seed(seed_id, 1, k));
-                k += 1;
-                tries += 1;
-                if !silent(dealer, &e, &w) {
-                    continue;
-                }
-                let deal = Deal {
-                    north: north.clone(),
-                    east: e,
-                    south: south.clone(),
-                    west: w,
-                };
-                tables.push(table_hex(&solve(&deal)));
-            }
+            let (ds, tries) = accepted_deals(c, n, max_tries)?;
+            let tables: Vec<String> = ds.iter().map(|d| table_hex(&solve(d))).collect();
             let k11 = tables
                 .iter()
                 .filter(|t| {
