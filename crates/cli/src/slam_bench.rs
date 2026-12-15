@@ -131,6 +131,11 @@ pub struct ScoreArgs {
     /// move when one input moves.
     #[arg(long)]
     sensitivity: bool,
+    /// Other entrants' trick distributions, JSONL `{"arm", "id", "strain", "me"?, "dist":
+    /// [14 numbers]}` (`me` N or S; without it, both decision makers): each arm is scored by
+    /// the menu's best under its distribution.
+    #[arg(long)]
+    external: Vec<PathBuf>,
 }
 
 pub fn run(cmd: SlamBenchCommand) -> Result<()> {
@@ -1135,6 +1140,41 @@ fn score(a: ScoreArgs) -> Result<()> {
         .as_array()
         .map(|v| v.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect())
         .unwrap_or_default();
+    // External entrants: (id, strain, me) -> [(arm, dist)].
+    let mut ext: BTreeMap<(String, String, String), Vec<(String, [f64; 14])>> = BTreeMap::new();
+    for path in &a.external {
+        for v in read_jsonl(path)? {
+            let mut d = [0.0; 14];
+            for (i, x) in v["dist"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .take(14)
+            {
+                d[i] = x.as_f64().unwrap_or(0.0);
+            }
+            let total: f64 = d.iter().sum();
+            if total > 0.0 {
+                d.iter_mut().for_each(|x| *x /= total);
+            }
+            let key = |me: &str| {
+                (
+                    v["id"].as_str().unwrap_or("").to_string(),
+                    v["strain"].as_str().unwrap_or("").to_string(),
+                    me.to_string(),
+                )
+            };
+            let arm = v["arm"].as_str().unwrap_or("external").to_string();
+            let mes: Vec<&str> = match v["me"].as_str() {
+                Some(m) => vec![m],
+                None => vec!["N", "S"],
+            };
+            for m in mes {
+                ext.entry(key(m)).or_default().push((arm.clone(), d));
+            }
+        }
+    }
     let by_id: BTreeMap<&str, &Value> = truths
         .iter()
         .filter_map(|t| Some((t["id"].as_str()?, t)))
@@ -1203,6 +1243,21 @@ fn score(a: ScoreArgs) -> Result<()> {
                 // Better declarer, for the side figure: regret of the fixed-declarer best.
                 let r_bd = sc.map(|s| menu::regret(&better[st], st, menu::best(truth, st, s).0, s));
                 add("fixed_vs_better".into(), r_bd, Value::Null);
+                if let Some(list) = ext.get(&(
+                    id.to_string(),
+                    STRAIN_NAMES[st].to_string(),
+                    me_name.to_string(),
+                )) {
+                    for (arm, d) in list {
+                        let r = sc.map(|s| menu::regret(truth, st, menu::best(d, st, s).0, s));
+                        add(
+                            arm.clone(),
+                            r,
+                            json!({"p11": menu::at_least(d, 11), "p12": menu::at_least(d, 12),
+                                   "p13": menu::at_least(d, 13)}),
+                        );
+                    }
+                }
                 for lv in Level::ALL {
                     let view = CaseView {
                         me,
