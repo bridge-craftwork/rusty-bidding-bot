@@ -19,7 +19,7 @@ pub mod deal;
 mod heard;
 pub mod referee;
 pub mod script;
-mod solve;
+pub mod solve;
 
 use std::time::Instant;
 

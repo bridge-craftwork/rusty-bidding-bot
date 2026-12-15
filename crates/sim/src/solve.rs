@@ -93,6 +93,11 @@ pub fn tricks(deals: &[Deal], pairs: &[(Direction, Strain)]) -> Vec<Vec<u8>> {
     out
 }
 
+/// The whole DD table of one deal (every declarer, every strain), on this thread.
+pub fn table(deal: &Deal) -> bridge_types::DdTable {
+    bridge_solver::par::solve_dd_table(deal)
+}
+
 /// The whole DD table and par to North-South, for every deal.
 pub fn tables(
     deals: &[Deal],

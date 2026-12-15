@@ -17,6 +17,7 @@ mod deal;
 mod index;
 mod select;
 mod sim;
+mod slam_bench;
 mod slam_check;
 
 #[derive(Parser)]
@@ -446,6 +447,12 @@ enum Command {
     ///
     /// Example: rbb slam-check --hand AKQ52.KQ5.A83.7 --trump S --partner len=3-4,dp=13-15,tp=14-17
     SlamCheck(slam_check::SlamCheckArgs),
+    /// The slam-odds benchmark (docs/slam-bench/): draw the cases from our own deals, solve
+    /// their truth (E/W dealt again, double dummy), score the odds functions against it.
+    ///
+    /// Example: rbb slam-bench truth --dir RUN --limit 2000
+    #[command(subcommand)]
+    SlamBench(slam_bench::SlamBenchCommand),
     /// Double-dummy tables and par for the deals of PBN files: one JSON
     /// line per distinct (deal, vulnerability), with the tricks by declarer
     /// (N E S W) and strain (C D H S NT), par for North-South, the par
@@ -1701,6 +1708,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Dd { inputs, dd_cache } => Ok(dd::run(&inputs, &dd_cache)?),
         Command::Index(cmd) => index_command(cmd),
         Command::SlamCheck(a) => slam_check::run(a).map_err(Into::into),
+        Command::SlamBench(c) => slam_bench::run(c).map_err(|e| e.to_string().into()),
         Command::Select {
             from,
             where_,
