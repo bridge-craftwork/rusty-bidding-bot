@@ -2,7 +2,7 @@
 
 Where Rusty's bidding is going, where it stands, and the foundation pass now under way. The tools are docs/TOOLS.md; how a change is made and judged is docs/WORKFLOW.md.
 
-*As of 2026-12-05; Phase B and C status and Rick's rulings updated 2026-12-13 (5.6, 5.7, 6).*
+*As of 2026-12-05; Phase B and C status and Rick's rulings updated 2026-12-13 (5.6, 5.7, 6); release C, the December round robin, the 12-14 work and rulings updated 2026-12-14 (2, 3, 5.7, 5.11, 6).*
 
 ## 1. Goal
 
@@ -14,8 +14,8 @@ Challenge, where it plays every day as South beside three Brills.
 The work runs in two layers. The **bottom** (the call grid, conventions,
 the first rounds of the auction) is fixed first. Then the **top
 rebalance** (placement, game thresholds, competitive judgment, slam
-entry, doubling) tunes the judgment that sits on it. Both are done; none
-of it is released yet (section 3).
+entry, doubling) tunes the judgment that sits on it. Both are done and
+released (releases A-C, section 3).
 
 **Tuning is paused (Rick, 2026-12-05)** for a foundation pass (section
 5). A week of small fixes moved the BEN head-to-head only from −1.33 to
@@ -98,30 +98,66 @@ IMPs per 100 boards (`docs/reviews/2026-11-30-expert-doubling.md`). The
 step 5 doubles moved toward it on random deals but were flat against
 BEN.
 
+**Thorvald's December robot round robin** (2026-12-13/14, 25 robots,
+16 boards a match; report `.rbb-cache/rr-2026-12/report.md`, internal):
+Rusty played rbb v0.22.x (seat v0.8.x, rules 39, card `Brill`), not
+v0.25.0. It finished **21st of 25** (162.1 VP, 5-1-18, −331 IMPs).
+- At double dummy the whole loss is the bidding: −329 IMPs (−0.86 a
+  board), play −2. Declaring was second best in the field, defence
+  slightly below average. On bidding alone Rusty is 21st of 25
+  (−0.47 a table).
+- Two rule problems caused about 80% of it: the strong takeout doubler
+  who never showed his strength (board 12) and the cue raise chosen over
+  a free 5-card major, then left in doubled (board 14). Both are fixed
+  on bottom-review (#287 +113.9, #285 +81.3), with the overcaller's
+  rebids (#291) and the penalty double of their 1NT overcall (#292,
+  +201 on natural runouts; it needs rbb #187 and seat #25 released).
+
 ## 3. Done, not yet released
 
-**Released 2026-12-13.** The Brill seat runs **seat v0.10.0 on rbb
-v0.24.0**, rules number 42, with `Brill-GIB-BBO` as its default card
-(Brill's hosts from the 12-14 06:15 pull; the droplet backup the same).
-- Release A (rbb v0.23.0, rules 41): the bottom-review release (KEEP,
-  +2,300 to +3,200 IMPs a 100k set on 21GF-GIB) and the Precision fields.
-- Release B (rbb v0.24.0, rules 42): the 1x-1M-4M slam change (+86.9
-  IMPs, halves agree), the keycard asker read through
-  `roman_keycard.self_correct` (+53.1; never-correcting partner +48 /
-  +54 / +126 on the slam sets), the family 1 refactor (identity).
+**Released 2026-12-13 (release C).** The Brill seat runs **seat v0.11.0
+on rbb v0.25.0**, rules number 43, default card `Brill-GIB-BBO` (Brill's
+hosts pull at 06:15); rollback seat v0.10.0.
+- Release A (rbb v0.23.0, rules 41): the bottom review and rebalance,
+  the Precision fields.
+- Release B (rbb v0.24.0, rules 42): the 1x-1M-4M slam change, the
+  keycard asker through `roman_keycard.self_correct`.
+- Release C (rbb v0.25.0, rules 43): #157-#163, convention-card #176,
+  the Mathe and CRASH fixes, suction.
 
-**Waiting for the next release:**
-- rbb main: #157 (control terms), #158 (`self_ab.py` without a
-  reference auction), #159 (SMP opens 11), #161 (`me.named` read as
-  history, +52 / +68 IMPs), #162 (fit keycard odds), #163 (`.test`
-  `ew-card`).
-- convention-card #176 (BBA Precision cards open 2D on 4315); needs a
-  tag and the rbb pin.
-- Pack `bottom-review`: the Mathe and CRASH `needs` fix and their
-  advancer fixes, our reading of their 2C, regression tests; suction
-  over strong openings is being built.
-- Pack `precision`: P1-P4 (asking bids marked incomplete), interference,
-  practice deals. It merges to pack main when Rick decides.
+**Waiting for the next release** (2026-12-14):
+- rbb main: #178 announcement texts by regulator and option matching
+  (rule language 7), #181 "forcing one round", #182 the slam-try
+  chip, #183 `minimum`/`maximum(tp(x))`, #185 `hcp_in(x)`, #187 an
+  unannounced runout after our penalty double reads as natural, #188
+  `rbb bid rules --batch` and the convention-priority sweep (#184),
+  #189 `likely_hcp`, #190 21GF-GIB plays Soloway. The explorer (#179)
+  is already live through Pages.
+- Pack drafts that need that engine: #270 (ACBL announces transfers by
+  the suit shown), #284 (fast-arrival cut as `minimum(tp)`), #296
+  (splinter singleton honour counted once), #303 (the CI tripwire for
+  generic rules over a convention's own).
+- Seat: #25 (an absent `meanings` becomes an all-blank array) is
+  merged; it acts once the seat pins an rbb with #187.
+- Pack `bottom-review`, merged 12-14 (one targeted A/B each, halves
+  noted in the PRs): strong 2C forcing one round (#267) and 2C
+  (overcall) X-bust / pass-GF (#279); super-accepts by doubleton, the
+  default (#269, #275); fast arrival in 2/1 (#274, #280); the gap-scan
+  fixes (#271, #282 high-jump overcalls on GIB's treatment); a strong
+  hand waits over their transfer or Stayman (#276); the round-robin
+  fixes (#285, #287, #291, #292, #297, #299); raise slam tries (#288,
+  #300); FSF and NMF continuations (#290, #298, #307, #311, #318: NMF
+  also after 1H-1S-1NT); the convention-priority fixes (#294, #301);
+  the Brill 1NT rebid read honestly (#302); competitive gaps (#304);
+  splinters read by their floor (#306, #309) and the singleton setting
+  (#281); weak jump shifts the 2/1 default with Soloway optional (#310;
+  Soloway follow-ups #286, #308, #272); the strong one-level route
+  (#312, #313, #314, #316); Rowberg Mini-Roman (#295); explanation
+  wording (#268).
+- **Release baseline:** because most 12-14 measures ran on the 0.25.0
+  engine, one combined run of bottom-review vs the pre-12-14 base on an
+  rbb-main build is running (all targeted sets plus the tripwire). It
+  gates nothing; its figures go here when it finishes.
 
 ## 4. Forecast: what releasing it does to the ranking
 
@@ -490,6 +526,27 @@ asker `we.keycards_assume_high` and the fit keycard table. Next for slam:
 odds tables built by bidding the 10M index per card variant (keys are
 features of what the auction revealed), then `we.game`.
 
+**Status (2026-12-14):** a day of slam-entry work on the rules side,
+driven by the Soloway measurements (5.11): fast arrival, raise slam
+tries for responder and opener, the strong one-level route (responder's
+NT slams, keycard over partner's limited game, the minor-fit keycard
+route, the major-fit 4-level try), FSF/NMF continuations. On the
+targeted sets the one-level judgment work alone is about +304 (17-24
+responders), +64 (15-16), +99 (an unbiased pool), +226 (tripwire).
+Findings for the primitives:
+- No call on the one-level route shows responder's strength; after FSF
+  opener still read 7-30 HCP. `likely_hcp` (#189) exposes the engine's
+  realistic ends; a notrump slam primitive (`we.slam(N)`/`we.game(N)`,
+  a DD table by combined HCP, longest suit and shape) is designed in
+  #313's notes and would replace the literals 33/28/19.
+- `minimum`/`maximum(tp)` (#183) replaced the fast-arrival cut exactly
+  but lost as a slam-try gate (rbb #186 closed); `losers<=5` stays.
+- Keycard hygiene and a values check before the "all suits controlled"
+  ask changed nothing that gains; the queen-missing stop loses at DD
+  (55% of those slams make) and waits for the DD→SD ruler.
+- Captaincy becomes engine state (Rick 12-14; rbb #191, pack #317).
+Still not started: the 10M-index odds tables and `we.game`.
+
 **Explanation audit (Rick, 2026-12-05).** The same sampling checks what
 our calls tell other robots and partner, per card (TOOLS 4, "Auditing").
 It runs offline, never live for the opponents; our card carries the
@@ -693,6 +750,37 @@ like BEN?") become card settings, not rule changes.
   Rick's call (6, item 3). Phase A's refactor starts from
   `bottom-review` either way.
 
+### 5.11 Rulings of 2026-12-14
+
+- **Jump shifts:** Soloway is an available convention, not the 2/1
+  default. 21GF-DEFAULT plays weak jump shifts; strong hands go through
+  the one level with NMF, FSF and 2-over-1. 21GF-GIB keeps Soloway
+  (JSON only; the .bbsa files stay BBA's byte for byte). A plain 15-16
+  jump below Soloway's floor was rejected. Pushed although strong
+  hands measure about −0.1 a board: the loss is judgment on the
+  one-level route, which the strong jump masked.
+- **A convention's own follow-ups outrank generic rules** in its
+  auctions (Soloway leaked through generic 2/1 lines). Checked by
+  `probes/tools/conv_priority_sweep.py`; a CI tripwire follows (#303).
+- **Floor, not width:** splinters are read by their floor (+138 on the
+  splinter scenarios); other conventions' caps mostly don't matter.
+- **The −0.1 a board line is per changed board.**
+- **Captaincy is auction state:** the partner of the first hand to
+  limit; uncertain with two unlimited hands. A limited hand never
+  initiates a slam move, but may ask keycard once the captain has
+  started control bids.
+- **System choices:** follow GIB's tree on 21GF-GIB, keep ours on
+  21GF-DEFAULT. Super-accepts by doubleton (Rick's scheme) and
+  retransfer sign-offs are the default; fast arrival in 2/1; strong 2C
+  forces one round; 2C (overcall): X = bust, pass = GF waiting;
+  non-serious 3NT stays off on DEFAULT (neutral) and is dropped after a
+  limit raise.
+- **Announcements (ACBL):** transfers announce the suit shown
+  ("Hearts", "Clubs"), Texas included; the relay minor transfer stays
+  an alert.
+- **Rowberg treatment** for Mini-Roman 2D, a card setting (default off);
+  the short-suit slam-interest rebid is left out.
+
 ## 6. Open for Rick now
 
 1. ~~Standing permissions~~: approved 2026-12-05 (WORKFLOW 9.2).
@@ -719,3 +807,13 @@ like BEN?") become card settings, not rule changes.
     tables). It may still simulate where refined performance tests after
     qualification allow, possibly by processor load. The Brill dailies
     run on Thorvald's hosts.
+13. **The next release** (2026-12-14): rbb main plus pack bottom-review
+    (section 3), then the four engine-waiting pack drafts and the seat
+    pin. After the main-engine baseline (section 3).
+14. **Seat #24**, explanations in Thorvald's standard
+    (`RUSTY_EXPLANATIONS`): its own release, needs Rick's go and
+    Thorvald's confirmation.
+15. **rbb #191**, captaincy as auction state (rule language 8), when
+    ready; then pack #317.
+16. **Old PRs** (rbb #138, #132, #115, #110; pack #166, #242;
+    convention-card #173; seat #2): the worker's merge-or-close table.
