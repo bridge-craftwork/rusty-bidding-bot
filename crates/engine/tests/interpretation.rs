@@ -466,6 +466,8 @@ fn captaincy_is_the_partner_of_the_first_hand_to_limit_itself() {
         Some(Direction::East)
     );
     assert_eq!(wjo.position.side_state(n).limited, None);
+    // A strong 2C has no top: it does not limit.
+    assert_eq!(limited("2C Pass", n), None);
     // A passed hand is limited, and it stays the limited hand.
     assert_eq!(limited("Pass Pass 1S Pass 2C Pass", n), Some(n));
     // Responder's one-level response leaves him open; opener's single

@@ -84,7 +84,8 @@ pub const LIMIT_WIDTH: i32 = 4;
 ///   then Drury);
 /// - a sign-off: the rule that made it `sets ask=signoff`;
 /// - a narrow range: his HCP or total points (either kind) at their
-///   likely ends, or with a suit agreed his support points in it, span
+///   likely ends, or his support points in the agreed suit or the suit he
+///   bid, span
 ///   `LIMIT_WIDTH` or less (a 1NT opening, a single or limit raise, a
 ///   minimum rebid, the call after a forcing 1NT);
 /// - a preempt: the rule `sets limit=preempt` (applied with the sets).
@@ -107,13 +108,25 @@ pub fn limits_hand(
     // At the likely ends (5% cut from each end of the hands his calls
     // allow), as partner reads him: a minimum rebid's honest 10-15 HCP is
     // a likely 11-15 in suit points.
+    // The likely ends may trim a light floor but not invent a top: a strong
+    // 2C's likely 22-26 is still 22+, so its honest top must be the likely
+    // one (within a point).
     let narrow = |r: Range| r.hi - r.lo <= LIMIT_WIDTH;
-    narrow(k.likely_hcp())
-        || narrow(k.likely_points(0))
-        || narrow(k.likely_points(1))
+    let likely = |l: Range, honest: Range| narrow(l) && honest.hi - l.hi <= 1;
+    likely(k.likely_hcp(), k.hcp)
+        || likely(k.likely_points(0), k.whole_points(0))
+        || likely(k.likely_points(1), k.whole_points(1))
         || trump
             .and_then(crate::eval::suit_of_strain)
             .is_some_and(|t| narrow(k.tp[t]))
+        // Support points in the suit he bid (a jump preference, 10-12, before
+        // any rule sets the trump).
+        || match call {
+            Call::Bid { strain, .. } => {
+                crate::eval::suit_of_strain(*strain).is_some_and(|t| narrow(k.tp[t]))
+            }
+            _ => false,
+        }
 }
 
 /// 0 for North-South, 1 for East-West.
