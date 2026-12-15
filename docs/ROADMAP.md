@@ -547,6 +547,30 @@ Findings for the primitives:
 - Captaincy becomes engine state (Rick 12-14; rbb #191, pack #317).
 Still not started: the 10M-index odds tables and `we.game`.
 
+**Build, then balance (Rick, 2026-12-14).** Holding each new primitive
+to "no worse" against thresholds tuned without the others is circular:
+a primitive's first version tends to come out neutral or slightly
+negative until its neighbours exist (rbb #186 is the example). So the
+rest of Phase C runs in two steps per family:
+1. **Build.** A primitive that replaces existing logic lands as
+   identity or "no worse" (the 12-12 migration ruling). New judgment it
+   enables lands behind a tuning switch, off by default, measured and
+   reported but not gating.
+2. **Balance.** When a family's primitives all exist, its switches and
+   thresholds are tuned together, DD tables first and simulation where
+   the tables run out, and adopted as one family bundle on unbiased sets
+   with halves.
+
+Order: **`we.game` next** (slam, compete, penalty and sacrifice all
+compare against game), then `we.compete`/`we.sacrifice`, `we.penalty`,
+the preempt primitive, `we.best_strain`. Still owed in slam:
+`we.slam(N)` (NT slams) and trick counting. Cross-cutting: grey level,
+sensitivity, concealment. A primitive that will later ask the simulation
+(B3 decision points, B4 competing with a known fit) gets a table-based
+version first behind the same interface, so switching to simulation
+doesn't touch the rules; simulation feeds the balance step, after sim
+qualification.
+
 **Explanation audit (Rick, 2026-12-05).** The same sampling checks what
 our calls tell other robots and partner, per card (TOOLS 4, "Auditing").
 It runs offline, never live for the opponents; our card carries the
@@ -778,6 +802,9 @@ like BEN?") become card settings, not rule changes.
 - **Announcements (ACBL):** transfers announce the suit shown
   ("Hearts", "Clubs"), Texas included; the relay minor transfer stays
   an alert.
+- **Phase C runs build-then-balance** (5.7): primitives land as identity
+  or behind off switches; each family is tuned and adopted as a bundle
+  once complete; `we.game` next.
 - **Rowberg treatment** for Mini-Roman 2D, a card setting (default off);
   the short-suit slam-interest rebid is left out.
 
