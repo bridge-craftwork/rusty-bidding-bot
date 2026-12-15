@@ -432,6 +432,40 @@ fn captaincy_is_the_partner_of_the_first_hand_to_limit_itself() {
     // A 2/1 game force: both hands still open.
     assert_eq!(limited("1S Pass 2C Pass", n), None);
     assert_eq!(limited("1S Pass", n), None);
+    // A forcing 1NT response (6-12) does not limit; responder's next call
+    // does (Rick 2026-12-14): preference, 2NT, the jump preference.
+    assert_eq!(limited("1S Pass 1NT Pass", n), None);
+    assert_eq!(
+        limited("1S Pass 1NT Pass 2C Pass 2S Pass", n),
+        Some(Direction::South)
+    );
+    assert_eq!(
+        limited("1S Pass 1NT Pass 2C Pass 2NT Pass", n),
+        Some(Direction::South)
+    );
+    assert_eq!(
+        limited("1S Pass 1NT Pass 2C Pass 3S Pass", n),
+        Some(Direction::South)
+    );
+    // Opener's minimum rebid limits him.
+    assert_eq!(limited("1D Pass 1S Pass 2D Pass", n), Some(n));
+    // The notrump ladder.
+    assert_eq!(limited("2NT Pass", n), Some(n));
+    // A preempt limits the preemptor, so partner is captain: a weak two,
+    // a three-level preempt, a weak jump overcall.
+    assert_eq!(limited("2S Pass", n), Some(n));
+    assert_eq!(limited("3H Pass", n), Some(n));
+    let wjo = engine().interpret(
+        n,
+        Vulnerability::None,
+        ScoringMethod::Matchpoints,
+        &calls("1C 2H"),
+    );
+    assert_eq!(
+        wjo.position.side_state(Direction::East).limited,
+        Some(Direction::East)
+    );
+    assert_eq!(wjo.position.side_state(n).limited, None);
     // A passed hand is limited, and it stays the limited hand.
     assert_eq!(limited("Pass Pass 1S Pass 2C Pass", n), Some(n));
     // Responder's one-level response leaves him open; opener's single

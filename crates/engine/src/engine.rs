@@ -2403,6 +2403,13 @@ pub const SET_KEYS: &[crate::eval::Term] = &[
                   caller, the suit it names `cued(x)`",
     },
     crate::eval::Term {
+        name: "limit",
+        args: "=preempt",
+        meaning: "the call limits its bidder whatever its range (a weak two, a \
+                  preempt, a weak jump overcall or shift): partner is the \
+                  captain (`we.captain`), unless one of us limited earlier",
+    },
+    crate::eval::Term {
         name: "ask",
         args: "=kind(x, ...)",
         meaning: "a question to partner, read by `asked kind(...)` and \
@@ -2451,6 +2458,10 @@ fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
                 "sets ladder: `{v}` is not {}",
                 LADDER_KINDS.join(" or ")
             )),
+        },
+        "limit" => match bare_word(v) {
+            Some("preempt") => None,
+            _ => Some(format!("sets limit: `{v}` is not preempt")),
         },
         "ask" => match v {
             Expr::Path { path } if path.len() == 1 => {
@@ -2713,6 +2724,13 @@ fn apply_sets(
                             st.cued[who] |= 1 << s;
                         }
                     }
+                }
+            }
+            // `sets limit=preempt`: a preempt limits its bidder whatever its
+            // range (Rick 2026-12-14): partner is the captain.
+            "limit" => {
+                if st.limited.is_none() {
+                    st.limited = Some(caller);
                 }
             }
             "forcing" => {
@@ -3119,6 +3137,55 @@ mod sets_tests {
     /// Every value the check accepts, `apply_sets` applies without a
     /// warning, and the keys are those of `SET_KEYS`; every value it
     /// refuses, `apply_sets` warns about (`ladder` ignores its value).
+    /// `sets limit=preempt` limits its bidder (captaincy): partner is the
+    /// captain, unless one of us limited earlier (Rick 2026-12-14).
+    #[test]
+    fn a_preempt_limits_its_bidder() {
+        let pos = Position::new(
+            Direction::South,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        let params = crate::eval::Params::default();
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::South,
+            hand: None,
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let call = Call::Bid {
+            level: 2,
+            strain: Strain::Spades,
+        };
+        let a = rule_sets("limit=preempt");
+        let mut st = SideState::default();
+        let mut w = Vec::new();
+        apply_sets(
+            &mut st,
+            &a,
+            &ctx,
+            &mut Bindings::default(),
+            Direction::South,
+            (&pos, &call),
+            &mut w,
+        );
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(st.limited, Some(Direction::South));
+        // The first to limit keeps it.
+        apply_sets(
+            &mut st,
+            &a,
+            &ctx,
+            &mut Bindings::default(),
+            Direction::North,
+            (&pos, &call),
+            &mut w,
+        );
+        assert_eq!(st.limited, Some(Direction::South));
+    }
+
     #[test]
     fn sets_match_apply_sets() {
         let good = [
@@ -3134,6 +3201,7 @@ mod sets_tests {
             "ladder=control",
             "ladder=stopper",
             "ask=signoff",
+            "limit=preempt",
             "ask=invite(x)",
             "ask=keycards(trump)",
             "ask=control(S), forcing=game",

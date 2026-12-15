@@ -71,9 +71,11 @@ impl SideState {
 }
 
 /// How wide (high less low) a shown range may be and still limit the
-/// hand: six values, a weak two's 5-10 or a single raise's 6-10; an
-/// opening's 12-21 or a 2/1's 13+ stay open.
-pub const LIMIT_WIDTH: i32 = 5;
+/// hand (Rick 2026-12-14: "about a 4-point range"): high less low at most
+/// 4, so 15-17, 6-9, 10-12, 18-19, a single raise's 6-10 and a minimum
+/// rebid's 11-15 limit, and a forcing 1NT's 6-12, an opening's 12-21 or a
+/// 2/1's 13+ do not.
+pub const LIMIT_WIDTH: i32 = 4;
 
 /// Whether `caller`'s call limited his hand (captaincy, `SideState::
 /// limited`), judged after the call with what it showed (`k`):
@@ -81,9 +83,11 @@ pub const LIMIT_WIDTH: i32 = 5;
 ///   force): a passed hand is limited (Rick 2026-11-25: a passed hand,
 ///   then Drury);
 /// - a sign-off: the rule that made it `sets ask=signoff`;
-/// - a narrow range: his HCP, total points (either kind) or, with a suit
-///   agreed, his support points in it span `LIMIT_WIDTH` or less (a
-///   1NT opening, a single or limit raise, a 1NT response's rebid).
+/// - a narrow range: his HCP or total points (either kind) at their
+///   likely ends, or with a suit agreed his support points in it, span
+///   `LIMIT_WIDTH` or less (a 1NT opening, a single or limit raise, a
+///   minimum rebid, the call after a forcing 1NT);
+/// - a preempt: the rule `sets limit=preempt` (applied with the sets).
 pub fn limits_hand(
     k: &SeatKnowledge,
     call: &Call,
@@ -100,10 +104,13 @@ pub fn limits_hand(
     if signoff {
         return true;
     }
+    // At the likely ends (5% cut from each end of the hands his calls
+    // allow), as partner reads him: a minimum rebid's honest 10-15 HCP is
+    // a likely 11-15 in suit points.
     let narrow = |r: Range| r.hi - r.lo <= LIMIT_WIDTH;
-    narrow(k.hcp)
-        || narrow(k.whole_points(0))
-        || narrow(k.whole_points(1))
+    narrow(k.likely_hcp())
+        || narrow(k.likely_points(0))
+        || narrow(k.likely_points(1))
         || trump
             .and_then(crate::eval::suit_of_strain)
             .is_some_and(|t| narrow(k.tp[t]))
