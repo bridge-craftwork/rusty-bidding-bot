@@ -922,6 +922,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | Term | Meaning |
 |---|---|
 | `partner.hcp` | HCP shown |
+| `partner.likely_hcp` | HCP shown, at its likely ends: 5% cut from each end of the hands the calls allow, the floor and top the strength bands read (after 1D-1S-2C-2H, fourth suit forcing on 13 total points: 11-18 where `hcp` is 7-30); the shown range without a sample |
 | `partner.working_hcp` | HCP shown, less what may be wasted opposite a shortness that seat's partner has shown |
 | `partner.wasted_hcp` | what of the HCP shown may be wasted opposite a shortness that seat's partner has shown |
 | `partner.tens` | tens (never tracked: 0..4) |
