@@ -1596,6 +1596,7 @@ impl<'a> Ctx<'a> {
         }
         Ok(match n {
             "hcp" => Val::Num(k.hcp),
+            "likely_hcp" => Val::Num(k.likely_hcp()),
             // What this seat may waste opposite its partner's shown
             // shortness: K, Q, J there (6), and the ace too opposite a
             // void (10), as far as its HCP allow.
@@ -3436,6 +3437,10 @@ pub fn seat_vul_covers(text: &str, seat: i32, vul: bool) -> bool {
 const SEAT_ATTRS: &[Term] = &[
     t("hcp", "HCP shown"),
     t(
+        "likely_hcp",
+        "HCP shown, at its likely ends: 5% cut from each end of the hands the calls allow, the floor and top the strength bands read (after 1D-1S-2C-2H, fourth suit forcing on 13 total points: 11-18 where `hcp` is 7-30); the shown range without a sample",
+    ),
+    t(
         "working_hcp",
         "HCP shown, less what may be wasted opposite a shortness that seat's partner has shown",
     ),
@@ -4819,6 +4824,58 @@ mod term_tests {
         assert_eq!(
             ctx16.cond(&when_of("minimum(tp(H))"), &mut b),
             Ok(Tri::False)
+        );
+    }
+
+    /// `partner.likely_hcp`: the shown HCP at its likely ends, within the
+    /// honest range; the honest range without a sample.
+    #[test]
+    fn likely_hcp_reads_the_likely_ends() {
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        let south = Direction::South.to_index();
+        // Thirteen total points: the honest HCP floor allows the most bonus.
+        assert!(pos.knowledge[south].add(when_of("points >= 13")));
+        let params = Params::default();
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: None,
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        let honest_lo = pos.knowledge[south].hcp.lo;
+        assert!(honest_lo < 11);
+        // No sample: the honest range.
+        assert_eq!(
+            ctx.cond(
+                &when_of(&format!("partner.likely_hcp.min = {honest_lo}")),
+                &mut b
+            ),
+            Ok(Tri::True)
+        );
+        let mut pos2 = pos.clone();
+        pos2.knowledge[south].likely = Some(crate::knowledge::Likely {
+            hcp: Range::new(11, 18),
+            pts: [Range::new(13, 20), Range::new(13, 20)],
+            losers: Range::new(5, 9),
+        });
+        let ctx2 = Ctx { pos: &pos2, ..ctx };
+        assert_eq!(
+            ctx2.cond(
+                &when_of("partner.likely_hcp.min = 11, partner.likely_hcp.max = 18"),
+                &mut b
+            ),
+            Ok(Tri::True)
+        );
+        assert_eq!(
+            ctx2.cond(&when_of(&format!("partner.hcp.min = {honest_lo}")), &mut b),
+            Ok(Tri::True)
         );
     }
 
