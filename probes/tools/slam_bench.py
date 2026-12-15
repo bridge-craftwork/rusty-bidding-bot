@@ -46,7 +46,7 @@ def truth(a):
             return
         print(f"slam_bench truth: {done}/{cases} done; next chunk of {a.chunk}", flush=True)
         r = subprocess.run([gate, "-c", str(a.cores), a.rbb, "slam-bench", "truth", "--dir", a.dir,
-                            "--n", str(a.n), "--limit", str(a.chunk)])
+                            "--n", str(a.n), "--limit", str(a.chunk), "--solver", a.solver])
         if r.returncode != 0:
             sys.exit(f"slam_bench truth: chunk failed ({r.returncode}); rerun to resume")
         if count_lines(os.path.join(a.dir, "truth.jsonl")) == done:
@@ -171,6 +171,8 @@ def main():
     t.add_argument("--chunk", type=int, default=2000)
     t.add_argument("--cores", type=int, default=6)
     t.add_argument("--n", type=int, default=100)
+    t.add_argument("--solver", default="unrecorded",
+                   help="the DD solver's revision, recorded on every truth line")
     r = sub.add_parser("report")
     r.add_argument("--dir", required=True)
     r.add_argument("--cap", type=float, default=10.0)
