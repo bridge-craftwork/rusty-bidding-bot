@@ -70,7 +70,7 @@ const CASES: [Case; 5] = [
     Case {
         auction: "1NT",
         draft: "S=2-5,H=2-5,D=2-5,C=2-5,HCP=(14)15-17,Total=15-18,NAT,BAL :: 15-17, balanced",
-        ours: "S=2-5,H=2-5,D=2-5,C=2-5,HCP=15-17,Total=15-17,NAT :: Notrump opening, 15-17 HCP, balanced",
+        ours: "S=2-5,H=2-5,D=2-5,C=2-5,HCP=15-17,Total=15-17,NAT :: 15-17 HCP, balanced",
         differs: &["HCP", "Total", "flags"],
     },
     // The transfer: the draft's 0-4 spades and 0-6 elsewhere are Brill's
@@ -86,7 +86,7 @@ const CASES: [Case; 5] = [
     Case {
         auction: "1NT P 2D P 2H",
         draft: "S=2-5,H=2-5,D=2-5,C=2-5,HCP=(14)15-17,Total=15-18,NAT,BAL",
-        ours: "S=2-5,H=2-4,D=2-5,C=2-5,HCP=15-17,Total=15-17,NAT :: Completes transfer: 2-3 !H, or a minimum 3=4=3=3, 2-4 !H",
+        ours: "S=2-5,H=2-4,D=2-5,C=2-5,HCP=15-17,Total=15-17,NAT :: Jacoby Transfers: completes transfer, 2-3 !H, or a minimum 3=4=3=3, 2-4 !H",
         differs: &["H", "HCP", "Total", "flags"],
     },
     Case {

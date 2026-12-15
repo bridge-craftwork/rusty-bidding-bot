@@ -320,28 +320,28 @@ fn announcements_by_audience() {
         ),
         (
             "1H 2D",
-            "Overcall: five diamonds, 12-17 total points; 11-16 HCP, 0-4 spades, 5+ diamonds, \
+            "overcall, five diamonds, 12-17 total points; 11-16 HCP, 0-4 spades, 5+ diamonds, \
              0-4 clubs",
-            "Overcall: 5 diamonds, 12-17 total points; 11-16 HCP, 0-4 spades, 5+ diamonds, \
+            "overcall, 5 diamonds, 12-17 total points; 11-16 HCP, 0-4 spades, 5+ diamonds, \
              0-4 clubs",
         ),
         (
             "2C",
-            "Strong 2C; 19+ HCP, artificial, game forcing",
-            "Strong 2C; 19+ HCP, artificial, game forcing",
+            "Strong 2C; 19+ HCP, artificial, forcing one round",
+            "Strong 2C; 19+ HCP, artificial, forcing one round",
         ),
         (
             "1S Pass 4D",
-            "Splinter: 4+ spades, game values, at most one diamonds; 10-12 HCP, 13-19 support \
+            "Splinter: 4+ spades, game values, at most one diamonds; 10+ HCP, 13+ support \
              points, unbalanced, 0-1 diamonds, artificial, game forcing",
-            "Splinter: 4+ spades, game values, 0-1 diamonds; 10-12 HCP, 13-19 support points, \
+            "Splinter: 4+ spades, game values, 0-1 diamonds; 10+ HCP, 13+ support points, \
              unbalanced, artificial, game forcing",
         ),
         (
             "2H",
-            "Weak two: six hearts, 4-10; 4-10 HCP, unbalanced, 1-4 spades, 6 hearts, 1-4 diamonds, \
+            "Weak two: six hearts; 4-10 HCP, unbalanced, 1-4 spades, 6 hearts, 1-4 diamonds, \
              1-4 clubs",
-            "Weak two: 6 hearts, 4-10; 4-10 HCP, unbalanced, 1-4 spades, 1-4 diamonds, 1-4 clubs",
+            "Weak two: 6 hearts; 4-10 HCP, unbalanced, 1-4 spades, 1-4 diamonds, 1-4 clubs",
         ),
     ];
     let read = |e: &Engine, a: &str| {
@@ -388,9 +388,10 @@ fn an_unread_natural_three_level_bid_shows_five() {
             &calls(auction),
         )
     };
-    let i = read("1NT P 2C 3D");
+    // (1NT P 2C 3D is now a preempt read by vs-1nt.)
+    let i = read("1S P 2C 3D");
     let s = i.steps.last().unwrap();
-    assert!(s.rule.is_none(), "3D over Stayman is read by no rule");
+    assert!(s.rule.is_none(), "3D over 1S P 2C is read by no rule");
     assert_eq!(s.knowledge.len[1].lo, 5, "{:?}", s.knowledge.len);
     // Below the three level, nothing is read.
     let i = read("1NT P 2C 2D");
