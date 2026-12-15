@@ -794,6 +794,26 @@ fn drop_repeats(name: &str, text: &str) -> String {
     words[k..].join(" ")
 }
 
+/// The text without a leading suit word the range after it repeats:
+/// "hearts, 5+ !H" is "5+ !H". Only a suit word followed by a connector
+/// and a key that writes the same suit (`!H`) is dropped.
+fn drop_suit_echo(text: &str) -> String {
+    for (word, sym) in [
+        ("spades", "!S"),
+        ("hearts", "!H"),
+        ("diamonds", "!D"),
+        ("clubs", "!C"),
+    ] {
+        if let Some(rest) = text.strip_prefix(word) {
+            let rest = rest.trim_start_matches([',', ' ']);
+            if !rest.is_empty() && rest.contains(sym) {
+                return rest.to_string();
+            }
+        }
+    }
+    text.to_string()
+}
+
 /// Kinds of question a transfer sets.
 fn is_transfer_kind(kind: &str) -> bool {
     matches!(kind, "transfer" | "texas" | "texas2")
@@ -905,7 +925,10 @@ impl Announced {
                 let tail = rest.split_once(": ").map_or("", |(_, t)| t);
                 (
                     Some(name.to_string()),
-                    format!("{name}: {}", drop_repeats(name, &after_name(tail))),
+                    format!(
+                        "{name}: {}",
+                        drop_suit_echo(&drop_repeats(name, &after_name(tail)))
+                    ),
                 )
             }
             _ => match &self.convention {
@@ -913,7 +936,10 @@ impl Announced {
                 Some(name) if rest.is_empty() => (Some(name.clone()), name.clone()),
                 Some(name) => (
                     Some(name.clone()),
-                    format!("{name}: {}", drop_repeats(name, &after_name(&rest))),
+                    format!(
+                        "{name}: {}",
+                        drop_suit_echo(&drop_repeats(name, &after_name(&rest)))
+                    ),
                 ),
                 None => (None, after_name(&rest)),
             },
@@ -1431,7 +1457,18 @@ mod tests {
         a.convention = Some("Jacoby Transfers".into());
         let s = a.standard();
         assert_eq!(s.convention.as_deref(), Some("Jacoby Transfers"));
-        assert_eq!(s.text, "Jacoby Transfers: hearts, 5+ !H");
+        assert_eq!(s.text, "Jacoby Transfers: 5+ !H");
+        // The retransfer after a super-accept: named, never lower case.
+        let mut a = announced(
+            "retransfer to hearts, after the super-accept, to play or game",
+            &fresh,
+            &fresh,
+        );
+        a.convention = Some("Jacoby Transfers".into());
+        assert_eq!(
+            a.standard().text,
+            "Jacoby Transfers: retransfer to hearts, after the super-accept, to play or game"
+        );
         // A system rule has no name, and no colon in its text.
         let a = announced("Major opening, 5+ hearts", &fresh, &after);
         let s = a.standard();
@@ -1448,6 +1485,18 @@ mod tests {
         // name has no colon.
         let a = announced("Shows 5+ hearts", &fresh, &fresh);
         assert!(!a.standard().text.contains(": "));
+    }
+
+    #[test]
+    fn a_suit_word_the_range_repeats_is_dropped() {
+        assert_eq!(drop_suit_echo("hearts, 5+ !H"), "5+ !H");
+        assert_eq!(drop_suit_echo("spades, 5+ !S, 0-4 !H"), "5+ !S, 0-4 !H");
+        // The suit is news where no range writes it.
+        assert_eq!(
+            drop_suit_echo("hearts, after the super-accept"),
+            "hearts, after the super-accept"
+        );
+        assert_eq!(drop_suit_echo("hearts, 5+ !S"), "hearts, 5+ !S");
     }
 
     #[test]
@@ -1603,7 +1652,7 @@ mod tests {
         assert_eq!(j["flags"][1]["flag"], "TRF");
         assert_eq!(
             j["line"],
-            "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: hearts, 0-4 !S, 5+ !H"
+            "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: 0-4 !S, 5+ !H"
         );
     }
 }

@@ -284,6 +284,15 @@ the text that repeat the name or its key noun are dropped, with the
 connector left behind (`to`, `in`, `for`, `of`, `with`, `by`): "Transfer to
 !H" after "Jacoby Transfers" is `Jacoby Transfers: !H`. Words are compared
 by stem against the name's own words; a text made only of repeats is kept.
+A leading suit word the following range writes again is dropped too ("hearts,
+5+ !H" is "5+ !H"): `drop_suit_echo`. A suit with no range after it is news
+and stays ("retransfer to hearts, after the super-accept").
+
+**The name is the module's, not the description's prefix** (12-14 regression):
+pack #268's `desc_lint` forbids a "label:" prefix, so descriptions no longer
+carry the name and rule 2 (the module's definition) supplies it. `--rules-at`
+now builds the same `convention_names` as `load_rules` (it used to leave
+them empty, so a checkout read with it had no names at all).
 
 ### D7. The text: what this call adds
 
@@ -351,7 +360,7 @@ this way (`interpret_with` after `bid_with`). `Step::knowledge` is that state.
 - **Relays:** `(R)` on the relay. Partner's forced answer gets no text when
   it narrowed nothing (D8).
 - **Transfers:** `ART,TRF` (+`F1` when the rule sets the force). Text
-  "Jacoby Transfers: Transfer to !H, 5+ !H" or as the description gives it.
+  "Jacoby Transfers: 5+ !H" or as the description gives it.
   The completion is `NAT` with no text, as the draft's own `1NT-2D-2H` line
   shows.
 - **A rule with an empty `shows`:** the keys carry the hand so far (D2), the
@@ -396,9 +405,9 @@ this way (`interpret_with` after `bid_with`). `Step::knowledge` is that state.
 
   ```json
   "standard": {
-    "line": "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: Transfer to !H, 5+ !H",
+    "line": "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: 5+ !H",
     "ranges": "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1",
-    "text": "Jacoby Transfers: Transfer to !H, 5+ !H",
+    "text": "Jacoby Transfers: 5+ !H",
     "convention": "Jacoby Transfers",
     "keys": [
       {"key": "S", "value": "0-4", "min": 0, "max": 4, "open": false, "edge_min": null, "edge_max": null, "changed": true},
@@ -522,8 +531,8 @@ hour, prepared but not released.
 - Edges from the likely range, one point only (D2). The alternative is no
   edges until rules can mark a stretch.
 - Convention names from the module's definition where a description has
-  none (D6 rule 2): "Jacoby Transfers: Transfer to !H" is a little
-  redundant until the pack's descriptions are reworded.
+  none (D6 rule 2): "Transfer to !H" after "Jacoby Transfers" repeats
+  the name, so it is dropped: "Jacoby Transfers: 5+ !H".
 - Suit tops of 7+ written `n+` (D2): 7-card preempts read `S=7+`.
 
 ## Phase 2: richer descriptions (later)

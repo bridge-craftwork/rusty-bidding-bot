@@ -79,7 +79,7 @@ const CASES: [Case; 5] = [
     Case {
         auction: "1NT P 2D",
         draft: "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Transfer: 5+ !H",
-        ours: "S=0+,H=5+,D=0+,C=0+,HCP=0+,Total=1+,ART,TRF,F1 :: Jacoby Transfers: hearts, 5+ !H",
+        ours: "S=0+,H=5+,D=0+,C=0+,HCP=0+,Total=1+,ART,TRF,F1 :: Jacoby Transfers: 5+ !H",
         differs: &["S", "D", "C", "Total"],
     },
     // The completion on this card is a super-accept and says so.
@@ -138,6 +138,19 @@ fn the_convention_name_comes_from_the_packs_definitions() {
     // Transfers" is the definition's name, not the module's title.
     let line = ours("1NT P 2D");
     assert!(line.contains(" :: Jacoby Transfers: "), "{line}");
+    // The name comes first and the words that repeat it are dropped.
+    for (auction, text) in [
+        ("1NT P 2D", "Jacoby Transfers: 5+ !H"),
+        ("1NT P 2H", "Jacoby Transfers: 5+ !S, 0-4 !H"),
+        ("1NT P 2C", "Stayman: asks for a 4-card major"),
+    ] {
+        let line = ours(auction);
+        assert_eq!(
+            line.split_once(" :: ").map(|(_, t)| t),
+            Some(text),
+            "{line}"
+        );
+    }
     // A system module has none: natural bidding is the card's.
     let open = ours("1S");
     let text = open.split_once(" :: ").map(|(_, t)| t).unwrap_or("");
