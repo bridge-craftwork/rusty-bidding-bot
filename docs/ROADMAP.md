@@ -115,6 +115,23 @@ v0.25.0. It finished **21st of 25** (162.1 VP, 5-1-18, −331 IMPs).
 
 ## 3. Done, not yet released
 
+**Released 2026-12-15 (release D).** The Brill seat runs **seat v0.12.0
+on rbb v0.27.0**, rules number 46, convention-card v0.65.0, default card
+`Brill-GIB-BBO` (droplet deployed 12-15; Brill's hosts from the next
+06:15 pull); rollback seat v0.11.0.
+- rbb v0.26.0 (rules 44, pack c76f5f0): weak jump shifts on 21GF-DEFAULT
+  (Soloway opt-in; 21GF-GIB keeps Soloway), doubleton super-accepts, fast
+  arrival, FSF/NMF continuations, the strong one-level slam route, the
+  round-robin fixes, Precision P2-P4; engine #178 #181-#192.
+- rbb v0.27.0 (rules 46, pack fbb2c7b; bridge-card v0.65.0): captaincy
+  gates (#317) with the reading fix (#326), splinter valuation, ACBL suit
+  announcements, Feature ask, fast arrival by `minimum(tp)`, the
+  convention-priority CI tripwire; #115 and convention-card #173 #177.
+- The v0.27.0 release check found #317 reading partner's 4NT and control
+  bids as "(no rule)" (27 of 39 changed positions); self-play could not
+  see it. Fixed before the tag (#326). Gates on calls now get a
+  foreign-partner reading check.
+
 **Released 2026-12-13 (release C).** The Brill seat runs **seat v0.11.0
 on rbb v0.25.0**, rules number 43, default card `Brill-GIB-BBO` (Brill's
 hosts pull at 06:15); rollback seat v0.10.0.
@@ -125,7 +142,7 @@ hosts pull at 06:15); rollback seat v0.10.0.
 - Release C (rbb v0.25.0, rules 43): #157-#163, convention-card #176,
   the Mathe and CRASH fixes, suction.
 
-**Waiting for the next release** (2026-12-14):
+**Released in D (was waiting 2026-12-14):**
 - rbb main: #178 announcement texts by regulator and option matching
   (rule language 7), #181 "forcing one round", #182 the slam-try
   chip, #183 `minimum`/`maximum(tp(x))`, #185 `hcp_in(x)`, #187 an
@@ -840,13 +857,9 @@ like BEN?") become card settings, not rule changes.
     tables). It may still simulate where refined performance tests after
     qualification allow, possibly by processor load. The Brill dailies
     run on Thorvald's hosts.
-13. **The next release** (2026-12-14): rbb main plus pack bottom-review
-    (section 3), then the four engine-waiting pack drafts and the seat
-    pin. After the main-engine baseline (section 3).
+13. ~~The next release~~: released 2026-12-15 (release D, section 3).
 14. **Seat #24**, explanations in Thorvald's standard
     (`RUSTY_EXPLANATIONS`): its own release, needs Rick's go and
     Thorvald's confirmation.
-15. **rbb #191**, captaincy as auction state (rule language 8), when
-    ready; then pack #317.
-16. **Old PRs** (rbb #138, #132, #115, #110; pack #166, #242;
-    convention-card #173; seat #2): the worker's merge-or-close table.
+15. ~~rbb #191~~: captaincy released in D (rules 46).
+16. ~~Old PRs~~: triaged 12-14 (merged #138 #132 #115, cc #173; closed pack #166, seat #2; #110 and #242 stay drafts).
