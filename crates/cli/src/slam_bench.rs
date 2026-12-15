@@ -90,6 +90,10 @@ pub struct TruthArgs {
     /// Threads (0: RBB_CPUS, else every core).
     #[arg(long, default_value_t = 0)]
     threads: usize,
+    /// The double-dummy solver's revision, recorded with every truth line (the build's
+    /// bridge-solver: the Cargo.lock pin, or a local checkout's commit).
+    #[arg(long, default_value = "unrecorded")]
+    solver: String,
 }
 
 #[derive(ClapArgs, Debug)]
@@ -683,6 +687,7 @@ fn truth(a: TruthArgs) -> Result<()> {
     let count = std::sync::atomic::AtomicUsize::new(0);
     let n = a.n;
     let max_tries = a.max_tries * n;
+    let solver = a.solver.clone();
     pool.install(|| {
         todo.par_iter().try_for_each(|c| -> Result<()> {
             let id = c["id"].as_str().unwrap_or("");
@@ -721,7 +726,7 @@ fn truth(a: TruthArgs) -> Result<()> {
                 "tries": tries,
                 "accept": tables.len() as f64 / tries.max(1) as f64,
                 "shuffle": "splitmix64(fnv1a(id) ^ seed*0x9E3779B97F4A7C15 ^ k*0xD1B54A32D192ED03), fisher-yates over E/W cards in deck order, east first 13; seed 1",
-                "solver": "bridge-solver par::solve_dd_table",
+                "solver": format!("bridge-solver {} par::solve_dd_table", solver),
                 "k11": k11,
                 "tables": tables,
             });
