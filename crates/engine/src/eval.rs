@@ -474,6 +474,11 @@ impl<'a> Ctx<'a> {
                 let t = self.cond(&p, b)?;
                 Val::Bool(if *not { t.negate() } else { t })
             }
+            Expr::Is { expr, what, not } if is_game(expr) => {
+                let p = self.game_cond(expr, what, b)?;
+                let t = self.cond(&p, b)?;
+                Val::Bool(if *not { t.negate() } else { t })
+            }
             Expr::Is { expr, what, not } => {
                 let v = self.eval(expr, b)?;
                 let t = match (what.as_str(), &v) {
@@ -792,6 +797,169 @@ impl<'a> Ctx<'a> {
             return Ok(konst(got.is_some_and(|e| e.answer == answer)));
         }
         Ok(setting.condition_bounded(self.self_knowledge(), x, answer, loose))
+    }
+
+    /// `we.game(x[, at[, at_try[, measure]]]) is bid | try | stop`: the game
+    /// decision in strain x, on the `cuts` model (docs/PRIMITIVES.md 2.5;
+    /// the design: bcc-worktrees/game-design-notes/we-game-design.md, Rick
+    /// 2026-12-15). It reproduces the cut arithmetic of today's rules:
+    /// `bid` when my count plus partner at the anchor `at` reaches
+    /// `game_points`, `try` when it does not but my count plus partner at
+    /// `at_try` reaches `invite_points`, `stop` otherwise. It is a condition
+    /// on my own count, so a call that shows it narrows the reader exactly
+    /// as the arithmetic it replaces did.
+    ///
+    /// - My count by role: in notrump my points; in a suit HCP plus length
+    ///   when I hold more cards than partner has shown (the long hand
+    ///   counts no shortness, Rick 2026-12-02), else support points
+    ///   `tp(x)` (the short hand, and 4-4 either: Rick 2026-12-12). A
+    ///   `measure` (`hcp + length_points`, `tp(M)`, `points`) replaces it
+    ///   and fixes my role: `tp(..)` the short hand, any other the long.
+    /// - Partner, in his role's measure: his HCP opposite notrump; his
+    ///   support points `tp(x)` when I am the long hand; his declarer
+    ///   points when he is.
+    /// - The anchors are words, never numbers: `likely` his likely floor
+    ///   (the default for `at`), `floor` his honest floor, `mid` the middle
+    ///   of his likely range (rounded down), `top` his likely top (the
+    ///   default for `at_try`), or a card parameter, a nominal floor never
+    ///   below his honest one (as `strength(mine, his, min_open)`). Likely
+    ///   ends exist for HCP; support and declarer points read the shown
+    ///   range.
+    fn game_cond(&self, expr: &Expr, what: &str, b: &mut Bindings) -> R<Expr> {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Answer {
+            Bid,
+            Try,
+            Stop,
+        }
+        let answer = match what {
+            "bid" => Answer::Bid,
+            "try" => Answer::Try,
+            "stop" => Answer::Stop,
+            w => return Err(format!("`we.game is {w}`: bid, try or stop")),
+        };
+        let args = game_args(expr).ok_or(
+            "`we.game` takes a strain and up to three more: we.game(x[, at[, at_try[, measure]]]) is bid | try | stop",
+        )?;
+        let suit = match self.eval(&args[0], b)? {
+            Val::Suit(s) => Some(s),
+            Val::Strain(st) => suit_of_strain(st),
+            Val::Nothing => return Ok(konst(false)),
+            v => return Err(format!("`we.game({})`: not a strain ({v:?})", args[0])),
+        };
+        let k = self.pos.knowledge(self.partner());
+        // An anchor in partner's range, given as (likely, honest).
+        let anchor = |a: Option<&Expr>,
+                      default: &str,
+                      (likely, honest): (Range, Range)|
+         -> R<i32> {
+            let word = match a {
+                None => default,
+                Some(Expr::Path { path }) if path.len() == 1 && path[0].args.is_none() => {
+                    path[0].name.as_str()
+                }
+                Some(other) => {
+                    return Err(format!(
+                        "`we.game`: an anchor is likely, floor, mid, top or a card parameter, not `{other}`"
+                    ))
+                }
+            };
+            Ok(match word {
+                "likely" => likely.lo,
+                "floor" => honest.lo,
+                "mid" => (likely.lo + likely.hi).div_euclid(2),
+                "top" => likely.hi,
+                name => match self.params.get(name) {
+                    Some(Val::Num(r)) => r.lo.max(honest.lo),
+                    other => {
+                        return Err(format!(
+                            "`we.game`: the anchor `{name}` is not likely, floor, mid, top or a number parameter ({other:?})"
+                        ))
+                    }
+                },
+            })
+        };
+        let game = self
+            .valuation
+            .game_points(self.pos.is_imps(), self.pos.is_vulnerable(self.actor));
+        let invite = self
+            .valuation
+            .invite_points(self.pos.is_imps(), self.pos.is_vulnerable(self.actor));
+        // One branch: my count `m` against partner's range `p`.
+        let branch = |m: Expr, p: (Range, Range)| -> R<Expr> {
+            let g = game - anchor(args.get(1), "likely", p)?;
+            let t = invite - anchor(args.get(2), "top", p)?;
+            let int = |v: i32| Box::new(Expr::Int { value: v as i64 });
+            let ge = |v: i32| Expr::Cmp {
+                cmp: CmpOp::Ge,
+                lhs: Box::new(m.clone()),
+                rhs: int(v),
+            };
+            let le = |v: i32| Expr::Cmp {
+                cmp: CmpOp::Le,
+                lhs: Box::new(m.clone()),
+                rhs: int(v),
+            };
+            Ok(match answer {
+                Answer::Bid => ge(g),
+                Answer::Try => Expr::And {
+                    all: vec![ge(t), le(g - 1)],
+                },
+                Answer::Stop => le(t.min(g) - 1),
+            })
+        };
+        let measure = args.get(3).cloned();
+        let Some(s) = suit else {
+            // Notrump: my points (or the measure named) against his HCP.
+            return branch(
+                measure.unwrap_or_else(|| path_expr("points")),
+                (k.likely_hcp(), k.hcp),
+            );
+        };
+        let name = ["C", "D", "H", "S"][s];
+        let tp = Expr::Path {
+            path: vec![Segment {
+                name: "tp".into(),
+                args: Some(vec![path_expr(name)]),
+            }],
+        };
+        let long_count = Expr::Arith {
+            arith: ArithOp::Add,
+            lhs: Box::new(path_expr("hcp")),
+            rhs: Box::new(path_expr("length_points")),
+        };
+        let his_len = k.len[s].lo;
+        let len_cmp = |cmp: CmpOp| Expr::Cmp {
+            cmp,
+            lhs: Box::new(path_expr(name)),
+            rhs: Box::new(Expr::Int {
+                value: his_len as i64,
+            }),
+        };
+        let his_tp = (k.tp[s], k.tp[s]);
+        let his_dp = (k.dp, k.dp);
+        // A measure the site names fixes my role: support points `tp(..)`
+        // the short hand (he is the long one, in declarer points), any
+        // other count the long hand (he shows support points).
+        if let Some(m) = measure {
+            let short =
+                matches!(&m, Expr::Path { path } if path.len() == 1 && path[0].name == "tp");
+            return branch(m, if short { his_dp } else { his_tp });
+        }
+        // By role: I am the long hand when I hold more cards than he has
+        // shown, and then he is the short hand and shows support points.
+        let long = branch(long_count, his_tp)?;
+        let short = branch(tp, his_dp)?;
+        Ok(Expr::Or {
+            any: vec![
+                Expr::And {
+                    all: vec![len_cmp(CmpOp::Gt), long],
+                },
+                Expr::And {
+                    all: vec![len_cmp(CmpOp::Le), short],
+                },
+            ],
+        })
     }
 
     /// `maximum` / `minimum` (`maximum(points)`): my hand in the top or
@@ -2097,6 +2265,12 @@ impl<'a> Ctx<'a> {
                 "`we.compete` is compared with `is`: we.compete(x) is act | stop | double | defer"
                     .into(),
             ),
+            "game" => {
+                return Err(
+                    "`we.game` is compared with `is`: we.game(x[, at[, at_try[, measure]]]) is bid | try | stop"
+                        .into(),
+                )
+            }
             "systems_on" => {
                 let n = self.pos.calls.len();
                 Val::Bool(Tri::from_bool(n >= 2 && side.systems == Some(n - 2)))
@@ -2599,6 +2773,17 @@ impl<'a> Ctx<'a> {
                     Err(_) => dropped(),
                 }
             }
+            Expr::Is { expr, what, not } if is_game(expr) => match self.game_cond(expr, what, b) {
+                Ok(p) => {
+                    let p = if *not {
+                        Expr::Not { expr: Box::new(p) }
+                    } else {
+                        p
+                    };
+                    self.resolve_with(&p, b, positive, keep)
+                }
+                Err(_) => dropped(),
+            },
             Expr::Cmp { cmp, lhs, rhs } => {
                 if let Ok(Some(e)) = self.strength_as_points(*cmp, lhs, rhs) {
                     return self.resolve_with(&e, b, positive, keep);
@@ -2757,6 +2942,21 @@ fn is_compete(e: &Expr) -> bool {
     path.len() == 2 && path[0].name == "we" && path[0].args.is_none() && path[1].name == "compete"
 }
 
+/// `we.game(x, ...)`: the game decision (`Ctx::game_cond`).
+fn is_game(e: &Expr) -> bool {
+    let Expr::Path { path } = e else { return false };
+    path.len() == 2 && path[0].name == "we" && path[0].args.is_none() && path[1].name == "game"
+}
+
+/// The arguments of `we.game(x[, at[, at_try[, measure]]])`: one to four.
+fn game_args(e: &Expr) -> Option<&[Expr]> {
+    let Expr::Path { path } = e else { return None };
+    match path.get(1)?.args.as_deref() {
+        Some(a) if (1..=4).contains(&a.len()) => Some(a),
+        _ => None,
+    }
+}
+
 /// The strain argument of `we.compete(x)`, if any.
 fn compete_arg(e: &Expr) -> Option<&Expr> {
     let Expr::Path { path } = e else { return None };
@@ -2819,6 +3019,8 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
         Expr::Is { expr, .. } if is_power(expr) => true,
         // So does the competitive answer.
         Expr::Is { expr, .. } if is_compete(expr) => true,
+        // And the game decision.
+        Expr::Is { expr, .. } if is_game(expr) => true,
         Expr::Is { .. } | Expr::Asked { .. } | Expr::Answered { .. } => false,
         Expr::Int { .. } | Expr::Call { .. } => false,
         Expr::Path { path } => {
@@ -3621,6 +3823,11 @@ const WE_ATTRS: &[Term] = &[
         "(x)",
         "the competitive answer (docs/phase-b/we-compete.md), compared with `is`: `we.compete(x) is act` in our strain x (or `stop`, `double`, `defer`), bare `we.compete is act` for some strain; from the trick model (the Law's total split by power, `tuning.compete.*`), my HCP and my lengths in x and their suit, partner's shown ranges, vulnerability and scoring; false where their contract is not a suit bid; `defer` only where my pass is forcing",
     ),
+    f(
+        "game",
+        "(x[, at[, at_try[, measure]]])",
+        "the game decision in strain x (a suit or N), compared with `is`: `we.game(x) is bid` (or `try`, `stop`). The `cuts` model, today's arithmetic: bid when my count plus partner at `at` reaches `game_points`, try when my count plus partner at `at_try` reaches `invite_points`, stop otherwise. My count is `measure` if given, else by role: points in N; in a suit HCP plus length when I hold more cards than partner has shown, else `tp(x)`. Partner is read in his role's measure (HCP opposite N; support points when I am the long hand; declarer points when he is). Anchors are words: `likely` his likely floor (default for `at`), `floor` his honest floor, `mid` the middle of his likely range, `top` his likely top (default for `at_try`), or a card parameter (a nominal floor, never below his honest one); hand-dependent",
+    ),
 ];
 /// `they.`: the opponents.
 const THEY_ATTRS: &[Term] = &[
@@ -3817,6 +4024,29 @@ fn check_path(path: &[Segment], params: &[&str], out: &mut Vec<String>) {
         if let Err(e) = fitted_arg(head.args.as_deref().unwrap_or(&[])) {
             out.push(e);
         }
+    } else if prefixed && first.name == "we" && head.name == "game" {
+        // `we.game(x[, at[, at_try[, measure]]])`: the anchors are words
+        // (or card parameters), the rest conditions' terms.
+        let args = head.args.as_deref().unwrap_or(&[]);
+        if !(1..=4).contains(&args.len()) {
+            out.push("`we.game` takes a strain and up to three more: we.game(x[, at[, at_try[, measure]]])".into());
+        }
+        for (i, a) in args.iter().enumerate() {
+            let word = match a {
+                Expr::Path { path } if path.len() == 1 && path[0].args.is_none() => {
+                    Some(path[0].name.as_str())
+                }
+                _ => None,
+            };
+            match (i, word) {
+                (1 | 2, Some("likely" | "floor" | "mid" | "top")) => {}
+                (1 | 2, Some(p)) if params.contains(&p) => {}
+                (1 | 2, _) => out.push(format!(
+                    "`we.game`: an anchor is likely, floor, mid, top or a card parameter, not `{a}`"
+                )),
+                _ => check_expr(a, params, out),
+            }
+        }
     } else {
         for a in head.args.iter().flatten() {
             check_expr(a, params, out);
@@ -3894,6 +4124,7 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
             hand_terms(expr, out);
         }
         Expr::Shape { pattern } => out.push(format!("`shape {pattern}`")),
+        Expr::Is { expr, .. } if is_game(expr) => out.push("`we.game`".into()),
         Expr::Path { path } => {
             let n = path[0].name.as_str();
             let self_term = |m: &str, args: bool| {
@@ -5849,6 +6080,241 @@ mod knowledge_soundness {
                     }
                 }
             }
+        }
+    }
+}
+
+/// `we.game` on the `cuts` model (Rick 2026-12-15): the term is the cut
+/// arithmetic it replaces, for the chooser (with the hand) and for the
+/// reader (resolved into ranges), so a rule moved onto it bids and reads
+/// as before.
+#[cfg(test)]
+mod we_game {
+    use super::*;
+    use bridge_types::{Hand, ScoringMethod, Vulnerability};
+
+    fn when_of(expr: &str) -> Expr {
+        let src = format!("module t \"t\"\nwhen {expr}\n  P  \"x\"\n");
+        let m =
+            bidspec::compile(&src, "t.bid", &bridge_card::Registry::parse("").unwrap()).unwrap();
+        m.contexts[0].when.clone().unwrap()
+    }
+
+    /// A deterministic deal of 13 cards (xorshift).
+    fn hand(seed: &mut u64) -> Facts {
+        let mut deck: Vec<usize> = (0..52).collect();
+        for i in (1..52).rev() {
+            *seed ^= *seed << 13;
+            *seed ^= *seed >> 7;
+            *seed ^= *seed << 17;
+            deck.swap(i, (*seed % (i as u64 + 1)) as usize);
+        }
+        let ranks = "AKQJT98765432".as_bytes();
+        let mut suits: [String; 4] = Default::default();
+        let mut cards: Vec<usize> = deck[..13].to_vec();
+        cards.sort_unstable();
+        for c in cards {
+            suits[c / 13].push(ranks[c % 13] as char);
+        }
+        Facts::new(&Hand::from_pbn(&suits.join(".")).unwrap())
+    }
+
+    /// North to call, South (partner) having shown `partner`.
+    fn position(partner: &str, scoring: ScoringMethod, vul: Vulnerability) -> Position {
+        let mut pos = Position::new(Direction::North, vul, scoring);
+        assert!(pos.knowledge[Direction::South.to_index()].add(when_of(partner)));
+        pos
+    }
+
+    /// `a` and `b` agree on 4,000 random hands, as the chooser sees them,
+    /// and narrow a reader's knowledge to the same ranges.
+    fn same(pos: &Position, params: &Params, a: &str, b: &str) {
+        same_at(pos, params, Valuation::default(), a, b)
+    }
+
+    fn same_at(pos: &Position, params: &Params, v: Valuation, a: &str, b: &str) {
+        let (ea, eb) = (when_of(a), when_of(b));
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut hits = [0usize; 2];
+        for _ in 0..4000 {
+            let f = hand(&mut seed);
+            let ctx = Ctx {
+                pos,
+                actor: Direction::North,
+                hand: Some(&f),
+                params,
+                valuation: v,
+                private: None,
+            };
+            let mut bb = Bindings::default();
+            let (ta, tb) = (ctx.cond(&ea, &mut bb), ctx.cond(&eb, &mut bb));
+            assert_eq!(ta, tb, "{a} against {b} on {:?}", f.len);
+            hits[usize::from(ta == Ok(Tri::True))] += 1;
+        }
+        assert!(
+            hits[0] > 0 && hits[1] > 0,
+            "{a}: one-sided over the sample {hits:?}"
+        );
+        let reader = Ctx {
+            pos,
+            actor: Direction::North,
+            hand: None,
+            params,
+            valuation: v,
+            private: None,
+        };
+        let narrowed = |e: &Expr| {
+            let mut k = SeatKnowledge::default();
+            k.add(reader.resolve(e, &mut Bindings::default()));
+            (k.hcp, k.len, k.pts, k.tp, k.dp)
+        };
+        assert_eq!(narrowed(&ea), narrowed(&eb), "{a} read against {b}");
+    }
+
+    #[test]
+    fn the_limit_raise_accept_is_game_opposite_his_middle() {
+        // 1M-3M: partner's limit raise, 10-12 support points. Opener counts
+        // HCP plus length and bids game from 14 (rebids.bid,
+        // `game_points-11`), the middle of the raise (Rick 2026-12-02).
+        let pos = position(
+            "S >= 4, tp(S) >= 10, tp(S) <= 12",
+            ScoringMethod::Matchpoints,
+            Vulnerability::None,
+        );
+        let p = Params::default();
+        same(
+            &pos,
+            &p,
+            "we.game(S, mid, mid, hcp + length_points) is bid",
+            "hcp + length_points >= game_points - 11",
+        );
+        same(
+            &pos,
+            &p,
+            "we.game(S, mid, mid, hcp + length_points) is stop",
+            "hcp + length_points <= game_points - 12",
+        );
+        // By role, the long hand (five spades or more opposite his four)
+        // counts HCP plus length; otherwise support points against the
+        // middle of his declarer points.
+        let dp = pos.knowledge[Direction::South.to_index()].dp;
+        let short = 25 - (dp.lo + dp.hi).div_euclid(2);
+        same(
+            &pos,
+            &p,
+            "we.game(S, mid) is bid",
+            &format!("(S > 4, hcp + length_points >= 14) | (S <= 4, tp(S) >= {short})"),
+        );
+    }
+
+    #[test]
+    fn the_notrump_ladder_reads_his_floor_and_top() {
+        // Opposite 15-17: 3NT from 10, invite with 8-9 (one-nt.bid).
+        for (scoring, vul, game) in [
+            (ScoringMethod::Matchpoints, Vulnerability::None, 25),
+            (ScoringMethod::IMP, Vulnerability::Both, 24),
+        ] {
+            let pos = position("hcp >= 15, hcp <= 17", scoring, vul);
+            let p = Params::default();
+            // The pack's game values: 24 vulnerable at IMPs (Rick 2026-12-06).
+            let v = Valuation {
+                game: [25, 25, 24],
+                ..Valuation::default()
+            };
+            assert_eq!(v.game_points(scoring == ScoringMethod::IMP, true), game);
+            let g = game - 15;
+            same_at(
+                &pos,
+                &p,
+                v,
+                "we.game(N, floor) is bid",
+                &format!("points >= {g}"),
+            );
+            same_at(
+                &pos,
+                &p,
+                v,
+                "we.game(N) is try",
+                &format!("points >= 8, points <= {}", g - 1),
+            );
+            same_at(&pos, &p, v, "we.game(N) is stop", "points <= 7");
+        }
+    }
+
+    #[test]
+    fn a_nominal_floor_is_a_card_parameter() {
+        // Responder's notrump ladder after opener's 1NT rebid
+        // (responder-rebids.bid `nt_rebid_game`): game from 25 with
+        // opener at the card's 12, or his honest floor if higher.
+        let pos = position(
+            "hcp >= 11, hcp <= 14",
+            ScoringMethod::Matchpoints,
+            Vulnerability::None,
+        );
+        let mut p = Params::default();
+        p.insert("t_nt_rebid_floor".into(), Val::Num(Range::new(12, 12)));
+        same(
+            &pos,
+            &p,
+            "we.game(N, t_nt_rebid_floor) is bid",
+            "points + partner.hcp.min >= game_points | points + t_nt_rebid_floor >= game_points",
+        );
+        // Never below his honest floor.
+        let high = position(
+            "hcp >= 13, hcp <= 14",
+            ScoringMethod::Matchpoints,
+            Vulnerability::None,
+        );
+        same(
+            &high,
+            &p,
+            "we.game(N, t_nt_rebid_floor) is bid",
+            "points >= 12",
+        );
+    }
+
+    #[test]
+    fn the_words_and_the_arguments_are_checked() {
+        let pos = position(
+            "hcp >= 15, hcp <= 17",
+            ScoringMethod::Matchpoints,
+            Vulnerability::None,
+        );
+        let p = Params::default();
+        let f = Facts::new(&Hand::from_pbn("KJ54.Q32.854.976").unwrap());
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: Some(&f),
+            params: &p,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let mut b = Bindings::default();
+        assert!(ctx.cond(&when_of("we.game(N) is maybe"), &mut b).is_err());
+        assert!(ctx
+            .cond(&when_of("we.game(N, middle) is bid"), &mut b)
+            .is_err());
+        assert!(ctx.cond(&when_of("we.game(N, 12) is bid"), &mut b).is_err());
+        // Bare, it is not a value.
+        assert!(ctx.cond(&when_of("we.game(N) = 1"), &mut b).is_err());
+        // It reads my hand, so a context's `when` may not hold it.
+        assert!(hand_dependent(&when_of("we.game(N) is bid"), &b));
+        let mut out = Vec::new();
+        hand_terms(&when_of("we.game(N) is bid"), &mut out);
+        assert_eq!(out, ["`we.game`"]);
+        // The term check accepts the anchor words and card parameters, and
+        // refuses a number.
+        for (e, ok) in [
+            ("we.game(N) is bid", true),
+            ("we.game(S, mid, top, hcp + length_points) is bid", true),
+            ("we.game(N, t_floor) is bid", true),
+            ("we.game(N, 12) is bid", false),
+            ("we.game(N, likely, top, points, hcp) is bid", false),
+        ] {
+            let mut msgs = Vec::new();
+            check_expr(&when_of(e), &["t_floor"], &mut msgs);
+            assert_eq!(msgs.is_empty(), ok, "{e}: {msgs:?}");
         }
     }
 }

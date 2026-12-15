@@ -17,9 +17,11 @@ second is what a good convention file does.
 ### The language, and its version
 
 The grammar and the model are in [LANGUAGE.md](LANGUAGE.md). This engine
-reads **rule language 6** and still reads 5, 4, 3, 2 and 1: `rbb --version`
-prints it (`rbb 0.22.0 (rule language 6)`), and so does the last line of
-`rbb bid check`.
+reads **rule language 9** and still reads 8 down to 1: `rbb --version`
+prints it (`rbb 0.27.0 (rule language 9)`), and so does the last line of
+`rbb bid check`. Language 8 added `we.captain` and language 9 `we.game`
+("Tools for a conventions author" below has a section for each); no
+earlier file loads or reads differently.
 
 **Language 6 is language 5 plus the reading of forcing asks** (2026-12-13,
 docs/JUDGMENT-LAYER.md §4, "Asks and top slices"): the engine tuning key
@@ -540,6 +542,53 @@ Every earlier file loads and reads the same, but an engine older than 8
 refuses the term, so a pack that uses it asks for
 `rule_language_version = 8`.
 
+#### `we.game`: the game decision, on the cuts model (rule language 9)
+
+`we.game(x[, at[, at_try[, measure]]]) is bid | try | stop` answers whether
+game in strain x (a suit or N) is worth bidding now, worth a try, or not
+(Rick 2026-12-15; the design is `we-game-design.md` in
+bcc-worktrees/game-design-notes, Phase C "build, then balance"). This
+version is the **cuts model**: it is the arithmetic today's rules write,
+so a rule moved onto it bids and reads as before.
+
+- `bid` when my count plus partner at the anchor `at` reaches
+  `game_points`; `try` when it does not, but my count plus partner at
+  `at_try` reaches `invite_points`; `stop` otherwise. Both values come from
+  the tuning (`valuation.game_points.*`, `valuation.invite_points.*`), so
+  the scoring and our vulnerability move them as they move the strength
+  bands.
+- **My count, by role.** In notrump, my points. In a suit, HCP plus length
+  points when I hold more cards than partner has shown there (the long
+  hand counts no shortness: Rick 2026-12-02), else support points `tp(x)`
+  (the short hand, and 4-4 either: Rick 2026-12-12). A `measure`
+  (`hcp + length_points`, `tp(M)`, `points`) replaces the role's count
+  where a rule writes another, and fixes my role: `tp(..)` makes me the
+  short hand, any other count the long hand.
+- **Partner, in his role's measure:** his HCP opposite notrump, his support
+  points when I am the long hand, his declarer points when he is.
+- **The anchors are words, never numbers:** `likely` (his likely floor, the
+  default for `at`, as the strength bands read him), `floor` (his honest
+  floor), `mid` (the middle of his likely range, rounded down), `top` (his
+  likely top, the default for `at_try`), or a card or tuning parameter,
+  a nominal floor that is never below his honest one, as in
+  `strength(mine, his, min_open)`. Likely ends exist for HCP; support and
+  declarer points read the shown range. The anchors exist so that rules
+  can move onto the term with no change of calls; the table model to come
+  ignores them, and they are deleted when a family adopts it.
+- It reads my hand, so it may not appear in a context's `when`; a rule's
+  `shows` that uses it narrows the reader exactly as the comparison it
+  replaces (it resolves to a condition on my count, branch by branch).
+  Compared with anything but `is bid | try | stop` it is refused.
+
+Examples, from rules on the pack today: opener's accept of a limit raise
+(`hcp+length_points >= game_points-11`) is
+`we.game(M, mid, mid, hcp + length_points) is bid`; responder's 3NT after
+opener's 1NT rebid (`nt_rebid_game`) is `we.game(N, t_nt_rebid_floor) is
+bid`; responder's 3NT or 2NT opposite a 15-17 1NT is `we.game(N, floor) is
+bid` or `we.game(N) is try`. Every earlier file loads and reads the same;
+an engine older than 9 refuses the term, so a pack that uses it asks for
+`rule_language_version = 9`.
+
 #### `rbb bid rules --json`
 
 `rbb bid rules` lists the engine's own candidate list at a position (the
@@ -995,6 +1044,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.quality(x)` | how many of A, K, Q in x we hold together: mine and partner's shown range, limited by the deck (`we.quality(t) = 3` is a solid trump suit) |
 | `we.losers` | my losing-trick count plus partner's (`partner.losers`) |
 | `we.compete(x)` | the competitive answer (docs/phase-b/we-compete.md), compared with `is`: `we.compete(x) is act` in our strain x (or `stop`, `double`, `defer`), bare `we.compete is act` for some strain; from the trick model (the Law's total split by power, `tuning.compete.*`), my HCP and my lengths in x and their suit, partner's shown ranges, vulnerability and scoring; false where their contract is not a suit bid; `defer` only where my pass is forcing |
+| `we.game(x[, at[, at_try[, measure]]])` | the game decision in strain x (a suit or N), compared with `is`: `we.game(x) is bid` (or `try`, `stop`). The `cuts` model, today's arithmetic: bid when my count plus partner at `at` reaches `game_points`, try when my count plus partner at `at_try` reaches `invite_points`, stop otherwise. My count is `measure` if given, else by role: points in N; in a suit HCP plus length when I hold more cards than partner has shown, else `tp(x)`. Partner is read in his role's measure (HCP opposite N; support points when I am the long hand; declarer points when he is). Anchors are words: `likely` his likely floor (default for `at`), `floor` his honest floor, `mid` the middle of his likely range, `top` his likely top (default for `at_try`), or a card parameter (a nominal floor, never below his honest one); hand-dependent |
 
 ### The opponents
 
