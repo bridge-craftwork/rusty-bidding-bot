@@ -308,24 +308,55 @@ the range.
 
 **Why.** Rick 2026-12-10, ruling d. Pack `rules/notrump/one-nt.notes.md`.
 
-### 2.4 Captain (`captain`)
+### 2.4 Captain (`we.captain`, and the older `captain`)
 
-**Computes.** True when I place the contract: partner's shown whole-point
-range is at most four points wide (`CAPTAIN_WIDTH = 3`, high minus low) and
-narrower than mine, or partner has answered my question. Recomputed at every
-call.
+**Computes.** `we.captain is me | partner | uncertain`: who places the
+contract, from the side's auction state `side.limited` (the first of us to
+limit his hand). `me` when partner limited first, `partner` when I did,
+`uncertain` while neither has. Set once, at the limiting call, and never
+moved. A call limits its bidder (`position::limits_hand`) when it is:
+- a pass he was free to make (a passed hand);
+- a sign-off (its rule `sets ask=signoff`);
+- a call whose HCP or total points at their likely ends, or support points
+  in our suit or the suit he bid, span at most `LIMIT_WIDTH = 4` (high
+  less low: 15-17, 6-9, 10-12, a single raise's 6-10, a minimum rebid's
+  11-15; not a forcing 1NT's 6-12, an opening's 12-21, a 2/1's 13+);
+- a call whose rule says so by its own test, `sets limit=preempt` or
+  `limit=splinter` (`LIMIT_KINDS`), for a preempt or responder's splinter.
 
-**Code.** `eval.rs:1325`; `CAPTAIN_WIDTH` `eval.rs:231`.
+The older per-call term `captain` (partner's range at most
+`CAPTAIN_WIDTH = 3` wide and narrower than mine, or partner answered my
+question; read afresh at each call) is still in the term table, but no
+`.bid` rule reads it.
 
-**Tests.** One engine unit test (`eval.rs`, `captain`). At the pack's
-`bottom-review` (2026-12-13) no `.bid` rule reads the term; the modules that
-mention captaincy (stayman, drury, responder-rebids, rebids, slam-entry) only
-describe it in comments.
+**Code.** `position.rs` `limits_hand`, `LIMIT_WIDTH`; `engine.rs` sets
+`side.limited` after each call and checks `LIMIT_KINDS`; `eval.rs` the
+`we.captain` term.
 
-**Why.** Rick 2026-09-30 (width, not a per-call attribute) and 2026-11-25
-(captain is the partner of the first to limit; a limited hand never makes a
-slam move on its own). docs/BIDDING-MODEL.md section 2 lists the gaps: a top
-alone does not limit, captaincy is not sticky, the slam rules ignore it.
+**Used by.** slam-entry.bid (pack `bottom-review`, rules 46): two
+definitions read `we.captain is partner`. `may_start_slam` (the limited
+hand never starts a control bid or keycard ask; it may ask keycards once
+the captain has started control bidding) and `captain_signed_off` (no
+slam move over the captain's sign-off in game, e.g. 1H-3S-4H).
+
+**Reading.** The gates restrict which calls we CHOOSE, never how we READ
+partner (pack #326, v0.27.0): each gate is OR-ed with `gate_reader`, a
+condition on the caller's hand that no hand meets and that a reader cannot
+judge. A robot partner who asks 4NT or control-bids as the limited hand
+is still answered and read. A gate written as a public `when` made those
+calls "(no rule)" for the reader (the v0.27.0 release check found 27 such
+positions); check any new gate with the foreign-partner replay.
+
+**Tests.** `eval.rs` `we_captain_reads_the_side_state`; the `captain`
+unit test; slam-entry `.test` cases in the pack.
+
+**Why.** Rick 2026-09-30 (width, not a per-call attribute), 2026-11-25
+(captain is the partner of the first to limit; a limited hand never makes
+a slam move on its own), 2026-12-14 (engine state, possibly uncertain;
+about 4 points wide; preempts and splinters limit by their own test; the
+limited hand may ask keycards after the captain's control bids; the cost
+of −7 in self-play accepted, to revisit at the we.game/slam balance
+step). docs/BIDDING-MODEL.md section 2.
 
 ### 2.4a The game decision (`we.game`), cuts model
 
@@ -847,7 +878,7 @@ pack PR into `bottom-review`); what was done:
    evaluator would be a new judgment, not a trivial fix).
 6. BIDDING-MODEL section 5 and its captaincy section are corrected:
    `partner.keycards`, `partner.controls` and `partner.losers` are tracked; no
-   pack rule reads `captain` at all.
+   pack rule reads the per-call `captain` at all (the auction state `we.captain`, §2.4, came later and is read by slam-entry).
 7. TOOLS 2.2 says `we.compete` uses fixed p constants; the engine's `hand_quality`
    and `good_hand` defaults now equal the pack's declared values (1.3).
 
