@@ -26,31 +26,13 @@ pub struct BidRulesArgs<'a> {
     pub all: bool,
     pub knowledge: bool,
     pub json: bool,
+    /// `--batch`: positions from stdin, one JSON listing a line.
+    pub batch: bool,
 }
 
 pub fn bid_rules(a: &BidRulesArgs) -> Result<()> {
-    let calls = a
-        .auction
-        .split_whitespace()
-        .map(|c| Call::from_pbn(c).ok_or_else(|| format!("bad call {c:?}")))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    let dealer =
-        Direction::from_char(a.dealer.to_ascii_uppercase()).ok_or("dealer must be N, E, S or W")?;
-    let vul = Vulnerability::from_pbn(a.vul).ok_or("vulnerability must be None, NS, EW or All")?;
-    let scoring = ScoringMethod::from_pbn(a.scoring).ok_or("scoring must be MP or IMP")?;
-    let only = a
-        .call
-        .map(|c| Call::from_pbn(c).ok_or_else(|| format!("bad --call {c:?}")))
-        .transpose()?;
-    let mut auction = bridge_types::Auction::new(dealer);
-    for (i, c) in calls.iter().enumerate() {
-        if auction.is_complete() || !auction.is_legal(c) {
-            return Err(format!("call {} ({c}) is not legal here", i + 1).into());
-        }
-        auction.add_call(c.clone());
-    }
-    if auction.is_complete() {
-        return Err("the auction is over: no call to make".into());
+    if a.batch {
+        return bid_rules_batch(a);
     }
     let rules = crate::rule_set(a.rules, a.rules_at)?;
     let cards = [
@@ -59,31 +41,10 @@ pub fn bid_rules(a: &BidRulesArgs) -> Result<()> {
     ];
     let selected = select(&rules.modules, a.rule_specs)?;
     let engine = crate::tuned_engine(cards, a.card_changes, &rules)?;
-    let interp = engine.interpret(dealer, vul, scoring, &calls);
-    // A selection always reports why a rule fails, so it needs the
-    // rejections whether or not --all asked for them.
-    let mut listing = engine.rules_at(&interp.position, a.all || !selected.is_empty());
-    if let Some(c) = &only {
-        filter(&mut listing, c);
-    }
-    let selection = (!selected.is_empty()).then(|| verdicts(&selected, &mut listing));
-    let rows = a
-        .knowledge
-        .then(|| engine.review(dealer, vul, scoring, &calls, &Default::default()));
+    let q = Query::parse(a.auction, a.dealer, a.vul, a.scoring, a.call)?;
+    let (listing, selection, rows) = ask(&engine, &selected, &q, a.all, a.knowledge);
     if a.json {
-        let mut v = serde_json::to_value(&listing)?;
-        v["auction"] = serde_json::json!(calls.iter().map(|c| c.to_pbn()).collect::<Vec<_>>());
-        v["dealer"] = serde_json::json!(dealer);
-        if let Some(sel) = &selection {
-            v["selection"] = sel
-                .iter()
-                .map(Verdict::to_json)
-                .collect::<serde_json::Result<Vec<_>>>()?
-                .into();
-        }
-        if let Some(rows) = rows {
-            v["knowledge"] = serde_json::to_value(rows)?;
-        }
+        let v = listing_json(&listing, &q, selection.as_deref(), rows)?;
         println!("{}", serde_json::to_string_pretty(&v)?);
         return Ok(());
     }
@@ -94,11 +55,191 @@ pub fn bid_rules(a: &BidRulesArgs) -> Result<()> {
         }
     }
     match &selection {
-        Some(sel) => print!("{}", selection_text(&listing, sel, only.as_ref())),
-        None => print!("{}", text(&listing, only.as_ref())),
+        Some(sel) => print!("{}", selection_text(&listing, sel, q.only.as_ref())),
+        None => print!("{}", text(&listing, q.only.as_ref())),
     }
     for w in &listing.warnings {
         eprintln!("warning: {w}");
+    }
+    Ok(())
+}
+
+/// One position to ask about: the auction so far and the call to keep.
+struct Query {
+    calls: Vec<Call>,
+    dealer: Direction,
+    vul: Vulnerability,
+    scoring: ScoringMethod,
+    only: Option<Call>,
+}
+
+impl Query {
+    fn parse(
+        auction: &str,
+        dealer: char,
+        vul: &str,
+        scoring: &str,
+        call: Option<&str>,
+    ) -> Result<Query> {
+        let calls = auction
+            .split_whitespace()
+            .map(|c| Call::from_pbn(c).ok_or_else(|| format!("bad call {c:?}")))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let dealer = Direction::from_char(dealer.to_ascii_uppercase())
+            .ok_or("dealer must be N, E, S or W")?;
+        let vul =
+            Vulnerability::from_pbn(vul).ok_or("vulnerability must be None, NS, EW or All")?;
+        let scoring = ScoringMethod::from_pbn(scoring).ok_or("scoring must be MP or IMP")?;
+        let only = call
+            .map(|c| Call::from_pbn(c).ok_or_else(|| format!("bad --call {c:?}")))
+            .transpose()?;
+        let mut auction = bridge_types::Auction::new(dealer);
+        for (i, c) in calls.iter().enumerate() {
+            if auction.is_complete() || !auction.is_legal(c) {
+                return Err(format!("call {} ({c}) is not legal here", i + 1).into());
+            }
+            auction.add_call(c.clone());
+        }
+        if auction.is_complete() {
+            return Err("the auction is over: no call to make".into());
+        }
+        Ok(Query {
+            calls,
+            dealer,
+            vul,
+            scoring,
+            only,
+        })
+    }
+}
+
+type Asked = (
+    RuleListing,
+    Option<Vec<Verdict>>,
+    Option<Vec<rbb_engine::ReviewRow>>,
+);
+
+/// The engine's listing at one position, the selected rules' verdicts and
+/// the review of the auction so far.
+fn ask(
+    engine: &rbb_engine::Engine,
+    selected: &[(String, RuleId)],
+    q: &Query,
+    all: bool,
+    knowledge: bool,
+) -> Asked {
+    let interp = engine.interpret(q.dealer, q.vul, q.scoring, &q.calls);
+    // A selection always reports why a rule fails, so it needs the
+    // rejections whether or not --all asked for them.
+    let mut listing = engine.rules_at(&interp.position, all || !selected.is_empty());
+    if let Some(c) = &q.only {
+        filter(&mut listing, c);
+    }
+    let selection = (!selected.is_empty()).then(|| verdicts(selected, &mut listing));
+    let rows =
+        knowledge.then(|| engine.review(q.dealer, q.vul, q.scoring, &q.calls, &Default::default()));
+    (listing, selection, rows)
+}
+
+fn listing_json(
+    listing: &RuleListing,
+    q: &Query,
+    selection: Option<&[Verdict]>,
+    rows: Option<Vec<rbb_engine::ReviewRow>>,
+) -> Result<serde_json::Value> {
+    let mut v = serde_json::to_value(listing)?;
+    v["auction"] = serde_json::json!(q.calls.iter().map(|c| c.to_pbn()).collect::<Vec<_>>());
+    v["dealer"] = serde_json::json!(q.dealer);
+    if let Some(sel) = selection {
+        v["selection"] = sel
+            .iter()
+            .map(Verdict::to_json)
+            .collect::<serde_json::Result<Vec<_>>>()?
+            .into();
+    }
+    if let Some(rows) = rows {
+        v["knowledge"] = serde_json::to_value(rows)?;
+    }
+    Ok(v)
+}
+
+/// `bid rules --batch`: positions from stdin as JSON lines (`{"auction",
+/// "dealer", "vul", "scoring", "card", "ew_card", "call", "knowledge",
+/// "id"}`, all optional; missing ones take the command line's values), one
+/// `--json` listing a line out, in order, with `id` when given, or
+/// `{"id", "error"}` for a position that cannot be read. The rules load
+/// once; an engine is built once per card pair and kept.
+fn bid_rules_batch(a: &BidRulesArgs) -> Result<()> {
+    use std::collections::HashMap;
+    use std::io::{BufRead, Write};
+    let rules = crate::rule_set(a.rules, a.rules_at)?;
+    let selected = select(&rules.modules, a.rule_specs)?;
+    let mut engines: HashMap<(String, String), rbb_engine::Engine> = HashMap::new();
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    let dealer = a.dealer.to_string();
+    for line in std::io::stdin().lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (id, row) = match serde_json::from_str::<serde_json::Value>(&line) {
+            Err(e) => (serde_json::Value::Null, Err(format!("not JSON: {e}"))),
+            Ok(v) => {
+                let s =
+                    |k: &str, d: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or(d).to_string();
+                let card = s("card", a.cards[0]);
+                let ew = v
+                    .get("ew_card")
+                    .and_then(|x| x.as_str())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        if v.get("card").is_some() {
+                            card.clone()
+                        } else {
+                            a.cards[1].to_string()
+                        }
+                    });
+                let knowledge = v
+                    .get("knowledge")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(a.knowledge);
+                let call = v.get("call").and_then(|x| x.as_str()).or(a.call);
+                let row = (|| -> Result<serde_json::Value> {
+                    let d = s("dealer", &dealer);
+                    let q = Query::parse(
+                        &s("auction", a.auction),
+                        d.chars().next().unwrap_or('N'),
+                        &s("vul", a.vul),
+                        &s("scoring", a.scoring),
+                        call,
+                    )?;
+                    let key = (card.clone(), ew.clone());
+                    if !engines.contains_key(&key) {
+                        let cards = [
+                            crate::card_or_stock(&rules.vocab, &card)?,
+                            crate::card_or_stock(&rules.vocab, &ew)?,
+                        ];
+                        let e = crate::tuned_engine(cards, a.card_changes, &rules)?;
+                        engines.insert(key.clone(), e);
+                    }
+                    let engine = &engines[&key];
+                    let (listing, selection, rows) = ask(engine, &selected, &q, a.all, knowledge);
+                    listing_json(&listing, &q, selection.as_deref(), rows)
+                })()
+                .map_err(|e| e.to_string());
+                (v.get("id").cloned().unwrap_or(serde_json::Value::Null), row)
+            }
+        };
+        let mut row = match row {
+            Ok(v) => v,
+            Err(e) => serde_json::json!({ "error": e }),
+        };
+        if !id.is_null() {
+            row["id"] = id;
+        }
+        writeln!(out, "{}", serde_json::to_string(&row)?)?;
+        out.flush()?;
     }
     Ok(())
 }
@@ -254,6 +395,33 @@ pub fn text(l: &RuleListing, only: Option<&Call>) -> String {
         if l.candidates.len() == 1 { "" } else { "s" },
         only.map(|c| format!(" for {c}")).unwrap_or_default(),
     );
+    if let Some(c) = &l.compete {
+        let _ = writeln!(
+            out,
+            "compete: scope {} ({}:{}), {}{}",
+            c.scope,
+            c.source.file,
+            c.source.line,
+            if c.enforced {
+                "enforced"
+            } else {
+                "shadow mode"
+            },
+            if c.pass_forcing {
+                ", my pass is forcing"
+            } else {
+                ""
+            },
+        );
+        for (a, cond) in &c.answers {
+            if let Some(cond) = cond.as_ref().filter(|t| t.as_str() != "false") {
+                let _ = writeln!(out, "  {a} if {cond}");
+            }
+        }
+        if c.answers.iter().all(|(_, c)| c.is_none()) {
+            let _ = writeln!(out, "  no answer: their contract is not a suit bid");
+        }
+    }
     for c in &l.candidates {
         out.push_str(&option_text(c));
     }

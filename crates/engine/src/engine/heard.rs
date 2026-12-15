@@ -12,6 +12,9 @@ use crate::HeardRead;
 #[derive(Debug, Clone)]
 struct Planned {
     text: String,
+    /// An unannounced runout after a doubled 1NT: read as natural (Rick,
+    /// 2026-12-14), as a transfer would have been alerted.
+    natural: bool,
     /// The name matched and the card changes it makes.
     name: Option<(String, Vec<String>)>,
 }
@@ -24,8 +27,14 @@ struct Plan {
     changes: [Vec<String>; 2],
 }
 
-/// How many variant engines one engine keeps before starting again.
-const VARIANT_LIMIT: usize = 64;
+/// How many variant engines one engine keeps (each is the rule system of
+/// a side with the announced convention switched on: tens of MB).
+const VARIANT_LIMIT: usize = crate::lru::VARIANT_LIMIT;
+
+/// The share of the cache bound a variant engine's caches get.
+fn variant_cap() -> usize {
+    (crate::lru::base_cap() / 8).max(256)
+}
 
 /// The engine to read with: this one, or a variant with the opponents'
 /// announced conventions on their card.
@@ -80,6 +89,31 @@ pub fn condition(text: &str) -> Option<Expr> {
         .first()?
         .shows
         .clone()
+}
+
+/// Whether call `i` is the runout of a doubled 1NT overcall: a suit bid
+/// right after the double of its partner's 1NT, which itself answered a
+/// bid by the doubling side. Such a bid that nobody announced or alerted
+/// is natural (Rick, 2026-12-14): a transfer would have been alerted.
+fn is_runout(calls: &[Call], i: usize) -> bool {
+    use bridge_types::Strain;
+    if i < 2 || !matches!(calls[i], Call::Bid { strain, .. } if strain != Strain::NoTrump) {
+        return false;
+    }
+    if calls[i - 1] != Call::Double
+        || !matches!(
+            calls[i - 2],
+            Call::Bid {
+                level: 1,
+                strain: Strain::NoTrump
+            }
+        )
+    {
+        return false;
+    }
+    (0..i - 2)
+        .filter(|j| (i - 1 - j) % 2 == 0)
+        .any(|j| matches!(calls[j], Call::Bid { .. }))
 }
 
 /// The least length a rule's promise counts as its main one: a text
@@ -208,7 +242,14 @@ impl Engine {
                 }
                 plan.calls[i] = Some(Planned {
                     text: text.to_string(),
+                    natural: false,
                     name,
+                });
+            } else if heard.supplied() && heard.hears(caller) && is_runout(calls, i) {
+                plan.calls[i] = Some(Planned {
+                    text: String::new(),
+                    natural: true,
+                    name: None,
                 });
             }
             pos.calls.push(call.clone());
@@ -238,7 +279,7 @@ impl Engine {
             if changes[s].is_empty() {
                 self.systems[s].clone()
             } else {
-                System::new_tuned(&cards[s], modules, &self.tuning[s])
+                Arc::new(System::new_tuned(&cards[s], modules, &self.tuning[s]))
             }
         };
         let v = Arc::new(Engine {
@@ -249,18 +290,17 @@ impl Engine {
             regulator: self.regulator,
             cards,
             rules: self.rules.clone(),
-            variants: Mutex::default(),
+            variants: Mutex::new(crate::lru::LruMap::with_cap(VARIANT_LIMIT)),
             pool: self.pool.clone(),
-            consistent: Mutex::default(),
-            interned: Mutex::default(),
-            descriptiveness: Mutex::default(),
-            cands: Mutex::default(),
+            consistent: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
+            interned: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
+            next_serial: Default::default(),
+            atoms: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
+            shows_verdicts: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
+            descriptiveness: Mutex::new(crate::lru::LruMap::with_cap(variant_cap() * 4)),
+            cands: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
         });
-        let mut variants = self.variants.lock().unwrap();
-        if variants.len() >= VARIANT_LIMIT {
-            variants.clear();
-        }
-        variants.insert(key, v.clone());
+        self.variants.lock().unwrap().insert(key, v.clone());
         (v, warnings)
     }
 
@@ -286,6 +326,12 @@ impl Engine {
         // What the reading may need to go back to: every seat's knowledge
         // and the caller's side state before the call.
         let before = planned.map(|_| (pos.knowledge.clone(), pos.sides.clone()));
+        if planned.is_some_and(|p| p.natural) {
+            let step = self.advance_natural(pos, call);
+            let at = pos.calls.len() - 1;
+            push_heard(pos, at, "natural");
+            return step;
+        }
         let mut step = self.advance(pos, call);
         let Some(planned) = planned else {
             return step;
@@ -539,7 +585,7 @@ impl Engine {
         calls: &[Call],
         heard: &Meanings,
     ) -> Interpretation {
-        if heard.is_empty() {
+        if !heard.supplied() {
             return self.interpret(dealer, vul, scoring, calls);
         }
         let (reader, plan, warnings) = self.reader(dealer, calls, heard);
@@ -565,7 +611,7 @@ impl Engine {
     ) -> Decision {
         let seat = Position::new(dealer, vul, scoring).caller(calls.len());
         let heard = Meanings::heard_by(seat, texts.to_vec());
-        if heard.is_empty() {
+        if !heard.supplied() {
             return self.bid(hand, dealer, vul, scoring, calls);
         }
         let (reader, plan, mut warnings) = self.reader(dealer, calls, &heard);
@@ -580,6 +626,7 @@ impl Engine {
             candidates: c.candidates,
             auction,
             warnings,
+            compete: c.compete,
         }
     }
 

@@ -107,3 +107,17 @@ pub fn language_4_use(module: &Module) -> Option<(usize, String)> {
     }
     module.contexts.iter().find_map(walk)
 }
+
+/// Whether a module uses what rule language 5 added: a `step(n skip ...)`
+/// call. The line of the first rule that does.
+pub fn language_5_use(module: &Module) -> Option<(usize, String)> {
+    use ast::{CallSpec, Context};
+    fn walk(c: &Context) -> Option<(usize, String)> {
+        c.rules
+            .iter()
+            .find(|r| matches!(r.call, CallSpec::Step { .. }))
+            .map(|r| (r.line, "a `step(n skip ...)` call".to_string()))
+            .or_else(|| c.contexts.iter().find_map(walk))
+    }
+    module.contexts.iter().find_map(walk)
+}

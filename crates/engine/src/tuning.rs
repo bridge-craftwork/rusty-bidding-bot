@@ -48,7 +48,56 @@ pub const ENGINE_TUNING: &[&str] = &[
     GOOD_MP,
     GOOD_IMPS_NONVUL,
     GOOD_IMPS_VUL,
+    COMPETE_ENFORCE,
+    COMPETE_HCP_PER_TRICK,
+    COMPETE_SPREAD,
+    COMPETE_MARGIN,
+    COMPETE_LEAVE_TO_PARTNER,
+    COMPETE_P_PARTSCORE,
+    COMPETE_P_HIGH,
+    ASK_TOP_SLICES,
 ];
+
+/// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
+/// (a yes/no): the engine acts on the answer in every `compete when` scope;
+/// off, shadow mode (reported only). The trick model, version 0: HCP of
+/// power a trick, hundredths (300); the spread of the trick split,
+/// hundredths of a trick (125); act's margin over stop (0) and, in the
+/// direct seat with partner to call, `leave_to_partner` added to it (0);
+/// their chance of doubling a failing contract of ours, percent, below the
+/// five level (30) and from it (50). Without the keys, those values.
+pub const COMPETE_ENFORCE: &str = "compete.enforce";
+pub const COMPETE_HCP_PER_TRICK: &str = "compete.hcp_per_trick";
+pub const COMPETE_SPREAD: &str = "compete.spread";
+pub const COMPETE_MARGIN: &str = "compete.margin";
+pub const COMPETE_LEAVE_TO_PARTNER: &str = "compete.leave_to_partner";
+pub const COMPETE_P_PARTSCORE: &str = "compete.p_partscore";
+pub const COMPETE_P_HIGH: &str = "compete.p_high";
+
+/// `reading.ask_top_slices` (an enum, `deny` or `skip`): whether a
+/// forcing artificial call with no strength top of its own (NMF, fourth
+/// suit forcing, Stayman, a transfer) takes the negative inference of the
+/// outranking rules that only cap it, those needing more strength than the
+/// call and having no top ("would have bid slam": Gerber, 6NT). Shape and
+/// band denials are always taken. Without the key, `deny`: every denial
+/// (docs/JUDGMENT-LAYER.md §4, "Asks and top slices").
+pub const ASK_TOP_SLICES: &str = "reading.ask_top_slices";
+
+/// Does `tuning` set `reading.ask_top_slices = skip`?
+pub fn ask_top_slices_skipped(tuning: &SideTuning) -> bool {
+    matches!(tuning.get(ASK_TOP_SLICES), Some(Value::Text(s)) if s == "skip")
+}
+
+/// The kind the engine reads an engine tuning name as: a yes/no for
+/// `compete.enforce`, `deny` or `skip` for `reading.ask_top_slices`, a
+/// whole number for the rest.
+pub fn engine_kind(name: &str) -> Kind {
+    match name {
+        COMPETE_ENFORCE => Kind::Bool,
+        ASK_TOP_SLICES => Kind::Enum,
+        _ => Kind::Int,
+    }
+}
 
 /// Total points in notrump count length from this length (0: none).
 /// Without the key, the built-in rule: 4, or 0 under `general.style = bba`.
@@ -424,9 +473,15 @@ pub fn check_engine_names(set: &TuningSet) -> Vec<String> {
     }
     for name in ENGINE_TUNING {
         if let Some(k) = set.keys.get(*name) {
-            if k.graduated.is_none() && k.kind != Kind::Int {
+            let want = engine_kind(name);
+            if k.graduated.is_none() && k.kind != want {
                 out.push(format!(
-                    "tuning/common.toml: tuning.{name} is read by the engine as a whole number, not {}",
+                    "tuning/common.toml: tuning.{name} is read by the engine as {}, not {}",
+                    if want == Kind::Bool {
+                        "a yes/no"
+                    } else {
+                        "a whole number"
+                    },
                     k.kind.as_str()
                 ));
             }

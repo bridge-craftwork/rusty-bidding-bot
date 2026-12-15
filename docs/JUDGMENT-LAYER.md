@@ -440,6 +440,20 @@ that outranks it. For judgment rules this is mostly what we want:
 - a judgment call denies all the sequence rules above it. Descriptive
   calls say more, and a judgment call says "none of those fitted".
 
+**Asks and top slices** (rule language 6, `reading.ask_top_slices`; Rick
+2026-12-13, docs/drafts/forcing-ask-denials.md). A forcing ask (a rule that
+is `artificial`, `sets forcing=round|game`, and whose own `shows` has no
+strength top) is the slow route a strong hand takes, so it must not read
+as capped by "would have bid slam". With `skip`, the denials of the
+outranking rules that are **top slices** are not made: adding the denied
+rule's conditions to the ask's own reading raises a strength floor
+(HCP, total or declarer points) and lowers no top. Shape denials (a rule
+needing no more strength than the ask: 3NT with a stopper, the 4M game
+raise) and band denials (a rule with a top: the Texas game, a 3M invite)
+stay, as they are true of how the engine bids. The top of an earlier
+call, such as a one-level response's "would have jumped", is not touched:
+fix the rule that claims the hand.
+
 It goes wrong in two cases:
 - a judgment rule that ties on priority with another and is separated by
   `prefer` loses its inference (LANGUAGE.md §8). So judgment rules

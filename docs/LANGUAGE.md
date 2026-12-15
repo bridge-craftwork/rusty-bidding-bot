@@ -5,7 +5,7 @@ into a JSON IR (`rbb bid check`, `rbb bid compile <file>`), and `rbb-engine`
 executes it (`rbb call`). Section 11 lists how the engine currently reads
 the vocabulary, including what is not implemented yet. The rule files are in [bridge-common-conventions](https://github.com/bridge-craftwork/bridge-common-conventions) (`rules/` and beside each convention's definition); this repo compiles in a copy of its snapshot (`pack/pack.json`). They all compile.
 
-The engine reads **rule language 2**, and still reads 1.
+The engine reads **rule language 6**, and still reads 5 to 1 (CONTRACT.md lists what each added).
 [CONTRACT.md](CONTRACT.md) says what a version promises, how a rule set
 declares it (a pack's `bridge-pack.toml`, a plain directory's
 `conventions.toml`), and lists every term a condition may use (`rbb bid
@@ -248,6 +248,48 @@ after nt2 3D (P)                    # opener completes the transfer, after
 `we.systems_on` is true while answering partner's notrump at the system
 point (so another module can stand aside there). Engine 0.5.0.
 
+**Compete scopes** (docs/phase-b/we-compete.md §3.1). `compete [<name>]
+[enforce] when <condition>` at the left margin says where `we.compete` is
+in scope: for the seat to call, where the condition holds (public, judged
+on the auction alone; it may continue on indented lines, joined like
+`,`), the engine evaluates the competitive answer (act, stop, double)
+with the hand and reports it (`call --json`: `compete`, with the scope,
+the answer in a strain, its inputs and scores, and where the call made
+differs from it). The first scope that holds names the family. A scope
+the engine acts on is `enforce`d, by the word here or by
+`tuning.compete.enforce`; otherwise it is shadow mode, and bidding,
+reading and explanations are exactly as without the declaration. With no
+`compete` declaration the engine never evaluates the answer for its own
+calls. The term `we.compete(x) is act` (or `stop`, `double`, `defer`;
+bare `we.compete is act` for some strain) may be read anywhere: it is
+false where their contract is not a suit bid.
+
+```
+compete balancing when they.bid, !game_reached, partner.last=P, rho.last=P, !lho.last=P, !asked
+compete over_our_game when they.bid, they.over_our_game, !asked
+```
+
+Where a scope is enforced, act removes my pass (a pass a rule marks
+`artificial` survives) when a bid or double partner reads by its own rule
+admits the hand, double does the same for a double, and stop removes
+natural judgment and keep-alive bids (priority -4 and below) above the
+strain's safe level; a pass there also denies the hands a call would have
+carried (docs/phase-b/we-compete.md §3, §4).
+
+**The forcing pass** (§5). `pass_forcing` is true where my pass would be
+forcing: RHO's bid holds the contract, partner has not called over it,
+and we are in a game force, or the shown power is ours and they bid at
+the three level or higher over our part score, or they bid over our game
+and the shown power is not theirs. A pass rule may `sets forcing=round`
+only under a context or `when` that names `pass_forcing` (`rbb bid check`
+refuses it elsewhere); partner must then call if RHO passes, and in a
+game force such a pass survives where every other pass is removed.
+
+```
+when pass_forcing, !asked
+  P  "Forcing pass: double or bid on"  shows we.compete is defer  sets forcing=round
+```
+
 **Opening meanings** (rule language 4; docs/BIDDING-MODEL.md 3.19). An
 opening has a standard meaning, and a system may override it:
 
@@ -375,6 +417,27 @@ after 1N (P)
   `step(n)`, the n-th cheapest legal bid in any strain (`step(1)` is the
   cheapest). Relay answers once the opponents have doubled or bid use it:
   pass is the first step, `step(1)` the second (modified-jacoby-2nt.bid).
+- **Step answers with reserved bids** (rule language 5):
+  `step(n skip <reserved>...)` is the n-th cheapest legal bid, any strain,
+  not counting the bids the rule reserves for something else. Legal bids
+  are counted from the cheapest above the last bid (the ask), clubs to
+  notrump at each level, as for a plain `step(n)`. What follows `skip` is
+  a list, in any order, of: a call (`3N`, `4x` for a suit variable the rule
+  has bound, `6{trump}`), or a bare strain naming every bid in it at any
+  level: `trump` (the agreed trump), `N`, `C D H S`, or a suit variable
+  (bound suits only; an unbound variable or an unknown trump skips
+  nothing). The reserved list is written in the rule, so each answer shows
+  what it steps over:
+
+  ```
+  after 1N (P) 4C (P)
+    step(1)               "first step"                 artificial  shows hcp = 15
+    step(1 skip 4D)       "first step, 4D reserved"    artificial  shows hcp = 16
+    step(3 skip N 4S)     "third step, no NT, no 4S"   artificial  shows hcp = 17
+  ```
+
+  There is no declaration to share a list between rules: write it in each
+  rule (a `define skip` is the natural next step if lists grow long).
 
 The explanation string interpolates the same way: `"Keycard ask in {trump}"`.
 
@@ -594,6 +657,12 @@ context holds. It does not check the caller's hand, which it cannot see.
   diamonds". This only works because the ranking order does not depend on the
   hand (section 7). Where `prefer` breaks a tie using the hand, the inference
   is skipped for that group. `denies` can still add an inference by hand.
+  *Rule language 6, `reading.ask_top_slices = skip`:* a call whose rule is
+  `artificial` and `sets forcing=round|game`, and whose `shows` has no
+  strength top, does not deny **top slices**, the outranking rules that
+  need more strength than the call and have no top of their own (an
+  ask is the slow route a strong hand takes, so it is not capped by
+  "would have bid slam"). Shape and band denials stay. Default `deny`.
 
   **Knowledge representation.** Each seat's knowledge is a set of
   constraints, which may include negations of conjunctions ("not (A and

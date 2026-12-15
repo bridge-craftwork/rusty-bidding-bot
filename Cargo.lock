@@ -487,7 +487,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bidspec"
-version = "0.22.0"
+version = "0.25.0"
 dependencies = [
  "bridge-card",
  "serde",
@@ -555,8 +555,8 @@ dependencies = [
 
 [[package]]
 name = "bridge-card"
-version = "0.28.0"
-source = "git+https://github.com/bridge-craftwork/convention-card?tag=v0.62.0#6e4a078a65a8f9023137c28bbbae7c686b470653"
+version = "0.29.0"
+source = "git+https://github.com/bridge-craftwork/convention-card?tag=v0.64.0#57f15993b27de8062273282a55374b26cdb9288f"
 dependencies = [
  "serde",
  "serde_json",
@@ -3052,20 +3052,23 @@ dependencies = [
 
 [[package]]
 name = "rbb-assets"
-version = "0.22.0"
+version = "0.25.0"
 dependencies = [
  "bridge-card",
 ]
 
 [[package]]
 name = "rbb-cli"
-version = "0.22.0"
+version = "0.25.0"
 dependencies = [
  "bidspec",
  "bridge-card",
  "bridge-encodings",
  "bridge-types",
  "clap",
+ "dealer-core",
+ "dealer-dds",
+ "dealer-eval",
  "dealer-parser",
  "dealer-pbn",
  "dealer-run",
@@ -3079,7 +3082,7 @@ dependencies = [
 
 [[package]]
 name = "rbb-compare"
-version = "0.22.0"
+version = "0.25.0"
 dependencies = [
  "bidspec",
  "bridge-card",
@@ -3095,7 +3098,7 @@ dependencies = [
 
 [[package]]
 name = "rbb-engine"
-version = "0.22.0"
+version = "0.25.0"
 dependencies = [
  "bidspec",
  "bridge-card",
@@ -3107,7 +3110,7 @@ dependencies = [
 
 [[package]]
 name = "rbb-sim"
-version = "0.22.0"
+version = "0.25.0"
 dependencies = [
  "bridge-solver",
  "bridge-types",
@@ -3122,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "rbb-wasm"
-version = "0.22.0"
+version = "0.25.0"
 dependencies = [
  "bidspec",
  "bridge-card",
@@ -3138,7 +3141,7 @@ dependencies = [
 
 [[package]]
 name = "rbb-workbench"
-version = "0.22.0"
+version = "0.25.0"
 dependencies = [
  "bridge-types",
  "chrono",

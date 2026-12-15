@@ -26,4 +26,7 @@ rayon = "1"
 # with dealer3's engine, so a script means here what it means there.
 dealer-parser = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0" }
 dealer-run = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0", features = ["parallel"] }
+dealer-core = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0" }
+dealer-eval = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0" }
+dealer-dds = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0" }
 dealer-pbn = { git = "https://github.com/bridge-craftwork/dealer3", tag = "v1.2.0" }

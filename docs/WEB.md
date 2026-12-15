@@ -47,7 +47,8 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
 | `cards/21_intermediate_card.json` | Bridge-Classroom's 2/1 Intermediate card (seed data), offered as `BC-21-Intermediate` |
 | `status.html`, `status/` | the status page (below): `status.js` draws, `legend.js` the status vocabulary, `status.css`, and `status.json`, its data (committed) |
 | `brill.html`, `brill/` | the Brill dashboard (below): `brill.js` draws, `brill.css`, and `brill-dd.json`, its data (committed) |
-| `explorer.html`, `explorer/` | the auction explorer (below): `explorer.js`, `explorer.css` |
+| `vendor/convention-card/` | the card importer bundle (PDF cards), vendored by `scripts/vendor-convention-card.sh` |
+| `explorer.html`, `explorer/`, `lib/explorer.js` | the auction explorer (below): `explorer.js` draws, `explorer.css`; `lib/explorer.js` is its DOM-free logic |
 | `validate.html`, `validate/` | the rule checker (below): `validate.js`, `validate.css` |
 | `rules/` (built) | `pack.json`: the convention pack's snapshot the engine is built with (the rule files as text, and the names they are checked against), copied from `pack/pack.json` by build.sh |
 | `_headers`, `404.html` | Pages headers; the real 404 |
@@ -108,6 +109,15 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
   (bare `card_data` or the editor's export, named by its `name`);
   any of them downloads as Bridge-Classroom JSON (the editor's export
   format) or `.bbsa` (the WASM `exportCard`: the mapping between the two).
+  A JSON card that is not the editor's own shape (Bridgodex's `{settings}`
+  export, BBO, BridgeWinners) is read by the vendored convention-card importer
+  first (`jsonCardSpec` in `lib/explorer.js`); handed to the engine raw it maps
+  no field.
+- **Flags** on a meaning: NAT is not shown (it stays in the `standard` line);
+  forcing shows as chips from the engine's structured `forcing_flags` (F1, FG,
+  INV, S/O; nothing when the call says nothing), and inside a game force
+  (`forcing_before` is `game`) every bid below game also shows the Forcing and
+  GF badges (`GF_LABELS` in `lib/explorer.js`).
 - **Missing conventions**: for each card, the settings it switches on that no
   rule reads (WASM `coverage`, the same buckets as `rbb card coverage`), and
   the settings with no card field (`.bbsa` keys, card JSON paths).
@@ -261,9 +271,48 @@ whose calls go back to that point; and for the seat to call every legal
 call with what it means: one WASM `meaning` per call, the step's
 `announcement` with suit names drawn as symbols, alerts and
 announcements flagged. "Calls with no meaning" lists the rest; "the
-rule's own text" adds `explanation` and its rule where it differs. State
-is in the fragment: `#ns=..&ew=..&dealer=..&vul=..&scoring=..&auction=1H-P-2N-P`
-(GIB's short calls; an uploaded card stays out). It is also where a call
+rule's own text" adds `explanation` and its rule where it differs. Each call
+also shows its flags (Alert, Announce, Artificial, Forcing / Game forcing:
+the last read from the announcement text, since `meaning` has no forcing
+field) and its rule (module and file:line); the auction so far is a trail
+of breadcrumbs, each call stepping back to it. State (Rick, 2026-12-13) is
+in the **query string**, so a link reproduces the view and back/forward
+step through the auction (each click pushes a history entry):
+`explorer.html?ns=..&ew=..&dealer=..&vul=..&scoring=..&auction=1H-P-2N-P`
+(GIB's short calls; defaults and an uploaded card stay out; old `#...`
+links still read). This page is the exception to "never a query string"
+above. A past call in the auction table shows the same meaning, flags
+(and the rule with *Show rule file*) on hover or tap; every `meaning` is
+cached per engine, board and auction. *E/W always pass* (`&ewpass=1`) and
+*N/S always pass* (`&nspass=1`, exclusive with it) insert the passes after
+each call of the other side (and at the start), and *Back one call* and the
+breadcrumbs skip them. Uploaded cards are kept in `localStorage` (the last
+ten, by name and content hash), picked for either side from "Recent cards"
+and named in a link (`ns=upload:<name>`; a viewer without that card gets the
+default and a note); the last cards, dealer, vulnerability and scoring are
+remembered and the link wins; *Show rule file* (off by default) is a viewer
+preference outside the link. Every storage access is guarded, so a blocked
+`localStorage` only loses the memory. A **PDF** convention card can be uploaded too: it is read by
+convention-card's importer (`importCard` with `from: 'pdf'`: ACBL Classic
+and New with or without an embedded card, or Bridgodex), vendored in
+`web/vendor/convention-card/` (a pinned esbuild bundle of tag v0.64.0,
+pdf-lib included; `MANIFEST.json` names the tag and commit; regenerate with
+`CC_DIR=../convention-card web/scripts/vendor-convention-card.sh [TAG]`,
+which also rewrites the test fixture `web/scripts/fixtures/`). It is
+imported only when a PDF is chosen (about 2 MB raw, 0.68 MB gzipped, served
+from this site), the importer's own report (where the card came from, edits,
+boxes it could not read) is shown, and so is the WASM `coverage` of the
+card: the share of the settings it switches on that Rusty reads, with the
+settings not played listed. The card then goes to Recent cards like any
+upload.
+The *Meaning* setting (new information / whole hand / both, default
+both; remembered in `localStorage`, not in the link) chooses what each call
+shows, in the next-call list and the past-call tooltips: the call's own text,
+the seat's whole hand after the call (S H D C, HCP, Total and the flags, with
+edge brackets, as the step's `standard` has them: nothing is worked out in
+JS), or both, with the keys and flags this call changed marked. Nothing is
+fetched: the cards are the build's stock cards. The logic
+(legal calls, link, flags) is `lib/explorer.js`, tested in Node. It is also where a call
 that reads oddly shows up first: 3NT over Jacoby 2NT "unbalanced" on
 2026-10-29.
 

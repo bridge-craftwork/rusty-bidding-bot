@@ -1,7 +1,7 @@
 //! Replaying an auction (interpretation) and choosing a call (selection).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bidspec::ast::{Alert, CallSpec, Expr, PatternCall, StrainSpec};
 use bridge_card::Card;
@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, FastHash, PrivateCache, Val};
 use crate::facts::{Facts, Valuation};
 use crate::knowledge::{SeatKnowledge, Tri};
+use crate::lru::{base_cap, LruMap};
 use crate::macros::Alt;
 use crate::position::{side, Ask, Forcing, Position, SideState};
 use crate::sample;
@@ -20,7 +21,7 @@ mod heard;
 pub use heard::condition as heard_condition;
 mod listing;
 use listing::{alts_text, public_failure, tri_word, Rejected};
-pub use listing::{RuleListing, RuleOption, RuleRejection};
+pub use listing::{CompeteListing, RuleListing, RuleOption, RuleRejection};
 
 /// A candidate: one rule, one concrete call, and the variable bindings that
 /// produced it.
@@ -62,7 +63,10 @@ pub struct Step {
     /// another.
     pub announcement: String,
     /// What the announcement is made from, to write it for any audience.
-    #[serde(skip)]
+    /// Serialized as the robot explanation standard's structure
+    /// (`explain::Standard`): the line, its keys and flags with what the
+    /// call changed, the convention and the text.
+    #[serde(rename = "standard", serialize_with = "serialize_standard")]
     pub announced: crate::explain::Announced,
     /// Problems met while interpreting (unknown terms, contradictions).
     pub warnings: Vec<String>,
@@ -70,6 +74,17 @@ pub struct Step {
     /// (`Engine::interpret_with`); `None` when nothing was heard.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heard: Option<Heard>,
+    /// What a pass denied by `we.compete` (docs/phase-b/we-compete.md
+    /// §4), where an enforced scope held: absent elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<String>,
+}
+
+fn serialize_standard<S: serde::Serializer>(
+    a: &crate::explain::Announced,
+    ser: S,
+) -> Result<S::Ok, S::Error> {
+    a.standard().serialize(ser)
 }
 
 /// An opponent's announced meaning of one call, and what the engine made
@@ -167,6 +182,58 @@ pub struct Choice {
     /// Every candidate considered, best-ranked first.
     pub candidates: Vec<CandidateTrace>,
     pub warnings: Vec<String>,
+    /// `we.compete` where a `compete when` scope holds (absent outside).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<CompeteTrace>,
+}
+
+/// `we.compete` at the position of a choice (docs/phase-b/we-compete.md
+/// §3.6): the scope that holds, whether the engine acts on it, and the
+/// model's answer for the hand.
+#[derive(Debug, Clone, Serialize)]
+pub struct CompeteTrace {
+    /// The scope's name (`compete <name> when ...`), else its module.
+    pub scope: String,
+    pub source: RuleRef,
+    /// The engine acts on the answer here (`enforce`); false: shadow mode.
+    pub enforced: bool,
+    /// The answer in the strain reported (null where the question does not
+    /// arise: their contract is not a suit bid).
+    pub eval: Option<crate::compete::StrainEval>,
+    /// Where the call made differs from the answer: `act, passed`,
+    /// `double, passed`, `stop, bid`, `stop, doubled`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub differs: Option<&'static str>,
+    /// What the engine did when no call fitted the answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    /// How the enforced answer changed the choice (a pass lifted, a bid
+    /// above the ceiling removed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<CompeteEffect>,
+}
+
+/// How an enforced `we.compete` changed a choice.
+#[derive(Debug, Clone, Serialize)]
+pub struct CompeteEffect {
+    pub text: String,
+    /// The outcome given the candidates it set aside.
+    #[serde(skip)]
+    pub reason: String,
+    #[serde(skip)]
+    pub removed: Vec<usize>,
+}
+
+/// Where the call made differs from the answer (`CompeteTrace::differs`).
+pub(crate) fn compete_differs(ct: &CompeteTrace, call: &Call) -> Option<&'static str> {
+    use crate::compete::Answer;
+    match (ct.eval.as_ref()?.answer, call) {
+        (Answer::Act, Call::Pass) => Some("act, passed"),
+        (Answer::Double, Call::Pass) => Some("double, passed"),
+        (Answer::Stop, Call::Bid { .. }) => Some("stop, bid"),
+        (Answer::Stop, Call::Double) => Some("stop, doubled"),
+        _ => None,
+    }
 }
 
 /// The engine's call, with everything needed to explain it.
@@ -181,6 +248,9 @@ pub struct Decision {
     /// The auction as interpreted up to this call.
     pub auction: Interpretation,
     pub warnings: Vec<String>,
+    /// `we.compete` where a scope holds (`Choice::compete`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compete: Option<CompeteTrace>,
 }
 
 /// The sample hands consistent with what a seat has shown (indices into
@@ -189,17 +259,38 @@ pub struct Decision {
 /// whatever constraints produced them.
 struct Consistent {
     ids: Vec<u32>,
+    /// The same set as bits, one per pool hand.
+    bits: Vec<u64>,
     serial: usize,
+    /// The set's likely ranges by side (`Engine::likely_of`), counted once.
+    likely: [OnceLock<Option<crate::knowledge::Likely>>; 2],
 }
 
-type IndexCache = HashMap<String, Arc<Consistent>, FastHash>;
+/// What a consistent set is found from: the seat and the interned
+/// constraints it has shown (`Engine::consistent_hands`).
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct ConsistentKey {
+    actor: u8,
+    ids: Vec<u32>,
+}
+
+/// A condition's verdict on pool hands, worked out lazily: `computed` marks
+/// the hands judged so far, `value` those it held for.
+struct Verdicts {
+    computed: Vec<u64>,
+    value: Vec<u64>,
+}
+
+type VerdictMap<K> = Mutex<LruMap<K, Arc<Mutex<Verdicts>>>>;
+
+type IndexCache = LruMap<ConsistentKey, Arc<Consistent>>;
 
 /// The candidates at a position, with the warnings met finding them.
-type CandCache = HashMap<String, Arc<(Vec<Cand>, Vec<String>)>, FastHash>;
+type CandEntry = Arc<(Vec<Cand>, Vec<String>)>;
 
-/// Entries kept before the candidate cache is emptied and refilled, so a
-/// run over the whole corpus stays within memory.
-const CACHE_LIMIT: usize = 400_000;
+/// The candidate lists kept (about 160 KB each on a mixed corpus), least
+/// recently used first out (`LruMap`).
+type CandCache = LruMap<String, CandEntry>;
 
 /// What a position is made of: the calls so far and the board's
 /// conditions. The candidates at a position depend on nothing else (never
@@ -224,13 +315,34 @@ fn pos_key(pos: &Position) -> String {
 
 /// What the hands consistent with `actor`'s calls are found from: the
 /// constraints it has shown (`Engine::consistent_hands`).
-fn consistent_key(pos: &Position, actor: Direction) -> String {
-    format!("{:?}|{:?}", actor, pos.knowledge(actor).constraints)
+fn consistent_key(pos: &Position, actor: Direction) -> ConsistentKey {
+    ConsistentKey {
+        actor: actor.to_index() as u8,
+        ids: pos.knowledge(actor).constraint_ids.clone(),
+    }
+}
+
+/// TEST ONLY (the oracle study): the slack the oracle reads partner's hand
+/// to (`Engine::choose_oracle`), -1 for off. Set once by the CLI's hidden
+/// `--oracle` flag, which is the only switch: no environment variable
+/// turns it on, and nothing in the engine, the WASM build or the seat
+/// service calls `set_oracle`.
+static ORACLE_SLACK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// Turn the oracle on (`Some(slack)`, 0 exact) or off. Test tools only.
+pub fn set_oracle(slack: Option<i32>) {
+    ORACLE_SLACK.store(slack.unwrap_or(-1), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The oracle's slack when a test tool turned it on.
+pub fn oracle() -> Option<i32> {
+    let v = ORACLE_SLACK.load(std::sync::atomic::Ordering::Relaxed);
+    (v >= 0).then_some(v)
 }
 
 pub struct Engine {
     /// By side: 0 = North-South, 1 = East-West.
-    systems: [System; 2],
+    systems: [Arc<System>; 2],
     /// By side: how each side counts points (its tuning's
     /// `valuation.nt_length_points`, else its card's `general.style`).
     valuation: [Valuation; 2],
@@ -242,12 +354,21 @@ pub struct Engine {
     rules: Arc<crate::RuleSet>,
     /// Engines whose cards carry what the opponents announced, by the
     /// changes made (`variant`).
-    variants: Mutex<HashMap<String, Arc<Engine>>>,
+    variants: Mutex<LruMap<String, Arc<Engine>>>,
     pool: Arc<Vec<Facts>>,
     consistent: Mutex<IndexCache>,
     /// Serial numbers of the distinct consistent sets (`Consistent`).
-    interned: Mutex<HashMap<Vec<u32>, usize, FastHash>>,
-    descriptiveness: Mutex<HashMap<String, f64, FastHash>>,
+    interned: Mutex<LruMap<Vec<u64>, usize>>,
+    /// The next serial number: they only go up, so one given after the
+    /// interned sets were trimmed is never one already used in a key.
+    next_serial: std::sync::atomic::AtomicUsize,
+    /// Residual constraints' verdicts on the pool, by seat and interned
+    /// constraint (`consistent_hands`).
+    atoms: VerdictMap<(u8, u32)>,
+    /// A hand-only `shows`' verdicts on the pool, by side, rule, call and
+    /// bindings (`descriptiveness_of`).
+    shows_verdicts: VerdictMap<String>,
+    descriptiveness: Mutex<LruMap<String, f64>>,
     cands: Mutex<CandCache>,
     /// Who `Step::announcement` is written for.
     audience: crate::explain::Audience,
@@ -308,8 +429,8 @@ impl Engine {
         let (ew, ew_tuning) = side(ew, &choices[1], "East-West")?;
         Ok(Engine {
             systems: [
-                System::new_tuned(&ns, modules, &ns_tuning),
-                System::new_tuned(&ew, modules, &ew_tuning),
+                Arc::new(System::new_tuned(&ns, modules, &ns_tuning)),
+                Arc::new(System::new_tuned(&ew, modules, &ew_tuning)),
             ],
             valuation: [
                 Valuation::for_side(&ns, &ns_tuning),
@@ -318,12 +439,15 @@ impl Engine {
             tuning: [Arc::new(ns_tuning), Arc::new(ew_tuning)],
             cards: [ns, ew],
             rules: Arc::new(rules.clone()),
-            variants: Mutex::default(),
+            variants: Mutex::new(LruMap::with_cap(crate::lru::VARIANT_LIMIT)),
             pool: Arc::new(sample::pool()),
-            consistent: Mutex::default(),
-            interned: Mutex::default(),
-            descriptiveness: Mutex::default(),
-            cands: Mutex::default(),
+            consistent: Mutex::new(LruMap::with_cap(base_cap())),
+            interned: Mutex::new(LruMap::with_cap(base_cap())),
+            next_serial: Default::default(),
+            atoms: Mutex::new(LruMap::with_cap(base_cap())),
+            shows_verdicts: Mutex::new(LruMap::with_cap(base_cap())),
+            descriptiveness: Mutex::new(LruMap::with_cap(base_cap() * 4)),
+            cands: Mutex::new(LruMap::with_cap(base_cap())),
             audience: Default::default(),
             regulator: Default::default(),
         })
@@ -399,8 +523,13 @@ impl Engine {
             }),
             // An announcement says what the call is: the rule's text, or
             // failing one its explanation.
+            // An entry that words the announcement (`text`) wins.
             AlertRule::Announce => Some(Alert::Announce {
-                text: text.unwrap_or_else(|| explanation.to_string()),
+                text: d
+                    .text
+                    .clone()
+                    .or(text)
+                    .unwrap_or_else(|| explanation.to_string()),
             }),
         };
         (alert, decided)
@@ -461,17 +590,23 @@ impl Engine {
     /// The candidates at `pos`, computed once per position (`pos_key`).
     fn cands_at(&self, pos: &Position, key: &str) -> Arc<(Vec<Cand>, Vec<String>)> {
         if let Some(c) = self.cands.lock().unwrap().get(key) {
-            return c.clone();
+            return c;
         }
         let mut warnings = Vec::new();
         let cands = self.candidates(pos, pos.next_caller(), &mut warnings, None);
         let c = Arc::new((cands, warnings));
-        let mut cache = self.cands.lock().unwrap();
-        if cache.len() >= CACHE_LIMIT {
-            cache.clear();
-        }
-        cache.insert(key.to_string(), c.clone());
+        self.cands
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), c.clone());
         c
+    }
+
+    /// How the candidate-list cache has done: (hits, misses, lists kept).
+    pub fn cand_cache_stats(&self) -> (u64, u64, usize) {
+        let c = self.cands.lock().unwrap();
+        let (hits, misses) = c.stats();
+        (hits, misses, c.len())
     }
 
     pub fn system(&self, seat: Direction) -> &System {
@@ -642,7 +777,12 @@ impl Engine {
 
     /// The sample hands consistent with what `actor` has shown (all of
     /// them when none is). `key` is `consistent_key(pos, actor)`.
-    fn consistent_hands(&self, pos: &Position, actor: Direction, key: &str) -> Arc<Consistent> {
+    fn consistent_hands(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        key: &ConsistentKey,
+    ) -> Arc<Consistent> {
         if let Some(v) = self.consistent.lock().unwrap().get(key) {
             return v.clone();
         }
@@ -651,56 +791,100 @@ impl Engine {
         // (`Position::apply_deck_hcp`) must not decide which hands pass.
         let k = &pos.knowledge(actor).from_constraints();
         // Constraints the ranges hold exactly need no second look.
-        let residual: Vec<&Expr> = k
+        let residual: Vec<(u32, &Expr)> = k
             .constraints
             .iter()
-            .filter(|c| !crate::knowledge::held_by_ranges(c))
+            .zip(&k.constraint_ids)
+            .filter(|(c, _)| !crate::knowledge::held_by_ranges(c))
+            .map(|(c, &id)| (id, c))
             .collect();
+        let words = self.pool.len().div_ceil(64);
+        let v = self.valuation[side(actor)];
+        // The hands the ranges let through.
+        let mut bits = vec![0u64; words];
+        for (i, f) in self.pool.iter().enumerate() {
+            let q = [f.points_q(v), f.suit_points_q(v)];
+            let dp = f.hcp + f.length_points();
+            if !(k.hcp.lo <= f.hcp && f.hcp <= k.hcp.hi)
+                || (0..2).any(|i| !(k.pts[i].lo <= q[i] && q[i] <= k.pts[i].hi))
+                || (0..4).any(|s| !(k.len[s].lo <= f.len[s] && f.len[s] <= k.len[s].hi))
+                || !(k.dp.lo <= dp && dp <= k.dp.hi)
+            {
+                continue;
+            }
+            bits[i / 64] |= 1 << (i % 64);
+        }
+        // Each residual constraint is judged on the hands still in, once
+        // per hand for good (`atoms`): the verdict reads the hand alone.
         let params = crate::eval::Params::default();
-        let ids: Vec<u32> = self
-            .pool
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| {
-                let v = self.valuation[side(actor)];
-                let q = [f.points_q(v), f.suit_points_q(v)];
-                let dp = f.hcp + f.length_points();
-                if !(k.hcp.lo <= f.hcp && f.hcp <= k.hcp.hi)
-                    || (0..2).any(|i| !(k.pts[i].lo <= q[i] && q[i] <= k.pts[i].hi))
-                    || (0..4).any(|s| !(k.len[s].lo <= f.len[s] && f.len[s] <= k.len[s].hi))
-                    || !(k.dp.lo <= dp && dp <= k.dp.hi)
-                {
-                    return false;
+        for (id, c) in residual {
+            if bits.iter().all(|&w| w == 0) {
+                break;
+            }
+            let atom =
+                self.atoms
+                    .lock()
+                    .unwrap()
+                    .get_or_insert_with((actor.to_index() as u8, id), || {
+                        Arc::new(Mutex::new(Verdicts {
+                            computed: vec![0; words],
+                            value: vec![0; words],
+                        }))
+                    });
+            let mut a = atom.lock().unwrap();
+            for w in 0..words {
+                let mut need = bits[w] & !a.computed[w];
+                while need != 0 {
+                    let bit = need.trailing_zeros() as usize;
+                    need &= need - 1;
+                    let ctx = Ctx {
+                        pos,
+                        actor,
+                        hand: Some(&self.pool[w * 64 + bit]),
+                        params: &params,
+                        valuation: v,
+                        private: None,
+                    };
+                    if ctx.cond(c, &mut Bindings::default()) != Ok(Tri::False) {
+                        a.value[w] |= 1 << bit;
+                    }
+                    a.computed[w] |= 1 << bit;
                 }
-                let ctx = Ctx {
-                    pos,
-                    actor,
-                    hand: Some(f),
-                    params: &params,
-                    valuation: v,
-                    private: None,
-                };
-                residual
-                    .iter()
-                    .all(|c| ctx.cond(c, &mut Bindings::default()) != Ok(Tri::False))
-            })
-            .map(|(i, _)| i as u32)
-            .collect();
-        let ids = if ids.is_empty() {
-            (0..self.pool.len() as u32).collect()
-        } else {
-            ids
-        };
+                bits[w] &= a.value[w];
+            }
+        }
+        if bits.iter().all(|&w| w == 0) {
+            // None consistent: all of them are.
+            bits = vec![0u64; words];
+            for i in 0..self.pool.len() {
+                bits[i / 64] |= 1 << (i % 64);
+            }
+        }
+        let mut ids = Vec::new();
+        for (w, &word) in bits.iter().enumerate() {
+            let mut x = word;
+            while x != 0 {
+                ids.push((w * 64 + x.trailing_zeros() as usize) as u32);
+                x &= x - 1;
+            }
+        }
         let serial = {
             let mut interned = self.interned.lock().unwrap();
-            let next = interned.len();
-            *interned.entry(ids.clone()).or_insert(next)
+            interned.get_or_insert_with(bits.clone(), || {
+                self.next_serial
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            })
         };
-        let ids = Arc::new(Consistent { ids, serial });
+        let ids = Arc::new(Consistent {
+            ids,
+            bits,
+            serial,
+            likely: Default::default(),
+        });
         self.consistent
             .lock()
             .unwrap()
-            .insert(key.to_string(), ids.clone());
+            .insert(key.clone(), ids.clone());
         ids
     }
 
@@ -714,6 +898,11 @@ impl Engine {
             return None;
         }
         let v = self.valuation[side(seat)];
+        // Counted once per set and side.
+        *cons.likely[side(seat)].get_or_init(|| self.likely_over(&cons, v))
+    }
+
+    fn likely_over(&self, cons: &Consistent, v: Valuation) -> Option<crate::knowledge::Likely> {
         let ends = |mut xs: Vec<i32>| {
             xs.sort_unstable();
             let n = xs.len();
@@ -740,7 +929,7 @@ impl Engine {
         pos: &Position,
         actor: Direction,
         c: &Cand,
-        shown: &str,
+        shown: &ConsistentKey,
         private: &PrivateCache,
     ) -> f64 {
         let entry = &self.systems[side(actor)].rules[c.entry];
@@ -764,6 +953,7 @@ impl Engine {
         // serial: different auctions that leave the same hands share it.
         let params = &self.systems[side(actor)].params[entry.module];
         let mut consistent = None;
+        let mut verdicts_key = None;
         let key = if crate::eval::hand_only(shows, &c.b, params) {
             let set = self.consistent_hands(pos, actor, shown);
             let key = format!(
@@ -775,6 +965,15 @@ impl Engine {
                 set.serial
             );
             consistent = Some(set);
+            if !entry.counts_conditions {
+                verdicts_key = Some(format!(
+                    "{}|{}|{}|{:?}",
+                    side(actor),
+                    c.entry,
+                    c.call,
+                    sorted(&c.b)
+                ));
+            }
             key
         } else {
             let board = (
@@ -793,10 +992,49 @@ impl Engine {
             )
         };
         if let Some(v) = self.descriptiveness.lock().unwrap().get(&key) {
-            return *v;
+            return v;
         }
         let set = consistent.unwrap_or_else(|| self.consistent_hands(pos, actor, shown));
         let ids = &set.ids;
+        if let Some(vk) = verdicts_key {
+            // The verdict on a hand reads the hand alone: each hand is
+            // judged once per rule and call, whatever sets it falls in.
+            let words = self.pool.len().div_ceil(64);
+            let atom = self
+                .shows_verdicts
+                .lock()
+                .unwrap()
+                .get_or_insert_with(vk, || {
+                    Arc::new(Mutex::new(Verdicts {
+                        computed: vec![0; words],
+                        value: vec![0; words],
+                    }))
+                });
+            let mut a = atom.lock().unwrap();
+            let mut b = c.b.clone();
+            let mut pass = 0usize;
+            for w in 0..words {
+                let mut need = set.bits[w] & !a.computed[w];
+                while need != 0 {
+                    let bit = need.trailing_zeros() as usize;
+                    need &= need - 1;
+                    let mut ctx = self.ctx(pos, actor, Some(&self.pool[w * 64 + bit]), entry);
+                    ctx.private = Some(private);
+                    if ctx.cond(shows, &mut b) == Ok(Tri::True) {
+                        a.value[w] |= 1 << bit;
+                    }
+                    if b.len() != c.b.len() {
+                        b = c.b.clone();
+                    }
+                    a.computed[w] |= 1 << bit;
+                }
+                pass += (a.value[w] & set.bits[w]).count_ones() as usize;
+            }
+            drop(a);
+            let d = 1.0 - pass as f64 / ids.len() as f64;
+            self.descriptiveness.lock().unwrap().insert(key, d);
+            return d;
+        }
         // A condition counted in arithmetic (`+ doubler_four(x)`) would be
         // judged again for every hand: what the auction already settles is
         // settled once.
@@ -845,10 +1083,53 @@ impl Engine {
         self.advance_from(pos, call, &cands.0, cands.1.clone())
     }
 
+    /// `advance`, reading the call as natural: the rules that mark it
+    /// artificial or alert it are left out (an unannounced runout).
+    pub(crate) fn advance_natural(&self, pos: &mut Position, call: &Call) -> Step {
+        let cands = self.cands_at(pos, &pos_key(pos));
+        let sys = &self.systems[side(pos.next_caller())];
+        let kept: Vec<Cand> = cands
+            .0
+            .iter()
+            .filter(|c| {
+                let r = &sys.rules[c.entry].rule;
+                !r.artificial && r.alert.is_none()
+            })
+            .cloned()
+            .collect();
+        self.advance_from(pos, call, &kept, cands.1.clone())
+    }
+
     /// Choose a call for `hand` at the current position.
     pub fn choose(&self, pos: &Position, hand: &Hand) -> Choice {
         let cands = self.cands_at(pos, &pos_key(pos));
         self.choose_from(pos, hand, &cands.0, cands.1.clone())
+    }
+
+    /// TEST ONLY (the oracle study; nothing in the engine's own paths or
+    /// the WASM and seat APIs reaches it): `choose` with the next caller's
+    /// partner read from `partner`'s actual hand, to within `slack` (0:
+    /// exactly) in place of what the auction showed. Candidates are not
+    /// taken from or put into the engine's cache, which is keyed by the
+    /// auction alone.
+    pub fn choose_oracle(&self, pos: &Position, hand: &Hand, partner: &Hand, slack: i32) -> Choice {
+        let me = pos.next_caller();
+        let pi = (me.to_index() + 2) % 4;
+        // Only once partner has bid: before that his hand is not a read of
+        // his calls (the study counts our calls after a partner bid).
+        let partner_bid = pos
+            .calls
+            .iter()
+            .enumerate()
+            .any(|(i, c)| pos.caller(i).to_index() == pi && !c.is_pass());
+        if !partner_bid {
+            return self.choose(pos, hand);
+        }
+        let mut p = pos.clone();
+        p.knowledge[pi] = p.knowledge[pi].oracle_view(&Facts::new(partner), slack);
+        let mut warnings = Vec::new();
+        let cands = self.candidates(&p, me, &mut warnings, None);
+        self.choose_from(&p, hand, &cands, warnings)
     }
 
     /// Both at once, sharing the candidate list: what would the engine call
@@ -896,6 +1177,34 @@ impl Engine {
             candidates: c.candidates,
             auction,
             warnings: c.warnings,
+            compete: c.compete,
+        }
+    }
+
+    /// TEST ONLY (see `choose_oracle`): `bid` with the partner read from
+    /// `partner`'s hand.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bid_oracle(
+        &self,
+        hand: &Hand,
+        partner: &Hand,
+        slack: i32,
+        dealer: Direction,
+        vul: Vulnerability,
+        scoring: ScoringMethod,
+        calls: &[Call],
+    ) -> Decision {
+        let auction = self.interpret(dealer, vul, scoring, calls);
+        let c = self.choose_oracle(&auction.position, hand, partner, slack);
+        Decision {
+            call: c.call,
+            explanation: c.explanation,
+            alert: c.alert,
+            rule: c.rule,
+            candidates: c.candidates,
+            auction,
+            warnings: c.warnings,
+            compete: c.compete,
         }
     }
 
@@ -946,6 +1255,7 @@ impl Engine {
             announced: Default::default(),
             warnings: Vec::new(),
             heard: None,
+            compete: None,
         };
         let best = matching.first().copied();
         // What the table is told the call is: every rule that reads it
@@ -1032,6 +1342,17 @@ impl Engine {
                         })
                         .collect()
                 });
+            let own_meaning = if meanings.len() == matching.len() && !meanings.is_empty() {
+                Some(if meanings.len() == 1 {
+                    meanings[0].clone()
+                } else {
+                    Expr::Or {
+                        any: meanings.clone(),
+                    }
+                })
+            } else {
+                None
+            };
             if meanings.len() == matching.len() && !meanings.is_empty() {
                 let meaning = if meanings.len() == 1 {
                     meanings.into_iter().next().unwrap()
@@ -1063,6 +1384,14 @@ impl Engine {
                     });
                 }
             }
+            // `reading.ask_top_slices = skip`: an artificial forcing call
+            // whose own reading has no strength top does not take the
+            // denials that only cap it (`is_top_slice`).
+            let ask_own = (entry.rule.artificial
+                && sets_round_or_game_force(&entry.rule)
+                && crate::tuning::ask_top_slices_skipped(self.tuning[side(caller)].as_ref()))
+            .then(|| own_reading(k.valuation, &own_meaning))
+            .flatten();
             // Negative inference: the caller would have made any call that
             // outranks this one, had the hand qualified.
             for other in cands.iter().filter(|c| &c.call != call && c.outranks(best)) {
@@ -1088,6 +1417,13 @@ impl Engine {
                         .map(|p| ctx.resolve_denied(p, &mut ob))
                         .collect(),
                 });
+                if !is_const(&resolved)
+                    && ask_own
+                        .as_ref()
+                        .is_some_and(|own| is_top_slice(own, &resolved))
+                {
+                    continue;
+                }
                 if let Some(hb) = &mut hb {
                     let rh = crate::eval::simplify(Expr::And {
                         all: parts
@@ -1104,6 +1440,29 @@ impl Engine {
                         expr: Box::new(resolved),
                     });
                 }
+            }
+        }
+        // An unread natural suit bid at the three level or higher shows
+        // five or more cards in the suit (Rick 2026-12-10,
+        // docs/phase-b/we-compete.md §12 decision 6): a generic reading
+        // of the opponents' calls our rules do not know (our own calls
+        // are read by the rule that chose them). Not a cue bid of a suit
+        // our side has named; preempts and every call a rule reads keep
+        // their own reading. The call stays `unread` for the rules.
+        if best.is_none() {
+            if let Some(e) = unread_natural_five(pos, caller, call, &k) {
+                k.add(e);
+            }
+        }
+        // A pass where an enforced `we.compete` scope holds also denies
+        // the hands it would have lifted over the pass (§4): act with a
+        // call that admits the hand, double with a double that does.
+        if call.is_pass() {
+            if let Some(denial) = self.compete_pass_denial(pos, caller, cands) {
+                k.add(Expr::Not {
+                    expr: Box::new(denial.clone()),
+                });
+                step.compete = Some(format!("pass denies {denial}"));
             }
         }
         // State: questions answered, forcing satisfied, then this call's effects.
@@ -1233,7 +1592,14 @@ impl Engine {
             }
         }
         pos.calls.push(call.clone());
+        let convention = step
+            .rule
+            .as_ref()
+            .and_then(|r| self.rules.convention_names.get(&r.module))
+            .cloned();
         step.announced = announce(pos, caller, &before, &was, &step, &told);
+        step.announced.rule_alerted = alerted;
+        step.announced.convention = convention;
         step.announcement = step.announced.render(self.audience);
         step
     }
@@ -1249,6 +1615,10 @@ impl Engine {
         let facts = Facts::new(hand);
         let sys = &self.systems[side(actor)];
         let forced = pos.must_bid(actor);
+        // A forcing pass (a pass rule that `sets forcing`) survives a force
+        // where my pass is forcing (§5.3).
+        let pass_forcing = forced
+            && crate::compete::pass_forcing(pos, actor, self.valuation[side(actor)].power_majority);
 
         struct Eligible {
             idx: usize,
@@ -1288,7 +1658,12 @@ impl Engine {
             // A pass a rule marks `artificial` carries a conventional
             // meaning (DOPI's pass over their bid: "0 or 3 keycards"),
             // so a force does not rule it out.
-            if outcome.is_empty() && forced && c.call == Call::Pass && !entry.rule.artificial {
+            if outcome.is_empty()
+                && forced
+                && c.call == Call::Pass
+                && !entry.rule.artificial
+                && !(pass_forcing && sets_forcing(&entry.rule))
+            {
                 outcome = "partner's call is forcing".into();
             }
             let prefer = entry
@@ -1327,7 +1702,21 @@ impl Engine {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then(a.idx.cmp(&b.idx))
         });
-        let chosen = eligible.first().map(|e| e.idx);
+        let mut chosen = eligible.first().map(|e| e.idx);
+        // `we.compete` where a scope holds (§3): reported always, acted on
+        // where the scope is enforced.
+        let mut compete = self.compete_trace(pos, actor, &facts);
+        if let Some(ct) = compete.as_mut().filter(|c| c.enforced) {
+            let order: Vec<usize> = eligible.iter().map(|e| e.idx).collect();
+            chosen = self.compete_choose(pos, actor, &facts, cands, &order, chosen, forced, ct);
+            if let Some(why) = &ct.effect {
+                for &i in &order {
+                    if Some(i) != chosen && why.removed.contains(&i) {
+                        traces[i].outcome = why.reason.clone();
+                    }
+                }
+            }
+        }
         for (idx, t) in traces.iter_mut().enumerate() {
             if Some(idx) == chosen {
                 t.outcome = "chosen".into();
@@ -1360,6 +1749,9 @@ impl Engine {
             }
             None => (Call::Pass, "No rule applies".into(), None, None),
         };
+        if let Some(ct) = compete.as_mut() {
+            ct.differs = crate::engine::compete_differs(ct, &call);
+        }
         Choice {
             call,
             explanation,
@@ -1367,7 +1759,292 @@ impl Engine {
             rule,
             candidates: traces,
             warnings,
+            compete,
         }
+    }
+
+    /// The `compete when` scope of `actor`'s side that holds at `pos`, if
+    /// any (the first in file order).
+    fn compete_scope(
+        &self,
+        pos: &Position,
+        actor: Direction,
+    ) -> Option<&crate::system::CompeteEntry> {
+        let sys = &self.systems[side(actor)];
+        sys.competes.iter().find(|c| {
+            let ctx = Ctx {
+                pos,
+                actor,
+                hand: None,
+                params: &sys.params[c.module],
+                valuation: self.valuation[side(actor)],
+                private: None,
+            };
+            ctx.cond(&c.when, &mut Bindings::default()) == Ok(Tri::True)
+        })
+    }
+
+    /// `we.compete` for `facts` at `pos`, where a scope holds.
+    fn compete_trace(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        facts: &Facts,
+    ) -> Option<CompeteTrace> {
+        let scope = self.compete_scope(pos, actor)?;
+        let tuning = self.valuation[side(actor)].compete;
+        let eval = crate::compete::Setting::new(
+            pos,
+            actor,
+            tuning,
+            crate::compete::pass_forcing(pos, actor, self.valuation[side(actor)].power_majority),
+        )
+        .and_then(|s| {
+            s.eval_hand(crate::compete::Hand {
+                hcp: facts.hcp,
+                len: facts.len,
+            })
+        });
+        Some(CompeteTrace {
+            scope: scope
+                .name
+                .clone()
+                .unwrap_or_else(|| scope.source.module.clone()),
+            source: scope.source.clone(),
+            enforced: scope.enforce || tuning.enforce,
+            eval,
+            differs: None,
+            fallback: None,
+            effect: None,
+        })
+    }
+
+    /// What `caller`'s pass at `pos` denies under an enforced `we.compete`
+    /// scope (§4.1): `(act and some bid or double admits the hand) or
+    /// (double and some double admits it)`, the candidates after the
+    /// reader check, each resolved for a denial. `act` is exact; `double`
+    /// is its tight bound, so the denial stays sound. `None` outside an
+    /// enforced scope, where the question does not arise, or where it
+    /// denies nothing.
+    fn compete_pass_denial(
+        &self,
+        pos: &Position,
+        caller: Direction,
+        cands: &[Cand],
+    ) -> Option<Expr> {
+        let scope = self.compete_scope(pos, caller)?;
+        let tuning = self.valuation[side(caller)].compete;
+        if !(scope.enforce || tuning.enforce) {
+            return None;
+        }
+        let setting = crate::compete::Setting::new(
+            pos,
+            caller,
+            tuning,
+            crate::compete::pass_forcing(pos, caller, self.valuation[side(caller)].power_majority),
+        )?;
+        use crate::compete::Answer;
+        let me = pos.knowledge(caller);
+        let sys = &self.systems[side(caller)];
+        let admits = |doubles_only: bool| -> Expr {
+            let any: Vec<Expr> = cands
+                .iter()
+                .filter(|c| c.call != Call::Pass && c.call != Call::Redouble)
+                .filter(|c| !doubles_only || c.call == Call::Double)
+                .filter(|c| self.reader_priority(pos, caller, cands, &c.call) == Some(c.priority))
+                .map(|c| {
+                    let e = &sys.rules[c.entry];
+                    let ctx = self.ctx(pos, caller, None, e);
+                    let mut b = c.b.clone();
+                    crate::eval::simplify(Expr::And {
+                        all: e
+                            .rule
+                            .shows
+                            .iter()
+                            .chain(e.rule.when.iter())
+                            .map(|p| ctx.resolve_denied(p, &mut b))
+                            .collect(),
+                    })
+                })
+                .collect();
+            crate::eval::simplify(Expr::Or { any })
+        };
+        let act = setting.condition_bounded(me, None, Answer::Act, false);
+        let dbl = setting.condition_bounded(me, None, Answer::Double, false);
+        let denial = crate::eval::simplify(Expr::Or {
+            any: vec![
+                Expr::And {
+                    all: vec![act, admits(false)],
+                },
+                Expr::And {
+                    all: vec![dbl, admits(true)],
+                },
+            ],
+        });
+        (!is_const(&denial)).then_some(denial)
+    }
+
+    /// The priority partner reads `call` by at `pos`: the highest of the
+    /// rules that make it whose public parts hold (`advance_from`).
+    fn reader_priority(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        cands: &[Cand],
+        call: &Call,
+    ) -> Option<i64> {
+        let sys = &self.systems[side(actor)];
+        cands
+            .iter()
+            .filter(|c| &c.call == call)
+            .filter(|c| {
+                let e = &sys.rules[c.entry];
+                let ctx = self.ctx(pos, actor, None, e);
+                e.rule
+                    .when
+                    .as_ref()
+                    .is_none_or(|w| !crate::eval::publicly_impossible(&ctx, w, &c.b))
+            })
+            .map(|c| c.priority)
+            .max()
+    }
+
+    /// The choice under an enforced `we.compete` (§3.2 to §3.4). `order`
+    /// is the eligible candidates, best first; `chosen` today's pick.
+    /// - act: a pass on top gives way to the best eligible bid or double
+    ///   that partner reads by its own rule (the reader check); none, and
+    ///   the pass stands with its rule (never misdescribe);
+    /// - double: the same, for the best double and any call ranked with
+    ///   or above it;
+    /// - stop (not forced): natural judgment and keep-alive bids
+    ///   (priority -4 and below) above the strain's safe level are removed.
+    #[allow(clippy::too_many_arguments)]
+    fn compete_choose(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        facts: &Facts,
+        cands: &[Cand],
+        order: &[usize],
+        chosen: Option<usize>,
+        forced: bool,
+        ct: &mut CompeteTrace,
+    ) -> Option<usize> {
+        use crate::compete::Answer;
+        let sys = &self.systems[side(actor)];
+        let Some(ev) = ct.eval.clone() else {
+            return chosen;
+        };
+        let is_plain_pass =
+            |i: usize| cands[i].call == Call::Pass && !sys.rules[cands[i].entry].rule.artificial;
+        let read_ok = |i: usize| {
+            self.reader_priority(pos, actor, cands, &cands[i].call) == Some(cands[i].priority)
+        };
+        let removed: Vec<usize>;
+        let pick = match ev.answer {
+            Answer::Act | Answer::Double if chosen.is_some_and(is_plain_pass) => {
+                let floor = if ev.answer == Answer::Double {
+                    let best_double = order
+                        .iter()
+                        .find(|&&i| cands[i].call == Call::Double && read_ok(i));
+                    match best_double {
+                        Some(&d) => Some(cands[d].priority),
+                        None => {
+                            ct.fallback = Some("double; no double admits the hand: pass".into());
+                            return chosen;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let p = order.iter().copied().find(|&i| {
+                    cands[i].call != Call::Pass
+                        && floor
+                            .is_none_or(|f| cands[i].call == Call::Double || cands[i].priority >= f)
+                        && read_ok(i)
+                });
+                match p {
+                    Some(i) => {
+                        removed = order.iter().copied().take_while(|&j| j != i).collect();
+                        ct.effect = Some(CompeteEffect {
+                            text: format!(
+                                "{}: {} over the pass",
+                                ev.answer.as_str(),
+                                cands[i].call.to_pbn()
+                            ),
+                            reason: format!("compete: {}", ev.answer.as_str()),
+                            removed,
+                        });
+                        Some(i)
+                    }
+                    None => {
+                        ct.fallback = Some(format!(
+                            "{}; no call admits the hand: pass",
+                            ev.answer.as_str()
+                        ));
+                        chosen
+                    }
+                }
+            }
+            Answer::Stop if !forced => {
+                let setting = crate::compete::Setting::new(
+                    pos,
+                    actor,
+                    self.valuation[side(actor)].compete,
+                    crate::compete::pass_forcing(
+                        pos,
+                        actor,
+                        self.valuation[side(actor)].power_majority,
+                    ),
+                );
+                let Some(setting) = setting else {
+                    return chosen;
+                };
+                let y = setting.their_suit;
+                let capped = |i: usize| {
+                    let c = &cands[i];
+                    let Call::Bid { level, strain } = c.call else {
+                        return false;
+                    };
+                    let Some(x) = suit_of_strain(strain) else {
+                        return false;
+                    };
+                    let rule = &sys.rules[c.entry].rule;
+                    if c.priority > -4 || rule.artificial || x == y {
+                        return false;
+                    }
+                    let forces_or_asks = rule.sets.iter().any(|a| match a.name.as_str() {
+                        "forcing" => true,
+                        "ask" => !matches!(&a.value, Expr::Path { path }
+                            if path.len() == 1 && path[0].name == "signoff"),
+                        _ => false,
+                    });
+                    if forces_or_asks {
+                        return false;
+                    }
+                    let safe = setting
+                        .eval_strain(facts.hcp, facts.len[x], facts.len[y], x)
+                        .map_or(0, |e| e.safe_level);
+                    level > safe
+                };
+                let cut: Vec<usize> = order.iter().copied().filter(|&i| capped(i)).collect();
+                if cut.is_empty() {
+                    return chosen;
+                }
+                let p = order.iter().copied().find(|i| !cut.contains(i));
+                if p != chosen {
+                    let first = chosen.map(|i| cands[i].call.to_pbn()).unwrap_or_default();
+                    ct.effect = Some(CompeteEffect {
+                        text: format!("stop: {first} above the safe level removed"),
+                        reason: "compete: stop, above the safe level".into(),
+                        removed: cut,
+                    });
+                }
+                p
+            }
+            _ => chosen,
+        };
+        pick
     }
 
     /// Bid a whole deal: `prefix` first (forced calls), then the engine's
@@ -1386,6 +2063,23 @@ impl Engine {
         scoring: ScoringMethod,
         prefix: &[Call],
         max_calls: usize,
+    ) -> Result<DealAuction, String> {
+        self.bid_deal_with(hands, dealer, vul, scoring, prefix, max_calls, None)
+    }
+
+    /// `bid_deal`; with `oracle: Some(slack)` (TEST ONLY, see
+    /// `choose_oracle`) every call is chosen with its partner read from
+    /// the partner's actual hand.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bid_deal_with(
+        &self,
+        hands: &[Hand; 4],
+        dealer: Direction,
+        vul: Vulnerability,
+        scoring: ScoringMethod,
+        prefix: &[Call],
+        max_calls: usize,
+        oracle: Option<i32>,
     ) -> Result<DealAuction, String> {
         let mut pos = self.start(dealer, vul, scoring);
         let mut calls = Vec::new();
@@ -1406,7 +2100,13 @@ impl Engine {
         let mut complete = pos.auction().is_complete();
         while !complete && calls.len() < max_calls {
             let seat = pos.next_caller();
-            let choice = self.choose(&pos, &hands[seat.to_index()]);
+            let hand = &hands[seat.to_index()];
+            let choice = match oracle {
+                None => self.choose(&pos, hand),
+                Some(slack) => {
+                    self.choose_oracle(&pos, hand, &hands[(seat.to_index() + 2) % 4], slack)
+                }
+            };
             let step = self.advance(&mut pos, &choice.call);
             calls.push(DealCall {
                 step,
@@ -1762,9 +2462,84 @@ fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
 /// value of the right form. Errors name the file and the rule's line:
 /// otherwise a misspelt state is only a warning in the trace when the
 /// rule is used, and the state is silently not set.
+/// The rule sets a round or game force (`sets forcing=round|game`).
+fn sets_round_or_game_force(rule: &bidspec::ast::Rule) -> bool {
+    rule.sets
+        .iter()
+        .any(|a| a.name == "forcing" && matches!(bare_word(&a.value), Some("round" | "game")))
+}
+
+/// The ranges a call's own `shows` leave on a hand that is otherwise
+/// unknown, when they leave no strength top (HCP, either total, declarer
+/// points): the reading of a forcing ask that caps nobody. `None` when the
+/// call has a top of its own or shows nothing to compare.
+fn own_reading(v: Valuation, meaning: &Option<Expr>) -> Option<SeatKnowledge> {
+    let base = SeatKnowledge::with_valuation(v);
+    let own = base.narrowed_view(meaning.as_ref()?);
+    (strength_tops(&own) == strength_tops(&base)).then_some(own)
+}
+
+/// The tops of the strength ranges: HCP, notrump and suit total points,
+/// declarer points.
+fn strength_tops(k: &SeatKnowledge) -> [i32; 4] {
+    [k.hcp.hi, k.pts[0].hi, k.pts[1].hi, k.dp.hi]
+}
+
+/// The floors of the same ranges.
+fn strength_floors(k: &SeatKnowledge) -> [i32; 4] {
+    [k.hcp.lo, k.pts[0].lo, k.pts[1].lo, k.dp.lo]
+}
+
+/// Is the denial of `resolved` a top slice of an ask whose own reading is
+/// `own`? Adding the denied rule's conditions to the ask's reading raises
+/// a strength floor and lowers no top: the rule needs more strength than
+/// the ask and has nothing above it, so its negation could only cap the
+/// ask (docs/JUDGMENT-LAYER.md §4, "Asks and top slices").
+fn is_top_slice(own: &SeatKnowledge, resolved: &Expr) -> bool {
+    let both = own.narrowed_view(resolved);
+    let (lo0, lo1) = (strength_floors(own), strength_floors(&both));
+    let (hi0, hi1) = (strength_tops(own), strength_tops(&both));
+    (0..4).any(|i| lo1[i] > lo0[i]) && (0..4).all(|i| hi1[i] >= hi0[i])
+}
+
+/// The rule sets a force (`sets forcing=...`).
+fn sets_forcing(rule: &bidspec::ast::Rule) -> bool {
+    rule.sets.iter().any(|a| a.name == "forcing")
+}
+
+/// Does `e` name `pass_forcing`?
+fn names_pass_forcing(e: &Expr) -> bool {
+    match e {
+        Expr::And { all } => all.iter().any(names_pass_forcing),
+        Expr::Or { any } => any.iter().any(names_pass_forcing),
+        Expr::Not { expr } | Expr::Maybe { expr } => names_pass_forcing(expr),
+        Expr::Path { path } => path.len() == 1 && path[0].name == "pass_forcing",
+        _ => false,
+    }
+}
+
 pub fn check_sets(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
-    fn walk(m: &bidspec::Module, c: &bidspec::ast::Context, out: &mut Vec<bidspec::Diagnostic>) {
+    fn walk(
+        m: &bidspec::Module,
+        c: &bidspec::ast::Context,
+        under: bool,
+        out: &mut Vec<bidspec::Diagnostic>,
+    ) {
+        let under = under || c.when.as_ref().is_some_and(names_pass_forcing);
         for r in &c.rules {
+            // A forcing pass belongs where a pass is forcing (§5.3).
+            if matches!(r.call, CallSpec::Pass)
+                && sets_forcing(r)
+                && !under
+                && !r.when.as_ref().is_some_and(names_pass_forcing)
+            {
+                out.push(bidspec::Diagnostic {
+                    file: m.file.clone(),
+                    line: r.line,
+                    col: 0,
+                    message: "a pass that `sets forcing` (a forcing pass) needs a context or `when` with `pass_forcing`".into(),
+                });
+            }
             for a in &r.sets {
                 if let Some(message) = check_assign(a) {
                     out.push(bidspec::Diagnostic {
@@ -1777,13 +2552,13 @@ pub fn check_sets(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
             }
         }
         for inner in &c.contexts {
-            walk(m, inner, out);
+            walk(m, inner, under, out);
         }
     }
     let mut out = Vec::new();
     for m in modules {
         for c in &m.contexts {
-            walk(m, c, &mut out);
+            walk(m, c, false, &mut out);
         }
     }
     out
@@ -1852,6 +2627,23 @@ fn announce(
         trump: now.trump.and_then(crate::eval::suit_of_strain),
     });
     announced.transfer = transfer;
+    announced.call_kind = match step.call {
+        Call::Pass => crate::explain::CallKind::Pass,
+        Call::Double => crate::explain::CallKind::Double,
+        Call::Redouble => crate::explain::CallKind::Redouble,
+        _ => crate::explain::CallKind::Bid,
+    };
+    announced.has_rule = step.rule.is_some();
+    announced.ask = now
+        .ask
+        .as_ref()
+        .filter(|a| a.by == caller && was.ask.as_ref() != Some(*a))
+        .map(|a| a.kind.clone());
+    announced.answers = was
+        .ask
+        .as_ref()
+        .filter(|a| a.by == caller.partner())
+        .map(|a| a.kind.clone());
     announced
 }
 
@@ -1946,6 +2738,33 @@ fn apply_sets(
             n => warnings.push(format!("sets: unknown state `{n}`")),
         }
     }
+}
+
+/// The generic reading of an unread natural suit bid at the three level
+/// or higher (`advance_from`): five or more cards, unless the caller's
+/// opponents have named the suit (a cue bid) or the caller cannot hold
+/// five.
+fn unread_natural_five(
+    pos: &Position,
+    caller: Direction,
+    call: &Call,
+    k: &SeatKnowledge,
+) -> Option<Expr> {
+    let Call::Bid { level, strain } = call else {
+        return None;
+    };
+    let s = suit_of_strain(*strain)?;
+    if *level < 3 || k.len[s].hi < 5 || k.len[s].lo >= 5 {
+        return None;
+    }
+    if pos.named(caller.next(), *strain) || pos.named(caller.prev(), *strain) {
+        return None;
+    }
+    Some(Expr::Cmp {
+        cmp: bidspec::ast::CmpOp::Ge,
+        lhs: Box::new(crate::eval::path_expr(crate::knowledge::SUITS[s])),
+        rhs: Box::new(Expr::Int { value: 5 }),
+    })
 }
 
 /// Does the auction end with any of one `after` line's alternatives?
@@ -2106,6 +2925,62 @@ fn expand(
                 })
                 .filter(|c| auction.is_legal(c))
                 .nth(n.saturating_sub(1))
+                .map(|c| vec![(c, b)])
+                .unwrap_or_default()
+        }
+        // `step(n skip ...)`: the n-th cheapest legal bid that is not one of
+        // the reserved calls or in a reserved strain.
+        CallSpec::Step { n, skip } => {
+            use bridge_types::Strain;
+            let mut b = b;
+            let mut calls: Vec<Call> = Vec::new();
+            let mut strains: Vec<Strain> = Vec::new();
+            for s in skip {
+                match s {
+                    bidspec::ast::StepSkip::Call { call } => {
+                        calls.extend(
+                            expand(call, ctx, b.clone(), auction)
+                                .into_iter()
+                                .map(|(c, _)| c),
+                        );
+                    }
+                    bidspec::ast::StepSkip::Strain { strain } => {
+                        let st = match strain {
+                            StrainSpec::Lit(x) => Some(crate::eval::strain_from_spec(*x)),
+                            StrainSpec::Var(v) => match b.get(v) {
+                                Some(Val::Suit(s)) => Some(strain_of_suit(*s)),
+                                _ => None,
+                            },
+                            StrainSpec::Interp(name) => {
+                                match ctx.eval(&crate::eval::path_expr(name), &mut b) {
+                                    Ok(Val::Strain(x)) => Some(x),
+                                    Ok(Val::Suit(x)) => Some(strain_of_suit(x)),
+                                    _ => None,
+                                }
+                            }
+                        };
+                        strains.extend(st);
+                    }
+                }
+            }
+            (1..=7u8)
+                .flat_map(|level| {
+                    [
+                        Strain::Clubs,
+                        Strain::Diamonds,
+                        Strain::Hearts,
+                        Strain::Spades,
+                        Strain::NoTrump,
+                    ]
+                    .map(|strain| Call::Bid { level, strain })
+                })
+                .filter(|c| auction.is_legal(c))
+                .filter(|c| match c {
+                    Call::Bid { strain, .. } => !strains.contains(strain),
+                    _ => true,
+                })
+                .filter(|c| !calls.contains(c))
+                .nth((*n as usize).saturating_sub(1))
                 .map(|c| vec![(c, b)])
                 .unwrap_or_default()
         }

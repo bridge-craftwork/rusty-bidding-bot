@@ -190,6 +190,7 @@ when opening
         announced: Default::default(),
         alerts: Default::default(),
         tuning: Default::default(),
+        convention_names: Default::default(),
     };
     let engine = Engine::new(&card, &card, &rules);
     let i = engine.interpret(
@@ -303,13 +304,13 @@ fn announcements_by_audience() {
     let cases = [
         (
             "1NT Pass 2C",
-            "Stayman: asks for a 4-card major; artificial, forcing",
-            "Stayman: asks for a 4-card major; artificial, forcing",
+            "Stayman: asks for a 4-card major; artificial, forcing one round",
+            "Stayman: asks for a 4-card major; artificial, forcing one round",
         ),
         (
             "1NT Pass 2D",
-            "Transfer to hearts; 5+ hearts, artificial, forcing",
-            "Transfer to hearts; 5+ hearts, artificial, forcing",
+            "Transfer to hearts; 5+ hearts, artificial, forcing one round",
+            "Transfer to hearts; 5+ hearts, artificial, forcing one round",
         ),
         (
             "1NT Pass 4H",
@@ -371,5 +372,36 @@ fn announcements_by_audience() {
         let s = read(&robots, auction);
         assert_eq!(s.announcement, brill, "{auction}");
         assert_eq!(s.announcement_for(Audience::Human), human, "{auction}");
+    }
+}
+
+/// Their natural suit bid at the three level or higher that no rule reads
+/// shows five or more cards (Rick 2026-12-10, docs/phase-b/we-compete.md
+/// §12 decision 6); a cue of our suit and a call a rule reads do not.
+#[test]
+fn an_unread_natural_three_level_bid_shows_five() {
+    let read = |auction: &str| {
+        engine().interpret(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+            &calls(auction),
+        )
+    };
+    let i = read("1NT P 2C 3D");
+    let s = i.steps.last().unwrap();
+    assert!(s.rule.is_none(), "3D over Stayman is read by no rule");
+    assert_eq!(s.knowledge.len[1].lo, 5, "{:?}", s.knowledge.len);
+    // Below the three level, nothing is read.
+    let i = read("1NT P 2C 2D");
+    let s = i.steps.last().unwrap();
+    if s.rule.is_none() {
+        assert!(s.knowledge.len[1].lo < 5);
+    }
+    // A cue of a suit we named: not natural.
+    let i = read("1C P 1H 3C");
+    let s = i.steps.last().unwrap();
+    if s.rule.is_none() {
+        assert!(s.knowledge.len[0].lo < 5, "{:?}", s.knowledge.len);
     }
 }

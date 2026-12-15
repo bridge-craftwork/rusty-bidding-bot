@@ -127,6 +127,8 @@ local checkouts").
   condition may use; the meanings live in the term tables in
   `crates/engine/src/eval.rs`, and after changing them run
   `rbb bid terms --doc docs/CONTRACT.md` (a test checks the doc).
+  docs/PRIMITIVES.md explains the judgment primitives behind the terms (inputs,
+  outputs, code, tests, rulings): update its section when a primitive changes.
 - Teaching skills: each module names the conventions and skills it
   implements (`skill bidding_conventions/stayman` header lines). Known IDs
   are the pack's definitions (a new one is a pull request there). `rbb bid
@@ -162,7 +164,12 @@ local checkouts").
   grep or sed over `.bid` files, to find which rules apply after an
   auction**; grep stays for finding text and comments. To troubleshoot a
   rule, `--rule file:line` (or a module, `module:line`, a file; repeatable):
-  its verdict here, matched or not, and why.
+  its verdict here, matched or not, and why. `--batch` answers many
+  positions with one engine, as `call --batch` does: JSON lines on stdin
+  (`{"auction", "dealer", "vul", "scoring", "card", "ew_card", "call",
+  "knowledge", "id"}`, all optional), one `--json` listing a line out
+  (~a few ms a position instead of ~0.4 s a process; an engine is kept
+  per card pair; `probes/tools/conv_priority_sweep.py` uses it).
 - `./dev-build.sh run -q -p rbb-cli -- bid alerts --rules <pack> [--regulator acbl|ebu|wbf] [-v] [--json] [--strict]`:
   each `alerts.toml` entry against what the engine alerts and against the
   rules' own `alert`/`announce` flags (the entry's fields on
@@ -259,6 +266,16 @@ local checkouts").
   PBS-shaped dirs under `.rbb-cache/conv-ab/<name>/`, `compare
   --par-all` replays each; Rusty's gain minus BBA's on the changed
   boards, halves, no-rule check. `results.json` feeds the status page.
+- `probes/tools/conv_priority_sweep.py --rules <pack> --compare ALL.json --out DIR [--only soloway]`:
+  where a generic (system, judgement) rule outranks a convention's own
+  follow-ups (Rick, 2026-12-14: a convention's continuations outrank the
+  generic rules in its auctions). Every convention module's `after`
+  written out as auctions plus the corpus's most frequent positions,
+  each asked of `bid rules --json` on 21GF-DEFAULT and 21GF-GIB; a
+  position belongs to a convention that wrote it or made one of our
+  side's last two calls. `report.md`: offenders by priority and by
+  descriptiveness (same call flagged), leaks (generic fallbacks below the
+  convention's rules), weighted by corpus visits. `--check` for CI.
 - `./dev-build.sh run -q --release -p rbb-cli -- probe --hand S=<S.H.D.C> --vary-tens --prefix "1NT Pass 2NT Pass" --dealer S`:
   ask bba-cli how it bids chosen hands and compare (`--ns-card bare:2/1`,
   `--set Texas=0`, `--script file.dlr`, `--scoring IMP`).

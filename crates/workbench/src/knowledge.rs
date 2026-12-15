@@ -109,6 +109,9 @@ fn flags_cell(ui: &mut egui::Ui, r: &ReviewRow) {
             if f.invitational {
                 ui.label(RichText::new("inv").strong().color(INVITE));
             }
+            if f.slam_try {
+                ui.label(RichText::new("slam try").strong().color(INVITE));
+            }
             if let Some(a) = &f.ask {
                 ui.label(RichText::new(format!("ask {a}")).weak());
             }

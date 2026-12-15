@@ -1,0 +1,10 @@
+# step(n skip ...): the n-th cheapest legal bid, not counting what is reserved.
+card    21GF-DEFAULT
+dealer  N
+vul     None
+
+# seat hand             | auction        | expect | why
+N AKQ2.KQ3.J32.432      | 1NT P 4C P     | 4D     | step(1): the cheapest bid
+N AKQ2.KQ3.Q32.432      | 1NT P 4C P     | 4H     | step(1) with 4D reserved
+N AKQ2.KQ3.QJ2.432      | 1NT P 4C P     | 5C     | 4D 4H, then 4S and notrump skipped
+N AKQ2.KQ3.KJ2.432      | 1NT P 4C P     | 4N     | 4D, then 4H 4S reserved: 4N

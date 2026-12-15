@@ -33,10 +33,15 @@
     <h2>Convention cards</h2>
     <label>North-South <select id="card-ns"></select></label>
     <label>East-West <select id="card-ew"></select></label>
-    <label class="upload">Upload a card (.bbsa or Bridge-Classroom .json)
-      <input type="file" id="card-file" accept=".bbsa,.json,application/json,text/plain">
+    <label class="upload">Upload a card (.bbsa, Bridge-Classroom .json or a convention card .pdf)
+      <input type="file" id="card-file" accept=".bbsa,.json,.pdf,application/json,application/pdf,text/plain">
     </label>
-    <p class="hint">An uploaded card goes to North-South and stays out of the link.</p>
+    <p class="hint">An uploaded card is kept in this browser (the last ten) and can be picked for either side; a link names it, and it loads where it is stored.</p>
+    <div id="import-report" class="import-report" hidden></div>
+    <div id="recent-box" hidden>
+      <h3>Recent cards</h3>
+      <ul id="recent" class="recent"></ul>
+    </div>
     <h2>Board</h2>
     <div class="row wrap">
       <label class="narrow">Dealer <select id="dealer">
@@ -51,9 +56,16 @@
         <option value="MP">MP</option><option value="IMP">IMP</option>
       </select></label>
     </div>
+    <h2>Auction</h2>
+    <label class="check"><input type="checkbox" id="ewpass"> E/W always pass</label>
+    <label class="check"><input type="checkbox" id="nspass"> N/S always pass</label>
     <h2>Show</h2>
+    <label>Meaning <select id="meaning-mode">
+      <option value="new">New information</option><option value="hand">Whole hand</option><option value="both">Both</option>
+    </select></label>
     <label class="check"><input type="checkbox" id="show-unknown"> calls with no meaning</label>
-    <label class="check"><input type="checkbox" id="show-reason"> the rule's own text</label>
+    <label class="check"><input type="checkbox" id="show-rule"> rule file</label>
+    <label class="check nested"><input type="checkbox" id="show-reason"> the rule's own text</label>
     <div id="diagnostics" class="hint"></div>
   </section>
 
@@ -64,6 +76,7 @@
         <button id="back" type="button">Back one call</button>
         <button id="restart" type="button">Start over</button>
       </div>
+      <ol class="crumbs" id="crumbs" aria-label="Auction so far"></ol>
       <table class="xauction" id="auction" aria-label="The auction so far: click a call to go back to it"></table>
       <p class="hint" id="position"></p>
     </div>
@@ -80,5 +93,6 @@
 </footer>
 
 <script type="module" src="explorer/explorer.js"></script>
+<div id="tip" class="tip" role="tooltip" hidden></div>
 </body>
 </html>

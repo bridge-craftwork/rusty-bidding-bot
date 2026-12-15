@@ -170,6 +170,41 @@ pub struct BoardResult {
     pub problems: Vec<Problem>,
     /// How much our decisions knew about partner (see `KnowledgeCount`).
     pub knowledge: KnowledgeCount,
+    /// `we.compete` at our own decisions where a scope held.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compete: Vec<CompeteMark>,
+}
+
+/// `we.compete` at one of our own calls (`rbb_engine::CompeteTrace`).
+#[derive(Debug, Clone, Serialize)]
+pub struct CompeteMark {
+    /// The call, as an index into `BoardResult::ours`.
+    pub index: usize,
+    pub scope: String,
+    pub enforced: bool,
+    /// act, stop, double or defer; none where the question did not arise.
+    pub answer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub differs: Option<String>,
+    /// The enforced answer changed the call (`effect`), or found no call
+    /// (`fallback`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+}
+
+fn compete_mark(index: usize, choice: &rbb_engine::Choice) -> Option<CompeteMark> {
+    let c = choice.compete.as_ref()?;
+    Some(CompeteMark {
+        index,
+        scope: c.scope.clone(),
+        enforced: c.enforced,
+        answer: c.eval.as_ref().map(|e| e.answer.as_str().to_string()),
+        differs: c.differs.map(str::to_string),
+        effect: c.effect.as_ref().map(|e| e.text.clone()),
+        fallback: c.fallback.clone(),
+    })
 }
 
 /// At each decision of our own auction where partner has made a bid: how
@@ -209,6 +244,10 @@ fn alert_text(auction: &Auction, i: usize) -> Option<String> {
 
 /// Compare the engine with the reference auction on `board`. `None` when the
 /// board has no auction or dealer.
+fn partner_of(d: Direction) -> Direction {
+    Direction::ALL[(d.to_index() + 2) % 4]
+}
+
 pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardResult> {
     let auction = board.auction.as_ref()?;
     let dealer = board.dealer.unwrap_or(auction.dealer);
@@ -220,6 +259,7 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
         return None;
     }
     let hand = |d: Direction| board.deal.hand(d);
+    let oracle = rbb_engine::oracle();
 
     let scoring = board.extra_tag("Scoring").and_then(ScoringMethod::from_pbn);
     let mut pos = engine.start(dealer, board.vulnerable, scoring.unwrap_or_default());
@@ -237,12 +277,19 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
     let mut forced: Vec<bool> = Vec::new();
     let mut at_divergence = None;
     let mut read_as_list: Vec<ReadAs> = Vec::new();
+    let mut compete: Vec<CompeteMark> = Vec::new();
     let mut knowledge = KnowledgeCount::default();
     for (i, call) in reference.iter().enumerate() {
         let before = pos.clone();
         let seat = before.next_caller();
         let was_forced = is_forced(&before, seat);
-        let (choice, step) = engine.step(&mut pos, hand(seat), call);
+        let (choice, step) = match oracle {
+            None => engine.step(&mut pos, hand(seat), call),
+            Some(slack) => {
+                let c = engine.choose_oracle(&pos, hand(seat), hand(partner_of(seat)), slack);
+                (c, engine.advance(&mut pos, call))
+            }
+        };
         if at_divergence.is_none() && &choice.call == call {
             knowledge.count(&before);
         }
@@ -257,6 +304,7 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
             forced.push(was_forced);
             // Our engine chose this call itself (it agrees with BBA's).
             read_as_list.extend(read_as(i, &choice, &step));
+            compete.extend(compete_mark(i, &choice));
             steps.push(step);
         }
         replay.push(choice.call);
@@ -274,7 +322,10 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
             }
             let seat = p.next_caller();
             knowledge.count(&p);
-            let choice = engine.choose(&p, hand(seat));
+            let choice = match oracle {
+                None => engine.choose(&p, hand(seat)),
+                Some(slack) => engine.choose_oracle(&p, hand(seat), hand(partner_of(seat)), slack),
+            };
             let side = rbb_engine::side(seat);
             live.push(acted[side]);
             acted[side] |= !choice.call.is_pass();
@@ -282,6 +333,7 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
             forced.push(is_forced(&p, seat));
             let step = engine.advance(&mut p, &choice.call);
             read_as_list.extend(read_as(ours.len(), &choice, &step));
+            compete.extend(compete_mark(ours.len(), &choice));
             steps.push(step);
             ours.push(choice.call);
         }
@@ -340,6 +392,7 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
         runaway,
         problems,
         knowledge,
+        compete,
     })
 }
 

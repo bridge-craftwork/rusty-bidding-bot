@@ -46,9 +46,9 @@ captain after partner answers.
 **What exists** (`crates/engine/src/eval.rs`, `"captain"`,
 `CAPTAIN_WIDTH = 3`): I am captain when partner's whole-point range is
 four points wide or less and mine is wider, or partner has answered my
-question. It is recomputed at every call. Only two rules read it,
-both in the notrump game-or-not logic (responder-rebids); no keycard
-ask or control bid does.
+question. It is recomputed at every call. At the pack's `bottom-review` (2026-12-13)
+no rule reads the term at all (`grep -w captain --include='*.bid'` finds
+only comments that describe the idea); no keycard ask or control bid does.
 
 **Gaps against the 2026-11-25 ruling:**
 1. A top alone does not count as a limit: a passed hand (0-11 HCP) is
@@ -766,6 +766,23 @@ profile) against partner's shown range, and the notrump rebid counts are
 `points + partner.hcp.min`. The bidder's own five- and six-card suits
 count, partner's do not.
 
+**Follow-up (Rick, 2026-12-13): 25 over 24 is intended; not lowered.**
+With `invite_points.imps_vul` 25 above `game_points.imps_vul` 24, the
+vulnerable-IMPs `invite` band (`invite - p.hi ..= game - 1 - p.lo`) is empty
+opposite a partner whose likely range is under two points wide, so
+`strength=invite` cannot be reached there: vulnerable at IMPs we bid game
+rather than invite. Lowering the invite floor to 23 (game minus one) was
+tested and not adopted (pack PR bridge-common-conventions#253, closed).
+Targeted run: 2,100 selected Pavlicek deals reaching invitational
+sequences, NS vulnerable at IMPs, paired `--rules-at` base against variant
+on one binary; 145 boards changed. The actor's contract errors, p default,
+-30 IMPs, halves +33 / -63 (differ); taken as doubled (p = 1) -257, halves
+agree; DD IMPs -64; distance from par +14. By group: 1NT +5 (20 boards),
+major raises +19 (73), 1x-1y-1NT -54 (52). The loss runs mostly through
+`responder-rebids.bid`, whose `nt_rebid_*` counts read `invite_points`:
+at 23 responder invites with 2NT on hands that bid game before, and opener
+passes short of games that make.
+
 ### 3.19 Openings have a standard meaning; systems override it (Rick, 2026-12-09)
 
 Decided for the Precision project (docs/precision-plan.md §5.1, Q4).
@@ -1038,10 +1055,10 @@ small part of the slam loss. Valuation and captaincy come first.
 
 **What exists:** `cued(x)` and `denied(x)` bitmasks from
 `sets ladder=control` (position.rs), and `control-bids.bid` (majors only,
-entered with slam values and an uncontrolled side suit). Not tracked yet:
-`partner.keycards`, `partner.controls`, `partner.losers`,
-`partner.quick_tricks`. `slam_try` and `grand_try` are placeholders
-(combined HCP 31 and 35).
+entered with slam values and an uncontrolled side suit). Tracked since
+then: `partner.keycards`, `partner.controls` and `partner.losers` (eval.rs
+`keycards`, `controls`, `losers`). Still not tracked: `partner.quick_tricks`.
+`slam_try` and `grand_try` are placeholders (combined HCP 31 and 35).
 
 ## 6. Evidence and yardsticks
 

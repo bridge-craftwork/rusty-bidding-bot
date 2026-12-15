@@ -126,6 +126,8 @@ def header_cards(pbn):
 def parse_value(v):
     if v in ('true', 'false'):
         return v == 'true'
+    if v == '[]':
+        return []
     try:
         return int(v)
     except ValueError:

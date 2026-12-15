@@ -101,6 +101,9 @@ pub struct Flags {
     /// The call invites (its question is an invitation: `invite`,
     /// `nt_invite`, `fit_invite`, `limit_raise`, ...).
     pub invitational: bool,
+    /// The call is a slam try (its question is `slam_try` or a slam
+    /// invitation): it invites slam, not game, so it is not `invitational`.
+    pub slam_try: bool,
     /// The call is alerted (`Some("")` with no text).
     pub alert: Option<String>,
     /// The call is announced, with the announcement.
@@ -122,6 +125,9 @@ impl Flags {
         }
         if self.invitational {
             v.push("inv".to_string());
+        }
+        if self.slam_try {
+            v.push("slam try".to_string());
         }
         if let Some(a) = &self.ask {
             v.push(format!("ask {a}"));
@@ -257,9 +263,17 @@ pub fn strain_symbol(s: Strain) -> &'static str {
     }
 }
 
-/// Asks that invite: partner accepts or declines.
-fn is_invitation(kind: &str) -> bool {
-    kind.contains("invite") || matches!(kind, "limit_raise" | "quant" | "slam_try")
+/// Asks that invite to game: partner accepts or declines. A slam try
+/// invites slam and has its own flag ([`is_slam_try`]).
+pub(crate) fn is_invitation(kind: &str) -> bool {
+    !is_slam_try(kind) && (kind.contains("invite") || matches!(kind, "limit_raise" | "quant"))
+}
+
+/// Asks that try for slam: `slam_try`, and the slam invitations
+/// (`major_slam_invite`, ...). Not the quantitative 4NT, which stays an
+/// invitation.
+pub fn is_slam_try(kind: &str) -> bool {
+    kind == "slam_try" || kind.contains("slam_invite") || kind.contains("slam_try")
 }
 
 /// One piece of a seat's compact knowledge line, and whether the row's
@@ -453,6 +467,7 @@ impl Engine {
                 in_game_force: was.forcing == Forcing::Game,
                 ask: ask.map(ask_text),
                 invitational: ask.is_some_and(|a| is_invitation(&a.kind)),
+                slam_try: ask.is_some_and(|a| is_slam_try(&a.kind)),
                 alert,
                 announce,
                 artificial: step.artificial,
@@ -521,6 +536,9 @@ pub fn review_text(rows: &[ReviewRow]) -> String {
         if let Some(h) = &s.heard {
             let _ = writeln!(out, "      heard: {}", heard_text(h));
         }
+        if let Some(c) = &s.compete {
+            let _ = writeln!(out, "      compete: {c}");
+        }
         for (i, seat) in SEATS.iter().enumerate() {
             // The caller always, the others when this call moved them.
             if *seat != s.caller && !r.narrowed[i].any() {
@@ -578,7 +596,7 @@ pub fn heard_text(h: &crate::Heard) -> String {
         parts.push("artificial".into());
     }
     match h.forcing {
-        Forcing::Round => parts.push("forcing".into()),
+        Forcing::Round => parts.push("forcing one round".into()),
         Forcing::Game => parts.push("game forcing".into()),
         Forcing::None => {}
     }
@@ -592,4 +610,26 @@ pub fn heard_text(h: &crate::Heard) -> String {
 fn short_path(p: &str) -> &str {
     p.find("conventions/")
         .map_or(p, |i| &p[i + "conventions/".len()..])
+}
+
+#[cfg(test)]
+mod flag_tests {
+    use super::{is_invitation, is_slam_try};
+
+    #[test]
+    fn a_slam_try_is_not_an_invitation_to_game() {
+        for k in [
+            "slam_try",
+            "slam_try(H)",
+            "major_slam_invite",
+            "major_slam_invite(S)",
+        ] {
+            assert!(is_slam_try(k), "{k}");
+            assert!(!is_invitation(k), "{k}");
+        }
+        for k in ["invite", "nt_invite", "fit_invite", "limit_raise", "quant"] {
+            assert!(is_invitation(k), "{k}");
+            assert!(!is_slam_try(k), "{k}");
+        }
+    }
 }

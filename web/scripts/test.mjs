@@ -376,6 +376,323 @@ await test('the Brill page: brill-dd.json parses, sessions and deployments are w
   }
 })
 
+await test('explorer: 1NT lists the next calls, 2C is Stayman, the link round-trips', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const info = JSON.parse(rbb.info())
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  assert.ok(info.stock_cards.includes('21GF-DEFAULT'))
+  const state = { ...ex.DEFAULTS, calls: ['1NT', 'Pass'] }
+  const rows = ex.nextCalls(rbb, made.engine, state)
+  assert.equal(rows[0].call, 'Pass')
+  assert.ok(rows.some((r) => r.call === '7NT'), 'all higher bids are offered')
+  const c2 = rows.find((r) => r.call === '2C')
+  assert.ok(c2.known, '2C has a meaning')
+  assert.match(c2.step.announcement + c2.step.explanation, /Stayman/i)
+  assert.equal(c2.flags.artificial, true)
+  assert.ok(c2.flags.alert || c2.flags.announce || c2.flags.artificial)
+  assert.match(c2.rule, /\.bid:\d+$/, 'the rule is a file:line')
+  assert.ok(rows.some((r) => !r.known), 'some calls have no meaning in the system')
+  // The link: a query string that parses back to the same state; old fragments still read.
+  const q = ex.linkQuery({ ...state, vul: 'All', dealer: 'S', calls: ['1NT', 'Pass', '2C'] })
+  assert.equal(q, '?dealer=S&vul=All&auction=1N-P-2C')
+  assert.deepEqual(ex.parseLink(q), { ...ex.DEFAULTS, dealer: 'S', vul: 'All', ewpass: false, nspass: false, calls: ['1NT', 'Pass', '2C'] })
+  assert.equal(ex.linkQuery({ ...ex.DEFAULTS, calls: [] }), '')
+  assert.deepEqual(ex.parseLink('', '#auction=1H-P-2N').calls, ['1H', 'Pass', '2NT'])
+  assert.deepEqual(ex.legalCalls('N', ['1NT']).slice(0, 2), ['Pass', 'X'])
+  assert.equal(ex.legalCalls('N', ['1NT', 'Pass']).includes('X'), false, 'no double of partner')
+  const html = await readFile(path.join(dist, 'explorer.html'), 'utf8')
+  assert.doesNotMatch(html + await readFile(path.join(dist, 'explorer', 'explorer.js'), 'utf8'), /fetchBbsa|fetch\(|href="https?:\/\/(?!github\.com)/, 'no external fetches')
+})
+
+await test('explorer: ewpass in the link, auto-passes and the back step (dealer W)', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const st = { ...ex.DEFAULTS, dealer: 'W', ewpass: true, nspass: false, calls: ['Pass', '1NT', 'Pass'] }
+  const q = ex.linkQuery(st)
+  assert.equal(q, '?dealer=W&ewpass=1&auction=P-1N-P')
+  assert.deepEqual(ex.parseLink(q), st)
+  // Both on is the same as no auction: exclusive, E/W wins.
+  assert.equal(ex.parseLink('?ewpass=1&nspass=1').nspass, false)
+  assert.equal(ex.linkQuery({ ...st, ewpass: false, nspass: true, calls: [] }), '?dealer=W&nspass=1')
+  const auto = ex.autoSide(st)
+  assert.equal(auto, 'ew')
+  // West deals: the start is West's pass.
+  assert.deepEqual(ex.fillPasses('W', [], auto), ['Pass'])
+  // North's 1NT is followed by East's pass; then South to call.
+  let calls = ex.pushCall('W', ['Pass'], '1NT', auto)
+  assert.deepEqual(calls, ['Pass', '1NT', 'Pass'])
+  calls = ex.pushCall('W', calls, '2C', auto)
+  assert.deepEqual(calls, ['Pass', '1NT', 'Pass', '2C', 'Pass'], 'West passes after South')
+  // Back skips the auto-passes: to after 1NT's pass, then to the start, then stays.
+  calls = ex.stepBack('W', calls, auto)
+  assert.deepEqual(calls, ['Pass', '1NT', 'Pass'])
+  calls = ex.stepBack('W', calls, auto)
+  assert.deepEqual(calls, ['Pass'])
+  assert.deepEqual(ex.stepBack('W', calls, auto), ['Pass'])
+  assert.deepEqual(ex.humanIndexes('W', ['Pass', '1NT', 'Pass', '2C', 'Pass'], auto), [1, 3])
+  assert.deepEqual(ex.truncateTo('W', ['Pass', '1NT', 'Pass', '2C', 'Pass'], 2, auto), ['Pass', '1NT', 'Pass'])
+  // Without auto-passes back is one call.
+  assert.deepEqual(ex.stepBack('N', ['1NT', 'Pass'], null), ['1NT'])
+  // N/S passing instead: a passed-out auction ends there.
+  assert.deepEqual(ex.pushCall('N', [], 'Pass', 'ew'), ['Pass', 'Pass'])
+  assert.deepEqual(ex.fillPasses('N', ['Pass', 'Pass', 'Pass'], 'ew'), ['Pass', 'Pass', 'Pass', 'Pass'])
+})
+
+await test('explorer: a past call\'s tooltip meaning comes from the cached prefix lookup', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  let asked = 0
+  const counting = { meaning: (r) => { asked++; return rbb.meaning(r) } }
+  const state = { ...ex.DEFAULTS, calls: ['1NT', 'Pass', '2C', 'Pass'] }
+  const cache = new Map()
+  const m = ex.callMeaning(counting, made.engine, state, state.calls.slice(0, 3), cache)
+  assert.equal(m.call, '2C')
+  assert.ok(m.known)
+  assert.match(m.step.announcement + m.step.explanation, /Stayman/i)
+  assert.equal(m.flags.artificial, true)
+  assert.match(m.rule, /\.bid:\d+$/)
+  const again = ex.callMeaning(counting, made.engine, state, ['1NT', 'Pass', '2C'], cache)
+  assert.equal(again, m)
+  assert.equal(asked, 1, 'the second lookup is the cache')
+  // The next-call list shares the cache: 2C after 1NT-P is already known.
+  const rows = ex.nextCalls(counting, made.engine, { ...state, calls: ['1NT', 'Pass'] }, cache)
+  assert.equal(rows.find((r) => r.call === '2C'), m)
+  assert.equal(asked, 1 + rows.length - 1)
+})
+
+await test('explorer: remembered cards and choices, with and without storage', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) } }
+  const st = mem()
+  for (let i = 0; i < 12; i++) ex.saveCard(st, { bbsa: `card ${i}`, name: `c${i}` })
+  let list = ex.loadCards(st)
+  assert.equal(list.length, ex.MAX_CARDS)
+  assert.equal(list[0].name, 'c11')
+  assert.ok(!list.some((c) => c.name === 'c0' || c.name === 'c1'), 'the oldest are dropped')
+  ex.saveCard(st, { bbsa: 'card 5 changed', name: 'c5' })
+  list = ex.loadCards(st)
+  assert.equal(list.filter((c) => c.name === 'c5').length, 1)
+  assert.equal(list[0].name, 'c5')
+  assert.notEqual(ex.hashText('a'), ex.hashText('b'))
+  assert.equal(ex.hashText('a'), ex.hashText('a'))
+  assert.deepEqual(ex.removeCard(st, 'c5').some((c) => c.name === 'c5'), false)
+  ex.savePrefs(st, { ...ex.DEFAULTS, ew: 'upload:c3', dealer: 'S' })
+  assert.deepEqual(ex.loadPrefs(st), { ...ex.DEFAULTS, ew: 'upload:c3', dealer: 'S' })
+  // The URL wins over the remembered choices; what it leaves out comes from them.
+  const base = { ...ex.DEFAULTS, ...ex.loadPrefs(st) }
+  const s1 = ex.parseLink('?dealer=E', '', base)
+  assert.equal(s1.dealer, 'E')
+  assert.equal(s1.ew, 'upload:c3')
+  // A link names an uploaded card and reads back; a default-valued field is still written when the fallback is not the default.
+  const named = { ...ex.DEFAULTS, ns: 'upload:My Card', calls: [] }
+  assert.equal(ex.linkQuery(named), '?ns=upload%3AMy+Card')
+  assert.equal(ex.parseLink(ex.linkQuery(named)).ns, 'upload:My Card')
+  assert.equal(ex.uploadName('upload:My Card'), 'My Card')
+  assert.equal(ex.uploadName('21GF-GIB'), null)
+  assert.equal(ex.linkQuery({ ...ex.DEFAULTS, dealer: 'N', calls: [] }, { dealer: 'S' }), '?dealer=N', 'default written when a remembered choice would differ')
+  // No storage, or storage that throws: nothing breaks.
+  const throwing = { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') }, removeItem() { throw new Error('blocked') } }
+  for (const bad of [null, undefined, throwing, { getItem: () => '{not json' }]) {
+    assert.deepEqual(ex.loadCards(bad), [])
+    assert.deepEqual(ex.loadPrefs(bad), {})
+    assert.doesNotThrow(() => ex.saveCard(bad, { bbsa: 'x', name: 'x' }))
+    assert.doesNotThrow(() => ex.savePrefs(bad, ex.DEFAULTS))
+    assert.doesNotThrow(() => ex.removeCard(bad, 'x'))
+  }
+  const saved = globalThis.localStorage
+  assert.equal(ex.browserStorage(), saved ?? null)
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError') } })
+  assert.equal(ex.browserStorage(), null)
+  delete globalThis.localStorage
+})
+
+await test('explorer: the rule line is hidden by default and remembered when shown', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const m = ex.callMeaning(rbb, made.engine, { ...ex.DEFAULTS, calls: [] }, ['1NT', 'Pass', '2C'])
+  assert.ok(m.rule)
+  assert.equal(ex.loadView(null).showRule, false, 'off without storage')
+  const mem = new Map()
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
+  assert.equal(ex.loadView(st).showRule, false, 'off by default')
+  assert.equal(ex.ruleLine(m, ex.loadView(st).showRule), null, 'the default hides the rule line')
+  ex.saveView(st, { showRule: true })
+  assert.equal(ex.loadView(st).showRule, true)
+  assert.match(ex.ruleLine(m, true), /\.bid:\d+$/)
+  assert.doesNotThrow(() => ex.saveView({ setItem() { throw new Error('x') } }, { showRule: true }))
+  assert.equal(ex.linkQuery({ ...ex.DEFAULTS, calls: [] }), '', 'not in the link')
+})
+
+await test('explorer: a PDF card is read by the vendored convention-card importer and played by the engine', async () => {
+  const vendor = path.join(dist, 'vendor', 'convention-card')
+  const manifest = JSON.parse(await readFile(path.join(vendor, 'MANIFEST.json'), 'utf8'))
+  assert.equal(manifest.tag, 'v0.64.0')
+  assert.match(manifest.commit, /^[0-9a-f]{40}$/)
+  for (const f of manifest.files) await readFile(path.join(vendor, f.file))
+  // Loaded from the local files, as the page does.
+  const { importCard } = await import(pathToFileURL(path.join(vendor, 'importCard.js')).href)
+  const { pdfReportDiagnostics } = await import(pathToFileURL(path.join(vendor, 'acblPdfImport.js')).href)
+  const bytes = new Uint8Array(await readFile(path.join(here, 'fixtures', 'acbl-classic-boxes-only.pdf')))
+  const card = await importCard(bytes, { from: 'pdf', name: 'fixture' })
+  assert.equal(card.report.source, 'boxes', 'no card inside: read from the boxes')
+  assert.equal(card.report.template, 'classic')
+  assert.ok(card.card_data.notrump, 'a card came out')
+  assert.ok(card.report.edits.length > 20, `settings read from the boxes: ${card.report.edits.length}`)
+  const diags = pdfReportDiagnostics(card.report)
+  assert.match(diags[0].message, /read from the boxes of the ACBL Classic card: \d+ settings/)
+  // The engine takes it the way it takes a .json upload, and says how much of it Rusty plays.
+  const spec = { json: { name: card.name || 'fixture', card_data: card.card_data }, name: card.name || 'fixture' }
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: spec, ew: '21GF-GIB' } })))
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  const cov = JSON.parse(rbb.coverage(JSON.stringify({ engine: made.engine, cards: { ns: spec, ew: spec } })))
+  assert.equal(cov.ok, true, JSON.stringify(cov.diagnostics))
+  assert.ok(cov.ns.read.length > 0 && cov.ns.score > 0 && cov.ns.score <= 1, JSON.stringify(cov.ns.score))
+  // Not a card: the importer says so.
+  await assert.rejects(importCard(new TextEncoder().encode('%PDF-1.4 not really'), { from: 'pdf' }))
+})
+
+await test('explorer: a Bridgodex-shaped JSON card is read by the importer, not handed to the engine raw', async () => {
+  const vendor = path.join(dist, 'vendor', 'convention-card')
+  const importer = await import(pathToFileURL(path.join(vendor, 'importCard.js')).href)
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  // Synthetic: Bridgodex's export shape ({settings: {block: {box: value}}}), boxes from its map.
+  const bd = {
+    settings: {
+      names: { names: 'Test Pair' },
+      overview: { general_approach: '2/1', forcing_2c: 'on', '1nt_open_strong': 'on' },
+      '1_no_trump': { a_range_min: '15', a_range_max: '17', '2c_stayman': 'on', '2d_tfr': 'on', '2h_tfr': 'on' },
+      majors: { '1nt_semi_forcing': 'on', drury_2c: 'on' },
+      slams: { '4nt_rkc_1430': 'on', gerber_directly_over_nt: 'on' },
+    },
+    notes: '',
+  }
+  const text = JSON.stringify(bd)
+  // Raw, the engine reads nothing (the bug).
+  const rawSpec = { json: bd, name: 'raw' }
+  const rawMade = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: rawSpec, ew: '21GF-GIB' } })))
+  assert.equal(rawMade.ok, true)
+  const rawCov = JSON.parse(rbb.coverage(JSON.stringify({ engine: rawMade.engine, cards: { ns: rawSpec, ew: rawSpec } })))
+  assert.equal(rawCov.ns.read.length, 0)
+  // Through the page's reader it maps.
+  const { spec, diags } = await ex.jsonCardSpec(text, 'pair', importer)
+  assert.equal(diags[0].severity, 'info')
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: spec, ew: '21GF-GIB' } })))
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  const cov = JSON.parse(rbb.coverage(JSON.stringify({ engine: made.engine, cards: { ns: spec, ew: spec } })))
+  assert.ok(cov.ns.read.length >= 5, `settings read: ${cov.ns.read.length}`)
+  assert.ok(cov.ns.unmapped.length < 10, `unmapped: ${cov.ns.unmapped.length}`)
+  const nt = spec.json.card_data.notrump
+  assert.equal(nt.one_nt.range_min, 15)
+  assert.equal(nt.one_nt.range_max, 17)
+  assert.equal(nt.stayman.forcing, true)
+  // The editor's own shape still goes straight to the engine.
+  const own = await ex.jsonCardSpec(JSON.stringify({ name: 'mine', card_data: spec.json.card_data }), 'x', importer)
+  assert.equal(own.spec.name, 'mine')
+  assert.deepEqual(own.diags, [])
+})
+
+await test('explorer: forcing chips come from the engine\'s structured forcing, never guessed', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const state = { ...ex.DEFAULTS, calls: [] }
+  for (const calls of [['1NT', 'Pass', '2C'], ['1NT', 'Pass', '2D']]) {
+    const f = ex.callMeaning(rbb, made.engine, state, calls).flags
+    assert.equal(f.forcing, 'round', calls.join(' '))
+    assert.deepEqual(f.forcingFlags, ['F1'])
+  }
+  // A 2C opening: whatever the pack says (GF today, F1 soon), the chip agrees with the field.
+  const open2c = ex.callMeaning(rbb, made.engine, state, ['2C'])
+  const want = { round: ['F1'], game: ['FG'] }[open2c.step.forcing] ?? []
+  assert.deepEqual(open2c.flags.forcingFlags.filter((l) => l === 'F1' || l === 'FG'), want)
+  // A call that says nothing about forcing shows no chip.
+  const nt = ex.callMeaning(rbb, made.engine, state, ['1NT'])
+  assert.equal(nt.step.forcing, null)
+  assert.deepEqual(nt.flags.forcingFlags, [])
+  // Pure: INV and S/O pass through; an engine without the fields falls back to the words.
+  assert.deepEqual(ex.flagsOf({ forcing: null, forcing_flags: ['INV'] }).forcingFlags, ['INV'])
+  assert.equal(ex.flagsOf({ forcing: null, forcing_flags: [], slam_try: true }).slamTry, true)
+  assert.equal(ex.flagsOf({ forcing: null, forcing_flags: [] }).slamTry, false)
+  assert.deepEqual(ex.flagsOf({ explanation: 'Stayman, game forcing' }).forcingFlags, ['FG'])
+  assert.deepEqual(ex.flagsOf({ explanation: 'natural, non-forcing' }).forcingFlags, [])
+})
+
+await test('explorer: inside a game force every bid below game shows Forcing and GF, from the auction state', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const state = { ...ex.DEFAULTS, calls: [] }
+  const base = ['1S', 'Pass', '2D', 'Pass', '3C', 'Pass']
+  const show = (c) => ex.callMeaning(rbb, made.engine, state, [...base, c])
+  for (const c of ['3D', '3S']) {
+    const r = show(c)
+    assert.equal(r.step.forcing_before, 'game', c)
+    assert.equal(r.flags.gameForce.gf, true, c)
+  }
+  for (const c of ['3NT', '4S', '5D', '6C']) assert.equal(show(c).flags.gameForce, null, `${c} is game or slam: no badges`)
+  assert.equal(show('Pass').flags.gameForce, null, 'a pass is not marked')
+  assert.deepEqual([ex.GF_LABELS.forcing, ex.GF_LABELS.gf], ['Forcing', 'GF'])
+  // Outside a game force: nothing from the state.
+  const nt = ex.callMeaning(rbb, made.engine, state, ['1NT'])
+  assert.equal(nt.step.forcing_before, 'none')
+  assert.equal(nt.flags.gameForce, null)
+  assert.equal(ex.isGameBid('3NT') && ex.isGameBid('4H') && ex.isGameBid('5C') && !ex.isGameBid('3H') && !ex.isGameBid('4D'), true)
+})
+
+await test('explorer: the Meaning setting (new information / whole hand / both) from the step\'s standard', async () => {
+  const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
+  // The setting: both by default, remembered, not in the link, and fine without storage.
+  assert.equal(ex.loadView(null).meaning, 'both')
+  const mem = new Map()
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
+  assert.equal(ex.loadView(st).meaning, 'both')
+  ex.saveView(st, { showRule: false, meaning: 'hand' })
+  assert.equal(ex.loadView(st).meaning, 'hand')
+  assert.equal(ex.loadView(st).showRule, false)
+  mem.set(ex.VIEW_KEY, JSON.stringify({ meaning: 'nonsense' }))
+  assert.equal(ex.loadView(st).meaning, 'both', 'an unknown value falls back')
+  const blocked = { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } }
+  assert.equal(ex.loadView(blocked).meaning, 'both')
+  assert.doesNotThrow(() => ex.saveView(blocked, { meaning: 'new' }))
+  assert.equal(ex.linkQuery({ ...ex.DEFAULTS, calls: [] }), '')
+  // After 1NT, 2C: the whole hand has HCP and Total, as the engine's `standard` says them.
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const state = { ...ex.DEFAULTS, calls: [] }
+  const r = ex.callMeaning(rbb, made.engine, state, ['1NT', 'Pass', '2C'])
+  assert.ok(r.step.standard, 'the build sends standard')
+  const hand = ex.meaningLines(r, 'hand')
+  assert.equal(hand.text, null, 'whole hand has no text line')
+  assert.deepEqual(hand.hand.keys.map((k) => k.key), ['S', 'H', 'D', 'C', 'HCP', 'Total'])
+  const std = r.step.standard
+  for (const k of ['HCP', 'Total']) {
+    const v = hand.hand.keys.find((x) => x.key === k).value
+    assert.equal(v, std.keys.find((x) => x.key === k).value, `${k} is the engine's, not recomputed`)
+    assert.ok(v.length > 0)
+    assert.ok(hand.hand.plain.includes(`${k} ${v}`), `${k} is in the line`)
+  }
+  assert.match(hand.hand.plain, /^\u2660\S+ \u2665\S+ \u2666\S+ \u2663\S+ HCP /, 'suits as symbols')
+  // New information is the call's own text, with no ranges.
+  const nw = ex.meaningLines(r, 'new')
+  assert.equal(nw.hand, null)
+  assert.match(nw.text, /Stayman/i)
+  // Both: the text, then the ranges, with what this call changed marked.
+  const both = ex.meaningLines(r, 'both')
+  assert.match(both.text, /Stayman/i)
+  assert.ok(both.hand.keys.some((k) => k.changed), 'a key this call changed is marked')
+  assert.deepEqual(both.hand.keys.map((k) => k.changed), std.keys.map((k) => !!k.changed))
+  assert.ok(both.hand.flags.some((f) => f.flag === 'ART' && f.changed), '2C sets ART')
+  // NAT is not shown as a chip; the engine's standard line keeps it, and other flags stay.
+  const withNat = { known: true, step: { standard: { text: 'x', keys: [], flags: [{ flag: 'NAT' }, { flag: 'ART', changed: true }, { flag: 'F1' }] } } }
+  assert.deepEqual(ex.meaningLines(withNat, 'both').hand.flags.map((f) => f.flag), ['ART', 'F1'])
+  assert.ok(!ex.meaningLines(withNat, 'hand').hand.plain.includes('NAT'))
+  assert.ok(withNat.step.standard.flags.some((f) => f.flag === 'NAT'), 'the standard itself is untouched')
+  // Edge brackets survive in the value, and the markers become symbols.
+  assert.equal(ex.symbolize('5+ !H, !S=4'), '5+ \u2665, \u2660=4')
+  const one = ex.callMeaning(rbb, made.engine, state, ['1NT'])
+  assert.match(ex.meaningLines(one, 'hand').hand.keys.find((k) => k.key === 'HCP').value, /^(\(\d+\))?\d+(-\d+(\(\d+\))?|\+)$/)
+  // No standard (an older engine): the text stands.
+  const old = { ...r, step: { ...r.step, standard: undefined } }
+  assert.match(ex.meaningLines(old, 'hand').text, /Stayman/i)
+})
+
 if (pbsDir) {
   await test('a PBS scenario from the corpus, with its cards and BBA\'s auction', async () => {
     const s = new Session(rbb, { fetchImpl })
@@ -404,6 +721,41 @@ if (pbsDir) {
     })
   }
 }
+
+await test('robot explanation standard: audience "standard", step.standard and info().audiences', async () => {
+  const info = JSON.parse(rbb.info())
+  assert.deepEqual(info.audiences, ['human', 'brill', 'standard'])
+  assert.equal(info.api, 1, 'API_VERSION is unchanged')
+  const req = (audience) => JSON.stringify({
+    cards: { ns: '21GF-DEFAULT' }, dealer: 'N', auction: '1NT Pass 2D Pass 2H',
+    ...(audience ? { audience } : {}),
+  })
+  const human = JSON.parse(rbb.interpret(req()))
+  const std = JSON.parse(rbb.interpret(req('standard')))
+  assert.equal(std.ok, true, JSON.stringify(std.diagnostics))
+  // Every step carries `standard`, whatever the audience; `announcement` is the line for "standard".
+  for (const [i, step] of std.steps.entries()) {
+    assert.deepEqual(step.standard, human.steps[i].standard)
+    assert.deepEqual(step.standard.keys.map((k) => k.key), ['S', 'H', 'D', 'C', 'HCP', 'Total'])
+    assert.equal(step.announcement, step.standard.line)
+    assert.notEqual(human.steps[i].announcement, step.announcement)
+  }
+  const transfer = std.steps[2].standard
+  assert.match(transfer.line, /^S=0\+,H=5\+,D=0\+,C=0\+,HCP=0\+,Total=\d\+,ART,TRF,F1 :: Jacoby Transfers: .*5\+ !H$/)
+  assert.equal(transfer.convention, 'Jacoby Transfers')
+  assert.deepEqual(transfer.keys.filter((k) => k.changed).map((k) => k.key), ['H', 'Total'])
+  assert.deepEqual(transfer.flags.map((f) => f.flag), ['ART', 'TRF', 'F1'])
+  // The completion adds nothing: no text, and no " :: ".
+  assert.equal(std.steps[4].standard.text, '')
+  assert.ok(!std.steps[4].standard.line.includes('::'))
+  // meaning() carries it too, for the explorer's hover.
+  const m = JSON.parse(rbb.meaning(JSON.stringify({
+    cards: { ns: '21GF-DEFAULT' }, dealer: 'N', auction: '1NT Pass 2D', index: 2,
+  })))
+  assert.deepEqual(m.step.standard, std.steps[2].standard)
+  const bad = JSON.parse(rbb.interpret(req('robot')))
+  assert.equal(bad.ok, false)
+})
 
 if (failed) {
   console.log(`\n${failed} failed`)

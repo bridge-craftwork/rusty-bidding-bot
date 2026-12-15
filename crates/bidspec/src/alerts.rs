@@ -99,9 +99,27 @@ pub struct AlertEntry {
     /// A variant: the entry applies only if the partnership plays it so.
     pub when: Option<String>,
     pub note: Option<String>,
+    /// What an announcement says, aligned with the `call` alternatives
+    /// (`Hearts/Spades` for `2♦/2♥`), or one text for all of them.
+    pub text: Option<String>,
+    /// Card values the entry is for, on top of `fields`: a canonical enum
+    /// field path to the options it may hold (`style = four_way`). The
+    /// entry applies only where the card's value is one of them.
+    pub only: BTreeMap<String, Vec<String>>,
+    /// A regulator's own text (`acbl_text`), which wins over `text`.
+    pub text_overrides: BTreeMap<String, String>,
 }
 
 impl AlertEntry {
+    /// The announcement text `regulator` (`acbl`, ...) gives, if the entry
+    /// words one.
+    pub fn text_for(&self, regulator: &str) -> Option<&str> {
+        self.text_overrides
+            .get(regulator)
+            .or(self.text.as_ref())
+            .map(String::as_str)
+    }
+
     /// What `regulator` (`acbl`, `ebu`, `wbf`) does with the call.
     pub fn rule_for(&self, regulator: &str) -> AlertRule {
         self.overrides.get(regulator).copied().unwrap_or(self.rule)
@@ -125,6 +143,14 @@ struct Doc {
     alert: Vec<RawEntry>,
 }
 
+/// An option, or a list of them.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
 #[derive(Deserialize)]
 struct RawEntry {
     #[serde(default)]
@@ -137,6 +163,10 @@ struct RawEntry {
     when: Option<String>,
     #[serde(default)]
     note: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    only: BTreeMap<String, OneOrMany>,
     /// The regulator keys (`ebu = "announce"`).
     #[serde(flatten)]
     rest: BTreeMap<String, serde_json::Value>,
@@ -154,7 +184,17 @@ impl Doc {
                 ))
             })?;
             let mut overrides = BTreeMap::new();
+            let mut text_overrides = BTreeMap::new();
             for (key, value) in raw.rest {
+                if let Some(reg) = key.strip_suffix("_text") {
+                    if self.regulators.contains_key(reg) {
+                        let t = value
+                            .as_str()
+                            .ok_or_else(|| at(format!("{key} = {value}: not text")))?;
+                        text_overrides.insert(reg.to_string(), t.to_string());
+                        continue;
+                    }
+                }
                 if !self.regulators.contains_key(&key) {
                     return Err(at(format!("unknown key {key:?}")));
                 }
@@ -175,6 +215,19 @@ impl Doc {
                 overrides,
                 when: raw.when,
                 note: raw.note,
+                text: raw.text,
+                only: raw
+                    .only
+                    .into_iter()
+                    .map(|(k, v)| {
+                        let v = match v {
+                            OneOrMany::One(o) => vec![o],
+                            OneOrMany::Many(m) => m,
+                        };
+                        (k, v)
+                    })
+                    .collect(),
+                text_overrides,
             });
         }
         Ok(Alerts {
@@ -277,5 +330,33 @@ when = "sometimes"
         assert!(parse(&bad).unwrap_err().contains("unknown key \"fia\""));
         let bad = TEXT.replace("rule = \"none\"", "rule = \"maybe\"");
         assert!(parse(&bad).unwrap_err().contains("maybe"));
+    }
+
+    #[test]
+    fn reads_only_options() {
+        let t = TEXT.replace(
+            "note = \"n\"",
+            "only = { \"a:style\" = [\"x\", \"y\"], \"a:other\" = \"z\" }",
+        );
+        let a = parse(&t).unwrap();
+        assert_eq!(a.entries[0].only["a:style"], ["x", "y"]);
+        assert_eq!(a.entries[0].only["a:other"], ["z"]);
+        assert!(parse(TEXT).unwrap().entries[0].only.is_empty());
+    }
+
+    #[test]
+    fn reads_announcement_text() {
+        let t = TEXT.replace("note = \"n\"", "text = \"Stayman\"\nebu_text = \"Asks\"");
+        let a = parse(&t).unwrap();
+        let e = &a.entries[0];
+        assert_eq!(e.text_for("acbl"), Some("Stayman"));
+        assert_eq!(e.text_for("ebu"), Some("Asks"));
+        assert_eq!(a.entries[1].text_for("acbl"), None);
+        // Entries without text read as before.
+        assert!(parse(TEXT).unwrap().entries[0].text.is_none());
+        let bad = t.replace("ebu_text", "fia_text");
+        assert!(parse(&bad)
+            .unwrap_err()
+            .contains("unknown key \"fia_text\""));
     }
 }
