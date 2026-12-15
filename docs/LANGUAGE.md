@@ -131,8 +131,8 @@ module rkcb-1430 "Roman Keycard Blackwood (1430)"
 the card holds one enum field for the choice beside the convention's
 `play` switch (convention-card ADR-0002: `notrump.minor_transfers.play`, and
 `notrump.minor_transfers.style`: `relay`, `four_way`, `four_way_reversed`,
-`bba`, `two_nt_three_c`). The module reads it as a param and tests it with
-`is`:
+`two_s_three_c` (named `bba` until 2026-12-08, still read as it),
+`two_nt_three_c`). The module reads it as a param and tests it with `is`:
 
 ```
 module minor-transfers "Minor-suit responses to 1NT"
