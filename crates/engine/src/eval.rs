@@ -2000,84 +2000,32 @@ impl<'a> Ctx<'a> {
         let Some(hand) = self.hand else {
             return Ok(None);
         };
-        let (len, dp, tp, hcp) =
-            self.with_seat(self.partner(), |k| Ok((k.len[t], k.dp, k.tp[t], k.hcp)))?;
-        // A range the calls left open falls back on his HCP (support and declarer
-        // points are at least HCP; shape adds a few).
-        let dp = (dp.lo.max(hcp.lo), dp.hi.min(hcp.hi + 6));
-        let tp = (tp.lo.max(hcp.lo), tp.hi.min(hcp.hi + 8));
-        // What his answers settle beyond the ranges: the trump queen, and the
-        // shortness class of his side suits (a void, a singleton, none).
+        // Partner's ranges as the knowledge holds them; `slam::partner_view` turns
+        // them into the table's view (`PartnerView`) and the keycard weights.
         let others_p = self.others_honours(self.partner());
-        let (q, short) = self.with_seat(self.partner(), |k| {
+        let ranges = self.with_seat(self.partner(), |k| {
             let q = match k.honours(others_p).card(crate::honours::card_bit(t, 2)) {
                 Tri::True => Some(true),
                 Tri::False => Some(false),
                 Tri::Unknown => None,
             };
-            let side: Vec<Range> = (0..4).filter(|&s| s != t).map(|s| k.len[s]).collect();
-            let short = if side.iter().any(|r| r.hi <= 0) {
-                Some(2)
-            } else if side.iter().all(|r| r.lo >= 1) && side.iter().any(|r| r.hi <= 1) {
-                Some(1)
-            } else if side.iter().all(|r| r.lo >= 2) {
-                Some(0)
-            } else {
-                None
-            };
-            Ok((q, short))
-        })?;
-        let view = crate::slam::PartnerView {
-            len: (len.lo, len.hi),
-            dp,
-            tp,
-            q,
-            short,
-            hcp: (hcp.lo, hcp.hi),
-        };
-        let top = crate::slam::PartnerView {
-            len: (len.lo, len.hi),
-            dp: (dp.1, dp.1),
-            tp: (tp.1, tp.1),
-            q,
-            short,
-            hcp: (hcp.hi, hcp.hi),
-        };
-        // The keycard state: unknown until partner has answered; then the missing
-        // count of each count he may hold, weighted by the keycard table.
-        let m = hand.keycards(Some(t));
-        let others = self.others_honours(self.partner());
-        let theirs = self.with_seat(self.partner(), |k| {
-            Ok(k.honours(others)
-                .values_of(|h| crate::honours::keycards(h, Some(t))))
-        })?;
-        let possible: Vec<usize> = (0..=(5 - m).max(0) as usize).collect();
-        let fits: Vec<usize> = possible
-            .iter()
-            .copied()
-            .filter(|&v| theirs & (1 << v) != 0)
-            .collect();
-        let mut kcw = [1.0, 0.0, 0.0, 0.0];
-        if !fits.is_empty() && fits.len() < possible.len() {
-            kcw = [0.0; 4];
-            for &v in &fits {
-                let w = crate::keycards::share(
-                    m as usize,
-                    hand.hcp + hcp.lo,
-                    hand.hcp + hcp.hi,
-                    &[v],
-                    &fits,
-                )
-                .map_or(1.0, |p| f64::from(p) + 0.01);
-                let missing = (5 - m - v as i32).clamp(0, 2) as usize;
-                kcw[1 + missing] += w;
+            let mut side = [(0, 13); 3];
+            for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != t)) {
+                *slot = (k.len[s].lo, k.len[s].hi);
             }
-        }
-        let odds = crate::slam::odds(hand, t, &view, kcw);
-        let Some(odds) = odds else {
-            return Ok(None);
-        };
-        Ok(Some((odds, crate::slam::odds(hand, t, &top, kcw))))
+            Ok(crate::slam::PartnerRanges {
+                len: (k.len[t].lo, k.len[t].hi),
+                side,
+                hcp: (k.hcp.lo, k.hcp.hi),
+                dp: (k.dp.lo, k.dp.hi),
+                tp: (k.tp[t].lo, k.tp[t].hi),
+                q,
+                keycards: k
+                    .honours(others_p)
+                    .values_of(|h| crate::honours::keycards(h, Some(t))),
+            })
+        })?;
+        Ok(crate::slam::odds_from(hand, t, &ranges))
     }
 
     /// `we.worth_yes / worth_ask / worth_try(level, x, c)`: Layer 2 (`slam::worth`) for a

@@ -266,6 +266,99 @@ pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Optio
     })
 }
 
+/// What the knowledge holds of partner, as plain ranges (inclusive): the input of
+/// `partner_view`. The engine fills it from its knowledge (`we.slam`, `we.worth_*`); the
+/// slam-odds benchmark fills it from a graded view of a real hand.
+#[derive(Debug, Clone, Copy)]
+pub struct PartnerRanges {
+    /// Cards in the trump suit.
+    pub len: (i32, i32),
+    /// Cards in each of the three side suits, in any order.
+    pub side: [(i32, i32); 3],
+    pub hcp: (i32, i32),
+    /// Declarer points and support points with the suit as trump, as the knowledge
+    /// holds them (open ranges fall back on HCP in `partner_view`).
+    pub dp: (i32, i32),
+    pub tp: (i32, i32),
+    /// The trump queen, when his answers settle it.
+    pub q: Option<bool>,
+    /// The keycard counts he may hold, a bit per count (bit `v` for `v` keycards).
+    pub keycards: u32,
+}
+
+/// The table's view of partner (`view`), the same at the top of his ranges (`top`), and
+/// the keycard weights over [unknown, none missing, one, two or more] (`kcw`).
+#[derive(Debug, Clone, Copy)]
+pub struct SlamView {
+    pub view: PartnerView,
+    pub top: PartnerView,
+    pub kcw: [f64; 4],
+}
+
+/// Partner's ranges as Layer 1 reads them. A range the calls left open falls back on his
+/// HCP (support and declarer points are at least HCP; shape adds a few); his side-suit
+/// lengths settle his shortness class when they can; the keycard state is unknown until
+/// his answers leave some counts out, then each count he may hold weighs by the keycard
+/// table at the pair's HCP.
+pub fn partner_view(mine: &Facts, trump: usize, p: &PartnerRanges) -> SlamView {
+    let (hcp, len) = (p.hcp, p.len);
+    let dp = (p.dp.0.max(hcp.0), p.dp.1.min(hcp.1 + 6));
+    let tp = (p.tp.0.max(hcp.0), p.tp.1.min(hcp.1 + 8));
+    let side = &p.side;
+    let short = if side.iter().any(|r| r.1 <= 0) {
+        Some(2)
+    } else if side.iter().all(|r| r.0 >= 1) && side.iter().any(|r| r.1 <= 1) {
+        Some(1)
+    } else if side.iter().all(|r| r.0 >= 2) {
+        Some(0)
+    } else {
+        None
+    };
+    let view = PartnerView {
+        len,
+        dp,
+        tp,
+        q: p.q,
+        short,
+        hcp,
+    };
+    let top = PartnerView {
+        len,
+        dp: (dp.1, dp.1),
+        tp: (tp.1, tp.1),
+        q: p.q,
+        short,
+        hcp: (hcp.1, hcp.1),
+    };
+    let m = mine.keycards(Some(trump));
+    let possible: Vec<usize> = (0..=(5 - m).max(0) as usize).collect();
+    let fits: Vec<usize> = possible
+        .iter()
+        .copied()
+        .filter(|&v| p.keycards & (1 << v) != 0)
+        .collect();
+    let mut kcw = [1.0, 0.0, 0.0, 0.0];
+    if !fits.is_empty() && fits.len() < possible.len() {
+        kcw = [0.0; 4];
+        for &v in &fits {
+            let w =
+                crate::keycards::share(m as usize, mine.hcp + hcp.0, mine.hcp + hcp.1, &[v], &fits)
+                    .map_or(1.0, |p| f64::from(p) + 0.01);
+            let missing = (5 - m - v as i32).clamp(0, 2) as usize;
+            kcw[1 + missing] += w;
+        }
+    }
+    SlamView { view, top, kcw }
+}
+
+/// Layer 1 from partner's ranges: the odds, and the odds at his top beside. `None` without
+/// a table row.
+pub fn odds_from(mine: &Facts, trump: usize, p: &PartnerRanges) -> Option<(Odds, Option<Odds>)> {
+    let v = partner_view(mine, trump, p);
+    let o = odds(mine, trump, &v.view, v.kcw)?;
+    Some((o, odds(mine, trump, &v.top, v.kcw)))
+}
+
 // ---- Layer 2: the decision ---------------------------------------------
 
 const IMPT: [i32; 24] = [
@@ -608,6 +701,41 @@ mod tests {
         assert!((never - 0.5).abs() < 0.01, "{never}");
         assert!(strong < always && strong > never, "{strong}");
         assert_eq!(weak, always);
+    }
+
+    #[test]
+    fn partner_view_reads_ranges_as_the_engine_did() {
+        let me = Facts::new(&Hand::from_pbn("AKQ52.KQ5.A83.7").unwrap());
+        // Open ranges: points fall back on HCP, no shortness class, keycards unknown.
+        let open = PartnerRanges {
+            len: (3, 4),
+            side: [(0, 13); 3],
+            hcp: (13, 15),
+            dp: (0, 40),
+            tp: (0, 40),
+            q: None,
+            keycards: 0b111111,
+        };
+        let v = partner_view(&me, 3, &open);
+        assert_eq!(v.view.dp, (13, 21));
+        assert_eq!(v.view.tp, (13, 23));
+        assert_eq!(v.top.hcp, (15, 15));
+        assert_eq!(v.top.tp, (23, 23));
+        assert_eq!(v.view.short, None);
+        assert_eq!(v.kcw, [1.0, 0.0, 0.0, 0.0]);
+        // A singleton settled, and an answer of one or four keycards (I hold three).
+        let answered = PartnerRanges {
+            side: [(1, 1), (3, 5), (3, 5)],
+            keycards: 0b10010,
+            ..open
+        };
+        let v = partner_view(&me, 3, &answered);
+        assert_eq!(v.view.short, Some(1));
+        assert_eq!(v.kcw[0], 0.0);
+        assert!(v.kcw[2] > 0.0, "one keycard: one missing {:?}", v.kcw);
+        // Four is impossible with my three, so only "one" counts.
+        assert_eq!(v.kcw[1] + v.kcw[3], 0.0, "{:?}", v.kcw);
+        assert!(odds_from(&me, 3, &answered).is_some());
     }
 
     #[test]
