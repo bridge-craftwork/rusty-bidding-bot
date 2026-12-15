@@ -520,6 +520,23 @@ that are plain transfers (one entry a structure, `call = "2♠/2NT"` and so
 on, `acbl = "announce"`, `acbl_text = "Clubs/Diamonds"`), while the relay
 style's entry is absent and the rule's alert stands.
 
+#### `we.captain`: captaincy as auction state (rule language 8)
+
+The engine keeps, for each side, the first of its players to limit his
+hand (Rick 2026-11-25 and 2026-12-14: the captain is the partner of the
+first hand to limit itself). `we.captain is me` when partner limited
+first, `is partner` when I did, `is uncertain` while neither has. A call
+limits its bidder when it is a pass he was free to make (not in a game
+force, not under partner's round force: a passed hand is limited), a
+sign-off (the rule that made it `sets ask=signoff`), or a bid after which
+his HCP, total points (either kind) or support points in the agreed suit
+span six values or fewer (`LIMIT_WIDTH`, high less low at most 5: a 1NT
+opening, a single or limit raise, a weak two). It is set once, at that
+call, and never moves. `captain` (no `we.`) keeps its per-call reading.
+Every earlier file loads and reads the same, but an engine older than 8
+refuses the term, so a pack that uses it asks for
+`rule_language_version = 8`.
+
 #### `rbb bid rules --json`
 
 `rbb bid rules` lists the engine's own candidate list at a position (the
@@ -898,7 +915,7 @@ Bare or with `me.`. Public, so fine in a context's `when`, except the judgment h
 | `matchpoints` | matchpoints or board-a-match |
 | `favourable` | we are not vulnerable and they are |
 | `unfavourable` | we are vulnerable and they are not |
-| `captain` | I place the contract: partner's shown points span 4 or fewer (12-15) and mine more, or partner has answered my question |
+| `captain` | I place the contract: partner's shown points span 4 or fewer (12-15) and mine more, or partner has answered my question; read afresh at each call (the auction's captaincy, set once, is `we.captain`) |
 | `trump` | `we.trump` |
 | `slam_try` | judgment hook: slam is worth trying (placeholder: combined HCP >= 31) |
 | `grand_try` | judgment hook: grand slam is worth trying (placeholder: combined HCP >= 35) |
@@ -971,6 +988,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.forcing` | `none`, `round` or `game` |
 | `we.named(x)` | either of us has made a natural bid in x (a suit or N) at any point; artificial calls do not count |
 | `we.gf` | we are in a game force (`we.forcing = game`) |
+| `we.captain` | who places the contract, compared with `is`: `we.captain is me` when partner was the first of us to limit his hand, `is partner` when I was, `is uncertain` while neither has (Rick 2026-12-14). A call limits its bidder when it is a pass he was free to make (a passed hand), a sign-off (its rule `sets ask=signoff`), or leaves his HCP, total points or support points in our suit within six values (a 1NT opening, a single or limit raise); set once, at that call |
 | `we.systems_on` | partner's last call is the notrump where our notrump system came on (`systems on`): I am answering it |
 | `we.hcp` | my HCP plus partner's range: `hcp + partner.hcp` (`.min`, `.max` are partner's ends) |
 | `we.points` | my points plus partner's range: `points + partner.points` |

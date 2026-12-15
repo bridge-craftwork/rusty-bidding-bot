@@ -4,7 +4,7 @@
 use bridge_types::{Call, Direction, ScoringMethod, Strain, Vulnerability};
 use serde::Serialize;
 
-use crate::knowledge::SeatKnowledge;
+use crate::knowledge::{Range, SeatKnowledge};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -49,6 +49,12 @@ pub struct SideState {
     /// Patterns reach it with `systems 1N` / `systems 2N`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub systems: Option<usize>,
+    /// Captaincy (Rick 2026-11-25 and 2026-12-14): the first of us to
+    /// limit his hand (`limits_hand`). His partner is the captain, who
+    /// places the contract; while neither has limited, captaincy is
+    /// uncertain. Sticky: set once, at the call that limits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limited: Option<Direction>,
 }
 
 impl SideState {
@@ -62,6 +68,45 @@ impl SideState {
             self.forcing_by = None;
         }
     }
+}
+
+/// How wide (high less low) a shown range may be and still limit the
+/// hand: six values, a weak two's 5-10 or a single raise's 6-10; an
+/// opening's 12-21 or a 2/1's 13+ stay open.
+pub const LIMIT_WIDTH: i32 = 5;
+
+/// Whether `caller`'s call limited his hand (captaincy, `SideState::
+/// limited`), judged after the call with what it showed (`k`):
+/// - a pass he was free to make (not in a game force, not partner's round
+///   force): a passed hand is limited (Rick 2026-11-25: a passed hand,
+///   then Drury);
+/// - a sign-off: the rule that made it `sets ask=signoff`;
+/// - a narrow range: his HCP, total points (either kind) or, with a suit
+///   agreed, his support points in it span `LIMIT_WIDTH` or less (a
+///   1NT opening, a single or limit raise, a 1NT response's rebid).
+pub fn limits_hand(
+    k: &SeatKnowledge,
+    call: &Call,
+    forced: bool,
+    signoff: bool,
+    trump: Option<Strain>,
+) -> bool {
+    if call.is_pass() {
+        return !forced;
+    }
+    if !matches!(call, Call::Bid { .. }) {
+        return false;
+    }
+    if signoff {
+        return true;
+    }
+    let narrow = |r: Range| r.hi - r.lo <= LIMIT_WIDTH;
+    narrow(k.hcp)
+        || narrow(k.whole_points(0))
+        || narrow(k.whole_points(1))
+        || trump
+            .and_then(crate::eval::suit_of_strain)
+            .is_some_and(|t| narrow(k.tp[t]))
 }
 
 /// 0 for North-South, 1 for East-West.

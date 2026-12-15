@@ -1470,6 +1470,12 @@ impl Engine {
             .ask
             .as_ref()
             .is_some_and(|a| a.by == caller.partner());
+        // Captaincy: a pass limits the hand only when partner has not forced it.
+        let forced = {
+            let st = &pos.sides[side(caller)];
+            st.forcing == Forcing::Game
+                || (st.forcing == Forcing::Round && st.forcing_by == Some(caller.partner()))
+        };
         advance_state(&mut pos.sides[side(caller)], caller);
         if !call.is_pass() {
             pos.sides[1 - side(caller)].opponent_acted(caller);
@@ -1579,6 +1585,25 @@ impl Engine {
         pos.answers.push(answers_partner);
         pos.unread.resize(pos.calls.len(), false);
         pos.unread.push(step.rule.is_none());
+        // Captaincy: the first of us to limit his hand (`limits_hand`).
+        {
+            let st = &pos.sides[side(caller)];
+            let signoff = st
+                .ask
+                .as_ref()
+                .is_some_and(|a| a.by == caller && a.kind == "signoff");
+            if st.limited.is_none()
+                && crate::position::limits_hand(
+                    pos.knowledge(caller),
+                    call,
+                    forced,
+                    signoff,
+                    st.trump,
+                )
+            {
+                pos.sides[side(caller)].limited = Some(caller);
+            }
+        }
         // The opening: its meaning by the opener's side's system.
         if let Call::Bid { level, strain } = call {
             if pos.opening.is_none() && pos.calls.iter().all(Call::is_pass) {
