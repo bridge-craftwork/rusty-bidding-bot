@@ -154,10 +154,16 @@ hosts pull at 06:15); rollback seat v0.10.0.
   Soloway follow-ups #286, #308, #272); the strong one-level route
   (#312, #313, #314, #316); Rowberg Mini-Roman (#295); explanation
   wording (#268).
-- **Release baseline:** because most 12-14 measures ran on the 0.25.0
-  engine, one combined run of bottom-review vs the pre-12-14 base on an
-  rbb-main build is running (all targeted sets plus the tripwire). It
-  gates nothing; its figures go here when it finishes.
+- **Release baseline** (12-14, rbb main 244cb92, one binary; bottom-review
+  1466384 vs dafae06, through #314; actor's contract errors, default p):
+  no set shows a halves-agreeing loss. Tripwire +212.8 on 479 changed
+  boards (+0.44, halves agree); S-FSFX +316.0, S-WJS +266.0, SC +217.7,
+  S-RST +95.9, S-SOLU +90.9, S-RR +77.3, S-OST +71.9 (all halves agree);
+  S-NMFX +154.9, S-SOLN +90.8 (halves differ). Soft negatives, halves
+  differ: S-OL12 −67.2 (the one-level jump-shift change; watch it),
+  S-STRX −14.6 (opener's game decisions after the strong X: we.game
+  territory), S-SPL −4.0 (8 boards). Report:
+  bcc-worktrees/release-baseline/report.md.
 
 ## 4. Forecast: what releasing it does to the ranking
 
