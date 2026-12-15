@@ -530,7 +530,7 @@ limits its bidder when it is a pass he was free to make (not in a game
 force, not under partner's round force: a passed hand is limited), a
 sign-off (the rule that made it `sets ask=signoff`), a preempt (the rule
 `sets limit=preempt`: weak twos, preempts, weak jump overcalls and shifts,
-preemptive raises, Gambling 3NT, Namyats), or a bid after which his HCP or
+preemptive raises, Gambling 3NT, Namyats; or `sets limit=splinter`: responder's splinter, a limited raise), or a bid after which his HCP or
 total points (either kind) at their likely ends, or his support points in
 the agreed suit, span about four points (`LIMIT_WIDTH`, high less low at
 most 4, Rick 2026-12-14: 15-17, 6-9, 10-12, a minimum rebid; a forcing
@@ -974,7 +974,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.forcing` | `none`, `round` or `game` |
 | `we.named(x)` | either of us has made a natural bid in x (a suit or N) at any point; artificial calls do not count |
 | `we.gf` | we are in a game force (`we.forcing = game`) |
-| `we.captain` | who places the contract, compared with `is`: `we.captain is me` when partner was the first of us to limit his hand, `is partner` when I was, `is uncertain` while neither has (Rick 2026-12-14). A call limits its bidder when it is a pass he was free to make (a passed hand), a sign-off (its rule `sets ask=signoff`), a preempt (`sets limit=preempt`), or leaves his HCP or total points at their likely ends, or his support points in our suit, within about four points (high less low at most 4: 15-17, 6-9, 10-12, a minimum rebid; not a forcing 1NT's 6-12); set once, at that call |
+| `we.captain` | who places the contract, compared with `is`: `we.captain is me` when partner was the first of us to limit his hand, `is partner` when I was, `is uncertain` while neither has (Rick 2026-12-14). A call limits its bidder when it is a pass he was free to make (a passed hand), a sign-off (its rule `sets ask=signoff`), a preempt or responder's splinter (`sets limit=preempt`, `limit=splinter`), or leaves his HCP or total points at their likely ends, or his support points in our suit, within about four points (high less low at most 4: 15-17, 6-9, 10-12, a minimum rebid; not a forcing 1NT's 6-12); set once, at that call |
 | `we.systems_on` | partner's last call is the notrump where our notrump system came on (`systems on`): I am answering it |
 | `we.hcp` | my HCP plus partner's range: `hcp + partner.hcp` (`.min`, `.max` are partner's ends) |
 | `we.points` | my points plus partner's range: `points + partner.points` |
@@ -1066,7 +1066,7 @@ Not conditions: what a rule's `sets` clause may assign (`sets forcing=game, trum
 | `sets forcing=round/game/none` | `round`: partner may not pass if RHO passes; `game`: neither partner may pass below game (a round force never weakens it); `none` ends a force |
 | `sets trump=x` | the agreed strain: a suit, `N`/`NT`, a suit variable or `trump` |
 | `sets ladder=control/stopper` | a ladder call (control or stopper bids, recorded alike): the suits it skipped, other than trump, become `denied(x)` for the caller, the suit it names `cued(x)` |
-| `sets limit=preempt` | the call limits its bidder whatever its range (a weak two, a preempt, a weak jump overcall or shift): partner is the captain (`we.captain`), unless one of us limited earlier |
+| `sets limit=preempt/splinter` | the call limits its bidder whatever its range (`preempt`: a weak two, a preempt, a weak jump overcall or shift; `splinter`: responder's splinter, a limited raise): partner is the captain (`we.captain`), unless one of us limited earlier |
 | `sets ask=kind(x, ...)` | a question to partner, read by `asked kind(...)` and `answered kind(...)`; the kind is a free name, the arguments (optional) each a suit, `N`/`NT`, a suit variable or `trump` |
 
 <!-- END GENERATED: rbb bid terms -->
