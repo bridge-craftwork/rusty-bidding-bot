@@ -106,6 +106,11 @@ pub struct ScoreArgs {
     /// Weight cap for the headline (1/P11 capped).
     #[arg(long, default_value_t = 10.0)]
     cap: f64,
+    /// Also the sensitivity analysis (no extra truth): each clue's Shapley value (the drop
+    /// in regret, averaged over the orders of the 32 clue subsets), and how today's odds
+    /// move when one input moves.
+    #[arg(long)]
+    sensitivity: bool,
 }
 
 pub fn run(cmd: SlamBenchCommand) -> Result<()> {
@@ -694,12 +699,15 @@ fn truth(a: TruthArgs) -> Result<()> {
             let north = hand(c["north"].as_str().unwrap_or(""))?;
             let south = hand(c["south"].as_str().unwrap_or(""))?;
             let dealer = dir_of(c["dealer"].as_str().unwrap_or("N"));
+            // A perturbed copy of a case names the original's id here, so both see the same
+            // permutations of E/W's cards (common random numbers).
+            let seed_id = c["shuffle_id"].as_str().unwrap_or(id);
             let cards = ew_cards(&north, &south);
             let mut tables = Vec::with_capacity(n);
             let mut tries = 0usize;
             let mut k = 0u64;
             while tables.len() < n && tries < max_tries {
-                let (e, w) = reshuffle(&cards, shuffle_seed(id, 1, k));
+                let (e, w) = reshuffle(&cards, shuffle_seed(seed_id, 1, k));
                 k += 1;
                 tries += 1;
                 if !silent(dealer, &e, &w) {
@@ -756,7 +764,8 @@ fn truth(a: TruthArgs) -> Result<()> {
 pub struct CaseView<'a> {
     pub me: &'a Facts,
     pub partner: &'a Facts,
-    pub level: Level,
+    /// The clues about partner the provider may use (`CLUE_*` bits; `Level::clues`).
+    pub clues: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -770,6 +779,16 @@ pub enum Level {
 
 impl Level {
     pub const ALL: [Level; 5] = [Level::L0, Level::L1, Level::L2, Level::L3, Level::L4];
+    /// L1 the band; L2 + shape; L3 + controls (no input today); L4 + keycards and queen.
+    pub fn clues(self) -> u8 {
+        match self {
+            Level::L0 => 0,
+            Level::L1 => CLUE_BAND,
+            Level::L2 => CLUE_BAND | CLUE_SHAPE,
+            Level::L3 => CLUE_BAND | CLUE_SHAPE | CLUE_CONTROLS,
+            Level::L4 => 31,
+        }
+    }
     fn name(self) -> &'static str {
         match self {
             Level::L0 => "L0",
@@ -788,8 +807,32 @@ pub trait OddsProvider {
 }
 
 /// Partner's ranges at a grey level (generic: L1 a 3-point HCP band; Rick 2026-12-15).
-pub fn ranges_at(level: Level, partner: &Facts, trump: usize) -> PartnerRanges {
-    let open = PartnerRanges {
+/// The clues about partner, as bits (Rick 2026-12-15): his 3-point HCP band, his exact
+/// shape, his controls by suit (no input today), his keycards, the trump queen.
+pub const CLUE_BAND: u8 = 1;
+pub const CLUE_SHAPE: u8 = 2;
+pub const CLUE_CONTROLS: u8 = 4;
+pub const CLUE_KEYCARDS: u8 = 8;
+pub const CLUE_QUEEN: u8 = 16;
+pub const CLUES: [(&str, u8); 5] = [
+    ("band", CLUE_BAND),
+    ("shape", CLUE_SHAPE),
+    ("controls", CLUE_CONTROLS),
+    ("keycards", CLUE_KEYCARDS),
+    ("queen", CLUE_QUEEN),
+];
+
+/// Partner's ranges given exactly the clues in `clues`; his lengths as `len` (his own, or
+/// perturbed ones).
+pub fn ranges_with(
+    clues: u8,
+    hcp: i32,
+    len: [i32; 4],
+    keycards: i32,
+    queen: bool,
+    trump: usize,
+) -> PartnerRanges {
+    let mut r = PartnerRanges {
         len: (0, 13),
         side: [(0, 13); 3],
         hcp: (0, 37),
@@ -798,31 +841,52 @@ pub fn ranges_at(level: Level, partner: &Facts, trump: usize) -> PartnerRanges {
         q: None,
         keycards: 0b11_1111,
     };
-    if level == Level::L0 {
-        return open;
+    let band = if clues & CLUE_BAND != 0 {
+        let lo = hcp.clamp(0, 37) / 3 * 3;
+        (lo, lo + 2)
+    } else {
+        (0, 37)
+    };
+    r.hcp = band;
+    if clues & CLUE_SHAPE != 0 {
+        r.len = (len[trump], len[trump]);
+        let mut side = [(0, 0); 3];
+        for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != trump)) {
+            *slot = (len[s], len[s]);
+        }
+        r.side = side;
+        let lp: i32 = len.iter().map(|&l| (l - 4).max(0)).sum();
+        let short: i32 = (0..4)
+            .filter(|&s| s != trump)
+            .map(|s| match len[s] {
+                0 => 5,
+                1 => 3,
+                2 => 1,
+                _ => 0,
+            })
+            .sum();
+        let sp = short.min(len[trump]);
+        r.dp = (band.0 + lp, band.1 + lp);
+        r.tp = (band.0 + sp, band.1 + sp);
     }
-    let lo = partner.hcp / 3 * 3;
-    let band = (lo, lo + 2);
-    let mut r = PartnerRanges { hcp: band, ..open };
-    if level == Level::L1 {
-        return r;
+    if clues & CLUE_KEYCARDS != 0 {
+        r.keycards = 1 << keycards.clamp(0, 5);
     }
-    // L2: exact shape (L3, controls by suit, has no input today: the same view).
-    r.len = (partner.len[trump], partner.len[trump]);
-    let mut side = [(0, 0); 3];
-    for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != trump)) {
-        *slot = (partner.len[s], partner.len[s]);
-    }
-    r.side = side;
-    let lp = partner.length_points();
-    let sp = partner.total_points(Some(trump)) - partner.hcp;
-    r.dp = (band.0 + lp, band.1 + lp);
-    r.tp = (band.0 + sp, band.1 + sp);
-    if level == Level::L4 {
-        r.keycards = 1 << partner.keycards(Some(trump));
-        r.q = Some(partner.has(trump, 12));
+    if clues & CLUE_QUEEN != 0 {
+        r.q = Some(queen);
     }
     r
+}
+
+pub fn ranges_for(clues: u8, partner: &Facts, trump: usize) -> PartnerRanges {
+    ranges_with(
+        clues,
+        partner.hcp,
+        partner.len,
+        partner.keycards(Some(trump)),
+        partner.has(trump, 12),
+        trump,
+    )
 }
 
 /// Today's Layer 1 (`slam::odds_from`) read as a distribution (`menu::lumped`).
@@ -833,7 +897,7 @@ impl OddsProvider for TodayOdds {
         if strain == menu::NOTRUMP {
             return None;
         }
-        let r = ranges_at(case.level, case.partner, strain);
+        let r = ranges_for(case.clues, case.partner, strain);
         let (o, _) = slam::odds_from(case.me, strain, &r)?;
         Some(menu::lumped(o.p11, o.p12, o.p13))
     }
@@ -892,6 +956,109 @@ fn declarer(n: &Facts, s: &Facts, strain: usize) -> usize {
     } else {
         0
     }
+}
+
+/// The regret of an arm's choice from today's odds, given exactly `clues`.
+fn regret_with(
+    me: &Facts,
+    partner: &Facts,
+    clues: u8,
+    st: usize,
+    truth: &[f64; 14],
+) -> [[f64; 3]; 2] {
+    let view = CaseView { me, partner, clues };
+    match TodayOdds.tricks(&view, st) {
+        Some(d) => [
+            Scoring::ALL.map(|s| menu::regret(truth, st, today_worth(&d, st, s), s)),
+            Scoring::ALL.map(|s| menu::regret(truth, st, menu::best(&d, st, s).0, s)),
+        ],
+        None => {
+            let r = Scoring::ALL.map(|s| menu::regret(truth, st, menu::game_level(st), s));
+            [r, r]
+        }
+    }
+}
+
+/// Shapley values of the five clues: per arm (A0, A1), per scoring, per clue, the average
+/// over the orders in which clues arrive of the drop in regret it brings.
+fn shapley(me: &Facts, partner: &Facts, st: usize, truth: &[f64; 14]) -> Value {
+    let r: Vec<[[f64; 3]; 2]> = (0u8..32)
+        .map(|m| regret_with(me, partner, m, st, truth))
+        .collect();
+    let fact = [1.0, 1.0, 2.0, 6.0, 24.0, 120.0];
+    let mut phi = [[[0.0; 5]; 3]; 2];
+    for (ci, &(_, bit)) in CLUES.iter().enumerate() {
+        for m in 0u8..32 {
+            if m & bit != 0 {
+                continue;
+            }
+            let k = m.count_ones() as usize;
+            let w = fact[k] * fact[5 - k - 1] / fact[5];
+            for arm in 0..2 {
+                for sc in 0..3 {
+                    phi[arm][sc][ci] +=
+                        w * (r[m as usize][arm][sc] - r[(m | bit) as usize][arm][sc]);
+                }
+            }
+        }
+    }
+    json!({"A0": phi[0], "A1": phi[1], "empty": [r[0][0], r[0][1]], "full": [r[31][0], r[31][1]],
+           "clues": CLUES.iter().map(|c| c.0).collect::<Vec<_>>()})
+}
+
+/// How today's P(12) and P(13) move when one input about partner moves, at L4 (no truth).
+fn function_sensitivity(me: &Facts, partner: &Facts, st: usize) -> Value {
+    let base_len = partner.len;
+    let kc = partner.keycards(Some(st));
+    let q = partner.has(st, 12);
+    let at = |hcp: i32, len: [i32; 4], q: bool| {
+        slam::odds_from(me, st, &ranges_with(31, hcp, len, kc, q, st)).map(|(o, _)| (o.p12, o.p13))
+    };
+    let Some(base) = at(partner.hcp, base_len, q) else {
+        return Value::Null;
+    };
+    let side: Vec<usize> = (0..4).filter(|&s| s != st).collect();
+    let longest = *side.iter().max_by_key(|&&s| base_len[s]).unwrap();
+    let shortest = *side.iter().min_by_key(|&&s| base_len[s]).unwrap();
+    let mut out = serde_json::Map::new();
+    let mut put = |name: &str, v: Option<(f64, f64)>| {
+        if let Some((a, b)) = v {
+            out.insert(name.into(), json!([a - base.0, b - base.1]));
+        }
+    };
+    // His HCP band one point up or down (with his points).
+    let shifted = |d: i32| {
+        let mut r = ranges_with(31, partner.hcp, base_len, kc, q, st);
+        for x in [&mut r.hcp, &mut r.dp, &mut r.tp] {
+            *x = ((x.0 + d).max(0), (x.1 + d).max(0));
+        }
+        slam::odds_from(me, st, &r).map(|(o, _)| (o.p12, o.p13))
+    };
+    put("hcp+1", shifted(1));
+    put("hcp-1", shifted(-1));
+    put("queen", at(partner.hcp, base_len, !q));
+    // A card moved between his longest and shortest side suits: shortness one step.
+    if base_len[longest] > base_len[shortest] + 1 {
+        let mut l = base_len;
+        l[longest] -= 1;
+        l[shortest] += 1;
+        put("short-", at(partner.hcp, l, q));
+    }
+    if base_len[shortest] > 0 {
+        let mut l = base_len;
+        l[longest] += 1;
+        l[shortest] -= 1;
+        put("short+", at(partner.hcp, l, q));
+    }
+    for (name, d) in [("trump+1", 1), ("trump-1", -1)] {
+        let mut l = base_len;
+        l[st] += d;
+        l[if d > 0 { longest } else { shortest }] -= d;
+        if l.iter().all(|&x| (0..=13).contains(&x)) {
+            put(name, at(partner.hcp, l, q));
+        }
+    }
+    json!({"base": [base.0, base.1], "delta": out})
 }
 
 fn score(a: ScoreArgs) -> Result<()> {
@@ -974,7 +1141,7 @@ fn score(a: ScoreArgs) -> Result<()> {
                     let view = CaseView {
                         me,
                         partner,
-                        level: lv,
+                        clues: lv.clues(),
                     };
                     // Self-check 2: the truth through the provider interface and the menu.
                     if lv == Level::L0 {
@@ -1012,7 +1179,14 @@ fn score(a: ScoreArgs) -> Result<()> {
                         }
                     }
                 }
+                let sens = if a.sensitivity && st < 4 {
+                    json!({"shapley": shapley(me, partner, st, truth),
+                           "function": function_sensitivity(me, partner, st)})
+                } else {
+                    Value::Null
+                };
                 let row = json!({
+                    "sensitivity": sens,
                     "id": id, "me": me_name, "strain": STRAIN_NAMES[st], "primary": is_primary,
                     "cell": cell, "w_cell": w_cell, "w_sel": w_sel, "n": n,
                     "truth": {"p11": menu::at_least(truth, 11), "p12": menu::at_least(truth, 12),

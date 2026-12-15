@@ -156,6 +156,42 @@ def report(a):
             k += 1
         if k:
             p(f"| {lv} | {b12 / k:.4f} | {b13 / k:.4f} | {e12 / k:.3f} | {t12 / k:.3f} | {k} |")
+    # Sensitivity (`score --sensitivity`): Shapley values of the clues, and function moves.
+    sens = [r for r in rows if r.get("sensitivity")]
+    if sens:
+        clues = sens[0]["sensitivity"]["shapley"]["clues"]
+        p("\n## Clue value: Shapley drop in regret (primary suit strain, capped weights)\n")
+        p("| arm | scoring | " + " | ".join(clues) + " | sum | regret with none | with all |")
+        p("|---" * (5 + len(clues)) + "|")
+        for arm, ai in (("A0", 0), ("A1", 1)):
+            for i, sc in enumerate(SCORINGS):
+                num = [0.0] * len(clues)
+                e = f = den = 0.0
+                for r in sens:
+                    w = capped(r)
+                    sh = r["sensitivity"]["shapley"]
+                    for c in range(len(clues)):
+                        num[c] += w * sh[arm][i][c]
+                    e += w * sh["empty"][ai][i]
+                    f += w * sh["full"][ai][i]
+                    den += w
+                p(f"| {arm} | {sc} | " + " | ".join(f"{x / den:.3f}" for x in num) +
+                  f" | {sum(num) / den:.3f} | {e / den:.3f} | {f / den:.3f} |")
+        p("\n## Function sensitivity at L4 (today's odds; no truth)\n")
+        p("| input moved | decisions | mean dP(12) | mean abs dP(12) | dead (dP12 = 0) | mean dP(13) | mean abs dP(13) |")
+        p("|---|---|---|---|---|---|---|")
+        moves = defaultdict(list)
+        for r in sens:
+            fn = r["sensitivity"].get("function")
+            if fn:
+                for k, v in fn["delta"].items():
+                    moves[k].append(v)
+        for k in sorted(moves):
+            v = moves[k]
+            n = len(v)
+            p(f"| {k} | {n} | {sum(x[0] for x in v) / n:+.4f} | {sum(abs(x[0]) for x in v) / n:.4f} | "
+              f"{sum(1 for x in v if abs(x[0]) < 1e-12) / n:.0%} | {sum(x[1] for x in v) / n:+.4f} | "
+              f"{sum(abs(x[1]) for x in v) / n:.4f} |")
     text = "\n".join(out) + "\n"
     with open(a.out or os.path.join(a.dir, "report.md"), "w") as f:
         f.write(text)

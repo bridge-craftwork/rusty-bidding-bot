@@ -115,6 +115,36 @@ A0 − A1 is the cost of today's break-even formula p* = L/(L + (1 − c)G). Tha
 assumes the contract one level lower always makes, which matters most in the five-level
 and preempted cases. Where a provider has no estimate, the arm plays game.
 
+## Sensitivity (`score --sensitivity`; Rick 2026-12-15)
+
+These need no extra truth.
+
+**Clue value.** The five clues about partner are his HCP band, exact shape, controls by
+suit, keycards and the trump queen.
+
+- For each subset S of them (32), today's odds are given exactly those clues, and A0 and
+  A1 are scored against the truth: R(S).
+- A clue's Shapley value is the average over the orders of arrival of the drop in regret it
+  brings: φ_i = Σ_{S ∌ i} |S|!(4 − |S|)!/5! · (R(S) − R(S ∪ i)).
+- The values add up to R(none) − R(all).
+- Controls have no input today, so φ = 0 by construction.
+
+**Function sensitivity.** At L4, one input is moved with the rest held, and today's P(12)
+and P(13) are recorded before and after. The moves:
+
+- `hcp±1`: his HCP band and his points shifted one point.
+- `short+` / `short-`: a card moved between his longest and shortest side suits.
+- `queen`: the trump queen flipped.
+- `trump±1`: one more or one fewer trump, the card taken from or given to a side suit.
+
+The report gives the mean move, the mean absolute move, and the share of decisions where
+the input changes nothing (a dead input).
+
+**Calibrating the sensitivity (later, with re-solves).** Make the same change in the
+cards, by swapping a card between the pair and E/W's pool. Solve the changed pair again as
+a case whose `shuffle_id` is the original's, so both see the same permutations of E/W's
+cards. Then compare the move in the function with the move in the truth.
+
 ## Report
 
 `probes/tools/slam_bench.py report` gives the weighted mean regret per arm for each

@@ -45,6 +45,8 @@ A run directory holds:
 - `actual_dd`: the actual deal's table, rows N E S W, columns C D H S NT.
 - `ew`: the E/W constraint set (below). Only `silent` exists in version 1.
 - `features` and `cell`: the bin (below).
+- `shuffle_id` (optional): the id whose reshuffle stream this case uses. A perturbed copy
+  of a case names the original, so both see the same permutations of E/W's cards.
 
 The four actual hands are kept: perturbation studies re-solve a changed pair, and an E/W
 scenario is read from the actual E/W hands.
@@ -163,4 +165,8 @@ Reshuffle k of case `id`:
   decided: every suit with an 8+ fit, and NT.
 - `primary` marks the best fit's strain, or NT without a fit.
 - `regret` is `[imp_nv, imp_vul, mp]`.
+- `sensitivity` (with `score --sensitivity`, suit strains only) holds two objects:
+  - `shapley`: per arm (`A0`, `A1`) and scoring, each clue's Shapley value, plus the regret
+    with no clue (`empty`) and with all five (`full`);
+  - `function`: the L4 base P(12) and P(13), and each move's change in them (`delta`).
 - The arms are in SCORER.md.
