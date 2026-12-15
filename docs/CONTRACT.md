@@ -520,6 +520,26 @@ that are plain transfers (one entry a structure, `call = "2♠/2NT"` and so
 on, `acbl = "announce"`, `acbl_text = "Clubs/Diamonds"`), while the relay
 style's entry is absent and the rule's alert stands.
 
+#### `we.captain`: captaincy as auction state (rule language 8)
+
+The engine keeps, for each side, the first of its players to limit his
+hand (Rick 2026-11-25 and 2026-12-14: the captain is the partner of the
+first hand to limit itself). `we.captain is me` when partner limited
+first, `is partner` when I did, `is uncertain` while neither has. A call
+limits its bidder when it is a pass he was free to make (not in a game
+force, not under partner's round force: a passed hand is limited), a
+sign-off (the rule that made it `sets ask=signoff`), a preempt (the rule
+`sets limit=preempt`: weak twos, preempts, weak jump overcalls and shifts,
+preemptive raises, Gambling 3NT, Namyats), or a bid after which his HCP or
+total points (either kind) at their likely ends, or his support points in
+the agreed suit, span about four points (`LIMIT_WIDTH`, high less low at
+most 4, Rick 2026-12-14: 15-17, 6-9, 10-12, a minimum rebid; a forcing
+1NT's 6-12 does not, the call after it does). It is set once, at that
+call, and never moves. `captain` (no `we.`) keeps its per-call reading.
+Every earlier file loads and reads the same, but an engine older than 8
+refuses the term, so a pack that uses it asks for
+`rule_language_version = 8`.
+
 #### `rbb bid rules --json`
 
 `rbb bid rules` lists the engine's own candidate list at a position (the
@@ -880,7 +900,7 @@ Bare or with `me.`. Public, so fine in a context's `when`, except the judgment h
 | `matchpoints` | matchpoints or board-a-match |
 | `favourable` | we are not vulnerable and they are |
 | `unfavourable` | we are vulnerable and they are not |
-| `captain` | I place the contract: partner's shown points span 4 or fewer (12-15) and mine more, or partner has answered my question |
+| `captain` | I place the contract: partner's shown points span 4 or fewer (12-15) and mine more, or partner has answered my question; read afresh at each call (the auction's captaincy, set once, is `we.captain`) |
 | `trump` | `we.trump` |
 | `slam_try` | judgment hook: slam is worth trying (placeholder: combined HCP >= 31) |
 | `grand_try` | judgment hook: grand slam is worth trying (placeholder: combined HCP >= 35) |
@@ -954,6 +974,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.forcing` | `none`, `round` or `game` |
 | `we.named(x)` | either of us has made a natural bid in x (a suit or N) at any point; artificial calls do not count |
 | `we.gf` | we are in a game force (`we.forcing = game`) |
+| `we.captain` | who places the contract, compared with `is`: `we.captain is me` when partner was the first of us to limit his hand, `is partner` when I was, `is uncertain` while neither has (Rick 2026-12-14). A call limits its bidder when it is a pass he was free to make (a passed hand), a sign-off (its rule `sets ask=signoff`), a preempt (`sets limit=preempt`), or leaves his HCP or total points at their likely ends, or his support points in our suit, within about four points (high less low at most 4: 15-17, 6-9, 10-12, a minimum rebid; not a forcing 1NT's 6-12); set once, at that call |
 | `we.systems_on` | partner's last call is the notrump where our notrump system came on (`systems on`): I am answering it |
 | `we.hcp` | my HCP plus partner's range: `hcp + partner.hcp` (`.min`, `.max` are partner's ends) |
 | `we.points` | my points plus partner's range: `points + partner.points` |
@@ -1045,6 +1066,7 @@ Not conditions: what a rule's `sets` clause may assign (`sets forcing=game, trum
 | `sets forcing=round/game/none` | `round`: partner may not pass if RHO passes; `game`: neither partner may pass below game (a round force never weakens it); `none` ends a force |
 | `sets trump=x` | the agreed strain: a suit, `N`/`NT`, a suit variable or `trump` |
 | `sets ladder=control/stopper` | a ladder call (control or stopper bids, recorded alike): the suits it skipped, other than trump, become `denied(x)` for the caller, the suit it names `cued(x)` |
+| `sets limit=preempt` | the call limits its bidder whatever its range (a weak two, a preempt, a weak jump overcall or shift): partner is the captain (`we.captain`), unless one of us limited earlier |
 | `sets ask=kind(x, ...)` | a question to partner, read by `asked kind(...)` and `answered kind(...)`; the kind is a free name, the arguments (optional) each a suit, `N`/`NT`, a suit variable or `trump` |
 
 <!-- END GENERATED: rbb bid terms -->

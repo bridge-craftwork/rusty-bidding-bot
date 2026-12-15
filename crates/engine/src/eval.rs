@@ -2083,6 +2083,16 @@ impl<'a> Ctx<'a> {
                 .into(),
             ),
             "gf" => Val::Bool(Tri::from_bool(side.forcing == Forcing::Game)),
+            // Captaincy (Rick 2026-12-14): `me` when partner limited his hand
+            // first, `partner` when I did, `uncertain` while neither has.
+            "captain" => Val::Sym(
+                match side.limited {
+                    Some(d) if d == self.partner() => "me",
+                    Some(_) => "partner",
+                    None => "uncertain",
+                }
+                .into(),
+            ),
             "compete" => return Err(
                 "`we.compete` is compared with `is`: we.compete(x) is act | stop | double | defer"
                     .into(),
@@ -3267,7 +3277,7 @@ const STATE_TERMS: &[Term] = &[
     t("unfavourable", "we are vulnerable and they are not"),
     t(
         "captain",
-        "I place the contract: partner's shown points span 4 or fewer (12-15) and mine more, or partner has answered my question",
+        "I place the contract: partner's shown points span 4 or fewer (12-15) and mine more, or partner has answered my question; read afresh at each call (the auction's captaincy, set once, is `we.captain`)",
     ),
     t("trump", "`we.trump`"),
     t(
@@ -3515,6 +3525,10 @@ const WE_ATTRS: &[Term] = &[
         "either of us has made a natural bid in x (a suit or N) at any point; artificial calls do not count",
     ),
     t("gf", "we are in a game force (`we.forcing = game`)"),
+    t(
+        "captain",
+        "who places the contract, compared with `is`: `we.captain is me` when partner was the first of us to limit his hand, `is partner` when I was, `is uncertain` while neither has (Rick 2026-12-14). A call limits its bidder when it is a pass he was free to make (a passed hand), a sign-off (its rule `sets ask=signoff`), a preempt (`sets limit=preempt`), or leaves his HCP or total points at their likely ends, or his support points in our suit, within about four points (high less low at most 4: 15-17, 6-9, 10-12, a minimum rebid; not a forcing 1NT's 6-12); set once, at that call",
+    ),
     t(
         "systems_on",
         "partner's last call is the notrump where our notrump system came on (`systems on`): I am answering it",
@@ -4740,6 +4754,37 @@ mod term_tests {
     }
 
     #[test]
+    fn we_captain_reads_the_side_state() {
+        fn is(pos: &Position, actor: Direction, w: &str) -> R<Tri> {
+            let params = Params::default();
+            let ctx = Ctx {
+                pos,
+                actor,
+                hand: None,
+                params: &params,
+                valuation: Valuation::default(),
+                private: None,
+            };
+            ctx.cond(
+                &when_of(&format!("we.captain is {w}")),
+                &mut Bindings::default(),
+            )
+        }
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        assert_eq!(is(&pos, Direction::North, "uncertain"), Ok(Tri::True));
+        pos.sides[0].limited = Some(Direction::South);
+        assert_eq!(is(&pos, Direction::North, "me"), Ok(Tri::True));
+        assert_eq!(is(&pos, Direction::South, "partner"), Ok(Tri::True));
+        assert_eq!(is(&pos, Direction::South, "me"), Ok(Tri::False));
+        // The other side's captaincy is its own.
+        assert_eq!(is(&pos, Direction::East, "uncertain"), Ok(Tri::True));
+    }
+
+    #[test]
     fn minimum_in_support_points_is_the_bottom_two_fifths_of_the_likely_range() {
         use crate::facts::Facts;
         use bridge_types::Hand;
@@ -5476,9 +5521,9 @@ mod term_tests {
         };
         let arg = |n: &str| match n {
             "has" => "(A, S)",
-            "bypassed" | "denied" | "cued" | "tp" | "keycards" | "stop" | "quality" | "top5" | "hcp_in"
-            | "under_game" | "cheapest_rank" | "bare" | "safe_level" | "fit" | "named"
-            | "seat_vul" | "control" | "first_control" | "control_round" => "(S)",
+            "bypassed" | "denied" | "cued" | "tp" | "keycards" | "stop" | "quality" | "top5"
+            | "hcp_in" | "under_game" | "cheapest_rank" | "bare" | "safe_level" | "fit"
+            | "named" | "seat_vul" | "control" | "first_control" | "control_round" => "(S)",
             _ => "",
         };
         let mut exprs: Vec<String> = Vec::new();
