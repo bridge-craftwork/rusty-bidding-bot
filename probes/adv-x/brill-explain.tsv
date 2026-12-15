@@ -1,0 +1,105 @@
+open	advancer	call	kind	ruleset	means	requires	ranges	flags
+1C	unpassed	1D	simple	Responses to 1C-X-P		D >= 4 and hcp <= 9	hcp 0-9; tp 0-; D 4-	
+1C	unpassed	2D	jump	Responses to 1C-X-P		D >= 4 and hcp >= 9 and hcp <= 12	hcp 9-12; tp 9-; D 4-	
+1C	unpassed	3D	double jump	Responses to 1C-X-P		D >= 6 and hcp >= 11 and hcp <= 14	hcp 11-14; tp 11-; D 6-	
+1C	unpassed	1H	simple	Responses to 1Mi-X-P		bestmajor('H') and H >= 4 and hcp<= 8	hcp -8; H 4-	
+1C	unpassed	2H	jump	Responses to 1Mi-X-P		H >= 4 and hcp>= 9 and hcp<= 11	hcp 7-11; tp 7-; H 4-	
+1C	unpassed	3H	double jump	Responses to 1Mi-X-P		bestmajor('H') and H >= 5 and H_points >= 12 and H_points <= 14	hcp 10-12; tp 10-; H 5-; Hpts 12-14	
+1C	unpassed	1S	simple	Responses to 1Mi-X-P		bestmajor('S') and S >= 4 and hcp<= 8	hcp -8; S 4-	
+1C	unpassed	2S	jump	Responses to 1Mi-X-P		S >= 4 and hcp>= 9 and hcp<= 11	hcp 7-11; tp 7-; S 4-	
+1C	unpassed	3S	double jump	Responses to 1Mi-X-P		bestmajor('S') and S >= 5 and S_points >= 12 and S_points <= 14	hcp 10-12; tp 10-; S 5-; Spts 12-14	
+1C	unpassed	2C	cue	Responses to 1Mi-X-P		hcp >= 11	hcp 11-; tp 11-	art
+1C	unpassed	1N	NT	Responses to 1Mi-X-P		hcp >= 7 and hcp<= 10 and (balanced or semibalanced)	hcp 7-10; tp 7-; S 2-5; H 2-5; D 2-5; C 2-5	
+1C	unpassed	2N	NT	Responses to 1Mi-X-P		stopper('C') and hcp >= 11 and hcp <= 12	hcp 11-12; tp 11-	
+1C	unpassed	3N	NT	Responses to 1Mi-X-P		stopper('C') and hcp >= 14 and hcp <= 18 and balish	hcp 14-18; tp 14-; S 2-5; H 2-5; D 2-5; C 2-5	
+1C	passed	1D	simple	Responses to 1C-X-P		D >= 4 and hcp <= 9	hcp 0-9; tp 0-; D 4-	
+1C	passed	2D	jump	Responses to 1C-X-P		D >= 4 and hcp >= 9 and hcp <= 12	hcp 9-11; tp 9-; D 4-	
+1C	passed	3D	double jump	Responses to 1C-X-P		D >= 6 and hcp >= 11 and hcp <= 14	hcp 11-11; tp 11-; D 6-	
+1C	passed	1H	simple	Responses to 1Mi-X-P		bestmajor('H') and H >= 4 and hcp<= 8	hcp -8; H 4-	
+1C	passed	2H	jump	Responses to 1Mi-X-P		H >= 4 and hcp>= 9 and hcp<= 11	hcp 7-11; tp 7-; H 4-	
+1C	passed	3H	double jump	Responses to 1Mi-X-P		bestmajor('H') and H >= 5 and H_points >= 12 and H_points <= 14	hcp 10-11; tp 10-; H 5-; Hpts 12-14	
+1C	passed	1S	simple	Responses to 1Mi-X-P		bestmajor('S') and S >= 4 and hcp<= 8	hcp -8; S 4-	
+1C	passed	2S	jump	Responses to 1Mi-X-P		S >= 4 and hcp>= 9 and hcp<= 11	hcp 7-11; tp 7-; S 4-	
+1C	passed	3S	double jump	Responses to 1Mi-X-P		bestmajor('S') and S >= 5 and S_points >= 12 and S_points <= 14	hcp 10-11; tp 10-; S 5-; Spts 12-14	
+1C	passed	2C	cue	Responses to 1Mi-X-P		hcp >= 11	hcp 11-11; tp 11-	art
+1C	passed	1N	NT	Responses to 1Mi-X-P		hcp >= 7 and hcp<= 10 and (balanced or semibalanced)	hcp 7-10; tp 7-; S 2-5; H 2-5; D 2-5; C 2-5	
+1C	passed	2N	NT	Responses to 1Mi-X-P		stopper('C') and hcp >= 11 and hcp <= 12	hcp 11-11; tp 11-	
+1C	passed	3N	NT	Responses to 1Mi-X-P		stopper('C') and hcp >= 14 and hcp <= 18 and balish	hcp -11; S 2-5; H 2-5; D 2-5; C 2-5	
+1D	unpassed	2C	simple	Responses to 1D-X-P		C >= 5 and hcp <= 9	hcp 0-9; tp 0-; C 5-	
+1D	unpassed	3C	jump	Responses to 1D-X-P		C >= 5 and hcp >= 10 and hcp <= 12 and S <= 3 and H <= 3	hcp 10-12; tp 10-; S -3; H -3; C 5-	
+1D	unpassed	4C	double jump	None	Inferred (C_invite)	C_invite	hcp 13-18; tp 13-; C 6-; Cpts 17-18	
+1D	unpassed	1H	simple	Responses to 1Mi-X-P		bestmajor('H') and H >= 4 and hcp<= 8	hcp -8; H 4-	
+1D	unpassed	2H	jump	Responses to 1Mi-X-P		H >= 4 and hcp>= 9 and hcp<= 11	hcp 7-11; tp 7-; H 4-	
+1D	unpassed	3H	double jump	Responses to 1Mi-X-P		bestmajor('H') and H >= 5 and H_points >= 12 and H_points <= 14	hcp 10-12; tp 10-; H 5-; Hpts 12-14	
+1D	unpassed	1S	simple	Responses to 1Mi-X-P		bestmajor('S') and S >= 4 and hcp<= 8	hcp -8; S 4-	
+1D	unpassed	2S	jump	Responses to 1Mi-X-P		S >= 4 and hcp>= 9 and hcp<= 11	hcp 7-11; tp 7-; S 4-	
+1D	unpassed	3S	double jump	Responses to 1Mi-X-P		bestmajor('S') and S >= 5 and S_points >= 12 and S_points <= 14	hcp 10-12; tp 10-; S 5-; Spts 12-14	
+1D	unpassed	2D	cue	Responses to 1Mi-X-P		hcp >= 11	hcp 11-; tp 11-	art
+1D	unpassed	1N	NT	Responses to 1Mi-X-P		hcp >= 7 and hcp<= 10 and (balanced or semibalanced)	hcp 7-10; tp 7-; S 2-5; H 2-5; D 2-5; C 2-5	
+1D	unpassed	2N	NT	Responses to 1Mi-X-P		stopper('D') and hcp >= 11 and hcp <= 12	hcp 11-12; tp 11-	
+1D	unpassed	3N	NT	Responses to 1Mi-X-P		stopper('D') and hcp >= 14 and hcp <= 18 and balish	hcp 14-18; tp 14-; S 2-5; H 2-5; D 2-5; C 2-5	
+1D	passed	2C	simple	Responses to 1D-X-P		C >= 5 and hcp <= 9	hcp 0-9; tp 0-; C 5-	
+1D	passed	3C	jump	Responses to 1D-X-P		C >= 5 and hcp >= 10 and hcp <= 12 and S <= 3 and H <= 3	hcp 10-11; tp 10-; S -3; H -3; C 5-	
+1D	passed	4C	double jump	None	Inferred (C_invite)	C_invite	hcp 11-11; tp 11-; C 6-; Cpts 17-18	
+1D	passed	1H	simple	Responses to 1Mi-X-P		bestmajor('H') and H >= 4 and hcp<= 8	hcp -8; H 4-	
+1D	passed	2H	jump	Responses to 1Mi-X-P		H >= 4 and hcp>= 9 and hcp<= 11	hcp 7-11; tp 7-; H 4-	
+1D	passed	3H	double jump	Responses to 1Mi-X-P		bestmajor('H') and H >= 5 and H_points >= 12 and H_points <= 14	hcp 10-11; tp 10-; H 5-; Hpts 12-14	
+1D	passed	1S	simple	Responses to 1Mi-X-P		bestmajor('S') and S >= 4 and hcp<= 8	hcp -8; S 4-	
+1D	passed	2S	jump	Responses to 1Mi-X-P		S >= 4 and hcp>= 9 and hcp<= 11	hcp 7-11; tp 7-; S 4-	
+1D	passed	3S	double jump	Responses to 1Mi-X-P		bestmajor('S') and S >= 5 and S_points >= 12 and S_points <= 14	hcp 10-11; tp 10-; S 5-; Spts 12-14	
+1D	passed	2D	cue	Responses to 1Mi-X-P		hcp >= 11	hcp 11-11; tp 11-	art
+1D	passed	1N	NT	Responses to 1Mi-X-P		hcp >= 7 and hcp<= 10 and (balanced or semibalanced)	hcp 7-10; tp 7-; S 2-5; H 2-5; D 2-5; C 2-5	
+1D	passed	2N	NT	Responses to 1Mi-X-P		stopper('D') and hcp >= 11 and hcp <= 12	hcp 11-11; tp 11-	
+1D	passed	3N	NT	Responses to 1Mi-X-P		stopper('D') and hcp >= 14 and hcp <= 18 and balish	hcp -11; S 2-5; H 2-5; D 2-5; C 2-5	
+1H	unpassed	2C	simple	Responses to 1Ma-X-P		preference('C') and C > S and hcp<= 10 and bestminor('C')	hcp -10; C 3-	
+1H	unpassed	3C	jump	Responses to 1Ma-X-P		bestminor('C') and C > S and hcp>= 9 and hcp<= 12 and C >= 5	hcp 9-12; tp 9-; C 5-	
+1H	unpassed	4C	double jump	None	Inferred (C_invite)	C_invite	hcp 13-18; tp 13-; C 6-; Cpts 17-18	
+1H	unpassed	2D	simple	Responses to 1Ma-X-P		preference('D') and D > S and hcp<= 10 and bestminor('D')	hcp -10; D 3-	
+1H	unpassed	3D	jump	Responses to 1Ma-X-P		bestminor('D') and D > S and hcp>= 9 and hcp<= 12 and D >= 5	hcp 9-12; tp 9-; D 5-	
+1H	unpassed	4D	double jump	None	Inferred (D_invite)	D_invite	hcp 13-18; tp 13-; D 6-; Dpts 17-18	
+1H	unpassed	1S	simple	Responses to 1H-X-P		S >= 4 and hcp<= 8	hcp 0-8; tp 0-; S 4-	
+1H	unpassed	2S	jump	Responses to 1H-X-P		S >= 4 and hcp>= 9 and hcp<= 11 	hcp 7-11; tp 7-; S 4-	
+1H	unpassed	3S	double jump	Responses to 1Ma-X-P		hcp >= 10 and hcp<= 12 and S >= 5	hcp 10-12; tp 10-; S 5-	
+1H	unpassed	2H	cue	Responses to 1Ma-X-P		hcp >= 12	hcp 12-; tp 12-	art
+1H	unpassed	1N	NT	Responses to 1Ma-X-P		hcp >= 7 and hcp<= 10 and stopper('H')	hcp 5-10; tp 5-	
+1H	unpassed	2N	NT	Responses to 1Ma-X-P		hcp >= 11 and hcp<= 12 and stopper('H')	hcp 11-12; tp 11-	
+1H	unpassed	3N	NT	Responses to 1Ma-X-P		hcp >= 13 and hcp<= 14 and doublestopper('H')	hcp 13-17; tp 13-	
+1H	passed	2C	simple	Responses to 1Ma-X-P		preference('C') and C > S and hcp<= 10 and bestminor('C')	hcp -10; C 3-	
+1H	passed	3C	jump	Responses to 1Ma-X-P		bestminor('C') and C > S and hcp>= 9 and hcp<= 12 and C >= 5	hcp 9-11; tp 9-; C 5-	
+1H	passed	4C	double jump	None	Inferred (C_invite)	C_invite	hcp 11-11; tp 11-; C 6-; Cpts 17-18	
+1H	passed	2D	simple	Responses to 1Ma-X-P		preference('D') and D > S and hcp<= 10 and bestminor('D')	hcp -10; D 3-	
+1H	passed	3D	jump	Responses to 1Ma-X-P		bestminor('D') and D > S and hcp>= 9 and hcp<= 12 and D >= 5	hcp 9-11; tp 9-; D 5-	
+1H	passed	4D	double jump	None	Inferred (D_invite)	D_invite	hcp 11-11; tp 11-; D 6-; Dpts 17-18	
+1H	passed	1S	simple	Responses to 1H-X-P		S >= 4 and hcp<= 8	hcp 0-8; tp 0-; S 4-	
+1H	passed	2S	jump	Responses to 1H-X-P		S >= 4 and hcp>= 9 and hcp<= 11 	hcp 7-11; tp 7-; S 4-	
+1H	passed	3S	double jump	Responses to 1Ma-X-P		hcp >= 10 and hcp<= 12 and S >= 5	hcp 10-11; tp 10-; S 5-	
+1H	passed	2H	cue	Responses to 1Ma-X-P		hcp >= 12	hcp -11	art
+1H	passed	1N	NT	Responses to 1Ma-X-P		hcp >= 7 and hcp<= 10 and stopper('H')	hcp 5-10; tp 5-	
+1H	passed	2N	NT	Responses to 1Ma-X-P		hcp >= 11 and hcp<= 12 and stopper('H')	hcp 11-11; tp 11-	
+1H	passed	3N	NT	Responses to 1Ma-X-P		hcp >= 13 and hcp<= 14 and doublestopper('H')	hcp -11	
+1S	unpassed	2C	simple	Responses to 1Ma-X-P		preference('C') and C > H and hcp<= 10 and bestminor('C')	hcp -10; C 3-	
+1S	unpassed	3C	jump	Responses to 1Ma-X-P		bestminor('C') and C > H and hcp>= 9 and hcp<= 12 and C >= 5	hcp 9-12; tp 9-; C 5-	
+1S	unpassed	4C	double jump	None	Inferred (C_invite)	C_invite	hcp 13-18; tp 13-; C 6-; Cpts 17-18	
+1S	unpassed	2D	simple	Responses to 1Ma-X-P		preference('D') and D > H and hcp<= 10 and bestminor('D')	hcp -10; D 3-	
+1S	unpassed	3D	jump	Responses to 1Ma-X-P		bestminor('D') and D > H and hcp>= 9 and hcp<= 12 and D >= 5	hcp 9-12; tp 9-; D 5-	
+1S	unpassed	4D	double jump	None	Inferred (D_invite)	D_invite	hcp 13-18; tp 13-; D 6-; Dpts 17-18	
+1S	unpassed	2H	simple	Responses to 1S-X-P		H >= 4 and hcp <= 9	hcp 0-9; tp 0-; H 4-	
+1S	unpassed	3H	jump	Responses to 1Ma-X-P		H >= 6 and H_points >= 10	hcp 10-; tp 10-; H 4-	
+1S	unpassed	4H	double jump	Responses to 1Ma-X-P		hcp >= 12 and H >= 5	hcp 12-; tp 12-; H 4-	
+1S	unpassed	2S	cue	Responses to 1Ma-X-P		hcp >= 12	hcp 12-; tp 12-	art
+1S	unpassed	1N	NT	Responses to 1Ma-X-P		hcp >= 7 and hcp<= 10 and stopper('S')	hcp 5-10; tp 5-	
+1S	unpassed	2N	NT	Responses to 1Ma-X-P		hcp >= 11 and hcp<= 12 and stopper('S')	hcp 11-12; tp 11-	
+1S	unpassed	3N	NT	Responses to 1Ma-X-P		hcp >= 13 and hcp<= 14 and doublestopper('S')	hcp 13-17; tp 13-	
+1S	passed	2C	simple	Responses to 1Ma-X-P		preference('C') and C > H and hcp<= 10 and bestminor('C')	hcp -10; C 3-	
+1S	passed	3C	jump	Responses to 1Ma-X-P		bestminor('C') and C > H and hcp>= 9 and hcp<= 12 and C >= 5	hcp 9-11; tp 9-; C 5-	
+1S	passed	4C	double jump	None	Inferred (C_invite)	C_invite	hcp 11-11; tp 11-; C 6-; Cpts 17-18	
+1S	passed	2D	simple	Responses to 1Ma-X-P		preference('D') and D > H and hcp<= 10 and bestminor('D')	hcp -10; D 3-	
+1S	passed	3D	jump	Responses to 1Ma-X-P		bestminor('D') and D > H and hcp>= 9 and hcp<= 12 and D >= 5	hcp 9-11; tp 9-; D 5-	
+1S	passed	4D	double jump	None	Inferred (D_invite)	D_invite	hcp 11-11; tp 11-; D 6-; Dpts 17-18	
+1S	passed	2H	simple	Responses to 1S-X-P		H >= 4 and hcp <= 9	hcp 0-9; tp 0-; H 4-	
+1S	passed	3H	jump	Responses to 1Ma-X-P		H >= 6 and H_points >= 10	hcp 10-11; tp 10-; H 4-	
+1S	passed	4H	double jump	Responses to 1Ma-X-P		hcp >= 12 and H >= 5	hcp -11; H 4-	
+1S	passed	2S	cue	Responses to 1Ma-X-P		hcp >= 12	hcp -11	art
+1S	passed	1N	NT	Responses to 1Ma-X-P		hcp >= 7 and hcp<= 10 and stopper('S')	hcp 5-10; tp 5-	
+1S	passed	2N	NT	Responses to 1Ma-X-P		hcp >= 11 and hcp<= 12 and stopper('S')	hcp 11-11; tp 11-	
+1S	passed	3N	NT	Responses to 1Ma-X-P		hcp >= 13 and hcp<= 14 and doublestopper('S')	hcp -11	
