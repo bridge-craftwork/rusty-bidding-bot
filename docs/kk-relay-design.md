@@ -628,37 +628,60 @@ contract errors (the default profile), **both halves agreeing**.
   full relay), which says where the gain or loss comes from.
 - CPU: `cpu-gate.sh -c 4`, overnight or when the other job has let go.
 
-### 7.4 The grand-shape count (Rick, 2026-12-12)
+### 7.4 The grand count on a recorded set (Rick 12-12, 12-16)
 
-**Found:** `.rbb-cache/slam67/grand-shape.pbn` (main checkout, not
-committed; written 2026-12-12 by `rbb select` from the Pavlicek index).
-10,000 deals, each with its `OptimumResultTable`; on every deal one side
-makes thirteen tricks double dummy with **31 or fewer combined HCP**
-(measured here: 14 to 31, most at 26-31), dealers spread evenly. Beside
-it: `grand.pbn` and `small-only.pbn` (the same size), presumably the
-all-grands set and the deals where only twelve make; the selection
-conditions are not stored in the files, so the notes should record them
-when Rick confirms.
+The earlier `.rbb-cache/slam67/grand-shape.pbn` was never specified (ruling 8)
+and is retired. The set is recorded: `probes/tools/kk_grand_set.py`, output
+in `.rbb-cache/kk-relay/grand-set/` (private: Pavlicek's deals, never
+committed), with a README.md beside it that repeats this.
 
-The count, per deal, with dealer and vulnerability as in the file, both
-sides on `Standard-Modern-Precision`, North-South and East-West each
-taking the grand side in turn:
+**Criteria** (a board qualifies when all hold; the engine on the pack in force
+decides the bidding parts, card Standard-Modern-Precision):
 
-1. **Eligible**: the grand side opens a strong 1♣ by the pack's rules and
-   partner makes a KK positive (9+), opponents silent until then.
-2. **Reached**: of those, how many bid a grand that makes, with
-   `kk_relay` off and on (paired), and how many bid a grand that fails
-   (on `small-only.pbn`, the same count is the overbid check).
-3. **Biddable in principle**: at the relay's end, the asker's knowledge
-   (L5, from 7.2's run) makes the grand worth bidding by `we.worth_yes(7,
-   x, 0)`. With the table this undercounts (it cannot see the honours);
-   with the counter (`T.L5`) it is the real ceiling. Report both when
-   the counter exists; the table figure now.
+1. N/S make 13 tricks double dummy in some strain (the stored table);
+2. the first North or South seat from the dealer to speak opens 1♣ (SMP, KK off);
+3. that hand's partner answers with a positive under KK (not 1♦), so the relay applies;
+4. East and West are silent: each E/W hand passes when asked once after passes
+   alone (the slam-bench silence check, SCHEMA.md) and the E/W seat after the
+   opener passes over the 1♣. The deals that meet 1-3 but fail 4 are the
+   **contested** file, reported apart.
 
-Output: three counts with even/odd halves, the boards that become
-biddable, and the ones KK reaches but the off arm does not. The
-eligible share will be small (the grand side must start with a strong 1♣
-and a positive); that is the point of reporting it beside the A/B.
+One board per deal (the first rotation that qualifies), seeded shuffle, the
+first 10,000.
+
+**Selection** (candidates; the high-card points are a prefilter, the engine
+decides openings and responses):
+
+    rbb select --from pavlicek:1M@3 --rotate --where '<hcp(north) >= 15 && hcp(south) >= 9
+        && N or S makes 13 tricks in some strain: tricks(north|south, clubs|...|notrumps) >= 13>' \
+        --pbn .rbb-cache/kk-relay/grand-set/cand.pbn
+    probes/tools/kk_grand_set.py build --candidates .../cand.pbn --out .rbb-cache/kk-relay/grand-set \
+        [--rules <pack checkout>] --seed 20261216 --size 10000
+    probes/tools/kk_grand_set.py select-cmd     # prints the exact `rbb select` line
+
+`rbb select` can express the DD and high-card part only (dealer3 has no
+bidding terms), so the opening, response and silence conditions are the
+script's, through `rbb call --batch`.
+
+**Counts**, `kk_grand_set.py count --set .../grand-set.pbn --rules <pack>` (the
+same boards, both sides on SMP, N/S with `kk_relay` off and on, E/W as the card):
+
+- (a) grands reached and made with KK off, and (b) with KK on (paired: both,
+  only on, only off). Beside them the **small slams** on the same boards:
+  bid and made, bid and failed, and the boards stopped short of slam, for
+  each arm, so a hidden loss shows. A grand bid and failed is the overbid
+  count. Until the engine steps land (asker moves after the exact pattern) (b)
+  is the baseline, not a verdict.
+- (c) grands the relay's end makes biddable in principle: for each board and each suit
+  in which N/S make 13 and hold eight or more trumps, the 1♣ opener (the asker)
+  reads the responder as the L5 benchmark does (SCORER.md: exact lengths and
+  exact points, every honour placed) through `rbb slam-check` at level 7, `Yes` for
+  the board's vulnerability at IMPs, `c = 0`. The table sees only length and
+  points (not the placed honours), so this undercounts; with the counter
+  (`T.L5`) it becomes the ceiling. The count assumes the relay reaches its end.
+
+The eligible share is small (the grand side must open 1♣ and the partner answer
+positively); that is the point of reporting it beside the A/B.
 
 ---
 
@@ -785,4 +808,5 @@ in our words:
   follow-ups outrank; captaincy as engine state), 2026-10-05 (self A/B
   for conventions BBA does not play).
 - `.rbb-cache/slam67/grand-shape.pbn`: profiled 2026-12-16 (10,000 deals,
-  grand side 14-31 combined HCP).
+  grand side 14-31 combined HCP); retired by ruling 8, replaced by the
+  recorded set of 7.4.
