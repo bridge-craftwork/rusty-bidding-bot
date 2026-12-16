@@ -1,7 +1,8 @@
 # KK Relay: design for building it
 
-Design note, 2026-12-16. Nothing here is built. A Sonnet agent implements
-from it after Rick's review, once the SMP queue's batches are in.
+Design note, 2026-12-16. Rick's answers to the eight open questions are
+folded in (section 9, "Rulings 12-16"); steps 1-3 of section 8 (no engine
+change) are being built, the engine steps are not.
 
 **Ruling (Rick, 2026-12-16).** KK Relay is built whether or not the A/B
 shows a gain: it is a card option Rick wants to practise. The self A/B
@@ -317,8 +318,9 @@ scan shows jacks, and the benchmark's L5 places them. Two choices:
   (the cursor moves on, the items are public), but the answers narrow
   nothing about jacks.
 
-Proposal: (b) in the first rules PR, (a) as its own engine PR right
-after, measured by the reading check (7.2). Open question 2.
+Ruling (12-16): **(a), now.** Jacks go into the honour set as the first
+engine PR, ahead of the relay answer function, measured by the reading
+check (7.2); the jack scan then narrows jacks from its first use.
 
 ### E4. Captaincy by agreement
 
@@ -443,9 +445,9 @@ auction, so the relay rule needs no node name.
   system in v1. A bid by the opponents ends the relay: both hands bid
   naturally from what is known (the shape so far is still in the
   knowledge), with the asker's double for penalty when the teller's
-  shown shape has length in their suit. Ours, recorded as a deviation;
-  open question 4 offers a pass-as-step-1 scheme instead
-  (LANGUAGE.md §5 already supports it for relay answers).
+  shown shape has length in their suit. Ours, recorded as a deviation
+  (ruled 12-16: a double is ignored, a bid ends the relay; the
+  pass-as-step-1 scheme is not built).
 
 ---
 
@@ -466,6 +468,11 @@ Proposed treatments on `kk_relay` (one pack PR, batched with the
 | `jack_scan` | bool, true | Ch. 14, p. 238 |
 | `slide_over_1h` | bool, false | Ch. 20, p. 610 |
 | `solid_suit` | bool, false (the 2♥ response) | Ch. 16, pp. 367-369 |
+| `super_positive` | bool, false until the v1 core is measured (the over-3NT calls of the end of the line) | Ch. 12, pp. 165-174 |
+
+Grammy on a 2/1 card (ruling 6) is an option of the `grammy`
+convention, off by default; the book's sign-off rule assumes a limited
+opener, so it is only offered where the card says so.
 
 `control_ask = false` or `denial_cuebids = false` stop the relay after
 the shape (the asker sets the contract from the shape, with keycard
@@ -683,7 +690,7 @@ v1.1, behind their treatments.
 
 ---
 
-## 9. Open questions for Rick
+## 9. Open questions for Rick (answered 2026-12-16; see "Rulings 12-16")
 
 1. **Generated rules.** The shape tree as a coding table in our words
    plus a generator, with the generated `.bid` committed and checked in
@@ -714,6 +721,36 @@ v1.1, behind their treatments.
 8. **grand-shape.pbn.** Confirm the selection (a DD grand with 31 or
    fewer combined HCP, as measured) so the notes can record it, and
    whether `small-only.pbn` is the right overbid check.
+
+---
+
+## Rulings 12-16
+
+Rick's answers to the questions above (PR #211, merged 2026-12-16),
+in our words:
+
+1. **Generated rules.** The shape rules are generated from the coding
+   table; the generated `.bid` files are committed and readable (4.1).
+2. **Jacks.** The honour set holds jacks now (E3 option a, first engine
+   PR; step 9 of section 8 moves ahead of step 4).
+3. **Responses.** With the option on, KK's responses replace SMP's
+   wholesale, passed hands included. Where the book says nothing about a
+   passed hand, SMP's passed-hand positives stay. (The book bids a
+   passed hand's positive in the same structure, Ch. 18, p. 389, so in
+   v1 the structure is the same and SMP's passed-hand rules are gated
+   off with the rest.)
+4. **Interference during the relay.** A double is ignored; a bid ends
+   the relay and bidding turns natural. This is our own rule, recorded
+   as such (4.4).
+5. **v1 scope.** The core relays, the end of the line, the control ask
+   and denial cue bids. Then the weak relay, Mulberry and the
+   super-positive. Grammy and Two-to-Go last.
+6. **Grammy on 2/1 cards.** An option, off by default (section 5).
+7. **Two-to-Go.** Over the Precision 2♣ only, as the book plays it; the
+   pack's summary said "strong 2♣" and is corrected.
+8. **The grand-shape set.** `grand-shape.pbn` was never specified by
+   Rick and is retired. The count of 7.4 runs on a recorded selection
+   (criteria and command in 7.4).
 
 ---
 
