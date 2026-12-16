@@ -847,7 +847,13 @@ Not read: quarter points, free-form `shown` expressions, control-bid state.
 
 **Provides.** No term. A library call (`grey::grey`, `grey::grey_q`) for the
 review, the panel and the decider; the slam benchmark's grey columns (a later
-PR). Uniform tallies (HCP, lengths, honour chances), the panel's first
+PR). **Logged** (Rick 2026-12-15; no rule or trigger reads it): on each row of
+the review (`Engine::add_grey`, `review_grey.rs`), per seat, whole / shape /
+honours from the public view and from the bidder's seat, and the bidder's
+`grey_q` for each decision that applies (game, slam, grand, 3NT stoppers; the
+definitions are in docs/CONTRACT.md "Grey in the review"). `explain-auction
+--json` always carries it, its text under `--grey`; `bid-pbn --json --grey`
+and `compare --grey --json` log it per call, off by default. Uniform tallies (HCP, lengths, honour chances), the panel's first
 "suspected" values.
 
 **Code.** `crates/engine/src/grey.rs` (`grey`, `grey_q`, `baseline`,

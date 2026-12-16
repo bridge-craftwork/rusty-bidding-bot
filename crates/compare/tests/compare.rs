@@ -19,6 +19,39 @@ fn options_for(scenario: &str) -> Options {
         par_all: false,
         dd_cache: std::env::temp_dir().join("rbb-compare-test-dd.jsonl"),
         card_changes: vec![],
+        grey: false,
+    }
+}
+
+/// `--grey` logs one `RowGrey` a call of our auction and leaves everything
+/// else as it was; without it the field is absent from the JSON.
+#[test]
+fn grey_logs_a_row_per_call_and_changes_nothing_else() {
+    let plain = run(&options(), &|_, _| {}).unwrap();
+    let mut o = options();
+    o.grey = true;
+    let grey = run(&o, &|_, _| {}).unwrap();
+    assert_eq!(plain.boards.len(), grey.boards.len());
+    for (a, b) in plain.boards.iter().zip(&grey.boards) {
+        assert!(a.grey.is_none());
+        assert!(serde_json::to_value(a).unwrap().get("grey").is_none());
+        let g = b.grey.as_ref().unwrap();
+        assert_eq!(g.len(), b.ours.len());
+        assert!(g.iter().all(|r| r
+            .public
+            .iter()
+            .all(|t| t.is_some_and(|t| t.iter().all(|v| (0..=100).contains(v))))));
+        // Every hand is known in a corpus board: the bidder's view is logged.
+        assert!(g
+            .iter()
+            .all(|r| r.seat.iter().filter(|t| t.is_some()).count() == 3));
+        let (mut x, mut y) = (
+            serde_json::to_value(a).unwrap(),
+            serde_json::to_value(b).unwrap(),
+        );
+        y.as_object_mut().unwrap().remove("grey");
+        x.as_object_mut().unwrap().remove("grey");
+        assert_eq!(x, y);
     }
 }
 

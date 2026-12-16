@@ -44,6 +44,11 @@ pub struct ReviewRow {
     /// Each hand's own view of itself after the call, where the hand is
     /// known.
     pub own: [Option<OwnView>; 4],
+    /// The grey level after the call (`Engine::add_grey`), when asked for;
+    /// absent from the JSON otherwise (docs/CONTRACT.md "Grey in the
+    /// review").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grey: Option<crate::review_grey::RowGrey>,
 }
 
 /// Which parts of a seat's knowledge one call changed.
@@ -493,6 +498,7 @@ impl Engine {
                 step,
                 flags,
                 own,
+                grey: None,
             });
         }
         rows
@@ -538,6 +544,9 @@ pub fn review_text(rows: &[ReviewRow]) -> String {
         }
         if let Some(c) = &s.compete {
             let _ = writeln!(out, "      compete: {c}");
+        }
+        if let Some(g) = &r.grey {
+            let _ = writeln!(out, "      {}", crate::review_grey::grey_line(g));
         }
         for (i, seat) in SEATS.iter().enumerate() {
             // The caller always, the others when this call moved them.

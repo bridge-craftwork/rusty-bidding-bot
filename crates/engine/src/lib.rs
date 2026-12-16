@@ -26,6 +26,7 @@ pub mod menu;
 pub mod model;
 mod position;
 mod review;
+mod review_grey;
 mod sample;
 pub mod slam;
 mod slam_table;
@@ -65,6 +66,7 @@ pub use review::{
     heard_text, is_slam_try, knowledge_full, knowledge_parts, review_text, side_text,
     strain_symbol, FitView, Flags, Narrowed, OwnView, Part, ReviewRow, Role,
 };
+pub use review_grey::{GreyTriple, RowGrey};
 
 /// The playing suit of a strain (`None` for notrump).
 pub fn suit_of(strain: bridge_types::Strain) -> Option<bridge_types::Suit> {

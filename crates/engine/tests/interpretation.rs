@@ -296,6 +296,64 @@ fn review_snapshots_every_seat_and_flags_the_calls() {
     assert!(!rbb_engine::review_text(&rows).is_empty());
 }
 
+/// The grey level on a review (`Engine::add_grey`): logged only when asked,
+/// the public view always, the bidder's view and decisions with his hand.
+#[test]
+fn review_grey_is_logged_only_when_added() {
+    let e = engine();
+    let auction = calls("1NT Pass 2C Pass 2H Pass 4H Pass Pass Pass");
+    let deal = bridge_types::Deal::from_pbn(
+        "N:J6.85.J9864.K872 AK73.AKJ9.52.Q93 QT952.764.AQT7.4 84.QT32.K3.AJT65",
+    )
+    .unwrap();
+    let all = Direction::ALL.map(|d| Some(deal.hand(d).clone()));
+    let (dealer, vul, scoring) = (
+        Direction::East,
+        Vulnerability::None,
+        ScoringMethod::Matchpoints,
+    );
+    let mut rows = e.review(dealer, vul, scoring, &auction, &all);
+    // Not added: absent from the JSON and from the text.
+    assert!(rows.iter().all(|r| r.grey.is_none()));
+    assert!(serde_json::to_value(&rows[0])
+        .unwrap()
+        .get("grey")
+        .is_none());
+    assert!(!rbb_engine::review_text(&rows).contains("grey"));
+    e.add_grey(&mut rows, vul, scoring, &all);
+    let v = serde_json::to_value(&rows[0]).unwrap();
+    assert!(v["grey"]["public"].is_array() && v["grey"]["q"].is_object());
+    assert!(rbb_engine::review_text(&rows).contains("grey (whole/shape/honours)"));
+    for r in &rows {
+        let g = r.grey.as_ref().unwrap();
+        let b = r.step.caller.to_index();
+        for i in 0..4 {
+            let p = g.public[i].unwrap();
+            assert!(p.iter().all(|v| (0..=100).contains(v)));
+            assert_eq!(g.seat[i].is_some(), i != b);
+        }
+        assert!(g.q.values().all(|v| (0..=100).contains(v)));
+    }
+    // East's 1NT: game applies; after 4H a game bid has been made, so it
+    // does not, and slam entry does.
+    let g0 = rows[0].grey.as_ref().unwrap();
+    assert!(g0.q.contains_key("game") && !g0.q.contains_key("slam"));
+    let g6 = rows[6].grey.as_ref().unwrap();
+    assert!(!g6.q.contains_key("game") && g6.q.contains_key("slam"));
+    // 15-17 HCP is something known of East, and nothing of the others.
+    assert!(g0.public[Direction::East.to_index()].unwrap()[0] < 100);
+    assert_eq!(g0.public[Direction::West.to_index()].unwrap()[0], 100);
+    // No hands: the public view only.
+    let none: [Option<Hand>; 4] = Default::default();
+    let mut rows = e.review(dealer, vul, scoring, &auction, &none);
+    e.add_grey(&mut rows, vul, scoring, &none);
+    for r in &rows {
+        let g = r.grey.as_ref().unwrap();
+        assert!(g.seat.iter().all(|t| t.is_none()) && g.q.is_empty());
+        assert!(g.public.iter().all(|t| t.is_some()));
+    }
+}
+
 #[test]
 fn announcements_by_audience() {
     use rbb_engine::Audience;

@@ -950,9 +950,8 @@ pub fn grey_q(me: &Facts, partner: &HandRanges, d: Decision) -> Option<DecisionG
 // From the engine's knowledge
 
 /// A seat's knowledge as the grey's ranges, seen by `view` (the viewer's A, K
-/// and Q are taken out of the honour set). Read by the review column and the
-/// decider (the next PR); only the tests call it here.
-#[allow(dead_code)]
+/// and Q are taken out of the honour set). Read by the review log
+/// (`review_grey.rs`); the decider may read it later.
 pub(crate) fn from_knowledge(k: &SeatKnowledge, view: &View) -> HandRanges {
     let r = |x: crate::knowledge::Range| (x.lo, x.hi);
     let tri = |t: Tri| match t {

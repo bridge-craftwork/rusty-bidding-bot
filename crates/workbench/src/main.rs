@@ -92,6 +92,7 @@ fn main() -> eframe::Result {
         par_all: false,
         dd_cache: PathBuf::from(".rbb-cache/dd.jsonl"),
         card_changes: args.set,
+        grey: false,
     };
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
