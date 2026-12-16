@@ -2,9 +2,9 @@
 
 Design (2026-12-15), approved to build by Rick on 2026-12-16 with the rulings of the next
 section. **Stage 1 is built** (section 11: the suit solver and table, the layout sampler, the
-plan interface with a placeholder plan, the benchmark's counter arms); the plan layer proper
-is the next stage. Nothing in the rules changes, and the engine does not call the counter
-(`tuning.slam.odds` stays off).
+plan interface with a placeholder plan, the benchmark's counter arms), and **so is the plan
+layer** (section 12: `DeclarerPlan`, with its measurements and what remains). Nothing in the
+rules changes, and the engine does not call the counter (`tuning.slam.odds` stays off).
 
 **What it proposes.** A code primitive, `rbb_engine::tricks`, that counts
 declarer's tricks the way a declarer plans the play: losers suit by suit,
@@ -849,3 +849,224 @@ promotion, stoppers and the notrump timing, per-target plans, the sd lead model 
 placeholder, and the engine switch (`tuning.slam.odds`, off). Also open: partner sampling by
 the grey's class weights (stage 1 draws uniformly, ruling 7), E/W silence weights (ruling 6),
 the regression yardstick of 7.3, and the second track of section 8.
+
+---
+
+## 12. The plan layer as built (2026-12-16)
+
+`rbb_engine::tricks::declarer::DeclarerPlan` (crates/engine/src/tricks/declarer.rs), registered in
+`counter::make_plan` as `declarer` (now the default of `rbb tricks count`; `rbb tricks plan "N:..."
+--strain S` runs it on one whole deal and prints its parts beside the double-dummy result).
+`BaselinePlan` stays, as `--counter-plan baseline`. Parts can be switched off for ablation
+(`declarer-norev`, `-notl`, `-noor`, `-noquick`, `-noattack`, `-nodefruff`, `-noentries`,
+`-noourlead`, `-norounds`; `declarer-revstrict`). Squeezes, endplays and trump coups are not
+counted (ruling 2). The logic below is written from the standard declarer-play technique
+(loser counting, ruffing, establishment, timing, entries); nothing is fitted: every choice was
+made by reading the per-layout errors and the benchmark's regret, as section 7.1 prescribes.
+
+### 12.1 Layer A additions
+
+`Solver::capped_kind` (suit.rs): the single-suit double-dummy value with four switches.
+
+- **capped**: our tricks in the first n rounds. A hand's losers are the rounds lost while it still
+  follows; a hand's "extra" tricks are those taken after it is void.
+- **run**: tricks taken one after another before the other side wins one (cashing without losing
+  the lead; the defence's quick tricks when the hands are rotated).
+- **our side leads every round**: in a suit played alone, a round the defence wins hands it the
+  lead, and it must lead the suit back, often into our tenace. In a whole deal it exits in another
+  suit. This mode gives the lead back to our better hand after every round the defence wins; it
+  is what the plan counts with (it cut the suit bias by about 0.1 trick and the per-layout regret
+  by a third).
+- **no free transfer**: the solver assumes an entry when the winning hand has no card left (its
+  partner leads). With this switch the suit stops there instead; the notrump count uses it when
+  the long hand has no outside entry.
+
+### 12.2 Suit contracts
+
+A loser count from a **master hand**: declarer (the long-trump hand), or dummy on a **dummy
+reversal**. Every card of the master is a winner or a loser; the plan counts how many losers
+survive.
+
+1. **Losers per side suit**, with the honours opposite seen: the rounds the suit loses while the
+   master still follows (capped, our side leading). KQ opposite Ax is no loser; Kx opposite Ax is
+   one; a king opposite a singleton is a loser and a wasted value.
+2. **Quick losers** (timing): the defence leads first and cashes its run in each suit while both
+   declarer's hands still follow (a hand with trumps stops it once void). Those losers are fixed:
+   nothing later removes them. A second class: the defence's winners in those rounds when it is
+   on lead later; they are cashed as soon as declarer concedes anything (a trump loser, an
+   unremovable loser, a slow establishment), unless a fast discard has removed them first.
+3. **Ruffs in the other hand**: the master's losers in rounds after the other hand is void, as
+   many as its trumps allow, after
+   - the defence's **trump leads**: one after it has cashed its quick tricks (unless it attacks a
+     suit instead), and one each time it gets in before a ruff that needs a round lost first; a
+     trump lead that gives declarer a trump trick is not made;
+   - **over-ruffs**: the defender who plays after the ruffing hand, void in the suit with a trump
+     above the ruffing hand's best, beats the ruffs in rounds he no longer follows; declarer may
+     draw any number of rounds first (each costs the ruffing hand a trump), and the best is taken;
+   - **transport**: each ruff needs the lead back in the master hand: its side winners the other
+     hand can lead to, a ruff of the other hand's suit there (with spare trumps), or the master's
+     trumps above the defence's (each costs the other hand a trump).
+4. **Trumps**: the master's trump losers, counted with the ruffing hand's lowest trumps removed;
+   and every trump trick the defence takes in rounds after the master is void (a defender longer
+   in trumps than the master, or a winner there): a loss on which the master throws one of its
+   losers. This is what keeps a dummy reversal honest (dummy's two trumps do not draw KT87).
+5. **Discards** on the other hand's winners in rounds after the master is void (its long suit,
+   its aces in a suit the master is void in): fast when they come within our run and no defender
+   who keeps a trump trick can ruff them, slow otherwise (after a concession, when the second-class
+   losers have gone).
+6. **The defence's ruffs**: at the opening, West leads a suit East is void in (or holds a singleton
+   under West's winner) and East ruffs a trick declarer would have won, with a trump that is not a
+   trump trick anyway, again as often as West gets back in; later, when declarer concedes before
+   the defenders' trumps are drawn, one ruff for a defender void in a suit his partner can lead
+   (declarer may draw first, at the price of the ruffing hand's trumps).
+7. **The opening**: the defence picks the worst for declarer among "cash, then lead a trump" and
+   "cash, then attack suit s" (the attacked suit valued with the defence leading it); declarer
+   picks the master hand and the number of ruffs. A dummy reversal counts only when it ruffs at
+   least once and takes no discards on the long hand's trump length (its gain is the ruffs).
+
+### 12.3 Notrump
+
+A race over the four suits: per suit our tricks and our run (our side leading, without a free
+transfer when the long hand has no outside entry), our tricks when the defence leads it, the
+defence's quick tricks and its tricks when it plays the suit out, and the concessions a suit needs
+(the fewest rounds that give its tricks, less the tricks). Declarer chooses which suits to develop
+(the others give only their run); the defence chooses the suit it attacks. The defence takes per
+suit the most of its quick tricks, our concessions there, and its long cards when it gets in once
+more after knocking out our stoppers and its long hand can reach them (an outside entry, or the
+winner of one of our concessions). Our hands have thirteen cards each: the rounds left after the
+defence's tricks are shared among our suits (a small knapsack), so a hand that must discard on its
+partner's long suit loses winners of its own. Tricks = min(ours, 13 − theirs), the best set against
+the worst attack.
+
+### 12.4 Single dummy
+
+`Mode::Sd`: the defence leads by the lead model of section 4.2 (no dd-worst lead), and in each suit
+declarer loses what the PIMC declarer of layer A loses against double dummy on that layout. The
+plan's own choices (master hand, number of ruffs, developed suits) are still made per layout: a
+small double-dummy leak, left for the per-target plans (12.7).
+
+### 12.5 How it was built: the iteration
+
+On the per-layout arm (`T.L6x`), with the truth's layouts cached (`slam-bench deals`,
+`--counter-layouts`): first the 500-pair subset, then 2,000 pairs drawn from r1 (every seventh case
+outside the subset). Development used the **even half** (by the parity of the case's deal number)
+of each set; the odd halves were read at the end only. Each round: the error by strain, by truth,
+by trump split and by plan component (`--counter-worst-all`), the worst layouts through
+`rbb tricks plan`, a structural fix, and an ablation of each part. The steps that mattered, on the
+even half of the 500 (suit bias / NT bias):
+
+| step | suits | NT | T.L6x regret |
+|---|---|---|---|
+| placeholder (stage 1) | -0.7 to -1.3 | -0.06 | 0.666 |
+| master-hand loser count, ruffs, discards, quick losers | +0.7 to +0.9 | (race) | |
+| timing: second-chance losers, fast and slow removals | +0.3 to +0.8 | | |
+| dummy reversal off (it double-counted) | -0.06 to +0.34 | | |
+| NT: undeveloped suits give only their run | | +0.13 | 0.170 |
+| our side leads every round (no gift leads into tenaces) | -0.13 to +0.28 | +0.42 | 0.118 |
+| defence trump tricks beyond the master; reversal back on, restricted | (2,000 set) -0.04 to +0.08 | -0.01 | (2,000 set) 0.405 |
+
+Ablations that did not survive: a strict reversal (dummy's trumps as long as the defenders'),
+worse; the NT entry rule without the concession entries, worse at low trick counts. The squeeze
+and endplay floor of ruling 2 shows as the remaining underestimates at twelve and thirteen tricks
+in notrump (about -0.2 trick there).
+
+### 12.6 Measured
+
+**Plan error on the truth's own layouts** (`T.L6x`, dd, plan minus truth, capped weights):
+
+| set, half | C bias / MAE | D | H | S | NT | T.L6x regret (A1.L4, W) |
+|---|---|---|---|---|---|---|
+| 2,000 even (dev) | +0.02 / 0.36 | +0.08 / 0.35 | -0.00 / 0.31 | +0.03 / 0.36 | -0.02 / 0.54 | 0.405 (0.803, 0.190) |
+| 2,000 odd (held out) | +0.06 / 0.32 | +0.05 / 0.34 | +0.05 / 0.33 | +0.02 / 0.31 | -0.01 / 0.54 | 0.460 (0.809, 0.191) |
+| 500 even (dev) | +0.10 / 0.37 | +0.17 / 0.37 | -0.08 / 0.38 | +0.47 / 0.57 | +0.31 / 0.71 | 0.118 (0.265, 0.149) |
+| 500 odd (held out) | +0.05 / 0.41 | +0.15 / 0.43 | +0.03 / 0.43 | +0.02 / 0.46 | -0.07 / 0.67 | 0.240 (0.312, 0.121) |
+| 500, placeholder (stage 1) | -0.93 / 1.18 | -0.84 / 1.11 | -1.09 / 1.34 | -0.77 / 1.49 | -0.10 / 1.27 | 0.729 |
+
+The exact share is 60-72% in suits and 50-62% in notrump (placeholder: 16-27%). The 500's spade
+row on the even half is a few heavily weighted cases (5-3 and 7-1 fits); the held-out half does
+not show it.
+
+**All of r1** (16,935 cases, primary strain, two decision makers a case, imp_nv capped with 95%
+intervals; `slam-bench-runs/tc2/full`, `full-sd`; partner sampled uniformly from the level's
+ranges, 200 samples):
+
+| arm | imp_nv | imp_vul | mp | even half | odd half |
+|---|---|---|---|---|---|
+| A1.L4 (today's odds, menu's best) | 0.778 [0.747, 0.810] | 0.931 [0.894, 0.969] | 0.067 | 0.791 | 0.766 |
+| W (today's `worth`, true chances) | 0.206 [0.189, 0.222] | 0.232 [0.213, 0.251] | 0.031 | 0.205 | 0.207 |
+| **T.L6.dd** | 0.477 [0.450, 0.509] | 0.572 [0.540, 0.608] | 0.035 | 0.462 | 0.492 |
+| **T.L6.sd** | 0.509 [0.484, 0.537] | 0.616 [0.585, 0.653] | 0.042 | 0.506 | 0.512 |
+| **T.L5.dd** | 0.480 [0.454, 0.509] | 0.575 [0.544, 0.608] | 0.036 | 0.468 | 0.492 |
+| **T.L4.dd** | 0.518 [0.498, 0.545] | 0.623 [0.599, 0.654] | 0.040 | 0.520 | 0.517 |
+| **T.L2.dd** | 0.819 [0.792, 0.851] | 0.980 [0.947, 1.018] | 0.071 | 0.820 | 0.818 |
+| A1.L2 (for T.L2) | 1.024 [0.982, 1.064] | 1.221 [1.171, 1.273] | 0.091 | | |
+| T.L6.dd.P (strain choice, primary menu) | 0.581 [0.548, 0.616] | 0.697 [0.656, 0.736] | 0.047 | | |
+| T.L6.dd.X (strain choice, whole contract) | 0.732 [0.697, 0.769] | 0.873 [0.831, 0.917] | 0.069 | 0.713 | 0.750 |
+| T.L6.sd.X | 0.834 [0.798, 0.871] | 0.991 [0.948, 1.033] | 0.079 | 0.833 | 0.834 |
+| stage-1 placeholder: T.L6.dd / .X | 1.627 / 2.704 | | | | |
+
+By strain decided (imp_nv): **notrump, all cases: T.L6.dd 0.195, T.L5 0.218, T.L4 0.293, T.L2
+0.430, T.L6.sd 0.350, against 0.979 for every arm of today's odds**; every decided strain T.L6.dd
+0.356, T.L4.dd 0.425 (A1.L4 0.881, W 0.535).
+
+By fit (imp_nv; A1.L4 / T.L4.dd / T.L6.dd / T.L6.sd): no fit 0.796 / 0.267 / 0.154 / 0.287; 8 cards
+0.558 / 0.537 / 0.528 / 0.512; 9 cards 0.905 / 0.557 / 0.505 / 0.553; 10+ 1.469 / 0.675 / 0.612 /
+0.683. By role-count band (A1.L4 / T.L4.dd): 28-30 0.814 / 0.583; 31-33 1.629 / 0.921; 34+ 1.114 /
+0.708; below 28 the counter is a little behind (25-27: 0.119 / 0.152; game is almost always right
+there and any slam estimate can only lose).
+
+Calibration of P(12) (primary strain, unweighted; truth 0.379): T.L6.dd mean 0.393, Brier 0.034;
+T.L5.dd 0.392 / 0.035; T.L4.dd 0.387 / 0.038; T.L2.dd 0.366 / 0.072; T.L6.sd 0.329 / 0.039 (sd is
+below dd by design: a real declarer makes fewer tricks than double dummy). Today's L4: 0.363 / 0.070;
+placeholder 0.144 / 0.205.
+
+**The 500-pair subset with BEN** (`tc2/sub500`, imp_nv capped): A1.L4 0.288, BEN.L6sd 0.260, W
+0.136; T.L6.dd 0.178, T.L6.sd 0.161, T.L5.dd 0.194, T.L5.sd 0.181, T.L4.dd 0.212, T.L4.sd 0.193,
+T.L2.dd 0.294, T.L2.sd 0.309; T.L6x 0.176. P(12) Brier: BEN 0.050, T.L6.dd 0.030, T.L6.sd 0.027.
+
+**Ruling 4 (adoption).** T.L4.dd is clearly below A1.L4 (0.518 [0.498, 0.545] against 0.778
+[0.747, 0.810]), the halves agree (0.520 and 0.517 against 0.791 and 0.766), and no grey bin at L4
+is worse: by the whole grey the counter's gain is 0.22 to 0.37 IMP in every populated bin, by the
+slam-entry grey 0.20 to 1.60, every interval below zero (one bin of 5 decisions ties). That is the
+dd mode, which ruling 1 says decides in v1. T.L4.sd was run on the 500 subset only (0.193 against
+0.288; sd at a ranged level is the slow path). Levels: T.L5 is below T.L4 (0.480 against 0.518),
+the first odds that read L5's honour placement; T.L2 (shape only) is below today's L2 (0.819
+against 1.024).
+
+**Time** (4 threads, thread time per unit, 200 layouts or partner hands; r1 has 2.1 strains a
+case):
+
+| what | time |
+|---|---|
+| dd, L6, a whole case | ~19 ms (about 9 ms a strain); all of r1 in 82 s on 4 threads |
+| sd, L6, a whole case | ~30 ms (about 14 ms a strain); all of r1 in 127 s |
+| dd at L4 (partner sampled), a decision and strain | ~24 ms |
+| sd at L4, a decision and strain | ~170 ms |
+| the solver cap normalisation (same counts) | 2.6x faster than before it at L6 + L4 |
+
+dd at L6 is inside section 5's budget (5-10 ms a strain); the ranged levels are 2-3 times over it
+in dd and far over it in sd.
+### 12.7 What remains
+
+- **Eight-card fits.** The counter's gain is smallest there (T.L4.dd 0.537 against A1.L4 0.558;
+  on the 500 subset it was behind), because today's table is already good on 8-card fits and the
+  plan's per-layout error (MAE about 0.3 trick at eleven and twelve tricks) lands on the slam
+  boundary. The remaining 4-4 and 5-3 errors are mostly single structural miscounts of a pair (the
+  same trick missed on most layouts): transport for discards (an entry to the hand with the long
+  suit is checked for ruffs, not yet for discards), ruffing finesses and trump communications.
+- **Dummy reversal.** On when it ruffs at least once; on the layouts where it wins it is still
+  about half a trick high (the other hand's transport and the ruffing hand's trump control are
+  approximations). It improves regret overall, so it stays on.
+- **Notrump dynamics.** The race does not see the attack destroy an entry (a heart lead that
+  knocks out the only entry to the long spades), squeezes (ruling 2) or the defence's discarding
+  problems; NT is about right on average (bias near 0) with a mean absolute error of half a trick.
+- **sd.** The single-dummy mode subtracts the PIMC declarer's per-suit guessing loss and uses the
+  blind lead model; the plan's own choices are still per layout. The per-target plans of section 3
+  (a safety play for twelve) and the check of the sd - dd gap against the expert spread (4.1,
+  internal) are not done.
+- **Speed.** At the ranged levels (partner sampled) the solver's memo hits less: about 24 ms a
+  decision and strain in dd and 170 ms in sd at 200 samples, against section 5's 5-10 ms.
+  Precomputing each suit's vector (capped values for every round count and both leaders in one
+  pass) is the next optimisation; fewer samples where the grey is low is the other.
+- Unchanged from 11.5: grey class weights for partner (ruling 7), E/W silence weights (ruling 6),
+  the regression yardstick of 7.3, the second track of section 8, and the engine switch.

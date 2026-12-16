@@ -216,6 +216,19 @@ pub struct ScoreArgs {
     /// Write the worst plan layouts (`--counter-per-layout`) as JSON lines.
     #[arg(long)]
     counter_worst: Option<PathBuf>,
+    /// The truth's accepted E/W layouts, written once by `slam-bench deals` (JSONL `{"id",
+    /// "deals": ["N:..."]}`), for `--counter-per-layout`: read instead of dealt again (the
+    /// silence check makes regenerating them ~4 s a case). A case missing from the file is
+    /// dealt again.
+    #[arg(long)]
+    counter_layouts: Option<PathBuf>,
+    /// The smallest plan error a layout needs to enter `--counter-worst` (two per case and
+    /// strain are kept, the largest first).
+    #[arg(long, default_value_t = 2)]
+    counter_worst_min: i32,
+    /// Write every layout to `--counter-worst` (for analysis of the plan error).
+    #[arg(long)]
+    counter_worst_all: bool,
     /// Only the cases whose id is listed (one a line).
     #[arg(long)]
     ids: Option<PathBuf>,
@@ -1737,6 +1750,12 @@ fn score(a: ScoreArgs) -> Result<()> {
                 .ok_or("--counter-formula: race, quick, sum, complement or min")?,
             per_layout: a.counter_per_layout,
             plan: a.counter_plan.clone(),
+            worst_min: a.counter_worst_min,
+            worst_all: a.counter_worst_all,
+            layouts: match &a.counter_layouts {
+                Some(p) => Some(std::sync::Arc::new(counter::read_layouts(p)?)),
+                None => None,
+            },
         };
         let pl = pool(a.threads)?;
         let started = std::time::Instant::now();
@@ -1789,7 +1808,7 @@ fn score(a: ScoreArgs) -> Result<()> {
             });
         }
     }
-    let mut plan_acc: BTreeMap<usize, [f64; 13]> = BTreeMap::new();
+    let mut plan_acc: BTreeMap<(usize, usize), [f64; 13]> = BTreeMap::new();
     let mut worst_out = match &a.counter_worst {
         Some(p) => Some(fs::File::create(p)?),
         None => None,
@@ -1968,13 +1987,15 @@ fn score(a: ScoreArgs) -> Result<()> {
                         "bias": pe.bias / nn, "abs": pe.abs / nn, "hist": pe.hist});
                     if me_name == "N" {
                         let w = w_cell * w_cap;
-                        let e = plan_acc.entry(st).or_insert([0.0; 13]);
-                        e[0] += w;
-                        e[1] += w * pe.exact as f64 / nn;
-                        e[2] += w * pe.bias / nn;
-                        e[3] += w * pe.abs / nn;
-                        for (k, h) in pe.hist.iter().enumerate() {
-                            e[4 + k] += w * f64::from(*h) / nn;
+                        for half in [0, 1 + counter::case_half(id)] {
+                            let e = plan_acc.entry((st, half)).or_insert([0.0; 13]);
+                            e[0] += w;
+                            e[1] += w * pe.exact as f64 / nn;
+                            e[2] += w * pe.bias / nn;
+                            e[3] += w * pe.abs / nn;
+                            for (k, h) in pe.hist.iter().enumerate() {
+                                e[4 + k] += w * f64::from(*h) / nn;
+                            }
                         }
                         if let Some(f) = worst_out.as_mut() {
                             for (ab, i, plan, tr, parts) in &pe.worst {
@@ -2073,17 +2094,18 @@ fn score(a: ScoreArgs) -> Result<()> {
     if !plan_acc.is_empty() {
         println!("\nplan error on the truth's own layouts (T.L6x, dd; weights cell x min(1/P11, {}); plan minus truth tricks)", a.cap);
         println!(
-            "{:<4} {:>8} {:>8} {:>8}   share at -4 -3 -2 -1 0 +1 +2 +3 +4 (percent)",
+            "{:<8} {:>8} {:>8} {:>8}   share at -4 -3 -2 -1 0 +1 +2 +3 +4 (percent); halves by the case number's parity",
             "st", "exact", "bias", "abs"
         );
-        for (st, e) in &plan_acc {
+        for ((st, half), e) in &plan_acc {
             let w = e[0].max(1e-12);
             let h: Vec<String> = (0..9)
                 .map(|k| format!("{:.0}", 100.0 * e[4 + k] / w))
                 .collect();
+            let name = format!("{}{}", STRAIN_NAMES[*st], ["", "/even", "/odd"][*half]);
             println!(
-                "{:<4} {:>7.1}% {:>8.2} {:>8.2}   {}",
-                STRAIN_NAMES[*st],
+                "{:<8} {:>7.1}% {:>8.2} {:>8.2}   {}",
+                name,
                 100.0 * e[1] / w,
                 e[2] / w,
                 e[3] / w,
@@ -2412,6 +2434,9 @@ mod tests {
             counter_table: false,
             counter_seed: 1,
             counter_worst: None,
+            counter_layouts: None,
+            counter_worst_min: 2,
+            counter_worst_all: false,
             ids: None,
             limit: None,
         })

@@ -131,6 +131,8 @@ fn rank_of(bit: u16) -> i8 {
 #[derive(Default)]
 pub struct Solver {
     memo: Memo,
+    /// The memo of the round-limited and run variants ([`Solver::capped`], [`Solver::run`]).
+    memo_k: Memo,
 }
 
 /// How the first trick is led.
@@ -149,13 +151,148 @@ impl Solver {
 
     /// Drop the memo when it has grown past `max` states.
     pub fn trim(&mut self, max: usize) {
-        if self.memo.len() > max {
+        if self.memo.len() + self.memo_k.len() > max {
             self.memo.clear();
+            self.memo_k.clear();
         }
     }
 
     pub fn memo_len(&self) -> usize {
-        self.memo.len()
+        self.memo.len() + self.memo_k.len()
+    }
+
+    /// Our tricks within the first `cap` rounds of the suit, `leader` on lead (double dummy,
+    /// both sides playing to that count). With `cap` at least the longest hand it is
+    /// [`Solver::dd`]. The plan reads a hand's losers from it: the rounds lost while that
+    /// hand still follows.
+    pub fn capped(&mut self, h: Hands, leader: usize, cap: u8) -> u8 {
+        self.value_k(h, leader, cap.min(13))
+    }
+
+    /// Our tricks taken one after another from the start, before the other side wins one
+    /// (at most `cap` rounds): what can be cashed without losing the lead (double dummy).
+    pub fn run(&mut self, h: Hands, leader: usize, cap: u8) -> u8 {
+        self.value_k(h, leader, 0x80 | cap.min(13))
+    }
+
+    /// [`Solver::capped`] with our side leading every round after the first: a round the
+    /// defence wins does not give us its lead back into our tenace (in a whole deal it
+    /// exits in another suit). What declarer gets from the suit by his own leads.
+    pub fn capped_ours_lead(&mut self, h: Hands, leader: usize, cap: u8) -> u8 {
+        self.value_k(h, leader, 0x40 | cap.min(13))
+    }
+
+    /// The general variant: our tricks in the first `cap` rounds; `ours_lead` as in
+    /// [`Solver::capped_ours_lead`]; `run` stops at the first round lost; `no_transfer`
+    /// gives no free entry: when our hand that should lead has no card left in the suit,
+    /// partner may not take over (the suit stops there), so a blocked suit counts only
+    /// what it gives without an outside entry.
+    pub fn capped_kind(
+        &mut self,
+        h: Hands,
+        leader: usize,
+        cap: u8,
+        ours_lead: bool,
+        run: bool,
+        no_transfer: bool,
+    ) -> u8 {
+        let mut kind = cap.min(13);
+        if ours_lead {
+            kind |= 0x40;
+        }
+        if run {
+            kind |= 0x80;
+        }
+        if no_transfer {
+            kind |= 0x20;
+        }
+        self.value_k(h, leader, kind)
+    }
+
+    /// The variants: `kind` low bits (0..=13) the rounds left, bit 5 set for no free
+    /// transfer to partner, bit 6 when our side leads every round, bit 7 for a run.
+    fn value_k(&mut self, h: Hands, leader: usize, kind: u8) -> u8 {
+        if kind & 0x1F == 0 || h.iter().all(|&x| x == 0) {
+            return 0;
+        }
+        if kind & 0x20 != 0 && leader % 2 == 0 && h[leader] == 0 && h[leader ^ 2] != 0 {
+            return 0;
+        }
+        let leader = lead_from(&h, leader);
+        // A cap at or above the longest holding is no cap: one memo entry for all of them.
+        let longest = h.iter().map(|x| x.count_ones()).max().unwrap_or(0) as u8;
+        let kind = if kind & 0x1F > longest {
+            (kind & !0x1F) | longest
+        } else {
+            kind
+        };
+        let h = compact(h);
+        let k = key(h, leader) | u64::from(kind) << 54;
+        if let Some(&v) = self.memo_k.get(&k) {
+            return v;
+        }
+        let v = self.trick_k(h, leader, 0, -1, leader, 0, kind);
+        self.memo_k.insert(k, v);
+        v
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn trick_k(
+        &mut self,
+        h: Hands,
+        leader: usize,
+        pos: usize,
+        best_rank: i8,
+        best_seat: usize,
+        table: u16,
+        kind: u8,
+    ) -> u8 {
+        if pos == 4 {
+            let won = best_seat % 2 == 0;
+            let run = kind & 0x80 != 0;
+            if run && !won {
+                return 0;
+            }
+            if !won && kind & 0x40 != 0 {
+                // We lead again, from the better of our hands (with no free transfer,
+                // an empty hand cannot lead: value_k returns 0 for it).
+                let a = if h[0] != 0 {
+                    self.value_k(h, 0, kind - 1)
+                } else {
+                    0
+                };
+                let b = if h[2] != 0 {
+                    self.value_k(h, 2, kind - 1)
+                } else {
+                    0
+                };
+                return a.max(b);
+            }
+            return u8::from(won) + self.value_k(h, best_seat, kind - 1);
+        }
+        let seat = (leader + pos) % 4;
+        if h[seat] == 0 {
+            return self.trick_k(h, leader, pos + 1, best_rank, best_seat, table, kind);
+        }
+        let ours = seat % 2 == 0;
+        let mut best = if ours { 0u8 } else { u8::MAX };
+        for c in reps(&h, seat, table) {
+            let mut h2 = h;
+            h2[seat] &= !c;
+            let r = rank_of(c);
+            let (br, bs) = if r > best_rank {
+                (r, seat)
+            } else {
+                (best_rank, best_seat)
+            };
+            let v = self.trick_k(h2, leader, pos + 1, br, bs, table | c, kind);
+            if ours {
+                best = best.max(v);
+            } else {
+                best = best.min(v);
+            }
+        }
+        best
     }
 
     /// Our tricks from a trick boundary: `leader` to lead.
@@ -558,6 +695,39 @@ mod tests {
         assert_eq!(h.iter().fold(0, |a, x| a | x), FULL, "all 13 cards");
         assert_eq!(h.iter().map(|x| x.count_ones()).sum::<u32>(), 13);
         h
+    }
+
+    #[test]
+    fn capped_and_run_variants() {
+        let mut s = Solver::new();
+        // AKQ opposite xxx, defenders 4-3: three quick tricks, no more.
+        let h = hands("AKQ", "J987", "654", "T32");
+        assert_eq!(s.capped(h, D, 3), 3);
+        assert_eq!(s.run(h, D, 13), 3);
+        // Axxx opposite xx (defenders KQJ.. ): the ace wins round 1, then two losers; a 3-3
+        // split would give the long card, here 4-3 it does not.
+        let h = hands("A543", "KQJ9", "76", "T82");
+        assert_eq!(s.dd(h, D), 1);
+        assert_eq!(s.capped(h, D, 1), 1);
+        assert_eq!(s.run(h, D, 13), 1);
+        // Kxxxx opposite A: run is two (A then K), total depends on the split.
+        let h = hands("K5432", "QJ", "A", "T9876");
+        assert_eq!(s.run(h, D, 13), 2);
+        assert_eq!(s.capped(h, D, 1), 1);
+        // The defenders' run: rotate so West sits at seat 0.
+        let h = hands("Q32", "AKJ", "654", "T987");
+        let rot = [h[W], h[M], h[E], h[D]];
+        assert_eq!(
+            s.run(rot, 0, 3),
+            2,
+            "AK cash, then the queen (Q32) wins the third round"
+        );
+        // Q opposite J983 against K6542 (W) and AT7 (E): K drops the queen, then AT sit
+        // over J98, so the defence runs three before the jack wins; four in all.
+        let h = hands("Q", "K6542", "J983", "AT7");
+        let rot = [h[W], h[M], h[E], h[D]];
+        assert_eq!(s.run(rot, 0, 13), 3);
+        assert_eq!(s.dd(rot, 0), 4);
     }
 
     #[test]
