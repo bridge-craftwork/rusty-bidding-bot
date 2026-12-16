@@ -165,6 +165,8 @@ Reshuffle k of case `id`:
   decided: every suit with an 8+ fit, and NT.
 - `primary` marks the best fit's strain, or NT without a fit.
 - `regret` is `[imp_nv, imp_vul, mp]`.
+- `plan_error` (with `score --counter-per-layout`; null otherwise): the trick counter's plan against the
+  truth's own layouts for this strain: `{"n", "exact", "bias", "abs", "hist"}` (SCORER.md, "The trick counter's arms").
 - `sensitivity` (with `score --sensitivity`, suit strains only) holds two objects:
   - `shapley`: per arm (`A0`, `A1`) and scoring, each clue's Shapley value, plus the regret
     with no clue (`empty`) and with all five (`full`);

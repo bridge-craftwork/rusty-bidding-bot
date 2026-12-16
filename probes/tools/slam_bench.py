@@ -73,8 +73,11 @@ def cell_parts(cell):
 def wmean(rows, arm, i, weight):
     num = den = 0.0
     for r in rows:
+        a = r["arms"].get(arm)
+        if a is None:
+            continue
         w = weight(r)
-        num += w * r["arms"][arm]["regret"][i]
+        num += w * a["regret"][i]
         den += w
     return num / den if den else float("nan")
 
@@ -83,6 +86,7 @@ def boot(cases_rows, arm, i, weight, reps, seed=1):
     """95% interval of the weighted mean, cases resampled."""
     parts = []
     for rs in cases_rows.values():
+        rs = [r for r in rs if arm in r["arms"]]
         parts.append((sum(weight(r) * r["arms"][arm]["regret"][i] for r in rs),
                       sum(weight(r) for r in rs)))
     rng = random.Random(seed)
@@ -269,9 +273,11 @@ def grey_sections(rows, capped, reps, p):
 
 def report(a):
     rows = []
+    allrows = []
     with open(os.path.join(a.dir, "scores.jsonl")) as f:
         for line in f:
             r = json.loads(line)
+            allrows.append(r)
             if r["primary"]:
                 rows.append(r)
     by_case = defaultdict(list)
@@ -300,7 +306,8 @@ def report(a):
     # Slices (capped weights, IMPs not vulnerable).
     for name, key, labels in (("role-count band", 0, S_BANDS), ("fit", 1, FITS)):
         p(f"\n## By {name} (capped, imp_nv)\n")
-        show = [x for x in arms if x in ("A0.L0", "A0.L2", "A0.L4", "A1.L4", "W", "check_best")]
+        show = [x for x in arms if x in ("A0.L0", "A0.L2", "A0.L4", "A1.L4", "W", "check_best")
+                or x.startswith("T.") and not x.endswith((".P", ".X")) or x.startswith("BEN.L")]
         p(f"| {name} | cases | " + " | ".join(show) + " |")
         p("|---" * (2 + len(show)) + "|")
         for k, lab in enumerate(labels):
@@ -309,6 +316,64 @@ def report(a):
                 continue
             p(f"| {lab} | {len({r['id'] for r in sub})} | " +
               " | ".join(f"{wmean(sub, x, 0, capped):.3f}" for x in show) + " |")
+    # Strain slices: notrump decisions, and every decision (all strains: each suit with an
+    # 8-card fit, and notrump), capped weights, imp_nv. The headline is the primary strain.
+    show = [x for x in arms if x in ("A0.L4", "A1.L4", "W", "check_best")
+            or x.startswith("T.") and not x.endswith((".P", ".X")) or x.startswith("BEN.L")]
+    p("\n## By strain decided (capped, imp_nv)\n")
+    p("| strains | decisions | " + " | ".join(show) + " |")
+    p("|---" * (2 + len(show)) + "|")
+    for lab, sub in (("primary strain", rows),
+                     ("notrump (all cases)", [r for r in allrows if r["strain"] == "NT"]),
+                     ("every decided strain", allrows)):
+        if sub:
+            p(f"| {lab} | {len(sub)} | " + " | ".join(f"{wmean(sub, x, 0, capped):.3f}" for x in show) + " |")
+    # Calibration of the counter's and BEN's chances (arms that carry info.p12).
+    ext = [x for x in arms if (x.startswith("T.") or x.startswith("BEN.L")) and not x.endswith((".P", ".X"))]
+    if ext:
+        p("\n## Calibration of P(12), P(13) of the counter and other entrants (primary strain, unweighted)\n")
+        p("| arm | P(12) Brier | P(13) Brier | mean est P(12) | mean true P(12) | decisions |")
+        p("|---|---|---|---|---|---|")
+        for arm in ext:
+            b12 = b13 = e12 = t12 = 0.0
+            k = 0
+            for r in rows:
+                info = (r["arms"].get(arm) or {}).get("info")
+                if not info or "p12" not in info:
+                    continue
+                n = r["n"]
+                t = r["truth"]
+                b12 += (info["p12"] - t["p12"]) ** 2 - t["p12"] * (1 - t["p12"]) / n
+                b13 += (info["p13"] - t["p13"]) ** 2 - t["p13"] * (1 - t["p13"]) / n
+                e12 += info["p12"]
+                t12 += t["p12"]
+                k += 1
+            if k:
+                p(f"| {arm} | {b12 / k:.4f} | {b13 / k:.4f} | {e12 / k:.3f} | {t12 / k:.3f} | {k} |")
+    # Plan error of the counter on the truth's own layouts (`--counter-per-layout`).
+    pe = defaultdict(lambda: [0.0] * 13)
+    for r in allrows:
+        e = r.get("plan_error")
+        if e and r["me"] == "N":
+            w = r["w_cell"] * min(r["w_sel"], a.cap)
+            acc = pe[r["strain"]]
+            acc[0] += w
+            acc[1] += w * e["exact"]
+            acc[2] += w * e["bias"]
+            acc[3] += w * e["abs"]
+            nn = max(e["n"], 1)
+            for k, h in enumerate(e["hist"]):
+                acc[4 + k] += w * h / nn
+    if pe:
+        p("\n## Plan error on the truth's own layouts (T.L6x, dd; plan minus truth tricks, capped weights)\n")
+        p("| strain | exact | bias | mean abs | -4 | -3 | -2 | -1 | 0 | +1 | +2 | +3 | +4 |")
+        p("|---" * 13 + "|")
+        for st in ["C", "D", "H", "S", "NT"]:
+            if st in pe:
+                v = pe[st]
+                w = v[0] or 1.0
+                p(f"| {st} | {v[1] / w:.1%} | {v[2] / w:+.2f} | {v[3] / w:.2f} | " +
+                  " | ".join(f"{100 * v[4 + k] / w:.0f}%" for k in range(9)) + " |")
     # Calibration of today's chances (A0 at each level), Brier with the truth's noise removed.
     p("\n## Calibration of today's P(12), P(13) (primary strain, unweighted)\n")
     p("| level | P(12) Brier | P(13) Brier | mean est P(12) | mean true P(12) | decisions |")

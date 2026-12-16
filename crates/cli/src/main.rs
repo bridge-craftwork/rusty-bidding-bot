@@ -19,6 +19,7 @@ mod select;
 mod sim;
 mod slam_bench;
 mod slam_check;
+mod tricks_cmd;
 
 #[derive(Parser)]
 #[command(name = "rbb", about = "rusty-bidding-bot command-line tools", version = version())]
@@ -463,6 +464,10 @@ enum Command {
     /// Example: rbb slam-bench truth --dir RUN --limit 2000
     #[command(subcommand)]
     SlamBench(slam_bench::SlamBenchCommand),
+    /// The trick counter (docs/TRICK-COUNTER.md): the per-suit table's generator and check,
+    /// and declarer's P(t) for one pair.
+    #[command(subcommand)]
+    Tricks(tricks_cmd::TricksCommand),
     /// Double-dummy tables and par for the deals of PBN files: one JSON
     /// line per distinct (deal, vulnerability), with the tricks by declarer
     /// (N E S W) and strain (C D H S NT), par for North-South, the par
@@ -1726,6 +1731,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Index(cmd) => index_command(cmd),
         Command::SlamCheck(a) => slam_check::run(a).map_err(Into::into),
         Command::SlamBench(c) => slam_bench::run(c).map_err(|e| e.to_string().into()),
+        Command::Tricks(c) => tricks_cmd::run(c).map_err(|e| e.to_string().into()),
         Command::Select {
             from,
             where_,

@@ -26,8 +26,11 @@ use rayon::prelude::*;
 use rbb_engine::grey::{self, HandRanges};
 use rbb_engine::menu::{self, Scoring};
 use rbb_engine::slam::{self, PartnerRanges};
+use rbb_engine::tricks;
 use rbb_engine::Facts;
 use serde_json::{json, Value};
+
+mod counter;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -182,6 +185,43 @@ pub struct ScoreArgs {
     contracts: Option<PathBuf>,
     #[arg(long, default_value = "BEN.bid")]
     contracts_arm: String,
+    /// The trick counter's arms (docs/TRICK-COUNTER.md): `dd`, `sd` or both (`dd,sd`). Each
+    /// level in `--counter-levels` gives an arm `T.<level>.<mode>`, the menu's best under the
+    /// counter's distribution; at L6 also `T.L6.<mode>.X` and `.P`, the strain choice
+    /// (every strain's menu, on the counter's paired layouts) priced as a contract.
+    #[arg(long, value_delimiter = ',')]
+    counter: Vec<String>,
+    /// Layouts per distribution (M).
+    #[arg(long, default_value_t = 200)]
+    counter_samples: usize,
+    /// Levels the counter runs at: L6 (partner's whole hand), or L2, L4, L5 (partner drawn
+    /// from the ranges the level leaves, `tricks::deal::sample_partner`).
+    #[arg(long, value_delimiter = ',', default_value = "L6")]
+    counter_levels: Vec<String>,
+    /// Also the plan on the truth's own layouts, one result per layout (arm `T.L6x`, dd): its
+    /// error against the double-dummy table of the same layout is pure plan error.
+    #[arg(long)]
+    counter_per_layout: bool,
+    /// How the baseline plan combines the suits: race, quick, sum, complement, min.
+    #[arg(long, default_value = "race")]
+    counter_formula: String,
+    /// Answer double-dummy suit values from the compiled-in suit table (feature `suit-table`).
+    #[arg(long)]
+    counter_table: bool,
+    /// The plan layer (`counter::make_plan`): `baseline`, the stage-1 placeholder.
+    #[arg(long, default_value = "baseline")]
+    counter_plan: String,
+    #[arg(long, default_value_t = 1)]
+    counter_seed: u64,
+    /// Write the worst plan layouts (`--counter-per-layout`) as JSON lines.
+    #[arg(long)]
+    counter_worst: Option<PathBuf>,
+    /// Only the cases whose id is listed (one a line).
+    #[arg(long)]
+    ids: Option<PathBuf>,
+    /// Only the first N cases (after `--ids`).
+    #[arg(long)]
+    limit: Option<usize>,
 }
 
 pub fn run(cmd: SlamBenchCommand) -> Result<()> {
@@ -1085,6 +1125,9 @@ fn truth(a: TruthArgs) -> Result<()> {
 
 /// What the provider sees of the case: my hand, partner's real hand (to grade), the level.
 pub struct CaseView<'a> {
+    /// The case id and whether South decides (for providers that count by case).
+    pub id: &'a str,
+    pub south: bool,
     pub me: &'a Facts,
     pub partner: &'a Facts,
     /// The clues about partner the provider may use (`CLUE_*` bits; `Level::clues`).
@@ -1108,6 +1151,10 @@ pub enum Level {
     L4R,
     /// L4 plus every A, K, Q and J placed (the relay level: grey about 0). Its odds are L4's.
     L5,
+    /// Partner's whole hand known (docs/TRICK-COUNTER.md 7.1). Today's odds read it as L5
+    /// (`clues` is L5's: no clue bit is left); only the trick counter reads the hand itself.
+    /// Not in `Level::ALL`, so today's arms and the grey are unchanged.
+    L6,
 }
 
 impl Level {
@@ -1135,7 +1182,7 @@ impl Level {
             Level::L2W => CLUE_BAND | CLUE_SHAPE | WIDE_SHAPE,
             Level::L2WR => CLUE_BAND | CLUE_SHAPE | WIDE_SHAPE | READ_LENGTHS,
             Level::L4R => 31 | READ_LENGTHS,
-            Level::L5 => 31 | CLUE_RELAY,
+            Level::L5 | Level::L6 => 31 | CLUE_RELAY,
         }
     }
     fn name(self) -> &'static str {
@@ -1150,6 +1197,7 @@ impl Level {
             Level::L2WR => "L2WR",
             Level::L4R => "L4R",
             Level::L5 => "L5",
+            Level::L6 => "L6",
         }
     }
 }
@@ -1158,6 +1206,11 @@ impl Level {
 /// or `None` where it has no estimate (docs/slam-bench/SCORER.md).
 pub trait OddsProvider {
     fn tricks(&self, case: &CaseView, strain: usize) -> Option<[f64; 14]>;
+    /// The distribution at a named level, for providers that read more than `case.clues`
+    /// (the trick counter at L6). The default is `tricks`, so today's providers are untouched.
+    fn tricks_for(&self, case: &CaseView, strain: usize, _level: Level) -> Option<[f64; 14]> {
+        self.tricks(case, strain)
+    }
 }
 
 /// Partner's ranges at a grey level (generic: L1 a 3-point HCP band; Rick 2026-12-15).
@@ -1382,7 +1435,13 @@ fn regret_with(
     st: usize,
     truth: &[f64; 14],
 ) -> [[f64; 3]; 2] {
-    let view = CaseView { me, partner, clues };
+    let view = CaseView {
+        id: "",
+        south: false,
+        me,
+        partner,
+        clues,
+    };
     match TodayOdds.tricks(&view, st) {
         Some(d) => [
             Scoring::ALL.map(|s| menu::regret(truth, st, today_worth(&d, st, s), s)),
@@ -1542,7 +1601,18 @@ fn grey_of_case(north: &Facts, south: &Facts) -> BTreeMap<(&'static str, usize),
 }
 
 fn score(a: ScoreArgs) -> Result<()> {
-    let cases = read_jsonl(&a.dir.join("cases.jsonl"))?;
+    let mut cases = read_jsonl(&a.dir.join("cases.jsonl"))?;
+    if let Some(p) = &a.ids {
+        let keep: HashSet<String> = fs::read_to_string(p)?
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        cases.retain(|c| c["id"].as_str().is_some_and(|i| keep.contains(i)));
+    }
+    if let Some(n) = a.limit {
+        cases.truncate(n);
+    }
     let truths = read_jsonl(&a.dir.join("truth.jsonl"))?;
     let manifest: Value = serde_json::from_str(&fs::read_to_string(a.dir.join("manifest.json"))?)?;
     let cw: Vec<f64> = manifest["cell_weight"]
@@ -1638,6 +1708,92 @@ fn score(a: ScoreArgs) -> Result<()> {
         });
         greys.extend(done);
     }
+    // The trick counter's counts for every case, made up front in parallel.
+    let counter_modes: Vec<tricks::Mode> = a
+        .counter
+        .iter()
+        .filter_map(|m| tricks::Mode::parse(m))
+        .collect();
+    let counter_levels: Vec<Level> = a
+        .counter_levels
+        .iter()
+        .filter_map(|l| Level::parse(l))
+        .collect();
+    let mut counter_odds: Vec<counter::CounterOdds> = Vec::new();
+    let mut counter_cases: std::sync::Arc<BTreeMap<String, counter::CaseCounter>> =
+        std::sync::Arc::new(BTreeMap::new());
+    if !counter_modes.is_empty() || a.counter_per_layout {
+        let cfg = counter::CounterCfg {
+            modes: counter_modes.clone(),
+            levels: if counter_modes.is_empty() {
+                vec![]
+            } else {
+                counter_levels.clone()
+            },
+            samples: a.counter_samples,
+            seed: a.counter_seed,
+            table: a.counter_table,
+            formula: tricks::Formula::parse(&a.counter_formula)
+                .ok_or("--counter-formula: race, quick, sum, complement or min")?,
+            per_layout: a.counter_per_layout,
+            plan: a.counter_plan.clone(),
+        };
+        let pl = pool(a.threads)?;
+        let started = std::time::Instant::now();
+        let ndone = std::sync::atomic::AtomicUsize::new(0);
+        let total = cases.len();
+        let done: Vec<(String, counter::CaseCounter)> = pl.install(|| {
+            cases
+                .par_iter()
+                .filter_map(|c| {
+                    let id = c["id"].as_str()?;
+                    let t = by_id.get(id)?;
+                    let tables: Vec<[[u8; 5]; 4]> = t["tables"]
+                        .as_array()?
+                        .iter()
+                        .filter_map(|x| x.as_str().and_then(hex_tricks))
+                        .collect();
+                    if tables.is_empty() {
+                        return None;
+                    }
+                    let n = Facts::new(&hand(c["north"].as_str()?).ok()?);
+                    let s = Facts::new(&hand(c["south"].as_str()?).ok()?);
+                    Some((c, tables, n, s))
+                })
+                .map_init(
+                    || tricks::SuitOracle::new(cfg.table),
+                    |o, (c, tables, n, s)| {
+                        let r = counter::run_case(&cfg, o, c, &n, &s, &tables);
+                        let d = ndone.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        if d % 500 == 0 {
+                            eprintln!(
+                                "slam-bench counter: {d}/{total} in {:.0} s",
+                                started.elapsed().as_secs_f64()
+                            );
+                        }
+                        (c["id"].as_str().unwrap_or("").to_string(), r)
+                    },
+                )
+                .collect()
+        });
+        eprintln!(
+            "slam-bench counter: {} cases in {:.1} s",
+            done.len(),
+            started.elapsed().as_secs_f64()
+        );
+        counter_cases = std::sync::Arc::new(done.into_iter().collect());
+        for &mode in &counter_modes {
+            counter_odds.push(counter::CounterOdds {
+                mode,
+                cases: counter_cases.clone(),
+            });
+        }
+    }
+    let mut plan_acc: BTreeMap<usize, [f64; 13]> = BTreeMap::new();
+    let mut worst_out = match &a.counter_worst {
+        Some(p) => Some(fs::File::create(p)?),
+        None => None,
+    };
     let out_path = a.out.unwrap_or_else(|| a.dir.join("scores.jsonl"));
     let mut out = fs::File::create(&out_path)?;
     // Summary: weighted regret by arm and scoring, primary strain, capped weights.
@@ -1728,6 +1884,8 @@ fn score(a: ScoreArgs) -> Result<()> {
                 }
                 for lv in Level::ALL {
                     let view = CaseView {
+                        id,
+                        south: me_name == "S",
                         me,
                         partner,
                         clues: lv.clues(),
@@ -1757,6 +1915,80 @@ fn score(a: ScoreArgs) -> Result<()> {
                     add(format!("A1.{}", lv.name()), r1, Value::Null);
                 }
                 let is_primary = st == primary;
+                // The trick counter's arms: the menu's best under its distribution.
+                for odds in &counter_odds {
+                    for &level in &counter_levels {
+                        let view = CaseView {
+                            id,
+                            south: me_name == "S",
+                            me,
+                            partner,
+                            clues: level.clues(),
+                        };
+                        let name = format!("T.{}.{}", level.name(), odds.mode.name());
+                        match odds.tricks_for(&view, st, level) {
+                            Some(d) => add(
+                                name.clone(),
+                                sc.map(|s| menu::regret(truth, st, menu::best(&d, st, s).0, s)),
+                                json!({"p11": menu::at_least(&d, 11), "p12": menu::at_least(&d, 12),
+                                       "p13": menu::at_least(&d, 13)}),
+                            ),
+                            None => add(
+                                name.clone(),
+                                sc.map(|s| menu::regret(truth, st, menu::game_level(st), s)),
+                                Value::Null,
+                            ),
+                        }
+                        // The strain choice (a separate arm, Rick 2026-12-16): at L6 the
+                        // counter's layouts are paired across strains.
+                        if is_primary && level == Level::L6 {
+                            if let Some(smp) = odds.samples(id, false, level, st) {
+                                if let Some(ch) =
+                                    counter::strain_choice(smp, &tables, &north, &south, primary)
+                                {
+                                    let info = json!({"chosen": ch.chosen.map(|(l, s2)| format!("{l}{}", STRAIN_NAMES[s2]))});
+                                    add(format!("{name}.X"), ch.x, info.clone());
+                                    add(format!("{name}.P"), ch.p, info);
+                                }
+                            }
+                        }
+                    }
+                }
+                // The plan on the truth's own layouts (T.L6x): the plan's distribution, and
+                // its error against the same layouts' tables.
+                let mut plan_error = Value::Null;
+                if let Some(pe) = counter_cases.get(id).and_then(|c| c.layout[st].as_ref()) {
+                    add(
+                        "T.L6x".into(),
+                        sc.map(|s| menu::regret(truth, st, menu::best(&pe.dist, st, s).0, s)),
+                        json!({"p12": menu::at_least(&pe.dist, 12), "p13": menu::at_least(&pe.dist, 13)}),
+                    );
+                    let nn = pe.n.max(1) as f64;
+                    plan_error = json!({"n": pe.n, "exact": pe.exact as f64 / nn,
+                        "bias": pe.bias / nn, "abs": pe.abs / nn, "hist": pe.hist});
+                    if me_name == "N" {
+                        let w = w_cell * w_cap;
+                        let e = plan_acc.entry(st).or_insert([0.0; 13]);
+                        e[0] += w;
+                        e[1] += w * pe.exact as f64 / nn;
+                        e[2] += w * pe.bias / nn;
+                        e[3] += w * pe.abs / nn;
+                        for (k, h) in pe.hist.iter().enumerate() {
+                            e[4 + k] += w * f64::from(*h) / nn;
+                        }
+                        if let Some(f) = worst_out.as_mut() {
+                            for (ab, i, plan, tr, parts) in &pe.worst {
+                                writeln!(
+                                    f,
+                                    "{}",
+                                    json!({"id": id, "strain": STRAIN_NAMES[st], "layout": i,
+                                           "abs": ab, "plan": plan, "truth": tr, "parts": parts,
+                                           "w": w})
+                                )?;
+                            }
+                        }
+                    }
+                }
                 if is_primary {
                     if let Some(c) = bids.get(id) {
                         let b = bid_score(&tables, &north, &south, primary, *c);
@@ -1811,6 +2043,7 @@ fn score(a: ScoreArgs) -> Result<()> {
                     "sensitivity": sens,
                     "grey": greys.get(id).and_then(|m| m.get(&(me_name, st))).cloned()
                         .unwrap_or(Value::Null),
+                    "plan_error": plan_error,
                     "id": id, "me": me_name, "strain": STRAIN_NAMES[st], "primary": is_primary,
                     "cell": cell, "w_cell": w_cell, "w_sel": w_sel, "n": n,
                     "truth": {"p11": menu::at_least(truth, 11), "p12": menu::at_least(truth, 12),
@@ -1836,6 +2069,27 @@ fn score(a: ScoreArgs) -> Result<()> {
             v[1] / wsum.max(1e-12),
             v[2] / wsum.max(1e-12)
         );
+    }
+    if !plan_acc.is_empty() {
+        println!("\nplan error on the truth's own layouts (T.L6x, dd; weights cell x min(1/P11, {}); plan minus truth tricks)", a.cap);
+        println!(
+            "{:<4} {:>8} {:>8} {:>8}   share at -4 -3 -2 -1 0 +1 +2 +3 +4 (percent)",
+            "st", "exact", "bias", "abs"
+        );
+        for (st, e) in &plan_acc {
+            let w = e[0].max(1e-12);
+            let h: Vec<String> = (0..9)
+                .map(|k| format!("{:.0}", 100.0 * e[4 + k] / w))
+                .collect();
+            println!(
+                "{:<4} {:>7.1}% {:>8.2} {:>8.2}   {}",
+                STRAIN_NAMES[*st],
+                100.0 * e[1] / w,
+                e[2] / w,
+                e[3] / w,
+                h.join(" ")
+            );
+        }
     }
     if bid_cases > 0 {
         let tot = bid_primary.1.max(1e-12);
@@ -2149,6 +2403,17 @@ mod tests {
             external: vec![dir.join("ext.jsonl")],
             contracts: Some(dir.join("bids.jsonl")),
             contracts_arm: "T.bid".into(),
+            counter: vec!["dd".into(), "sd".into()],
+            counter_samples: 20,
+            counter_levels: vec!["L6".into(), "L4".into()],
+            counter_per_layout: false,
+            counter_formula: "race".into(),
+            counter_plan: "baseline".into(),
+            counter_table: false,
+            counter_seed: 1,
+            counter_worst: None,
+            ids: None,
+            limit: None,
         })
         .unwrap();
         let rows = read_jsonl(&out).unwrap();
@@ -2157,6 +2422,14 @@ mod tests {
             .find(|r| r["me"] == "N" && r["strain"] == "S")
             .unwrap();
         let reg = |arm: &str, i: usize| north["arms"][arm]["regret"][i].as_f64().unwrap();
+        // The counter's arms exist and are priced (regret never negative), at L6 with the
+        // strain choice and at L4 with a sampled partner.
+        for arm in ["T.L6.dd", "T.L6.sd", "T.L4.dd", "T.L6.dd.X", "T.L6.dd.P"] {
+            assert!(
+                north["arms"][arm]["regret"][0].as_f64().unwrap() >= 0.0,
+                "{arm}"
+            );
+        }
         // Certain twelve: the menu's best is six; today's worth also says six.
         assert_eq!(reg("X.best", 0), 0.0);
         assert_eq!(reg("X.worth", 0), 0.0);

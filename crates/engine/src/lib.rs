@@ -31,6 +31,7 @@ mod sample;
 pub mod slam;
 mod slam_table;
 mod system;
+pub mod tricks;
 pub mod tuning;
 
 use std::path::Path;
