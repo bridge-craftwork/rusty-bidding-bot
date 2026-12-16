@@ -566,7 +566,7 @@ dependencies = [
 [[package]]
 name = "bridge-encodings"
 version = "0.1.0"
-source = "git+https://github.com/bridge-craftwork/bridge-encodings#a8e445fbe206e2b4c29c240eade5b396ad87513f"
+source = "git+https://github.com/bridge-craftwork/bridge-encodings#7af83159485c776e210880f9b72aeb7d80c74872"
 dependencies = [
  "bridge-types",
  "thiserror 2.0.20",
@@ -574,8 +574,8 @@ dependencies = [
 
 [[package]]
 name = "bridge-solver"
-version = "1.0.0"
-source = "git+https://github.com/bridge-craftwork/bridge-solver#15c6e18c79a3be7b65e5b89e05d58b24a27217bc"
+version = "2.4.0"
+source = "git+https://github.com/bridge-craftwork/bridge-solver#3bfc7017b4921d7c98a4628f1fb0e5a971e3fb14"
 dependencies = [
  "bridge-encodings",
  "bridge-types",
@@ -584,7 +584,7 @@ dependencies = [
 [[package]]
 name = "bridge-types"
 version = "0.1.0"
-source = "git+https://github.com/bridge-craftwork/bridge-types#0206ec5ec9003d7b5d36b7412bf01b66ee0d6868"
+source = "git+https://github.com/bridge-craftwork/bridge-types#76cb38c20cca9933abbb6658fd483d0978fabc92"
 dependencies = [
  "serde",
 ]
