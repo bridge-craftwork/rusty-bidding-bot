@@ -1,14 +1,17 @@
 # Proving the sim trigger
 
-Status: design only, for Rick's review (2026-12-15). Nothing here has been
-run.
+Status: **approved by Rick on 2026-12-15, in its cheaper version** (40 sim
+deals a point, the N = 500 reference on a subsample; sections 1, 3, 8 and 10
+are updated to it). The tool is `probes/tools/sim_trigger.py` (section 9).
+The measurement itself has not been run: it waits for the grey logs and a
+free gate in the daytime.
 
 **Why this exists.** Rick approved the grey definition
 (`rbb_engine::grey`; spec in bcc-worktrees/grey-spec/GREY-SPEC.md), adding:
 "I am not certain it will prove sufficient to decide whether to run sims or
 not. I think it will need to be proven."
 
-**What it proposes.** An overnight measurement that answers one question:
+**What it proposes.** A measurement that answers one question:
 
 > At a decision point, does the decision grey `grey_q` predict how much
 > running the simulator gains over the static choice?
@@ -29,10 +32,12 @@ not, the note says what to conclude.
 **Sampling.** Take decision points from our own auctions, from the corpus
 and from random deals. Stratify them by decision type and by `grey_q` bin.
 
-**Per decision point,** run `rbb sim` once at N = 500 deals, with
+**Per decision point,** run `rbb sim` once at N = 40 deals, with
 `--per-deal`. Its first 20 deals are the sim as a live trigger would run it
-(arm **A**). Deals 21–40 are an independent replica (**B**). All 500 are the
-low-noise reference (**R**).
+(arm **A**). Deals 21–40 are an independent replica (**B**). On a stratified
+subsample of 2,000 points, run it again at N = 500: the low-noise reference
+(**R**). (The deals of one position come from one seeded stream, so the 40
+are the first 40 of the 500; the tool checks this.)
 
 **Scoring.** On the **actual deal**, score both A's choice and the static
 choice. Use the sim's own referee: DD plus the real-play spread, with
@@ -93,7 +98,9 @@ about 0.16 IMP. That is enough to see a slope of 0.5 IMP across the scale.
 **Plan:**
 
 - 4 types × 10 bins × 250 = 10,000 per source, so **20,000 decision
-  points**.
+  points**, each at N = 40 (A and B). The R subsample is 2,000 of them,
+  stratified (a cell contributes in proportion, at least 2 points where it
+  has them), so R's tables are by bin, not by cell.
 - That gives about 5,000 per type across both sources, over the
   3,600 target.
 - **Grands are rare.** The grand cells will be thin. Report them by bin, and
@@ -103,7 +110,7 @@ about 0.16 IMP. That is enough to see a slope of 0.5 IMP across the scale.
 
 | Setting | Value | Why |
 |---|---|---|
-| `--deals` | 500 in one run; A = deals 1–20, B = 21–40, R = 1–500 | A is the live budget (docs/SIM.md: N = 20 picks the 500-deal choice 92–95% of the time); B and R cost nothing extra and separate sim noise from trigger value |
+| `--deals` | 40 on every point (A = deals 1–20, B = 21–40); 500 on the 2,000-point subsample (R = 1–500) | A is the live budget (docs/SIM.md: N = 20 picks the 500-deal choice 92–95% of the time); B costs 20 more deals and separates sim noise from trigger value; R is dear, so a subsample |
 | `--referee` | `real` (DD + real-play spread, `.rbb-cache/declarer-dd/expert.json`) | as the sim plays; internal measurement only, the table is never shipped |
 | `--p` | `band` (default) | the errors yardstick's band; `model` solves whole tables, 2–5× the cost |
 | `-s` | IMP | the trigger is an IMP decision; MP is a later run |
@@ -143,9 +150,9 @@ only fair static we can score without rollouts. The question it answers:
   for the sample size.
 
 **Expected gain under the model** (secondary): R's mean IMP difference
-between A's choice and the static, at N = 500. It is low-noise but uses the
-sampler's picture, which may be wrong. It is reported beside the primary,
-never in place of it.
+between A's choice and the static, at N = 500, on the 2,000-point
+subsample only. It is low-noise but uses the sampler's picture, which may be
+wrong. It is reported beside the primary, never in place of it.
 
 **The opponents** do not bid on after a candidate. That is a known
 limitation (docs/SIM.md, "Not yet"), and it is the same for every arm.
@@ -160,7 +167,8 @@ limitation (docs/SIM.md, "Not yet"), and it is the same for every arm.
   headline figure is printed for both halves; a verdict needs both halves
   to agree in sign and threshold (as self_ab does).
 - **AUC.** Bootstrap the AUC CI over board clusters. Also report AUC with
-  the label taken from R (expected gain > 0.1 IMP). The gap between the two
+  the label taken from R (expected gain > 0.1 IMP), on the subsample, with
+population weights. The gap between the two
   AUCs shows how much of the result rides on deal luck.
 
 **What is reported, per source and per type, and pooled:**
@@ -255,62 +263,70 @@ random source is the population figure; the corpus is the stress test.
 - **The halves disagree,** or the result holds in one source only.
 - **The gain sits in one decision type:** adopt for that type only.
 
-## 8. Cost (cpu-gate, `-c 6`, overnight)
+## 8. Cost (cpu-gate, `-c 6`, daytime)
 
 Measured sim speeds (docs/SIM.md, N = 100, real referee, one thread):
-slam 0.48 s, game 1.4 s, strain-type (two strains) 2.2 s. So N = 500 is
-about 2.4 / 7 / 11 core-seconds a decision.
+slam 0.48 s, game 1.4 s, strain-type (two strains) 2.2 s. Mixed over the
+four types, about 6.4 core-seconds a decision at N = 500, so about 1.3 at
+N = 40.
 
 | Step | Work | Core-hours |
 |---|---|---|
-| Decision-point logging (`compare --grey`, corpus + 100k random) | given by the logging PR; corpus ~45 s, random ~1 h at 4 cores | ~4 |
-| Sim, 20,000 decisions at N = 500 (mix: game 40%, 3NT 25%, slam 25%, grand 10%) | ≈ 0.4·7 + 0.25·11 + 0.25·2.4 + 0.1·2.4 ≈ 6.4 core-s a decision | ≈ 36 |
-| Actual-deal scoring (DD cached by `compare`; spread rescoring in Python) | | < 0.5 |
+| Decision-point logging (`compare --grey`, corpus + 100k random) | given by the logging PR | ~4 (not part of this run) |
+| Sim, all 20,000 points at N = 40 (A and B) | 20,000 × ~0.5 core-s | ~3 |
+| Sim, the 2,000-point subsample at N = 500 (R) | 2,000 × ~6.4 core-s | ~4 |
+| Actual-deal scoring and fit (one deal a point, in the sim) | | < 0.5 |
 | Analysis | Python, seconds | 0 |
 
-**Total: about 40 core-hours, about 6.5 hours wall at 6 cores.** That is
-one overnight.
+**Total: about 7 core-hours, roughly 1 hour at `-c 6`**, run in the daytime
+under cpu-gate (Rick, 2026-12-15). The tool's tiny-sample timings replace
+these estimates in the PR; the projection is repeated there.
 
-- Run `cpu-gate.sh -c 6 rbb sim --batch --threads 6` in chunks of 2,000
-  decisions, resumable as `slam_bench.py truth` is. The grant is held at
-  most an hour at a time, so other jobs interleave.
-- **If the night is short,** drop N to 200: B and R stay possible, and the
-  cost falls to about 15 core-hours. R's SE rises by √2.5.
+- Run `cpu-gate.sh -c 6 rbb sim --batch --threads 6` in resumable chunks,
+  with a cache keyed by point, so a killed job loses only the chunk in
+  flight and other jobs interleave.
 
-## 9. Tools to build (after the logging lands)
+## 9. The tool
 
-- **`probes/tools/sim_trigger.py`:**
-  - `sample`: read the `compare --grey` records, stratify, write the batch
-    JSONL;
-  - `run`: chunked cpu-gate jobs of `rbb sim --batch --per-deal`;
-  - `score`: actual-deal scores through ab_rescore's functions;
-  - `report`: the tables of §5 and §6, halves, bootstrap.
+`probes/tools/sim_trigger.py` (built 2026-12-15 on the logging PR's JSON,
+`compare --grey --json`, docs/CONTRACT.md "Grey in the review"). Steps:
 
-  Its outputs go under `.rbb-cache/sim-trigger/<run>/` and are never
-  committed (the spread table is unlicensed).
-- **No engine change.** `rbb sim --batch` already takes everything needed:
-  `static`, `deals`, `per_deal`, `candidates`.
-- **Estimate:** about 3–4 Claude hours for the tool, plus one night of CPU.
+- `sample`: read the compare JSONs, take every call whose row carries a
+  `q` (one decision point per type), stratify by type × `grey_q` bin, keep
+  at most one point per board per type by a seeded hash, weight by
+  population, mark the R subsample, write `points.jsonl`;
+- `run`: chunked cpu-gate jobs of `rbb sim --batch --per-deal`, a cache
+  keyed by point, at N = 40 (all points), N = 500 (subsample), and one line
+  per point for the actual deal (the position with the other three hands
+  predealt, so the sim's own referee scores it) and for the fit check;
+- `report`: the tables of sections 5 and 6, halves, bootstrap, a markdown
+  report;
+- `--self-test` on a small synthetic fixture.
 
-## 10. Questions for Rick
+Its outputs go under `.rbb-cache/sim-trigger/<run>/` and are never committed
+(the spread table is unlicensed). **No engine change:** `rbb sim --batch`
+already takes everything needed. A decision point is "at call i": the
+auction before it, the hand of call i's bidder, and `q` from row i of the
+log (his greys about his partner after the call). The candidates (section
+3) come from the contract our auction reached; the alternative game of the
+3NT-stoppers type is the major (else minor) named by our side in the
+auction so far, and a point without one is dropped and counted.
 
-1. **The truth label.** The primary is the realised gain on the actual deal
-   (unbiased, noisy), with the N = 500 sim's expected gain as the secondary.
-   Agreed?
-2. **The static is the contract our auction actually reached** (no rollouts,
-   so a try or an ask cannot be simmed as such). So the measurement asks
-   "had we simmed here and placed it". Acceptable until rollouts exist?
-3. **The referee uses the internal expert spread table**
-   (bridge_deals_db, unlicensed). Fine for a measurement that is never
-   shipped?
-4. **The adoption bar:** ≥ 70% of "sim always"'s gain at ≤ 40% simmed;
-   AUC lower bound > 0.60; ΔAUC against closeness not worse than −0.02. Are
-   these the right marks?
-5. **Competitive and double decisions** are where the sim was first aimed,
-   but `grey_q` has no q for them yet (LoTT trumps and combined HCP per
-   JUDGMENT-TOOLS §1.4). Out of this run, or add them with the whole grey
-   only?
-6. **Random deals at IMPs.** The 100k set's PBN says MP. Score at IMPs
-   now, MP in a later run?
-7. **The goal is a good trigger, not grey as such.** If closeness or range
-   width predicts as well, adopt the simpler one?
+## 10. Rick's rulings (2026-12-15)
+
+1. **The truth label.** The realised gain on the actual deal is primary; the
+   N = 500 expected gain is secondary, from the subsample.
+2. **The static** is the contract our auction reached.
+3. **The referee** is the expert spread table, for internal use only.
+4. **The adoption marks** stay as proposed: at least 70% of "sim always"'s
+   gain at no more than 40% simmed; AUC lower bound above 0.60; ΔAUC against
+   closeness not worse than −0.02.
+5. **Competitive and double decisions** stay out of this run.
+6. **IMPs first,** MP later (the random set's PBN says MP; it is scored at
+   IMPs now).
+7. **If closeness or range width predicts as well, adopt the simpler
+   signal.** The goal is a good trigger, not grey as such.
+8. **Cost:** every one of the 20,000 points gets 40 sim deals (1–20 the live
+   arm, 21–40 the replica), about 3 core-hours; the N = 500 reference runs
+   only on a stratified 2,000-point subsample, about 4 core-hours; about 7
+   in all, roughly 1 hour at `-c 6`, in the daytime under cpu-gate.
