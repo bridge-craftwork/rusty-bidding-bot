@@ -14,6 +14,7 @@ mod engine;
 mod eval;
 pub mod explain;
 mod facts;
+pub mod grey;
 mod honours;
 mod keycard_table;
 mod keycards;
