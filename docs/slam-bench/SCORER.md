@@ -101,6 +101,7 @@ Later providers (trick counting, BEN, the sim, `we.game`'s inputs) plug in the s
 | L3 | + controls by suit: no input today, so the same as L2 (a structural zero) |
 | L4 | + keycards (his count exact) and the trump queen |
 | L5 | L4 + **every A, K, Q and J placed** (the relay level, `CLUE_RELAY` 128). No odds input reads the placement, so its regret equals L4's; its grey is 0 to a few points. Not a Shapley clue |
+| L6 | partner's **whole hand** known. Today's odds read it as L5 (no clue bit is left, `Level::L6.clues()` is L5's); only the trick counter reads the hand itself. Not in `Level::ALL`, so today's arms and the grey are unchanged |
 | L2R, L4R | L2, L4 with his lengths **read fully** (`PartnerView::read_lengths`): the shortness classes his ranges leave possible, and at equal trump length the shortness points they allow (Rick 2026-12-15: suit lengths are a main component of the grey level) |
 | L2W | L2 with his lengths known only to one card either way (a grey shape), read as a class |
 | L2WR | L2W read fully |
@@ -118,6 +119,21 @@ Later providers (trick counting, BEN, the sim, `we.game`'s inputs) plug in the s
 A0 − A1 is the cost of today's break-even formula p* = L/(L + (1 − c)G). That formula
 assumes the contract one level lower always makes, which matters most in the five-level
 and preempted cases. Where a provider has no estimate, the arm plays game.
+
+## The trick counter's arms (`score --counter`; docs/TRICK-COUNTER.md, Rick 2026-12-16)
+
+| Arm | Odds | Decision |
+|---|---|---|
+| `T.<level>.<mode>` | the counter's P(t) for the fixed declarer in the decision's strain, `mode` dd or sd, at `level` (L6: both hands; L2, L4, L5: partner drawn from `hand_ranges_with`, `tricks::deal::sample_partner`) | the menu's best |
+| `T.L6.<mode>.X` | the counter's layouts at L6, paired across strains | the best (level, strain) of every strain's menu against the primary strain's game by the fixed declarer, priced as a contract (`bid_score`: the strain-choice arm, whole-contract cost) |
+| `T.L6.<mode>.P` | same | the same contract, priced against the best of the primary strain's menu only |
+| `T.L6x` | the plan (dd) run on each of the truth's own accepted layouts (`--counter-per-layout`); its distribution over them | the menu's best; and the row's `plan_error` object: `n`, `exact` (share equal to the table), `bias` and `abs` (plan minus truth tricks) and `hist` (count by difference, -4..+4 clipped) |
+
+Layouts are dealt from the position's own seed (FNV-1a of `id|level[|me|strain]`, `--counter-seed`),
+so dd and sd see the same layouts and any two runs agree. `--counter-samples` (default 200) is
+the number of layouts a distribution, or of partner hands a ranged level. `--ids FILE` and
+`--limit N` score a subset. `--counter-worst FILE` writes the plan's worst layouts
+(`|plan - truth| >= 2`) with the plan's parts.
 
 ## Sensitivity (`score --sensitivity`; Rick 2026-12-15)
 

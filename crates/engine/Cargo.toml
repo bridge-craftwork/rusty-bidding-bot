@@ -13,3 +13,7 @@ bidspec.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.9"
+
+[features]
+# The compiled-in per-suit table of the trick counter (native only; docs/TRICK-COUNTER.md).
+suit-table = []

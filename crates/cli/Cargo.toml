@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 bridge-card.workspace = true
 bidspec.workspace = true
-rbb-engine.workspace = true
+rbb-engine = { workspace = true, features = ["suit-table"] }
 rbb-compare.workspace = true
 rbb-sim.workspace = true
 rbb-assets.workspace = true

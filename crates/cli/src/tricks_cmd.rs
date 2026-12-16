@@ -1,0 +1,259 @@
+//! `rbb tricks`: the trick counter (docs/TRICK-COUNTER.md): the suit table's generator and
+//! check, and the counter on one pair for diagnosis.
+
+use std::path::PathBuf;
+
+use bridge_types::Hand;
+use clap::{Args as ClapArgs, Subcommand};
+use rayon::prelude::*;
+use rbb_engine::tricks::{
+    self,
+    deal::{suits_of, Rng},
+    plan::{Formula, NOTRUMP},
+    suit::{Hands, Solver, FULL},
+    table::{self, SuitTable, ENTRIES},
+    BaselinePlan, Mode, Opts, Src, SuitOracle,
+};
+use rbb_engine::Facts;
+use serde_json::json;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+#[derive(Subcommand, Debug)]
+pub enum TricksCommand {
+    /// Generate the per-suit table (every layout of a suit with the spots below the ten
+    /// merged: 168,960 classes, each four double-dummy trick counts) into a file.
+    GenTable(GenArgs),
+    /// Compare the table with the exact solver on random layouts of a suit (how often the
+    /// merged spot order changes the answer).
+    VerifyTable(VerifyArgs),
+    /// The counter on one North-South pair: P(t) per strain.
+    ///
+    /// Example: rbb tricks count AKQ52.KQ5.A83.72 J43.AJ7.KQ54.AK3 --strain S --mode dd
+    Count(CountArgs),
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct GenArgs {
+    #[arg(long, default_value = "crates/engine/data/suit_table.bin")]
+    out: PathBuf,
+    #[arg(long, default_value_t = 0)]
+    threads: usize,
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct VerifyArgs {
+    /// The table file (default: the compiled-in one, else crates/engine/data/suit_table.bin).
+    #[arg(long)]
+    table: Option<PathBuf>,
+    #[arg(long, default_value_t = 20000)]
+    n: usize,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct CountArgs {
+    north: String,
+    south: String,
+    /// C, D, H, S or NT (default: every suit with an 8-card fit, and NT).
+    #[arg(long)]
+    strain: Option<String>,
+    #[arg(long, default_value = "dd")]
+    mode: String,
+    #[arg(long, default_value_t = 200)]
+    samples: usize,
+    #[arg(long, default_value = "race")]
+    formula: String,
+    #[arg(long)]
+    json: bool,
+}
+
+pub fn run(cmd: TricksCommand) -> Result<()> {
+    match cmd {
+        TricksCommand::GenTable(a) => gen_table(a),
+        TricksCommand::VerifyTable(a) => verify(a),
+        TricksCommand::Count(a) => count(a),
+    }
+}
+
+fn gen_table(a: GenArgs) -> Result<()> {
+    let threads = if a.threads == 0 {
+        rbb_engine::cpu_budget()
+    } else {
+        a.threads
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()?;
+    let t0 = std::time::Instant::now();
+    let entries: Vec<[u8; 4]> = pool.install(|| {
+        (0..ENTRIES)
+            .into_par_iter()
+            .map_init(Solver::new, |s, i| {
+                s.trim(2_000_000);
+                table::entry(i, s)
+            })
+            .collect()
+    });
+    let t = SuitTable::from_entries(&entries);
+    let bytes = t.to_bytes();
+    std::fs::write(&a.out, &bytes)?;
+    eprintln!(
+        "{} entries, {} bytes, {:.1}s on {threads} threads -> {}",
+        ENTRIES,
+        bytes.len(),
+        t0.elapsed().as_secs_f64(),
+        a.out.display()
+    );
+    Ok(())
+}
+
+fn verify(a: VerifyArgs) -> Result<()> {
+    let path = a
+        .table
+        .unwrap_or_else(|| PathBuf::from("crates/engine/data/suit_table.bin"));
+    let t = SuitTable::from_bytes(&std::fs::read(&path)?).ok_or("not a suit table")?;
+    let mut rng = Rng(a.seed);
+    let mut s = Solver::new();
+    let (mut diff_deals, mut diff_cells, mut cells, mut abs) = (0usize, 0usize, 0usize, 0.0f64);
+    let mut by_hist = [0usize; 5];
+    for _ in 0..a.n {
+        // A random suit deal: each of the 13 cards to a random hand, skewed to declarer's
+        // side holding 6 to 10 cards, as a fit's suit does.
+        let ours = 6 + rng.below(5);
+        let mut cards: Vec<usize> = (0..13).collect();
+        for i in (1..13).rev() {
+            cards.swap(i, rng.below(i + 1));
+        }
+        let mut h: Hands = [0; 4];
+        for (i, &c) in cards.iter().enumerate() {
+            let seat = if i < ours {
+                if rng.below(2) == 0 {
+                    0
+                } else {
+                    2
+                }
+            } else if rng.below(2) == 0 {
+                1
+            } else {
+                3
+            };
+            h[seat] |= 1 << c;
+        }
+        debug_assert_eq!(h.iter().fold(0, |a, x| a | x), FULL);
+        let exact = s.dd_by_leader(h);
+        let tab = t.lookup(&h).ok_or("lookup")?;
+        let mut any = false;
+        for k in 0..4 {
+            cells += 1;
+            if exact[k] != tab[k] {
+                diff_cells += 1;
+                any = true;
+                abs += f64::from(exact[k].abs_diff(tab[k]));
+                by_hist[(exact[k].abs_diff(tab[k]) as usize).min(4)] += 1;
+            }
+        }
+        if any {
+            diff_deals += 1;
+        }
+        s.trim(2_000_000);
+    }
+    println!(
+        "table vs exact on {} random layouts ({} leader cells): {} layouts differ ({:.2}%), {} cells ({:.2}%), mean abs diff over differing cells {:.2}; by size 1/2/3/4+: {}/{}/{}/{}",
+        a.n,
+        cells,
+        diff_deals,
+        100.0 * diff_deals as f64 / a.n as f64,
+        diff_cells,
+        100.0 * diff_cells as f64 / cells as f64,
+        abs / diff_cells.max(1) as f64,
+        by_hist[1],
+        by_hist[2],
+        by_hist[3],
+        by_hist[4]
+    );
+    Ok(())
+}
+
+fn count(a: CountArgs) -> Result<()> {
+    let n = Hand::from_pbn(&a.north).ok_or("north is not a hand")?;
+    let s = Hand::from_pbn(&a.south).ok_or("south is not a hand")?;
+    let (nf, sf) = (Facts::new(&n), Facts::new(&s));
+    let (ns, ss) = (suits_of(&nf), suits_of(&sf));
+    let mode = Mode::parse(&a.mode).ok_or("mode: dd or sd")?;
+    let formula =
+        Formula::parse(&a.formula).ok_or("formula: race, quick, sum, complement or min")?;
+    let names = ["C", "D", "H", "S", "NT"];
+    let strains: Vec<usize> = match &a.strain {
+        Some(x) => vec![names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(x))
+            .ok_or("strain: C D H S NT")?],
+        None => (0..4)
+            .filter(|&t| nf.len[t] + sf.len[t] >= 8)
+            .chain([NOTRUMP])
+            .collect(),
+    };
+    let north_declares: [bool; 5] = std::array::from_fn(|st| tricks::a_declares(&nf, &sf, st));
+    let opts = Opts {
+        mode,
+        samples: a.samples,
+        seed: 1,
+        use_table: false,
+    };
+    let plan = BaselinePlan { formula };
+    let mut oracle = SuitOracle::default();
+    let t0 = std::time::Instant::now();
+    let out = tricks::count_pair(
+        &plan,
+        &mut oracle,
+        &Src::Hand(&ns),
+        &Src::Hand(&ss),
+        north_declares,
+        &strains,
+        &opts,
+        &format!("{}|{}", a.north, a.south),
+    );
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    if a.json {
+        let rows: Vec<_> = strains
+            .iter()
+            .map(|&st| {
+                let d = out.dists[st].as_ref().unwrap();
+                json!({"strain": names[st], "declarer": if north_declares[st] {"N"} else {"S"},
+                       "p": d.p, "mean": d.mean(), "p12": d.at_least(12), "p13": d.at_least(13)})
+            })
+            .collect();
+        println!(
+            "{}",
+            json!({"mode": a.mode, "ms": ms, "strains": rows,
+                              "mean_ruffs": out.mean_ruffs, "mean_lead_cost": out.mean_lead_cost})
+        );
+    } else {
+        println!(
+            "{} ({:.0} ms, {} layouts)",
+            tricks::Plan::name(&plan),
+            ms,
+            a.samples
+        );
+        for &st in &strains {
+            let d = out.dists[st].as_ref().unwrap();
+            println!(
+                "{:>2} by {}: mean {:.2}  P(10+) {:.2} P(11+) {:.2} P(12+) {:.2} P(13) {:.2}",
+                names[st],
+                if north_declares[st] { "N" } else { "S" },
+                d.mean(),
+                d.at_least(10),
+                d.at_least(11),
+                d.at_least(12),
+                d.at_least(13)
+            );
+        }
+        println!(
+            "mean ruffs counted {:.2}, mean lead cost {:.2}",
+            out.mean_ruffs, out.mean_lead_cost
+        );
+    }
+    Ok(())
+}
