@@ -31,6 +31,25 @@ pub enum TricksCommand {
     ///
     /// Example: rbb tricks count AKQ52.KQ5.A83.72 J43.AJ7.KQ54.AK3 --strain S --mode dd
     Count(CountArgs),
+    /// A plan on one whole deal, with its parts and the double-dummy truth beside it (the
+    /// per-layout diagnosis of docs/TRICK-COUNTER.md 7.1).
+    ///
+    /// Example: rbb tricks plan "N:AKQ52.KQ5.A83.72 T9.J876.QJ9.QJT8 J43.AJ7.KQ54.AK3 876.T432.T762.9" --strain S
+    Plan(PlanArgs),
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct PlanArgs {
+    /// The deal, PBN: "N:north east south west".
+    deal: String,
+    /// C, D, H, S or NT (default: every suit with an 8-card fit, and NT).
+    #[arg(long)]
+    strain: Option<String>,
+    /// The plan (`declarer`, `baseline`, or `declarer-no...`).
+    #[arg(long, default_value = "declarer")]
+    plan: String,
+    #[arg(long, default_value = "dd")]
+    mode: String,
 }
 
 #[derive(ClapArgs, Debug)]
@@ -74,6 +93,7 @@ pub fn run(cmd: TricksCommand) -> Result<()> {
         TricksCommand::GenTable(a) => gen_table(a),
         TricksCommand::VerifyTable(a) => verify(a),
         TricksCommand::Count(a) => count(a),
+        TricksCommand::Plan(a) => plan_one(a),
     }
 }
 
@@ -253,6 +273,80 @@ fn count(a: CountArgs) -> Result<()> {
         println!(
             "mean ruffs counted {:.2}, mean lead cost {:.2}",
             out.mean_ruffs, out.mean_lead_cost
+        );
+    }
+    Ok(())
+}
+
+fn plan_one(a: PlanArgs) -> Result<()> {
+    use bridge_types::{Deal, Direction, Strain};
+    let body = a.deal.split_once(':').map_or(a.deal.as_str(), |x| x.1);
+    let hs: Vec<Hand> = body
+        .split_whitespace()
+        .map(|h| Hand::from_pbn(h).ok_or("a hand does not parse"))
+        .collect::<std::result::Result<_, _>>()?;
+    if hs.len() != 4 {
+        return Err("deal: N:north east south west".into());
+    }
+    let f: Vec<Facts> = hs.iter().map(Facts::new).collect();
+    let su: Vec<tricks::Suits> = f.iter().map(suits_of).collect();
+    let deal = Deal {
+        north: hs[0].clone(),
+        east: hs[1].clone(),
+        south: hs[2].clone(),
+        west: hs[3].clone(),
+    };
+    let dd = rbb_sim::solve::table(&deal);
+    let mode = Mode::parse(&a.mode).ok_or("mode: dd or sd")?;
+    let plan: Box<dyn tricks::Plan> = if a.plan == "baseline" {
+        Box::new(BaselinePlan::default())
+    } else {
+        Box::new(tricks::DeclarerPlan::named(&a.plan).ok_or("unknown plan")?)
+    };
+    let names = ["C", "D", "H", "S", "NT"];
+    let strains: Vec<usize> = match &a.strain {
+        Some(x) => vec![names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(x))
+            .ok_or("strain: C D H S NT")?],
+        None => (0..4)
+            .filter(|&t| f[0].len[t] + f[2].len[t] >= 8)
+            .chain([NOTRUMP])
+            .collect(),
+    };
+    let bs = [
+        Strain::Clubs,
+        Strain::Diamonds,
+        Strain::Hearts,
+        Strain::Spades,
+        Strain::NoTrump,
+    ];
+    let mut oracle = SuitOracle::default();
+    for st in strains {
+        let north = tricks::a_declares(&f[0], &f[2], st);
+        let d = if north {
+            tricks::frame(st, &su[0], &su[2], &su[1], &su[3])
+        } else {
+            tricks::frame(st, &su[2], &su[0], &su[3], &su[1])
+        };
+        let out = tricks::plan_on(&*plan, &mut oracle, &d, mode);
+        let decl = if north {
+            Direction::North
+        } else {
+            Direction::South
+        };
+        println!(
+            "{} by {}: plan {} dd {}\n  {} {}\n  own={:?} their={:?} ruffs={} lead={:?}",
+            names[st],
+            if north { "N" } else { "S" },
+            out.tricks,
+            dd.tricks(decl, bs[st]),
+            out.parts.note,
+            out.parts.text,
+            out.parts.own,
+            out.parts.their,
+            out.parts.ruffs,
+            out.parts.lead
         );
     }
     Ok(())

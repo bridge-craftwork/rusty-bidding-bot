@@ -73,6 +73,8 @@ pub struct Parts {
     pub ruffs: i32,
     /// Which count produced the total (see `Formula`).
     pub note: &'static str,
+    /// Free text for diagnosis (the declarer plan's components).
+    pub text: String,
 }
 
 #[derive(Clone, Debug)]

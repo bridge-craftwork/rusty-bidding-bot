@@ -8,6 +8,7 @@
 //! `tuning.slam.odds` switch stays off).
 
 pub mod deal;
+pub mod declarer;
 pub mod plan;
 pub mod suit;
 pub mod table;
@@ -19,6 +20,7 @@ use crate::facts::Facts;
 use crate::grey::HandRanges;
 
 pub use deal::Suits;
+pub use declarer::DeclarerPlan;
 pub use plan::{BaselinePlan, Formula, Parts, Plan, PlanCx, PlanDeal, PlanOut};
 pub use suit::{Lead, PimcRow, Solver, D, E, M, W};
 

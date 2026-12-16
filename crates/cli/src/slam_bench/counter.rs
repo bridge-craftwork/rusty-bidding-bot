@@ -8,7 +8,7 @@ use rbb_engine::tricks::{
     self,
     deal::suits_of,
     plan::{Formula, Parts},
-    BaselinePlan, Mode, Opts, Samples, Src, SuitOracle,
+    BaselinePlan, DeclarerPlan, Mode, Opts, Samples, Src, SuitOracle, Suits,
 };
 
 use super::*;
@@ -23,16 +23,55 @@ pub struct CounterCfg {
     pub table: bool,
     pub formula: Formula,
     pub per_layout: bool,
-    /// The plan layer by name (`make_plan`); only the baseline exists in stage 1.
+    /// The plan layer by name (`make_plan`).
     pub plan: String,
+    /// Smallest |plan - truth| kept in the worst list.
+    pub worst_min: i32,
+    /// Keep every layout in the worst list (`--counter-worst-all`), not two a strain.
+    pub worst_all: bool,
+    /// Cached E/W layouts per case id, (east, west) (`--counter-layouts`).
+    pub layouts: Option<std::sync::Arc<HashMap<String, Vec<(Suits, Suits)>>>>,
+}
+
+/// The half of a case for held-out checks: the parity of its deal number (`s1:2175:EW` is
+/// odd, 1).
+pub fn case_half(id: &str) -> usize {
+    id.split(':')
+        .nth(1)
+        .and_then(|n| n.parse::<u64>().ok())
+        .map_or(0, |n| (n % 2) as usize)
+}
+
+/// Read `slam-bench deals` output: per case id the layouts as (east, west).
+pub fn read_layouts(path: &Path) -> Result<HashMap<String, Vec<(Suits, Suits)>>> {
+    let mut out = HashMap::new();
+    for v in read_jsonl(path)? {
+        let Some(id) = v["id"].as_str() else { continue };
+        let mut ls = Vec::new();
+        for d in v["deals"].as_array().into_iter().flatten() {
+            let Some(text) = d.as_str() else { continue };
+            let body = text.split_once(':').map_or(text, |x| x.1);
+            let hs: Vec<&str> = body.split_whitespace().collect();
+            if hs.len() != 4 {
+                return Err(format!("{}: bad deal {text}", path.display()).into());
+            }
+            // N E S W from North.
+            let e = suits_of(&Facts::new(&hand(hs[1])?));
+            let w = suits_of(&Facts::new(&hand(hs[3])?));
+            ls.push((e, w));
+        }
+        out.insert(id.to_string(), ls);
+    }
+    Ok(out)
 }
 
 /// The plan layer a name selects. The judgment stage adds its plan here.
 pub fn make_plan(cfg: &CounterCfg) -> Box<dyn tricks::Plan> {
     match cfg.plan.as_str() {
-        _ => Box::new(BaselinePlan {
+        "baseline" => Box::new(BaselinePlan {
             formula: cfg.formula,
         }),
+        other => Box::new(DeclarerPlan::named(other).unwrap_or_default()),
     }
 }
 
@@ -132,9 +171,25 @@ fn opts(cfg: &CounterCfg, mode: Mode) -> Opts {
 
 fn parts_text(p: &Parts) -> String {
     format!(
-        "own={:?} their={:?} ruffs={} lead={:?} cost={}",
-        p.own, p.their, p.ruffs, p.lead, p.lead_cost
+        "own={:?} their={:?} ruffs={} lead={:?} cost={} {} {}",
+        p.own, p.their, p.ruffs, p.lead, p.lead_cost, p.note, p.text
     )
+}
+
+/// A hand as S.H.D.C text.
+fn suits_text(h: &Suits) -> String {
+    const R: &[u8; 13] = b"23456789TJQKA";
+    (0..4)
+        .rev()
+        .map(|s| {
+            (0..13)
+                .rev()
+                .filter(|&b| h[s] >> b & 1 == 1)
+                .map(|b| R[b] as char)
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 /// All the counter's work for one case.
@@ -202,15 +257,28 @@ pub fn run_case(
         }
     }
     if cfg.per_layout && !tables.is_empty() {
-        if let Ok((deals, _)) = accepted_deals(case, tables.len(), 50 * tables.len()) {
+        let cached = cfg.layouts.as_ref().and_then(|m| m.get(id)).cloned();
+        let ew: Option<Vec<(Suits, Suits)>> = match cached {
+            Some(v) => Some(v),
+            None => accepted_deals(case, tables.len(), 50 * tables.len())
+                .ok()
+                .map(|(deals, _)| {
+                    deals
+                        .iter()
+                        .map(|d| {
+                            (
+                                suits_of(&Facts::new(&d.east)),
+                                suits_of(&Facts::new(&d.west)),
+                            )
+                        })
+                        .collect()
+                }),
+        };
+        if let Some(deals) = ew {
             for &st in &strains {
                 let d = declarer(north, south, st);
                 let mut pe = PlanErr::default();
-                for (i, deal) in deals.iter().enumerate().take(tables.len()) {
-                    let (e, w) = (
-                        suits_of(&Facts::new(&deal.east)),
-                        suits_of(&Facts::new(&deal.west)),
-                    );
+                for (i, &(e, w)) in deals.iter().enumerate().take(tables.len()) {
                     let pd = if d == 0 {
                         tricks::frame(st, &ns, &ss, &e, &w)
                     } else {
@@ -225,13 +293,20 @@ pub fn run_case(
                     pe.abs += f64::from(diff.abs());
                     pe.hist[(diff.clamp(-4, 4) + 4) as usize] += 1;
                     pe.dist[r.tricks as usize] += 1.0;
-                    if diff.abs() >= 2 {
-                        pe.worst
-                            .push((diff.abs(), i, r.tricks, truth, parts_text(&r.parts)));
+                    if cfg.worst_all || diff.abs() >= cfg.worst_min.max(1) {
+                        let text = format!(
+                            "{} | E {} W {}",
+                            parts_text(&r.parts),
+                            suits_text(&e),
+                            suits_text(&w)
+                        );
+                        pe.worst.push((diff.abs(), i, r.tricks, truth, text));
                     }
                 }
-                pe.worst.sort_by(|a, b| b.0.cmp(&a.0));
-                pe.worst.truncate(2);
+                if !cfg.worst_all {
+                    pe.worst.sort_by(|a, b| b.0.cmp(&a.0));
+                    pe.worst.truncate(2);
+                }
                 for x in pe.dist.iter_mut() {
                     *x /= pe.n.max(1) as f64;
                 }
