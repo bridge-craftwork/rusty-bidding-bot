@@ -2,7 +2,8 @@
 
 Design note, 2026-12-16. Rick's answers to the eight open questions are
 folded in (section 9, "Rulings 12-16"); steps 1-3 of section 8 (no engine
-change) are being built, the engine steps are not.
+change) are being built, the engine steps are not. Section 10 details
+gap E1 (the relay answer function) for its implementation.
 
 **Ruling (Rick, 2026-12-16).** KK Relay is built whether or not the A/B
 shows a gain: it is a card option Rick wants to practise. The self A/B
@@ -249,7 +250,7 @@ nothing of interference later in the relay. Our choices are in section
 | Where the relay is (phase, next item) | side state beside `ask` | **gap E1** |
 | Captaincy | `we.captain` (first to limit, PRIMITIVES 2.4) | **gap E4**: neither hand limits in a KK auction |
 | Room for the worst answer | new term `relay.room(<call>)` | **gap E5** |
-| Asks and answers state | `sets ask=kind(...)`, `asked`, `answered` | exists (kinds: `kk_ctl`, `kk_dcb`, `kk_q`) |
+| Asks and answers state | `sets ask=kind(...)`, `asked`, `answered`; the relay asks `sets relay=...` (section 10.3), which sets an ask of kind `relay` | `ask` exists; `relay=` is **gap E1** |
 | Keycards, trump queen from the honours | `partner.keycards(x)`, `partner.has(Q,x)`, slam view's `q` | exists |
 | Placement | `we.slam`, `we.grand`, `we.worth_*`, `we.game` | exists; the counter switch `tuning.slam.odds` planned (TRICK-COUNTER 3) |
 | Card fields | `bidding_conventions/kk_relay` (`control_ask`, `denial_cuebids`), `grammy`, `two_to_go` | exist, off, read by no rule (checked: `rbb bid rules -a "1C P 1H P"` on Standard-Modern-Precision lists the same 46 rules with each set on) |
@@ -296,6 +297,12 @@ and the rules only name the steps.
   skipped.
 
 Cost: 4,096 holdings (65,536 with jacks) a filter, microseconds.
+
+Detailed in section 10, which revises three points above: the cursor is
+not public (the walk is replayed from its start on each holding), the
+7-4-1-1 reserved step is written by the generator as literal rules, and
+the asks say `sets relay=controls | denial | queens` instead of free ask
+kinds.
 
 ### E2. `relay.controls`
 
@@ -799,6 +806,454 @@ in our words:
 
 ---
 
+## 10. E1 in detail: the relay answer function
+
+Design, 2026-12-16, for the engine PR that follows E3 (jacks) and E2
+(`relay.controls`). Book facts are cited by chapter and printed page and
+put in our own words; the worked holdings below are ours, made for this
+note.
+
+### 10.1 What this revises in section 3
+
+- **No public cursor.** Section 3 put a scan cursor in the side state.
+  The cursor is not public: after a "no" the teller's next item depends
+  on cards the asker cannot see (a "no" may mean neither or both of ace
+  and king, and whether every control is now accounted for decides
+  whether the next answer scans a side suit or the queens; Ch. 14,
+  pp. 240-243). So the state keeps only public facts (which question,
+  how many denial asks so far), and the function **replays the walk
+  from its start** on each holding. The reader's filter then handles
+  every ambiguity the book leaves to the asker's deduction (pp. 246-251).
+- **The 7-4-1-1 reserved step** (Ch. 13, p. 191) stays out of the
+  function: the generator writes that node's control answers as literal
+  rules (10.5.4). The function needs an exact pattern, and that node's
+  pattern is not exact until the reserved step is or is not bid.
+- **A `sets` key, not ask kinds.** The engine must update relay state
+  when an ask is made; a free ask kind (`kk_ctl`) would make the engine
+  depend on a convention's names. The asks write `sets relay=controls |
+  denial | queens` (new key, language 10), which also sets the side's
+  pending ask to kind `relay` (so `asked relay` / `answered relay` work
+  as for every other ask).
+- **The floor and the 0-2 start are derived**, not stored by the rules:
+  from what the teller's calls have shown about `relay.controls` (10.3).
+
+### 10.2 The function
+
+Inputs, all public except the holding: the teller's **shown pattern**
+(four exact lengths), the **stage** and its argument (10.3), the
+**cap** (how many steps there are from the ask up to 7♣), and the
+teller's **holding** of the sixteen honours A K Q J (E3's set; one
+holding is a `u16`).
+
+**Scan order.** The suits by shown length, longest first; equal
+lengths, the higher suit first (Ch. 14, p. 229). *Long suits* are those
+of two or more cards; singletons and voids are never scanned for aces,
+kings, queens or jacks (pp. 231, 237-238).
+
+**Items, in order.**
+
+1. *Ace-king items*: the long suits in scan order **less the last one**.
+   That one rule gives the book's three cases: no short suit, three
+   suits scanned (the shortest left out, p. 234); one singleton or void,
+   two (the third suit left out, p. 235); two singletons or voids, one
+   (p. 248). Answer *yes* when the suit holds exactly one of A and K.
+2. *Queen items*: every long suit, in scan order (p. 237). Yes = the
+   queen.
+3. *Jack items*: the same suits (p. 238). Yes = the jack.
+4. *Singleton-king item*, only when the pattern has a singleton: yes =
+   a singleton king (pp. 239, 254). With two singletons, one item, yes =
+   a king in either (open question 1).
+
+**Total.** `relay.controls` of the holding with the shown lengths (E2:
+ace 2, king 1, a king in a one-card suit not counted; Ch. 13, p. 189).
+
+**The control answer** (stage `controls`, argument `floor`):
+
+    c = total
+    step = if floor <= 2 { max(c, 2) - 1 }   # 0-2 is step 1, 3 is step 2, ...
+           else          { c - floor + 1 }   # the steps start at the floor (p. 190)
+    answer = min(step, cap)
+
+**The denial answers** (stage `denial`, argument `m`, the m-th denial
+ask; entry `normal`, `bucket` or `queens`). The walk keeps `acc`, the
+controls the teller takes as shown so far:
+
+    position = first ace-king item (entry normal, bucket) or first queen item (queens)
+    acc = 0;  skip_ak_if_done()                       # total 0: straight to the queens
+    for ask in 1..=m:
+        steps = 0
+        if entry == bucket and ask == 1:              # after a 0-2 answer (p. 239)
+            if total <= 1: answer = 1; continue       # one control (or none); the walk has not started
+            steps = 1                                 # two controls start one step up
+        loop:
+            if position is past the last item: answer = steps + 1; break   # all yes, nothing left
+            yes = test(position)
+            if position is an ace-king item: acc += (yes ? control of the one held : 3 if A and K else 0)
+            advance(position); skip_ak_if_done()
+            if yes: steps += 1 else: answer = steps + 1; break
+    return min(answer of ask m, cap)
+
+    skip_ak_if_done(): if position is an ace-king item and acc == total,
+                       move to the first queen item   # every control shown (pp. 240-243)
+
+A "no" ends the answer; a run of yeses carries on into the next phase
+within the same answer (ace-kings into queens, queens into jacks, jacks
+into the singleton king), which is the book's rule that the teller
+answers the next question unasked once he has finished one (pp. 240-243).
+A walk that has run past its last item answers step 1 to any further
+ask; the asker's rules never ask then (`partner.relay.more`, 10.5.1).
+The function never moves from the control answer into the denial answers
+(p. 381): they are separate stages.
+
+**Worked holdings (ours).**
+
+| Pattern | Holding | Shown count | Answers |
+|---|---|---|---|
+| 5=3=3=2 | ♠A8642 ♥K75 ♦Q93 ♣J4 | 3 | denial 1: ♠ yes, ♥ yes (all three shown), ♠Q no = **step 3**; 2: ♥Q no = 1; 3: ♦Q yes, ♣Q no = 2; 4-6: J♠, J♥, J♦ no = 1 each; 7: ♣J yes, nothing left = 2 |
+| 1=5=4=3 | ♠7 ♥K9852 ♦K643 ♣Q74 | 0-2 | denial 1 (bucket): two controls, ♥ yes, ♦ yes, ♥Q no = **step 4** |
+| 1=5=4=3 | ♠7 ♥K9852 ♦8643 ♣Q74 | 0-2 | denial 1: one control = step 1; 2: ♥ yes (all shown), ♥Q no = 2 |
+| 2=6=3=2 | ♠73 ♥AK10864 ♦Q52 ♣J4 | 3 | denial 1: ♥ both = no = **step 1** (all three now shown); 2: ♥Q no = 1; 3: ♦Q yes, ♠Q no = 2 |
+| 5=4=3=1 | ♠KQJ62 ♥A964 ♦982 ♣K | 3 (♣K not counted) | denial 1: ♠ yes, ♥ yes (all three shown), ♠Q yes, ♥Q no = **step 4**; 2: ♦Q no = 1; 3: ♠J yes, ♥J no = 2; 4: ♦J no = 1; 5: singleton ♣K yes, nothing left = 2 |
+
+The first row shows why the reader filters instead of decoding: with
+three controls, step 3 to the first denial ask is also given by ♠K ♥K
+with nothing in diamonds and ♣K; the set keeps both until a later
+answer or the asker's own cards decide.
+
+**The cap.** The teller never bids above 7♣ (Ch. 14, p. 249; Ch. 17,
+p. 378): a step that would pass it is 7♣, and the reader of 7♣ keeps
+every holding whose walk reaches that step or beyond. The cap counts
+plain steps (the teller's answers skip nothing: his own long suit is a
+step like any other).
+
+### 10.3 Public state
+
+`Position::sides[s].relay: Option<RelayState>` (position.rs), beside
+`ask`:
+
+    struct RelayState {
+        asker: Direction,
+        stage: Controls | Denial,
+        entry: Normal | Bucket | Queens,   // fixed at the first denial ask
+        floor: u8,                         // controls stage: the count's public floor
+        asks: u8,                          // denial asks so far, the pending one included (m)
+        at: Call,                          // the pending ask's call (for the cap)
+        ended: bool,                       // the asker placed the contract, or they bid
+    }
+
+Transitions, applied with the `sets` of the call (engine.rs, `apply_sets`
+and `advance`):
+
+| Event | Effect |
+|---|---|
+| `sets relay=controls` | stage `Controls`; `floor` = the least `relay.controls` the teller's shown honours allow (below) |
+| `sets relay=denial`, first time | stage `Denial`, `asks = 1`; entry `Bucket` when the shown count lies within 0-2 and is not a single value, else `Normal` |
+| `sets relay=denial`, again | `asks += 1` |
+| `sets relay=queens` (the 4NT shortcut, Ch. 15, pp. 313-317) | stage `Denial`, entry `Queens`, `asks = 1` |
+| any of them | the side's `ask` = `Ask { kind: "relay", by: asker }`; `at` = the call |
+| the asker calls without `relay=` | `ended`; the pending ask cleared as today |
+| an opponent bids (not a double) | `ended` and the relay ask cleared: bidding turns natural (ruling 4) |
+| an opponent doubles | nothing: steps count bids only, so a double changes no step (ruling 4) |
+
+**"What the calls have shown"** is the teller's honour set as narrowed by
+his calls' honour constraints (`SeatKnowledge::hon`), with his lengths
+applied, **not** tied to his HCP range: the floor and the 0-2 start are
+facts the calls state (a zoom's 3+, balanced 15+'s 4+, a 0-2 answer),
+and an HCP tie must not move the step numbering. Teller and asker read
+it from the same public knowledge, so both number the steps alike.
+
+### 10.4 The reading
+
+**Resolution.** In a `shows`, `relay.answer = n` (or `in`, `>=`) is
+resolved by `Ctx::resolve_honours` into a self-contained honour term
+with every public input frozen as a literal argument:
+
+    relay_walk(<stage>, <♠>, <♥>, <♦>, <♣>, <floor or m>, <cap>) = n
+    stage: ctl | dcb | dcb02 | queens
+
+`honours::value` evaluates `relay_walk(...)` on a holding by calling
+`relay::answer`. The term then rides the existing machinery unchanged:
+`condition_set` builds the set of holdings that give step n,
+`SeatKnowledge::add_honours` intersects the teller's set with it, the
+negative inference of the outranking rules adds `!(relay_walk(...) =
+n')` the same way, and `without_meaning_of` can replay it later because
+nothing in it refers to live state. For the ranges (`resolve`, not
+keeping honours) the term is dropped as unknown, as `has(Q,S)` is.
+
+**Lengths.** The pattern is the teller's public lengths before the call.
+When they are not all exact (only the 7-4-1-1 node, which the rules
+handle literally, 10.5.4), the term resolves to unknown, and `bid check`
+warns on any `relay.answer` in a context that does not require
+`relay.ready`.
+
+**Where it lands.** In the teller's honour set, which every honour
+reader already uses: `partner.has(Q,x)`, `partner.keycards(x)`,
+`partner.controls`, the slam view's trump queen and keycard mask
+(`PartnerRanges::q`, `keycards`), and the grey level and the trick
+counter's sampler (`grey::HandRanges::from_knowledge` reads
+`k.honours(others)`, the asker's own cards removed). After a full
+relay the set is the benchmark's L5 (every A, K, Q, J placed) up to the
+singleton Q and J and an unscanned singleton K, which is what
+section 7.2 checks. One dependency on E3: with jacks in the set the
+holding's value is the exact HCP, so the HCP range should be tightened
+from the set (`hon.range_of(points)`) when the set narrows; the slam
+table reads `hcp` and `dp`, not the set. If E3 does not do it, E1 does
+(knowledge.rs, `add_honours`).
+
+**Speed.** A filter is one walk per holding: 65,536 walks of at most
+~20 bit tests, a few milliseconds. `relay::table(spec)` computes the
+answer of every holding once per frozen spec (a 64 KB `[u8; 65536]`,
+cached per thread like `condition_set`), and `condition_set` takes a
+fast path for `relay_walk(...) <cmp> n`, so the ten-odd denials of one
+call cost a table lookup each.
+
+### 10.5 The rule-language surface (language 10)
+
+#### 10.5.1 Terms
+
+A new namespace `relay.` with its own table (`RELAY_ATTRS` in eval.rs),
+read as `relay.<x>` (mine) and `partner.relay.<x>` (another seat's,
+`check_path` taking `relay` as a second segment after a seat prefix).
+E2's `relay.controls` and E5's `relay.room(...)` live in the same
+table; whichever PR lands first adds the namespace.
+
+| Term | Type | Meaning |
+|---|---|---|
+| `relay.answer` | int | the step my hand gives to partner's pending relay ask (control answer or denial answer), capped at 7♣; a hand term: refused in a context's `when` (`hand_terms`), as `we.game` is. No pending relay ask: no value, the condition is false |
+| `relay.ready`, `partner.relay.ready` | bool | the seat's four lengths are publicly exact (the function can run) |
+| `partner.relay.counted` | bool | the count is settled for the denial asks: a single value, or within 0-2 (the next relay is a denial ask, not a control ask; Ch. 12-13, pp. 162-164, 190) |
+| `partner.relay.more` | bool (may be unknown) | some holding partner may have can still say something to the next denial ask (`true` when all can, unknown when some can) |
+| `partner.relay.next` | range | the steps partner may answer to the next relay ask, over his set less my cards, capped at 7♣ from the cheapest bid; `.max` is the worst answer E5's `relay.room` builds on |
+
+`names_honours` recognises `relay.answer` (so the honour pass runs for a
+`shows` that uses it); `mentions_self` counts it as a term of my hand.
+
+#### 10.5.2 `sets relay=`
+
+`SET_KEYS` gains `relay` with `=controls/denial/queens` (meanings as in
+10.3); `check_sets` and `apply_sets` take it. E4's `captain=me` is the
+other new key of language 10.
+
+#### 10.5.3 The teller's rules (generated)
+
+One module, `kk-relay-answers.bid`, written by `gen_kk_relay.py`: a
+rule per step, from 1 to the most steps any ask the coding table allows
+can need (about 17: a denial ask at 3♠ has 7♣ as its 17th step; the
+generator computes the bound from the table's lowest exact-pattern
+call).
+
+    when asked relay, relay.ready
+      step(1)   "KK Relay: relay answer, {relay.says}"  alert  artificial
+          shows relay.answer = 1
+          priority 8
+      step(2)   ...  shows relay.answer = 2
+      ...
+      step(17)  ...  shows relay.answer = 17
+
+The control answers, the denial answers and every scan are the same
+rules: the stage is the state's, not the rule's. A step beyond 7♣ never
+matches (the answer is capped); a step that is not a legal bid is no
+candidate. `{relay.says}` is an interpolation the engine fills with the
+public reading of the step: for a control answer the count ("3 controls",
+"0-2 controls"), for a denial answer the items it covers when every
+holding the step allows covers the same ones ("yes ♠, yes ♥, no ♠Q"),
+else "step n". It is text only.
+
+#### 10.5.4 The 7-4-1-1 node (generated, literal)
+
+At the equal-short short two-suiter node (5-4-2-2 shown, 7-4-1-1
+possible; Ch. 13, p. 191) the pattern is not exact, so `relay.ready` is
+false and the generic rules stand aside. The generator writes the
+control answers there literally, on E2's count:
+
+    after <that node's auction> 3D (P)
+      4C               "KK Relay: 7-4-1-1, the reserved step"  ...  shows <the 7-4-1-1 lengths>
+      step(1 skip 4C)  "KK Relay: 0-2 controls"  ...  shows <the 5-4-2-2 lengths>, relay.controls <= 2
+      step(2 skip 4C)  "KK Relay: 3 controls"    ...  shows <the 5-4-2-2 lengths>, relay.controls = 3
+      ...
+
+After 4♣ the pattern is exact and the next control ask is the generic
+one.
+
+#### 10.5.5 The asker's relay rules (pack step 6; the E1 part only)
+
+A sketch: the room conditions are E5's and the skip form E6's.
+
+    when partner.relay.ready, !partner.relay.counted, <asker's turn after the shape>
+      step(1 skip 3N)  "KK Relay: control ask"  alert artificial  sets relay=controls
+          when <room, E5>  ...
+    when answered relay, partner.relay.counted, partner.relay.more
+      step(1 skip long6)  "KK Relay: denial ask"  alert artificial  sets relay=denial
+          when <room, E5>  ...
+    # the 4NT shortcut: an actual control ask answered at the four level,
+    # four or more controls, teller not balanced, 4NT not the denial step
+      4N  "KK Relay: show your queens"  alert artificial  sets relay=queens
+          when <those conditions>
+
+Placement and the room checks are section 6 and E5; E1 only gives them
+`partner.relay.*` and the narrowed set.
+
+#### 10.5.6 Language 10
+
+- `LANGUAGE_VERSION = 10` (contract.rs); `OLDEST_LANGUAGE_VERSION`
+  unchanged. As with 8 (`we.captain`) and 9 (`we.game`), an older engine
+  refuses the new terms and the `relay` key by name ("unknown term",
+  "unknown key"), so a pack that uses them asks for
+  `rule_language_version = 10`; no earlier file loads or reads
+  differently.
+- CONTRACT.md, "Tools for a conventions author": a section "Relay answers
+  (rule language 10)", in substance: the teller's step to a relay ask is
+  a function of his cards and the public state, the asks say which
+  question with `sets relay=`, the answer rules write `shows
+  relay.answer = n` and partner reads them by keeping the holdings that
+  give n; the state and its transitions as in 10.3; the cap; the
+  `partner.relay.*` terms. The first paragraph's version list gains
+  "language 10 `relay.*` and `sets relay=`, `captain=me`".
+- `rbb bid terms --doc docs/CONTRACT.md` after the table changes (a test
+  checks the doc); docs/LANGUAGE.md gets the `relay=` key in its `sets`
+  list; docs/PRIMITIVES.md a new section "Relay answers" (inputs,
+  outputs, code, tests, the rulings it rests on).
+- Pack: `bridge-pack.toml` `rule_language_version = 10` in the PR that
+  first uses the terms.
+
+### 10.6 Edge cases
+
+- **Room.** The function knows only the cap. Whether the worst answer
+  leaves the asker his sign-off is E5's, from `partner.relay.next`.
+- **The asker's relay through 6♠ only** (Ch. 14, p. 228): after a 6♠
+  denial ask the answers are 6NT (step 1) and 7♣ (step 2, everything
+  from step 2 up).
+- **The 6+ suit.** The asker's denial ask skips the teller's 6+ suit at
+  game or above (E6, `skip long6`); the teller's answers do not (his own
+  suit is a step). `at` records the call actually made, so the cap is
+  right either way.
+- **The 4NT shortcut.** Entry `queens`: the ace-king items are never
+  walked; queens, jacks and the singleton king follow as usual (Ch. 15,
+  pp. 313-317).
+- **Trump.** No suit is agreed during the relay; the scan order is by
+  length, so trump plays no part in the walk. It enters only at
+  placement, where `partner.keycards(x)` and `partner.has(Q,x)` read the
+  narrowed set; a natural slam try accepted with keycard answers
+  (p. 199) narrows the same set further, consistently.
+- **Singletons and voids.** Never scanned. A singleton ace is in the
+  count, so the filter places it by elimination; a singleton king is
+  out of the count and found only by the singleton-king item; a
+  singleton queen or jack stays unknown (the set leaves it free), as in
+  the book.
+- **Shortest suit with ties** (4-3-3-3, 5-4-2-2, 6-3-2-2): "the last long
+  suit in scan order" is the lowest-ranking of the tied shortest suits,
+  so the higher doubleton of a 5-4-2-2 is scanned (our reading of the
+  higher-suit-first order for equal lengths, p. 229; open question 3).
+- **A hand shown with another shape** (the book allows a slam-going
+  teller to show a singleton king as a doubleton, pp. 233, 250-251): the
+  walk takes the order from the *shown* pattern and the cards from the
+  hand, so it stays well defined. v1 never distorts.
+- **0 controls** after a 0-2 answer: step 1, with one control (the book
+  sets it aside, p. 239; open question 2).
+- **Asked again after the walk is done**: step 1 (10.2); the asker's
+  rules require `partner.relay.more`.
+- **Interference.** Uncontested only in v1: a double changes nothing (no
+  step moves and the teller answers as if it were a pass); a bid ends
+  the relay (10.3) and `asked relay` is false from then on, so the
+  generic rules take over. A redouble by us is not part of the system.
+- **Lengths not exact** at an answer: the reading is unknown (10.4);
+  only the 7-4-1-1 node, written literally.
+
+### 10.7 Test plan
+
+- **Engine unit tests** (`crates/engine/src/relay.rs`):
+  - the item lists for every pattern of `kk-coding.toml` (the generator
+    can print them), checked against hand-built expectations for a dozen
+    (4-3-3-3, 4-4-3-2, 5-3-3-2, 5-4-2-2, 5-4-3-1, 5-5-2-1, 5-4-4-0,
+    6-3-3-1, 6-5-1-1, 7-4-1-1, 4-4-4-1, 7-3-3-0);
+  - the walk on the worked holdings of 10.2 and on a case for each rule:
+    the shortcut into queens after a yes and after a both-honours no,
+    the zoom into jacks and into the singleton king, the 0-2 start with
+    one and with two controls, the queen entry, the cap at 7♣;
+  - **round trip, exhaustive**: for each pattern above, every holding of
+    the 65,536, every m up to the walk's end: the set built through
+    `add_honours` from the frozen terms of answers 1..m contains the
+    holding (soundness) and equals the brute-force set of holdings with
+    the same answers (exactness). Seconds in release.
+  - state transitions: each row of 10.3's table, interference included;
+    the floor and the bucket from a zoom, a 0-2 answer, balanced 15+.
+- **Engine integration test** (eval.rs test module, a small inline
+  module as the existing honour tests use): a full uncontested auction
+  where the teller chooses each step with `relay.answer` and the review
+  (`Engine::review`) shows the honours held and denied after each.
+- **Generated `.test` cases** (pack, `kk-relay-answers.test`):
+  `gen_kk_relay.py` gets its own Python walk, written from section 10.2
+  and not from the Rust, and emits, for a seeded sample of leaves, our
+  own random hands with the full auction (shape, control ask, denial
+  asks to the end of the walk) and the expected step at each ask. Two
+  implementations meeting in `bid test` is the cross-check. Plus
+  hand-written cases: the 7-4-1-1 node, the 4NT shortcut, a double of
+  an answer (unchanged), a bid over an answer (relay over).
+- **Book examples** (`probes/tools/kk_examples.py`, counts only). The
+  private cache holds 32 examples in Ch. 13 (13 tagged control ask,
+  19 other), 81 in Ch. 14 (all denial cue-bidding, 79 with a hand
+  shown) and 79 in Ch. 15 (18 denial, 25 control ask, 36 other). With
+  E1 and the pack's answer rules, expect **every teller call after the
+  shape in the Ch. 13 control-ask and Ch. 14 examples** to agree, except
+  where the teller distorts his shape or overrides a sign-off (counted
+  and listed by id in the notes, not as failures). Ch. 15 agrees on the
+  4NT shortcut examples once the asker's rule exists; weak relay and
+  skip-a-step examples are v1.1 and expected to differ. Report
+  teller-call agreement apart from asker-call agreement (placement is
+  section 6, not E1).
+- **Identity**: with `kk_relay` off nothing reads the new terms and no
+  rule sets `relay=`; `compare --limit 50` over all scenarios
+  byte-identical to main, and `bid test` over the whole pack unchanged.
+  The reading check of section 7.2 then measures the set against L5.
+
+### 10.8 Implementation steps (Sonnet)
+
+Claude hours; `./dev-build.sh` only; never `git stash`. After E3 and E2
+are merged (E1 uses E3's 16-card holding and `holding_of(hand)`, and
+E2's count function, which should live in `relay.rs` or `honours.rs` as
+one function both terms call).
+
+| # | Step | Files | Hours |
+|---|---|---|---|
+| 1 | `relay.rs`: pattern and scan order, item lists, `answer(h, &Spec)`, `more`, `table(spec)` with its cache, the `{relay.says}` text; unit tests incl. the exhaustive round trip | `crates/engine/src/relay.rs` (new), `lib.rs` | 2-2.5 |
+| 2 | State: `RelayState` in `SideState`; `relay=` in `SET_KEYS`, `check_sets`, `apply_sets`; ending on the asker's other calls and on an opponent's bid | `position.rs`, `engine.rs`, `engine/heard.rs` (the same transitions when hearing) | 1-1.5 |
+| 3 | Honours: `relay_walk(...)` in `value`, `names_honours`, the `condition_set` fast path; HCP tightened from the set if E3 has not | `honours.rs`, `knowledge.rs` | 1 |
+| 4 | Terms: `RELAY_ATTRS`, the namespace in `check_path`, eval of `relay.answer` (hand) and `partner.relay.*`, the frozen term in `term()` (keep) and drop otherwise, `mentions_self`, `hand_terms`, the `{relay.says}` interpolation | `eval.rs` | 1.5-2 |
+| 5 | Language 10 and docs: `LANGUAGE_VERSION`, CONTRACT.md section, `rbb bid terms --doc`, LANGUAGE.md `sets`, PRIMITIVES.md section; integration test | `contract.rs`, `docs/` | 1 |
+| 6 | Pack PR: the generator's walk and answer module, the 7-4-1-1 literal node, the `.test` cases, `rule_language_version = 10`; notes updated (Sources, deviations, the open questions below) | bridge-common-conventions `scripts/gen_kk_relay.py`, `conventions/bidding_conventions/kk_relay/` | 2-3 |
+| 7 | Checks: identity `compare --limit 50`, `bid test`, `kk_examples.py --only ch13,ch14,ch15` (through `cpu-gate.sh`), results in the notes | | 0.5 |
+| | **Total** | | **9-11.5** |
+
+Section 8's step 4 (6-9 hours for E1, E2, E5 and E6 together) is
+superseded for E1 by this table; E2 is in hand, E5 and E6 stay small.
+
+### 10.9 Open questions for Rick
+
+1. **Two singletons and the singleton-king item.** The book describes
+   one last item for a singleton king (pp. 239, 254) and says nothing of
+   a hand with two singletons. Ours: one item, yes = a king in either. The other
+   reading is one item per singleton, the higher suit first.
+2. **No controls after a 0-2 answer.** The book sets the hand aside
+   (p. 239). Ours: it answers the first denial ask with step 1, like one
+   control.
+3. **The shortest suit among ties** (4-3-3-3, 5-4-2-2, 6-3-2-2): ours
+   leaves out the lowest-ranking of the tied shortest suits for aces and
+   kings, following the higher-suit-first order for equal lengths
+   (p. 229), so the higher doubleton is scanned. Confirm.
+4. **Moving on after a "no" with both ace and king.** Ours: the teller
+   counts both as shown, so when that completes his count his next
+   answer is the queens (the book's case on pp. 242-243 reads that
+   way). Confirm it holds for every suit, not only the longest.
+5. **Zooming into the singleton king.** Ours: after a run of yeses
+   through the last jack the same answer goes on to the singleton king,
+   as between the other phases. The book shows the singleton-king scan
+   only as its own ask (p. 254).
+6. **Distorted shapes.** The book lets a slam-going teller show a
+   singleton king as a doubleton (pp. 233, 250-251). The function supports
+   it; v1 never does it. Later, behind a treatment?
+
+---
+
 ## Sources
 
 - Karen McCallum and Kit Woolsey, *KK Relay*, Bridge Winners Press,
@@ -825,6 +1280,11 @@ in our words:
   P"` and `-a "1C P 1H P"` on `cards/bbsa/Standard-Modern-Precision.bbsa`,
   `--rules ../bridge-common-conventions --rules-at origin/main`, rbb
   0.27.0, with each KK field set on: no rule reads them.
+- Section 10 (E1 detail): Ch. 12 pp. 162-164; Ch. 13 pp. 189-191;
+  Ch. 14 pp. 225-255; Ch. 15 pp. 313-317; Ch. 17 pp. 378-381, read
+  2026-12-16. The worked holdings in 10.2 are ours. The example counts in
+  10.7 come from `probes/tools/kk_examples.py` over the private cache
+  (counts by chapter and topic only).
 - Rick's rulings: 2026-12-16 (build regardless; A/B informs), 2026-12-12
   (the grand-shape count; targeted deal sets), 2026-12-14 (convention
   follow-ups outrank; captaincy as engine state), 2026-10-05 (self A/B
