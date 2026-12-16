@@ -683,6 +683,28 @@ same boards, both sides on SMP, N/S with `kk_relay` off and on, E/W as the card)
 The eligible share is small (the grand side must open 1♣ and the partner answer
 positively); that is the point of reporting it beside the A/B.
 
+**Baseline, 2026-12-16** (pack: kk-relay-1, steps 1-3 as built; the asker's moves
+after the exact pattern are the generic fallbacks, so (b) is not a verdict).
+Candidates: 26,724 boards (22,610 deals) from `pavlicek:1M@3`; 10,879 deals
+qualify, 8,987 with E/W silent (the main set, below the 10,000 asked for: the
+1M@3 sample runs out; a larger `--from` fills it) and 1,892 contested.
+
+| Silent set, 8,987 boards | KK off (a) | KK on (b) |
+|---|---|---|
+| grand bid and made | 857 | 665 |
+| grand bid and failed | 55 | 45 |
+| small slam made | 5,633 | 4,816 |
+| small slam failed | 163 | 132 |
+| below slam | 2,279 | 3,329 |
+
+Grands made: both arms 391, only KK on 274, only KK off 466. (c), the asker's
+L5 reading at level 7, the table's figure: 1,814 boards (20.2%, even/odd halves 894/920)
+Yes, a further 3,650 Ask. Contested set (1,892): (a) 66 grands made, 9 failed,
+692 small slams made; (b) 23, 1, 548; (c) 169 Yes, 683 Ask. The KK-on arm
+loses slams and grands against the off arm at this stage because the
+relay stops at the shape and the generic fallbacks take over; the figure to beat
+is the off column once the engine steps land.
+
 ---
 
 ## 8. Implementation plan (Sonnet)
