@@ -574,6 +574,19 @@ more things are read:
 Open ranges read the same either way. Adoption needs the benchmark's L2R and
 L2WR against L2 and L2W, then a switch in the engine.
 
+**The counter behind a switch (`tuning.slam.odds`).** `table` (default) is everything
+above. `counter` keeps the interface (`we.slam`, `we.grand`, `we.worth_*`, `slam::Odds`) and
+changes the source of p11, p12, p13 and the three keycard classes: partner's hand is sampled
+from his ranges (uniform, `tricks::deal::sample_partner`), the defenders are dealt from the
+other cards, and `tricks::DeclarerPlan` counts declarer's tricks double dummy for the fixed
+declarer (more trumps, then more HCP, then me) in x as trump (docs/TRICK-COUNTER.md section
+13). The keycard classes are the samples split by the keycards the pair misses; "at his top"
+is the same count with his HCP at his maximum, on half the samples. 200 layouts, seeded by
+the whole input and memoised per thread, so one call asks the counter once however many
+rules read `we.slam(x)`; about 25 ms a strain and input (native). Where the sampler finds
+fewer than 10 hands the table answers. Reading partner never sees it: `slam_odds` needs my
+exact hand. Identity with the switch off: `compare --limit 50` byte-identical.
+
 **Code.** `slam::sums` `slam.rs:75`, `slam::odds` `slam.rs:222`,
 `PartnerView` `slam.rs:16`; the assembly `Ctx::slam_odds` `eval.rs:1837`; the
 terms `eval.rs:2211`; the table `slam_table.rs:8` (`SLAM_CELLS`),
@@ -895,6 +908,7 @@ the `tuning.` prefix: `valuation.nt_length_points`,
 `valuation.invite_points.*`, `valuation.slam_points`, `valuation.power_majority`,
 `valuation.hand_quality.*`, `valuation.good_hand.*`,
 `valuation.hand_quality.fitted.<table>` (`FITTED_PREFIX`), `compete.*` and
+`slam.odds` (an enum, `table` or `counter`; 5.3) and
 `reading.ask_top_slices` (an enum, `deny` or `skip`; section 8). A name the pack does not declare falls back to the built-in default
 (`Valuation::default` `facts.rs:153`); the pack today declares the
 `nt_length`, `game`, `invite`, `slam_points`, `hand_quality` and `good_hand`

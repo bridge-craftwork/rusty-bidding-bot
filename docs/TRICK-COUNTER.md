@@ -4,7 +4,8 @@ Design (2026-12-15), approved to build by Rick on 2026-12-16 with the rulings of
 section. **Stage 1 is built** (section 11: the suit solver and table, the layout sampler, the
 plan interface with a placeholder plan, the benchmark's counter arms), and **so is the plan
 layer** (section 12: `DeclarerPlan`, with its measurements and what remains). Nothing in the
-rules changes, and the engine does not call the counter (`tuning.slam.odds` stays off).
+rules changes. **The engine switch is built** (section 13: `tuning.slam.odds = counter`, off by
+default, measured neutral on real auctions: the counter is not adopted).
 
 **What it proposes.** A code primitive, `rbb_engine::tricks`, that counts
 declarer's tricks the way a declarer plans the play: losers suit by suit,
@@ -1070,3 +1071,165 @@ in dd and far over it in sd.
   pass) is the next optimisation; fewer samples where the grey is low is the other.
 - Unchanged from 11.5: grey class weights for partner (ruling 7), E/W silence weights (ruling 6),
   the regression yardstick of 7.3, the second track of section 8, and the engine switch.
+
+---
+
+## 13. The engine switch: `tuning.slam.odds = counter` (2026-12-16)
+
+Rick approved the switch and the targeted real-auction A/B (the targeted-tests rule of 12-12).
+Built and measured; **default stays `table`**. The counter changes nothing unless a side's tuning
+says `slam.odds = counter` (`--set tuning.slam.odds=counter`, `--ns-set`, a profile).
+
+### 13.1 Wiring
+
+- **The key.** `slam.odds`, enum `table | counter`, declared in the pack's `tuning/common.toml`
+  (bridge-common-conventions PR 344, `[slam]`), read by the engine by name (`tuning::SLAM_ODDS`,
+  in `ENGINE_TUNING`; `Valuation::slam_odds`). A pack without the key plays `table`; the
+  compiled-in pack in this repo has no key until its next sync, so `--set tuning.slam.odds=...`
+  needs `--rules <pack checkout>` until then.
+- **One choke point.** `Ctx::slam_odds(t)` (eval.rs) is the only caller of Layer 1 for `we.slam`,
+  `we.grand`, `we.worth_yes/ask/try` and the ask's EV. Under `counter` it returns
+  `tricks::odds::counter_odds` in place of `slam::odds_from`, same type (`slam::Odds`): p11, p12,
+  p13, the three keycard classes (`by_missing`, for `worth_ask`'s EV), and the odds at partner's
+  top. `slam::worth`, `p_star` and `ask_ev` are untouched, so only the source of the odds changes.
+  (`menu::ev` is not called by the engine yet; the rules read `worth_*`.)
+- **The count** (`crates/engine/src/tricks/odds.rs`). Input: my exact hand, trump `t`, and
+  `slam::PartnerRanges` (what the knowledge holds of partner: his trump length, side-suit lengths,
+  HCP, the trump queen, the keycard counts his answers allow). Partner is drawn from those
+  ranges, the defenders from the remaining cards, and `DeclarerPlan` counts declarer's tricks
+  double dummy (ruling 1), with the benchmark's fixed declarer (longer trumps, then more HCP,
+  then me) and trump `t` as the strain. The keycard classes are the samples split by the
+  keycards the pair misses (none, one, two or more); "at his top" is a second count with his HCP
+  at his maximum, on half the samples. Uniform partner draws (ruling 7), no E/W silence weights
+  (ruling 6), no per-target planning.
+- **Samples and cost.** 200 layouts for the main count and 100 for the top
+  (`odds::SAMPLES`; `RBB_COUNTER_SAMPLES` overrides it for experiments). Measured in release,
+  one decision and strain (main plus top): **30 to 50 ms** (`odds_timing`, an ignored test:
+  narrow ranges 36-52 ms, open 31-36 ms). A decision asks the same question from many rules, so
+  the answer is memoised per thread by its whole input and the dealing is seeded by it: one
+  counted answer per position and trump suit, the same number on every call. Bidding 2,000 slam-
+  zone boards (`bid-pbn`, 21GF-DEFAULT, whole auctions, both tables): table 105 / 122 s, counter
+  109 / 130 s (noisy machine), about 3 ms a board more, 5%. Far inside the live budget (1.5 s an
+  average call). The solver's memo is capped at a million entries a thread (the benchmark's three
+  million is for one batch).
+- **Fallbacks.** Where the sampler finds fewer than ten partner hands the table answers (as it
+  does where it has no row); at his top, too.
+- **Sampling frequency (found by the A/B, section 13.3).** `deal::sample_partner`, the
+  benchmark's sampler, draws each suit's length uniformly within its range: right for the
+  benchmark's exact lengths, wrong for the engine's wide ranges (a side suit "0 to 13" gets
+  voids and eight-card suits at the frequency of three-card ones), which inflates slam chances.
+  The engine's `odds::draw_partner` draws random thirteen-card hands from the unseen cards and
+  keeps those `deal::admits` takes (3,000 tries, then the old sampler). The benchmark's sampler
+  is unchanged, so its numbers stand.
+- **WASM.** The counter does not depend on the suit table (`use_table` is off: the exact solver
+  runs), so it compiles for `wasm32-unknown-unknown` (`./dev-build.sh check -p rbb-wasm --target
+  wasm32-unknown-unknown` passes) and the switch works there in principle. Not timed in a browser
+  (the native cost is 30-50 ms a decision; expect two to three times that in WASM). The default
+  stays `table` there, and a request's tuning decides.
+- **Reading partner is untouched.** `slam_odds` needs my exact hand, which only the actor's own
+  choice has; the reading of partner's calls (a hand-free interpretation) never reaches it.
+  Checked in 13.4.
+
+### 13.2 Identity with the switch off
+
+`compare --limit 50 --json`, all 345 scenarios (17,205 boards), release binaries of origin/main
+(25b9792) and of this branch, compiled-in rules, no key set: the two JSON files are
+**byte-identical** (`cmp`). Unit test `eval::term_tests::the_odds_switch_changes_the_source_only`:
+`we.slam(S)` and `we.grand(S)` are bit-for-bit the same under the default valuation and under
+`table`, differ under `counter`, and `counter` gives the same answer twice.
+
+### 13.3 The targeted real-auction A/B
+
+**Selection.** Deals of the 10M Pavlicek set that reach slam decisions: North-South hold 27 to
+36 HCP between them (the zone where `we.slam`, `we.grand` and `worth_*` decide), first 2,000
+matches of three seeded samples; the opponents are free to compete. The exact commands (from the
+main checkout, which holds the index):
+
+```
+rbb select --from pavlicek:1M@3  --where 'hcp(north)+hcp(south) >= 27 && hcp(north)+hcp(south) <= 36' --limit 2000 --pbn selA.pbn
+rbb select --from pavlicek:1M@7  ... selB.pbn      # a second sample
+rbb select --from pavlicek:1M@11 ... selC.pbn      # a third, fresh sample (see below)
+```
+
+Each is bid on 21GF-DEFAULT and on 21GF-GIB (both tables the same card; two seats of each pair
+over boards of varied dealer and vulnerability). The A/B is `probes/tools/self_ab.py --side ns`:
+one binary, the pack at bridge-common-conventions PR 344, North-South play
+`--ns-set tuning.slam.odds=table` against `=counter` on the same deals; East-West play `table`.
+The verdict is the deciding side's (North-South's) p-weighted contract errors
+(`errors_diff.py`), both board halves, with the change in distance from par beside it. The
+selections are PBN files (Pavlicek's deals: not committed).
+
+**First sampler (v1, `deal::sample_partner`), selections A and B** (not adopted: it draws
+shapes unrealistically, see 13.1):
+
+| selection, card | boards changed | verdict (IMPs, +: fewer errors) | halves | slams (table / counter), made-failed |
+|---|---|---|---|---|
+| A, DEFAULT | 51 | +77.9 | +49.9 / +28.0, agree | 338 / 361: 250-88 / 267-94 |
+| A, GIB | 52 | +75.0 | +46.9 / +28.0, agree | 339 / 362: 248-91 / 265-97 |
+| B, DEFAULT | 28 | -122.1 | -65.0 / -57.0, agree | 376 / 393: 295-81 / 299-94 |
+| B, GIB | 28 | -84 | -49 / -35, agree | 374 / 391: 289-85 / 295-96 |
+
+The v1 sampler bid 17 to 23 more slams in every selection and the result swung with the
+selection (+78 on A, -122 on B, the second selection overturning the first): the loss is made
+of keycard asks (`P 4S P : P -> 4N`, `3D P : 3N -> 4N`) that end in a failing six.
+
+**Engine sampler (v2, `odds::draw_partner`), what ships behind the switch.** A and B are now
+in-sample (v2 was written after seeing B); **C is fresh**:
+
+| selection, card | boards changed | verdict (IMPs) | halves | distance from par | slams table / counter, made-failed | grands | missed 12+ (DD slam available) |
+|---|---|---|---|---|---|---|---|
+| A, DEFAULT | 30 | +5.0 (as doubled +7) | +3 / +2 agree | -5 | 338 / 336: 250-88 / 251-85 | 13 / 13 | 642 / 644 (of 932) |
+| A, GIB | 30 | +6.1 | +4 / +2 agree | -4 | 339 / 336: 248-91 / 249-87 | 13 / 13 | 642 / 644 |
+| B, DEFAULT | 21 | -10.0 (as doubled -14) | -18 / +8 differ | -3 | 376 / 374: 295-81 / 294-80 | 14 / 14 | 633 / 634 (of 971) |
+| B, GIB | 21 | -11.0 | -15 / +4 differ | -4 | 374 / 372: 289-85 / 288-84 | 18 / 18 | 631 / 632 |
+| **C, DEFAULT (fresh)** | 26 | **+33.0** (as doubled +35) | +24 / +9 agree | +33 | 389 / 380: 293-96 / 290-90 | 14 / 14 | 609 / 612 |
+| **C, GIB (fresh)** | 25 | **+22.0** (as doubled +24) | +15 / +7 agree | +22 | 385 / 379: 289-96 / 287-92 | 17 / 17 | 607 / 609 |
+
+Pooled over the three selections (6,000 boards a card): DEFAULT +28 IMPs on 77 changed boards,
+GIB +17 on 76; z under 1 everywhere, so every row is "neutral" by `self_ab.py`'s rule (a
+verdict needs a 3 IMP total, both halves agreeing and |z| >= 2). Distance from par agrees with
+the verdict's sign in C and is within 5 IMPs in A and B. In short: with realistic partner draws
+the counter changes about 1% of the boards (21 to 30 in 2,000), bids a few slams fewer and
+fails a few fewer, and the effect is not distinguishable from zero.
+
+### 13.4 The reading check (gates-need-foreign-partner-check)
+
+The switch must change only our own choices. Checked three ways, switch off against on, same
+binary, the pack at PR 344:
+
+- `compare --limit 50`, all scenarios (17,205 boards), and the 17 slam-relevant scenarios in full
+  (9,000 boards: the Gerber, Exclusion, Grand_Slam, Serious, Slam_after_*, Minor_Game_Or_Slam
+  and Preempt_Keycard scenarios): **"no rule in a live auction" is 623 and 175, the same in both
+  arms** (the problem lists by kind are identical on the slam set; on all scenarios one board's
+  "short_fit" note goes away because our own auction changed there). The engine's reading of the
+  auction (`knowledge`) differs only on boards where our own auction differs (85 of 17,205;
+  43 of 9,000): on every board where our auction is unchanged, `knowledge` and `problems` are
+  identical (17,137 and 8,957 boards).
+- `read_as` (our calls that partner reads by a higher-priority rule than chose them) differs on
+  31 boards of the first set whose auctions are unchanged: the call is the same, the rule that
+  chose it is the fallback rather than a slam rule (the slam rule's `worth` condition no longer
+  holds). It is an attribution of our own choice, not a reading of partner.
+- `explain-auction --json` on 400 of BBA's reference auctions (250 with a slam-level call, 150
+  other), with and without `--deal` (800 runs an arm, both cards of each board, the final binary):
+  **no run differs**, byte for byte, between `table` and `counter` (the whole review: what each call
+  shows, what is known about every seat, each hand's own view). The engine's reading of partner
+  does not move; only our own choices can.
+
+### 13.5 What it says, and what next
+
+- The benchmark's gain (T.L4.dd 0.518 against 0.778 imp_nv, section 12.6) does **not** carry
+  into the engine's real auctions: neutral on three independent selections once the partner draws
+  are realistic. The benchmark's partner ranges were exact (L4: lengths known) and its decision
+  was the menu's best level; the engine's `worth_*` gate asks the table's break-even `p*` of the
+  counter's p12, with partner's real, wide ranges. Both the gate and the ranges are different
+  conditions. The counter's calibration (Brier 0.038 at L4 against 0.070) cannot show up if the
+  rules rarely read p12 in a position where the table and counter straddle `p*` (1 to 1.5% of the
+  boards do).
+- **Next steps, if the switch is to be adopted**, in the order the A/B suggests: (1) the menu's
+  expected value in place of `p*` (section 3: "the break-even retires with this work"): the gate
+  is where the benchmark's gain came from, and it is not built in the engine; (2) the sd mode
+  once the DD-to-SD ruler exists (ruling 1): dd overstates what a real declarer makes, so a gate
+  tuned on DD errors bids a slam too many on the boards DD scores as fine; (3) grey-weighted
+  partner draws (ruling 7).
+- The switch stays available (`--set tuning.slam.odds=counter`) for those; the default is the
+  table.
