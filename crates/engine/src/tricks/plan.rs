@@ -158,7 +158,7 @@ impl Default for BaselinePlan {
 
 /// The version-1 sd lead (docs/TRICK-COUNTER.md 4.2): the defence leads from its longest side
 /// suit (a sequence of honours first), never away from an ace if another suit will do.
-fn sd_lead(deal: &PlanDeal) -> Option<usize> {
+pub(crate) fn sd_lead(deal: &PlanDeal) -> Option<usize> {
     let w = &deal.hands[W];
     let mut best: Option<(i32, usize)> = None;
     for s in 0..4 {

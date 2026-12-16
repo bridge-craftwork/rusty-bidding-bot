@@ -46,18 +46,26 @@ pub struct Knobs {
     pub attack: bool,
     pub def_ruff: bool,
     pub entries: bool,
+    pub ours_lead: bool,
+    /// A dummy reversal only when dummy's trumps are as long as the defenders' longest.
+    pub rev_strict: bool,
+    /// Notrump: our suits share 13 rounds (cards) between them.
+    pub rounds: bool,
 }
 
 impl Default for Knobs {
     fn default() -> Self {
         Knobs {
-            reversal: false,
+            reversal: true,
             trump_leads: true,
             overruff: true,
             quick: true,
             attack: true,
             def_ruff: true,
             entries: true,
+            ours_lead: true,
+            rev_strict: false,
+            rounds: true,
         }
     }
 }
@@ -79,12 +87,18 @@ impl DeclarerPlan {
             match p {
                 "norev" => k.reversal = false,
                 "rev" => k.reversal = true,
+                "revstrict" => {
+                    k.reversal = true;
+                    k.rev_strict = true
+                }
                 "notl" => k.trump_leads = false,
                 "noor" => k.overruff = false,
                 "noquick" => k.quick = false,
                 "noattack" => k.attack = false,
                 "nodefruff" => k.def_ruff = false,
                 "noentries" => k.entries = false,
+                "noourlead" => k.ours_lead = false,
+                "norounds" => k.rounds = false,
                 _ => return None,
             }
         }
@@ -97,13 +111,20 @@ struct View<'a> {
     deal: &'a PlanDeal,
     suit: [Hands; 4],
     len: [[i32; 4]; 4],
+    /// Suit counts with our side leading every round (`Solver::capped_ours_lead`).
+    ours_lead: bool,
 }
 
 impl<'a> View<'a> {
-    fn new(deal: &'a PlanDeal) -> View<'a> {
+    fn new(deal: &'a PlanDeal, ours_lead: bool) -> View<'a> {
         let suit: [Hands; 4] = std::array::from_fn(|s| deal.suit(s));
         let len = std::array::from_fn(|seat| std::array::from_fn(|s| deal.len(seat, s)));
-        View { deal, suit, len }
+        View {
+            deal,
+            suit,
+            len,
+            ours_lead,
+        }
     }
     fn l(&self, seat: usize, s: usize) -> i32 {
         self.len[seat][s]
@@ -112,16 +133,23 @@ impl<'a> View<'a> {
 
 /// Our side's tricks in the first `cap` rounds of a suit, our side choosing which hand
 /// leads (or `lead` a defender).
-fn ours_capped(sv: &mut Solver, h: Hands, cap: i32, lead: Option<usize>) -> i32 {
+fn ours_capped(sv: &mut Solver, v: &View, h: Hands, cap: i32, lead: Option<usize>) -> i32 {
     if cap <= 0 {
         return 0;
     }
     let cap = cap.min(13) as u8;
+    let f = |sv: &mut Solver, seat: usize| {
+        if v.ours_lead {
+            sv.capped_ours_lead(h, seat, cap)
+        } else {
+            sv.capped(h, seat, cap)
+        }
+    };
     match lead {
-        Some(seat) if h[seat] != 0 => i32::from(sv.capped(h, seat, cap)),
+        Some(seat) if h[seat] != 0 => i32::from(f(sv, seat)),
         _ => {
-            let a = if h[D] != 0 { sv.capped(h, D, cap) } else { 0 };
-            let b = if h[M] != 0 { sv.capped(h, M, cap) } else { 0 };
+            let a = if h[D] != 0 { f(sv, D) } else { 0 };
+            let b = if h[M] != 0 { f(sv, M) } else { 0 };
             i32::from(a.max(b))
         }
     }
@@ -222,7 +250,7 @@ fn suit_count(
     let def_trumps = wt.max(et);
     let th = v.suit[t];
     // Trump losers with nothing used for ruffs: decides whether discards are safe.
-    let tw0 = ours_capped(sv, th, ht, None);
+    let tw0 = ours_capped(sv, v, th, ht, None);
     let t_loss0 = ht - tw0;
     // A hand with trumps stops the defence's run in a suit once it is void.
     let eff = |seat: usize, s: usize| {
@@ -239,8 +267,8 @@ fn suit_count(
         let lh = v.l(hs, s);
         let lo = v.l(os, s);
         let lead = if op.attack == Some(s) { Some(W) } else { None };
-        let hw = ours_capped(sv, h, lh, lead);
-        let tot = ours_capped(sv, h, 13, lead);
+        let hw = ours_capped(sv, v, h, lh, lead);
+        let tot = ours_capped(sv, v, h, 13, lead);
         let loss = lh - hw;
         let cap = eff(hs, s).min(eff(os, s));
         // The defence's quick tricks: its run while both declarer's hands follow.
@@ -253,9 +281,9 @@ fn suit_count(
         // Its winners in those rounds when it is on lead later.
         let sq = if k.quick && cap > 0 {
             let cap = cap.min(13);
-            let mut ours = ours_capped(sv, h, cap, Some(W));
+            let mut ours = ours_capped(sv, v, h, cap, Some(W));
             if h[E] != 0 {
-                ours = ours.min(ours_capped(sv, h, cap, Some(E)));
+                ours = ours.min(ours_capped(sv, v, h, cap, Some(E)));
             }
             (cap.min(lh) - ours.min(cap.min(lh))).max(0)
         } else {
@@ -269,7 +297,7 @@ fn suit_count(
             ..SideSuit::default()
         };
         if lo < lh && ot > 0 {
-            let early = lo - ours_capped(sv, h, lo, lead);
+            let early = lo - ours_capped(sv, v, h, lo, lead);
             x.ruffable = (loss - early).max(0);
             x.ruff_slow = early > fixed;
         }
@@ -299,7 +327,7 @@ fn suit_count(
     // declarer a trump trick is not made.
     let tl_ok = k.trump_leads
         && wt + et > 0
-        && ours_capped(sv, th, ht, Some(W)).max(ours_capped(sv, th, ht, Some(E))) <= tw0;
+        && ours_capped(sv, v, th, ht, Some(W)).max(ours_capped(sv, v, th, ht, Some(E))) <= tw0;
     let tl_base = if !tl_ok {
         0
     } else {
@@ -336,8 +364,8 @@ fn suit_count(
                 continue;
             }
             // ...and would have won it.
-            let ours = ours_capped(sv, h, ruff_round, Some(W))
-                - ours_capped(sv, h, ruff_round - 1, Some(W));
+            let ours = ours_capped(sv, v, h, ruff_round, Some(W))
+                - ours_capped(sv, v, h, ruff_round - 1, Some(W));
             if ours <= 0 {
                 continue;
             }
@@ -431,20 +459,24 @@ fn suit_count(
             }
             // Trumps with the ruffing hand's `nk` lowest gone to ruffs.
             let th2 = drop_low(th, os, nk);
-            let tw = ours_capped(sv, th2, ht, None);
-            let ttot = ours_capped(sv, th2, 13, None);
+            let tw = ours_capped(sv, v, th2, ht, None);
+            let ttot = ours_capped(sv, v, th2, 13, None);
             let t_loss = ht - tw;
             // Dummy reversal: the gain is the ruffs in the long-trump hand; its trump
             // length is not a source of discards, and without a ruff it is no reversal.
             let reversal = hs == M;
-            if reversal && nk == 0 {
+            if reversal && (nk == 0 || (k.rev_strict && ht < def_trumps)) {
                 continue;
             }
             let xt = if reversal { 0 } else { ttot - tw };
-            // A defender with more trumps than declarer's side can play ruffs a winner.
-            let pen = (def_trumps - ht.max(ot - nk)).max(0);
+            // The defence's trump tricks in rounds after the master is void (a defender
+            // with more trumps than the master, or a winner there): each is a loss, on
+            // which the master throws one of its losers.
+            let t_rounds = ht.max(ot - nk).max(def_trumps);
+            let pen = ((t_rounds - ttot) - t_loss).max(0);
             // Fast removals first: ruffs on the late losers, discards on the losers the
             // defence would cash when it gets in, then on the rest.
+            let other = (other - pen).max(0);
             let ruff_f = nk.min(rf).min(other);
             let disc_f = (xf + if t_loss == 0 { xt } else { 0 }).min(second + other - ruff_f);
             let sec1 = second - disc_f.min(second);
@@ -475,11 +507,17 @@ fn suit_count(
 impl DeclarerPlan {
     fn suit_plan(&self, cx: &mut PlanCx<'_>) -> PlanOut {
         let deal = cx.deal;
-        let v = View::new(deal);
+        let v = View::new(deal, self.knobs.ours_lead);
         let sv = cx.oracle.solver();
         let t = deal.strain;
         let mut openings = vec![Opening { attack: None }];
-        if self.knobs.attack {
+        if cx.mode == Mode::Sd {
+            // Single dummy: the defence leads by the lead model, blind.
+            openings = match super::plan::sd_lead(deal) {
+                Some(s) if s != t => vec![Opening { attack: Some(s) }],
+                _ => vec![Opening { attack: None }],
+            };
+        } else if self.knobs.attack {
             for s in (0..4).filter(|&s| s != t && v.l(W, s) > 0) {
                 openings.push(Opening { attack: Some(s) });
             }
@@ -535,17 +573,46 @@ struct NtSuit {
     entry: bool,
     /// Suits (bits) whose concessions the long hand wins.
     wins_conc: u8,
+    /// Our tricks in the first n rounds (we lead every round), n = 0..=13.
+    f: [i32; 14],
 }
 
-fn nt_suit(sv: &mut Solver, v: &View, s: usize) -> NtSuit {
+/// A hand's sure entries outside suit `s`: suits where it holds a card above both
+/// defenders' and partner has a card to lead to it.
+fn has_entry(v: &View, s: usize, hand: usize) -> bool {
+    (0..4).filter(|&x| x != s).any(|x| {
+        let hx = v.suit[x];
+        top(hx[hand]) > top(hx[W] | hx[E]) && hx[hand ^ 2] != 0
+    })
+}
+
+fn nt_suit(sv: &mut Solver, v: &View, s: usize, k: &Knobs) -> NtSuit {
     let h = v.suit[s];
     let rounds = (0..4).map(|p| v.l(p, s)).max().unwrap_or(0);
     let ours = v.l(D, s).max(v.l(M, s));
-    let t = ours_capped(sv, h, 13, None);
-    let r = ours_run(sv, h, 13);
+    // Transport: the long hand needs an outside entry to take over the suit.
+    let long_hand = if v.l(D, s) >= v.l(M, s) { D } else { M };
+    let blocked = k.entries && !has_entry(v, s, long_hand);
+    let mut f = [0i32; 14];
+    for n in 1..=13u8 {
+        let mut best = 0;
+        for seat in [D, M] {
+            if h[seat] != 0 {
+                best = best.max(sv.capped_kind(h, seat, n, v.ours_lead, false, blocked));
+            }
+        }
+        f[n as usize] = i32::from(best);
+    }
+    let t = f[13];
+    let mut r = 0;
+    for seat in [D, M] {
+        if h[seat] != 0 {
+            r = r.max(i32::from(sv.capped_kind(h, seat, 13, false, true, blocked)));
+        }
+    }
     let dl = if h[W] != 0 { W } else { E };
     let td = if h[dl] != 0 {
-        ours_capped(sv, h, 13, Some(dl))
+        ours_capped(sv, v, h, 13, Some(dl))
     } else {
         t
     };
@@ -565,6 +632,7 @@ fn nt_suit(sv: &mut Solver, v: &View, s: usize) -> NtSuit {
     NtSuit {
         entry,
         wins_conc,
+        f,
         t,
         r,
         td,
@@ -574,7 +642,7 @@ fn nt_suit(sv: &mut Solver, v: &View, s: usize) -> NtSuit {
             // The fewest rounds that give all `t` tricks, less the tricks: the times the
             // lead is lost on the way.
             let n = (t..=ours.max(t))
-                .find(|&n| ours_capped(sv, h, n, None) >= t)
+                .find(|&n| f[n as usize] >= t)
                 .unwrap_or(ours);
             (n - t).max(1)
         } else {
@@ -590,14 +658,18 @@ impl DeclarerPlan {
     /// suit it attacks first.
     fn nt_plan(&self, cx: &mut PlanCx<'_>) -> PlanOut {
         let deal = cx.deal;
-        let v = View::new(deal);
+        let v = View::new(deal, self.knobs.ours_lead);
         let sv = cx.oracle.solver();
-        let ss: [NtSuit; 4] = std::array::from_fn(|s| nt_suit(sv, &v, s));
+        let ss: [NtSuit; 4] = std::array::from_fn(|s| nt_suit(sv, &v, s, &self.knobs));
         let mut worst: Option<(i32, String)> = None;
         // The suit the defence attacks (its first lead); None: it only cashes.
-        let attacks: Vec<Option<usize>> = std::iter::once(None)
-            .chain((0..4).filter(|&s| v.l(W, s) > 0).map(Some))
-            .collect();
+        let attacks: Vec<Option<usize>> = if cx.mode == Mode::Sd {
+            vec![super::plan::sd_lead(deal)]
+        } else {
+            std::iter::once(None)
+                .chain((0..4).filter(|&s| v.l(W, s) > 0).map(Some))
+                .collect()
+        };
         for att in attacks {
             let mut best: Option<(i32, String)> = None;
             for set in 0u32..16 {
@@ -639,6 +711,37 @@ impl DeclarerPlan {
                     ours += mine;
                     theirs += take;
                 }
+                // Rounds: our hands have 13 cards each. The rounds left after the
+                // defence's tricks outside our concessions are shared among our suits,
+                // each taking the rounds that pay best (a developed suit as far as it
+                // goes, the others only their run).
+                let conc_dev: i32 = (0..4).filter(|&s| dev(s)).map(|s| ss[s].conc).sum();
+                let cap = (13 - theirs + conc_dev).clamp(0, 13) as usize;
+                let mut dp = vec![0i32; cap + 1];
+                for s in 0..4 {
+                    let x = &ss[s];
+                    let g = |n: usize| {
+                        if dev(s) {
+                            x.f[n]
+                        } else {
+                            x.f[n].min(x.r)
+                        }
+                    };
+                    let mut nd = vec![0i32; cap + 1];
+                    for c in 0..=cap {
+                        let mut b = 0;
+                        for n in 0..=c.min(13) {
+                            b = b.max(dp[c - n] + g(n));
+                        }
+                        nd[c] = b;
+                    }
+                    dp = nd;
+                }
+                let ours = if self.knobs.rounds {
+                    ours.min(dp[cap])
+                } else {
+                    ours
+                };
                 let tricks = ours.min(13 - theirs);
                 if best.as_ref().is_none_or(|b| tricks > b.0) {
                     best = Some((
@@ -674,11 +777,25 @@ impl Plan for DeclarerPlan {
     }
 
     fn count(&self, cx: &mut PlanCx<'_>) -> PlanOut {
-        if cx.deal.strain == NOTRUMP {
-            return self.nt_plan(cx);
+        let mut out = if cx.deal.strain == NOTRUMP {
+            self.nt_plan(cx)
+        } else {
+            self.suit_plan(cx)
+        };
+        if cx.mode == Mode::Sd {
+            // Single dummy: declarer plays each suit by the PIMC line, blind to the
+            // layout; what it loses against double dummy in each suit is lost here.
+            let mut guess = 0;
+            for s in 0..4 {
+                let h = cx.deal.suit(s);
+                let dd = i32::from(cx.oracle.tricks(Mode::Dd, h, super::Lead::Ours));
+                let sd = i32::from(cx.oracle.tricks(Mode::Sd, h, super::Lead::Ours));
+                guess += (dd - sd).max(0);
+            }
+            out.tricks = (i32::from(out.tricks) - guess).clamp(0, 13) as u8;
+            out.parts.lead_cost = guess;
         }
-        let _ = Mode::Dd;
-        self.suit_plan(cx)
+        out
     }
 }
 

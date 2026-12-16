@@ -175,9 +175,47 @@ impl Solver {
         self.value_k(h, leader, 0x80 | cap.min(13))
     }
 
-    /// The variants: `kind` low bits the rounds left, bit 7 set for a run.
+    /// [`Solver::capped`] with our side leading every round after the first: a round the
+    /// defence wins does not give us its lead back into our tenace (in a whole deal it
+    /// exits in another suit). What declarer gets from the suit by his own leads.
+    pub fn capped_ours_lead(&mut self, h: Hands, leader: usize, cap: u8) -> u8 {
+        self.value_k(h, leader, 0x40 | cap.min(13))
+    }
+
+    /// The general variant: our tricks in the first `cap` rounds; `ours_lead` as in
+    /// [`Solver::capped_ours_lead`]; `run` stops at the first round lost; `no_transfer`
+    /// gives no free entry: when our hand that should lead has no card left in the suit,
+    /// partner may not take over (the suit stops there), so a blocked suit counts only
+    /// what it gives without an outside entry.
+    pub fn capped_kind(
+        &mut self,
+        h: Hands,
+        leader: usize,
+        cap: u8,
+        ours_lead: bool,
+        run: bool,
+        no_transfer: bool,
+    ) -> u8 {
+        let mut kind = cap.min(13);
+        if ours_lead {
+            kind |= 0x40;
+        }
+        if run {
+            kind |= 0x80;
+        }
+        if no_transfer {
+            kind |= 0x20;
+        }
+        self.value_k(h, leader, kind)
+    }
+
+    /// The variants: `kind` low bits (0..=13) the rounds left, bit 5 set for no free
+    /// transfer to partner, bit 6 when our side leads every round, bit 7 for a run.
     fn value_k(&mut self, h: Hands, leader: usize, kind: u8) -> u8 {
-        if kind & 0x7F == 0 || h.iter().all(|&x| x == 0) {
+        if kind & 0x1F == 0 || h.iter().all(|&x| x == 0) {
+            return 0;
+        }
+        if kind & 0x20 != 0 && leader % 2 == 0 && h[leader] == 0 && h[leader ^ 2] != 0 {
             return 0;
         }
         let leader = lead_from(&h, leader);
@@ -207,6 +245,21 @@ impl Solver {
             let run = kind & 0x80 != 0;
             if run && !won {
                 return 0;
+            }
+            if !won && kind & 0x40 != 0 {
+                // We lead again, from the better of our hands (with no free transfer,
+                // an empty hand cannot lead: value_k returns 0 for it).
+                let a = if h[0] != 0 {
+                    self.value_k(h, 0, kind - 1)
+                } else {
+                    0
+                };
+                let b = if h[2] != 0 {
+                    self.value_k(h, 2, kind - 1)
+                } else {
+                    0
+                };
+                return a.max(b);
             }
             return u8::from(won) + self.value_k(h, best_seat, kind - 1);
         }
