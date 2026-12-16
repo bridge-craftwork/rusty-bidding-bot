@@ -100,6 +100,9 @@ Later providers (trick counting, BEN, the sim, `we.game`'s inputs) plug in the s
 | L2 | + exact shape: trump and side-suit lengths exact; declarer and support points = band + his length or shortness points |
 | L3 | + controls by suit: no input today, so the same as L2 (a structural zero) |
 | L4 | + keycards (his count exact) and the trump queen |
+| L2R, L4R | L2, L4 with his lengths **read fully** (`PartnerView::read_lengths`): the shortness classes his ranges leave possible, and at equal trump length the shortness points they allow (Rick 2026-12-15: suit lengths are a main component of the grey level) |
+| L2W | L2 with his lengths known only to one card either way (a grey shape), read as a class |
+| L2WR | L2W read fully |
 
 ## Arms
 

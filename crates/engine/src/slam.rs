@@ -25,9 +25,14 @@ pub struct PartnerView {
     /// Does he hold the trump queen, when his answers settle it (an ask's
     /// "AQ or KQ", a denial)? `None` leaves it to his share of the unseen trumps.
     pub q: Option<bool>,
-    /// His shortness class in the side suits (2 a void, 1 a singleton, 0 none),
-    /// when his lengths settle it; used where he is the short-trump hand.
-    pub short: Option<usize>,
+    /// His length in each side suit, as ranges (Rick 2026-12-15: suit lengths are a main
+    /// component of the grey level). Where he is the short-trump hand they give his
+    /// shortness class; `(0, 13)` each when nothing is known.
+    pub side: [(i32, i32); 3],
+    /// Read the lengths fully: the shortness classes his ranges leave possible (not only a
+    /// settled one), and at equal trump length the shortness points they allow. Off, only
+    /// a settled class is read (the engine's reading before 2026-12-15).
+    pub read_lengths: bool,
     /// HCP, for an equal trump length: the pair counts both hands' HCP and the shortness of
     /// one hand, so his HCP and his shortness are asked apart.
     pub hcp: (i32, i32),
@@ -53,6 +58,52 @@ impl Sums {
 
 fn index(cls: usize, kc: usize, cnt: usize, fit: usize, short: usize, q: usize) -> usize {
     ((((cls * 4 + kc) * 17 + cnt) * 3 + fit) * 3 + short) * 2 + q
+}
+
+/// The side-suit shortness classes (0 none, 1 a singleton, 2 a void) a hand with these
+/// side-suit length ranges may hold. A class the ranges settle is the only one; otherwise
+/// all three, or with `read` only those the ranges allow.
+pub fn shortness_classes(side: &[(i32, i32); 3], read: bool) -> Vec<usize> {
+    if side.iter().any(|r| r.1 <= 0) {
+        return vec![2];
+    }
+    if side.iter().all(|r| r.0 >= 1) && side.iter().any(|r| r.1 <= 1) {
+        return vec![1];
+    }
+    if side.iter().all(|r| r.0 >= 2) {
+        return vec![0];
+    }
+    if !read {
+        return vec![0, 1, 2];
+    }
+    let mut out = Vec::new();
+    // None: every side suit may hold two or more.
+    if side.iter().all(|r| r.1 >= 2) {
+        out.push(0);
+    }
+    // A singleton and no void: some suit may hold one, and none must be void.
+    if side.iter().any(|r| r.0 <= 1 && r.1 >= 1) {
+        out.push(1);
+    }
+    // A void: some suit may hold none.
+    if side.iter().any(|r| r.0 <= 0) {
+        out.push(2);
+    }
+    out
+}
+
+/// The shortness points (void 5, singleton 3, doubleton 1, capped at the trump length) a
+/// hand with these side-suit and trump length ranges may count: (fewest, most).
+pub fn shortness_points_range(side: &[(i32, i32); 3], trump: (i32, i32)) -> (i32, i32) {
+    let pts = |l: i32| match l {
+        0 => 5,
+        1 => 3,
+        2 => 1,
+        _ => 0,
+    };
+    let lo: i32 = side.iter().map(|r| pts(r.1.max(0))).sum();
+    let hi: i32 = side.iter().map(|r| pts(r.0.max(0))).sum();
+    (lo.min(trump.0.max(0)), hi.min(trump.1.max(0)))
 }
 
 /// 2 for a void in a side suit, 1 for a singleton, else 0.
@@ -98,19 +149,23 @@ pub fn sums(mine: &Facts, trump: usize, p: &PartnerView, kc: usize) -> Sums {
             vec![mine_cls]
         } else if mylen == lp {
             (mine_cls..3).collect()
-        } else if let Some(sc) = p.short {
-            vec![sc]
         } else {
-            vec![0, 1, 2]
+            shortness_classes(&p.side, p.read_lengths)
         };
         // (combined count, weight) of what partner may hold.
         let mut combos: Vec<(i32, f64, Option<usize>)> = Vec::new();
         if mylen == lp {
             // Equal length: both hands' HCP and the larger shortness (one hand ruffs).
             let my_sp = sp - mine.hcp;
+            // His shortness points as his lengths allow them (read fully), else any.
+            let (ps_lo, ps_hi) = if p.read_lengths {
+                shortness_points_range(&p.side, (lp, lp))
+            } else {
+                (0, 13)
+            };
             for h in p.hcp.0.max(0)..=p.hcp.1.min(37) {
                 for ps in 0..14i32 {
-                    if h + ps < plo || h + ps > phi {
+                    if h + ps < plo || h + ps > phi || ps < ps_lo || ps > ps_hi {
                         continue;
                     }
                     let weight = HAND_JOINT[cls][lp as usize][h as usize][ps as usize] as f64;
@@ -284,6 +339,8 @@ pub struct PartnerRanges {
     pub q: Option<bool>,
     /// The keycard counts he may hold, a bit per count (bit `v` for `v` keycards).
     pub keycards: u32,
+    /// Read his suit lengths fully (`PartnerView::read_lengths`).
+    pub read_lengths: bool,
 }
 
 /// The table's view of partner (`view`), the same at the top of his ranges (`top`), and
@@ -297,29 +354,20 @@ pub struct SlamView {
 
 /// Partner's ranges as Layer 1 reads them. A range the calls left open falls back on his
 /// HCP (support and declarer points are at least HCP; shape adds a few); his side-suit
-/// lengths settle his shortness class when they can; the keycard state is unknown until
+/// lengths go to the view as ranges; the keycard state is unknown until
 /// his answers leave some counts out, then each count he may hold weighs by the keycard
 /// table at the pair's HCP.
 pub fn partner_view(mine: &Facts, trump: usize, p: &PartnerRanges) -> SlamView {
     let (hcp, len) = (p.hcp, p.len);
     let dp = (p.dp.0.max(hcp.0), p.dp.1.min(hcp.1 + 6));
     let tp = (p.tp.0.max(hcp.0), p.tp.1.min(hcp.1 + 8));
-    let side = &p.side;
-    let short = if side.iter().any(|r| r.1 <= 0) {
-        Some(2)
-    } else if side.iter().all(|r| r.0 >= 1) && side.iter().any(|r| r.1 <= 1) {
-        Some(1)
-    } else if side.iter().all(|r| r.0 >= 2) {
-        Some(0)
-    } else {
-        None
-    };
     let view = PartnerView {
         len,
         dp,
         tp,
         q: p.q,
-        short,
+        side: p.side,
+        read_lengths: p.read_lengths,
         hcp,
     };
     let top = PartnerView {
@@ -327,7 +375,8 @@ pub fn partner_view(mine: &Facts, trump: usize, p: &PartnerRanges) -> SlamView {
         dp: (dp.1, dp.1),
         tp: (tp.1, tp.1),
         q: p.q,
-        short,
+        side: p.side,
+        read_lengths: p.read_lengths,
         hcp: (hcp.1, hcp.1),
     };
     let m = mine.keycards(Some(trump));
@@ -715,13 +764,14 @@ mod tests {
             tp: (0, 40),
             q: None,
             keycards: 0b111111,
+            read_lengths: false,
         };
         let v = partner_view(&me, 3, &open);
         assert_eq!(v.view.dp, (13, 21));
         assert_eq!(v.view.tp, (13, 23));
         assert_eq!(v.top.hcp, (15, 15));
         assert_eq!(v.top.tp, (23, 23));
-        assert_eq!(v.view.short, None);
+        assert_eq!(shortness_classes(&v.view.side, false), vec![0, 1, 2]);
         assert_eq!(v.kcw, [1.0, 0.0, 0.0, 0.0]);
         // A singleton settled, and an answer of one or four keycards (I hold three).
         let answered = PartnerRanges {
@@ -730,7 +780,7 @@ mod tests {
             ..open
         };
         let v = partner_view(&me, 3, &answered);
-        assert_eq!(v.view.short, Some(1));
+        assert_eq!(shortness_classes(&v.view.side, false), vec![1]);
         assert_eq!(v.kcw[0], 0.0);
         assert!(v.kcw[2] > 0.0, "one keycard: one missing {:?}", v.kcw);
         // Four is impossible with my three, so only "one" counts.
@@ -747,7 +797,8 @@ mod tests {
             dp: (13, 15),
             tp: (14, 17),
             q: None,
-            short: None,
+            side: [(0, 13); 3],
+            read_lengths: false,
             hcp: (13, 15),
         };
         let o = odds(&me, 3, &p, [1.0, 0.0, 0.0, 0.0]);
@@ -764,7 +815,8 @@ mod tests {
             tp: (12, 16),
             hcp: (13, 17),
             q: None,
-            short: None,
+            side: [(0, 13); 3],
+            read_lengths: false,
         };
         let p12 = |v: &PartnerView| odds(&me, 3, v, [1.0, 0.0, 0.0, 0.0]).map(|o| o.p12);
         let (avg, with_q, no_q) = (
@@ -785,11 +837,11 @@ mod tests {
         let long = Facts::new(&Hand::from_pbn("AKJ5432.KQ5.A83.-").unwrap());
         let short_view = PartnerView {
             len: (2, 3),
-            short: Some(2),
+            side: [(0, 0), (4, 6), (4, 6)],
             ..base
         };
         let none_view = PartnerView {
-            short: Some(0),
+            side: [(2, 4), (4, 6), (4, 6)],
             ..short_view
         };
         let (a, b) = (
@@ -799,5 +851,58 @@ mod tests {
         if let (Some(a), Some(b)) = (a, b) {
             assert!((a.p12 - b.p12).abs() > 1e-9, "{} {}", a.p12, b.p12);
         }
+    }
+
+    #[test]
+    fn lengths_read_fully_narrow_the_classes() {
+        // Unsettled: no reading gives all three; read fully, only what the ranges allow.
+        let no_void = [(1, 4), (2, 5), (3, 6)];
+        assert_eq!(shortness_classes(&no_void, false), vec![0, 1, 2]);
+        assert_eq!(shortness_classes(&no_void, true), vec![0, 1]);
+        let short_somewhere = [(0, 1), (3, 5), (3, 5)];
+        assert_eq!(shortness_classes(&short_somewhere, true), vec![1, 2]);
+        assert_eq!(shortness_classes(&[(0, 13); 3], true), vec![0, 1, 2]);
+        // Settled classes read the same either way.
+        for side in [
+            [(0, 0), (3, 6), (3, 6)],
+            [(1, 1), (3, 6), (3, 6)],
+            [(2, 4), (3, 6), (3, 6)],
+        ] {
+            assert_eq!(
+                shortness_classes(&side, false),
+                shortness_classes(&side, true)
+            );
+        }
+        assert_eq!(
+            shortness_points_range(&[(1, 1), (3, 3), (4, 4)], (4, 4)),
+            (3, 3)
+        );
+        assert_eq!(
+            shortness_points_range(&[(0, 2), (3, 3), (4, 4)], (4, 4)),
+            (1, 4)
+        );
+        // With no length known, reading fully changes nothing.
+        let me = Facts::new(&Hand::from_pbn("AKJ52.KQ5.A83.A7").unwrap());
+        let base = PartnerView {
+            len: (3, 4),
+            dp: (11, 14),
+            tp: (12, 16),
+            hcp: (13, 17),
+            q: None,
+            side: [(0, 13); 3],
+            read_lengths: false,
+        };
+        let a = odds(&me, 3, &base, [1.0, 0.0, 0.0, 0.0]).unwrap();
+        let b = odds(
+            &me,
+            3,
+            &PartnerView {
+                read_lengths: true,
+                ..base
+            },
+            [1.0, 0.0, 0.0, 0.0],
+        )
+        .unwrap();
+        assert!((a.p12 - b.p12).abs() < 1e-12 && (a.p13 - b.p13).abs() < 1e-12);
     }
 }

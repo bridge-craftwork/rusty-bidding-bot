@@ -2023,6 +2023,9 @@ impl<'a> Ctx<'a> {
                 keycards: k
                     .honours(others_p)
                     .values_of(|h| crate::honours::keycards(h, Some(t))),
+                // The lengths go as ranges; reading them fully waits for its adoption
+                // (docs/PRIMITIVES.md, slam odds: identity until then).
+                read_lengths: false,
             })
         })?;
         Ok(crate::slam::odds_from(hand, t, &ranges))

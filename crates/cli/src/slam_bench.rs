@@ -846,10 +846,28 @@ pub enum Level {
     L2,
     L3,
     L4,
+    /// L2 with the lengths read fully (`PartnerView::read_lengths`).
+    L2R,
+    /// L2 with his lengths known only to one either way (a grey shape), class reading.
+    L2W,
+    /// L2W read fully.
+    L2WR,
+    /// L4 read fully.
+    L4R,
 }
 
 impl Level {
-    pub const ALL: [Level; 5] = [Level::L0, Level::L1, Level::L2, Level::L3, Level::L4];
+    pub const ALL: [Level; 9] = [
+        Level::L0,
+        Level::L1,
+        Level::L2,
+        Level::L3,
+        Level::L4,
+        Level::L2R,
+        Level::L2W,
+        Level::L2WR,
+        Level::L4R,
+    ];
     /// L1 the band; L2 + shape; L3 + controls (no input today); L4 + keycards and queen.
     pub fn clues(self) -> u8 {
         match self {
@@ -858,6 +876,10 @@ impl Level {
             Level::L2 => CLUE_BAND | CLUE_SHAPE,
             Level::L3 => CLUE_BAND | CLUE_SHAPE | CLUE_CONTROLS,
             Level::L4 => 31,
+            Level::L2R => CLUE_BAND | CLUE_SHAPE | READ_LENGTHS,
+            Level::L2W => CLUE_BAND | CLUE_SHAPE | WIDE_SHAPE,
+            Level::L2WR => CLUE_BAND | CLUE_SHAPE | WIDE_SHAPE | READ_LENGTHS,
+            Level::L4R => 31 | READ_LENGTHS,
         }
     }
     fn name(self) -> &'static str {
@@ -867,6 +889,10 @@ impl Level {
             Level::L2 => "L2",
             Level::L3 => "L3",
             Level::L4 => "L4",
+            Level::L2R => "L2R",
+            Level::L2W => "L2W",
+            Level::L2WR => "L2WR",
+            Level::L4R => "L4R",
         }
     }
 }
@@ -885,6 +911,10 @@ pub const CLUE_SHAPE: u8 = 2;
 pub const CLUE_CONTROLS: u8 = 4;
 pub const CLUE_KEYCARDS: u8 = 8;
 pub const CLUE_QUEEN: u8 = 16;
+/// Not clues but how the shape clue is given: his lengths one either way (a grey shape),
+/// and read fully (`PartnerView::read_lengths`, Rick 2026-12-15).
+pub const WIDE_SHAPE: u8 = 32;
+pub const READ_LENGTHS: u8 = 64;
 pub const CLUES: [(&str, u8); 5] = [
     ("band", CLUE_BAND),
     ("shape", CLUE_SHAPE),
@@ -911,6 +941,7 @@ pub fn ranges_with(
         tp: (0, 40),
         q: None,
         keycards: 0b11_1111,
+        read_lengths: clues & READ_LENGTHS != 0,
     };
     let band = if clues & CLUE_BAND != 0 {
         let lo = hcp.clamp(0, 37) / 3 * 3;
@@ -920,25 +951,21 @@ pub fn ranges_with(
     };
     r.hcp = band;
     if clues & CLUE_SHAPE != 0 {
-        r.len = (len[trump], len[trump]);
+        let w = i32::from(clues & WIDE_SHAPE != 0);
+        let lr = |l: i32| ((l - w).max(0), (l + w).min(13));
+        r.len = lr(len[trump]);
         let mut side = [(0, 0); 3];
         for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != trump)) {
-            *slot = (len[s], len[s]);
+            *slot = lr(len[s]);
         }
         r.side = side;
-        let lp: i32 = len.iter().map(|&l| (l - 4).max(0)).sum();
-        let short: i32 = (0..4)
-            .filter(|&s| s != trump)
-            .map(|s| match len[s] {
-                0 => 5,
-                1 => 3,
-                2 => 1,
-                _ => 0,
-            })
-            .sum();
-        let sp = short.min(len[trump]);
-        r.dp = (band.0 + lp, band.1 + lp);
-        r.tp = (band.0 + sp, band.1 + sp);
+        // His length points and shortness points as the ranges allow them.
+        let lp = |l: i32| (l - 4).max(0);
+        let lp_lo: i32 = (0..4).map(|s| lp(lr(len[s]).0)).sum();
+        let lp_hi: i32 = (0..4).map(|s| lp(lr(len[s]).1)).sum();
+        let sp = slam::shortness_points_range(&side, r.len);
+        r.dp = (band.0 + lp_lo, band.1 + lp_hi);
+        r.tp = (band.0 + sp.0, band.1 + sp.1);
     }
     if clues & CLUE_KEYCARDS != 0 {
         r.keycards = 1 << keycards.clamp(0, 5);
