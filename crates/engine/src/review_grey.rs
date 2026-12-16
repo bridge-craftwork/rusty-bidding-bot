@@ -37,7 +37,7 @@ use crate::eval::suit_of_strain;
 use crate::facts::Facts;
 use crate::grey::{self, Baseline, Decision, View};
 use crate::knowledge::SeatKnowledge;
-use crate::position::side;
+use crate::position::{side, SideState};
 use crate::review::ReviewRow;
 
 /// Whole, shape and honours grey, 0..=100.
@@ -55,6 +55,10 @@ pub struct RowGrey {
     /// The bidder's decision greys (`game`, `slam`, `grand`, `stoppers`)
     /// that apply after the call, each 0..=100. Empty without his hand.
     pub q: std::collections::BTreeMap<String, i32>,
+    /// The same decisions as the bidder faced them before his call: his
+    /// hand, his partner as known after the previous call, and what applied
+    /// then. This is the decision a trigger acts on.
+    pub q_pre: std::collections::BTreeMap<String, i32>,
 }
 
 fn public_baseline() -> &'static Baseline {
@@ -86,14 +90,17 @@ impl Engine {
         let mut bases: [Option<Baseline>; 4] = [None; 4];
         // Results kept per (viewer, seat) while the seat's knowledge stays.
         let mut memo: HashMap<(usize, usize), Memo<Option<GreyTriple>>> = HashMap::new();
-        let mut qmemo: HashMap<(usize, &'static str, i32, i32, i32), Memo<Option<i32>>> =
+        let mut qmemo: HashMap<(usize, u8, &'static str, i32, i32, i32), Memo<Option<i32>>> =
             HashMap::new();
         let mut highest: Option<(u8, Strain)> = None;
+        let mut prev: Option<([SeatKnowledge; 4], [SideState; 2])> = None;
         let mut bid_suits = [[false; 4]; 2];
         let imps = !matches!(scoring, ScoringMethod::Matchpoints | ScoringMethod::BAM);
         for r in rows.iter_mut() {
             let bidder = r.step.caller;
             let b = bidder.to_index();
+            let highest_pre = highest;
+            let suits_pre = bid_suits;
             if let Call::Bid { level, strain } = r.step.call {
                 if highest.is_none_or(|h| (level, strain_rank(strain)) > (h.0, strain_rank(h.1))) {
                     highest = Some((level, strain));
@@ -128,78 +135,43 @@ impl Engine {
                     }
                 };
             }
-            // The bidder's decisions, about his partner.
+            // The bidder's decisions, about his partner: the one he faces
+            // (the knowledge before his call) and the one his call leaves.
             if let (Some(me), Some(view)) = (&facts[b], &views[b]) {
                 let p = bidder.partner().to_index();
-                let pk = &r.seats[p];
-                let trump = r.sides[side(bidder)].trump;
-                let val = self.valuation(bidder);
-                let game = val.game_points(imps, vul.is_vulnerable(bidder));
-                let invite = val.invite_points(imps, vul.is_vulnerable(bidder));
-                let strain = trump.and_then(suit_of_strain).unwrap_or(4);
-                let top = highest;
-                let game_made = top.is_some_and(|(l, s)| is_game_bid(l, s));
-                let level = top.map_or(0, |t| t.0);
-                let suit_trump = trump.and_then(suit_of_strain);
-                let mut ask = |name: &'static str, d: Decision, key: (i32, i32, i32)| {
-                    let hit = qmemo
-                        .get(&(b, name, key.0, key.1, key.2))
-                        .filter(|m| &m.0 == pk);
-                    let v = match hit {
-                        Some(m) => m.1,
-                        None => {
-                            let hr = grey::from_knowledge(pk, view);
-                            let v = grey::grey_q(me, &hr, d).map(|x| x.grey);
-                            qmemo.insert((b, name, key.0, key.1, key.2), (pk.clone(), v));
-                            v
-                        }
-                    };
-                    if let Some(v) = v {
-                        g.q.insert(name.to_string(), v);
-                    }
+                let ctx = Ctx {
+                    engine: self,
+                    me,
+                    view,
+                    bidder,
+                    imps,
+                    vul,
                 };
-                if !game_made {
-                    ask(
-                        "game",
-                        Decision::Game {
-                            strain,
-                            threshold: game,
-                            invite,
-                        },
-                        (strain as i32, game, invite),
-                    );
-                }
-                if level <= 5 && (trump.is_some() || game_made) {
-                    ask(
-                        "slam",
-                        Decision::SlamEntry {
-                            strain,
-                            threshold: val.slam,
-                        },
-                        (strain as i32, val.slam, 0),
-                    );
-                }
-                if let Some(t) = suit_trump {
-                    if (4..=6).contains(&level) {
-                        ask("grand", Decision::Grand { trump: t }, (t as i32, 0, 0));
-                    }
-                }
-                let nt3 = top
-                    .is_some_and(|(l, s)| (l, strain_rank(s)) >= (3, strain_rank(Strain::NoTrump)));
-                if trump.is_none() && !nt3 {
-                    let mask = (0..4)
-                        .filter(|&s| !bid_suits[side(bidder)][s])
-                        .fold(0u8, |m, s| m | 1 << s);
-                    let open = (0..4).any(|s| mask >> s & 1 != 0 && !me.stop(s));
-                    if open {
-                        ask(
-                            "stoppers",
-                            Decision::Stoppers { suits: mask },
-                            (mask as i32, 0, 0),
-                        );
-                    }
-                }
+                let dflt = SeatKnowledge::default();
+                let (pk_pre, trump_pre) = match &prev {
+                    Some((seats, sides)) => (&seats[p], sides[side(bidder)].trump),
+                    None => (&dflt, None),
+                };
+                g.q_pre = decisions(
+                    &ctx,
+                    &mut qmemo,
+                    0,
+                    pk_pre,
+                    trump_pre,
+                    highest_pre,
+                    &suits_pre,
+                );
+                g.q = decisions(
+                    &ctx,
+                    &mut qmemo,
+                    1,
+                    &r.seats[p],
+                    r.sides[side(bidder)].trump,
+                    highest,
+                    &bid_suits,
+                );
             }
+            prev = Some((r.seats.clone(), r.sides.clone()));
             r.grey = Some(g);
         }
     }
@@ -235,9 +207,102 @@ pub(crate) fn grey_line(g: &RowGrey) -> String {
     if g.seat.iter().any(|x| x.is_some()) {
         out.push_str(&format!(" | bidder {}", view(&g.seat)));
     }
-    if !g.q.is_empty() {
-        let q: Vec<String> = g.q.iter().map(|(k, v)| format!("{k} {v}")).collect();
-        out.push_str(&format!(" | q: {}", q.join(", ")));
+    for (name, m) in [("q before", &g.q_pre), ("q after", &g.q)] {
+        if !m.is_empty() {
+            let q: Vec<String> = m.iter().map(|(k, v)| format!("{k} {v}")).collect();
+            out.push_str(&format!(" | {name}: {}", q.join(", ")));
+        }
+    }
+    out
+}
+
+/// What `decisions` needs about the bidder and the table.
+struct Ctx<'a> {
+    engine: &'a Engine,
+    me: &'a Facts,
+    view: &'a View,
+    bidder: bridge_types::Direction,
+    imps: bool,
+    vul: Vulnerability,
+}
+
+type QMemo = HashMap<(usize, u8, &'static str, i32, i32, i32), Memo<Option<i32>>>;
+
+/// The bidder's decision greys about his partner `pk`, for each decision
+/// that applies given the agreed `trump`, the `top` bid and the suits his
+/// side has bid. `slot` keeps the memo of the two moments apart.
+fn decisions(
+    c: &Ctx,
+    qmemo: &mut QMemo,
+    slot: u8,
+    pk: &SeatKnowledge,
+    trump: Option<Strain>,
+    top: Option<(u8, Strain)>,
+    bid_suits: &[[bool; 4]; 2],
+) -> std::collections::BTreeMap<String, i32> {
+    let (me, view, bidder) = (c.me, c.view, c.bidder);
+    let b = bidder.to_index();
+    let mut out = std::collections::BTreeMap::new();
+    let val = c.engine.valuation(bidder);
+    let game = val.game_points(c.imps, c.vul.is_vulnerable(bidder));
+    let invite = val.invite_points(c.imps, c.vul.is_vulnerable(bidder));
+    let strain = trump.and_then(suit_of_strain).unwrap_or(4);
+    let game_made = top.is_some_and(|(l, s)| is_game_bid(l, s));
+    let level = top.map_or(0, |t| t.0);
+    let suit_trump = trump.and_then(suit_of_strain);
+    let mut ask = |name: &'static str, d: Decision, key: (i32, i32, i32)| {
+        let k = (b, slot, name, key.0, key.1, key.2);
+        let v = match qmemo.get(&k).filter(|m| &m.0 == pk) {
+            Some(m) => m.1,
+            None => {
+                let hr = grey::from_knowledge(pk, view);
+                let v = grey::grey_q(me, &hr, d).map(|x| x.grey);
+                qmemo.insert(k, (pk.clone(), v));
+                v
+            }
+        };
+        if let Some(v) = v {
+            out.insert(name.to_string(), v);
+        }
+    };
+    if !game_made {
+        ask(
+            "game",
+            Decision::Game {
+                strain,
+                threshold: game,
+                invite,
+            },
+            (strain as i32, game, invite),
+        );
+    }
+    if level <= 5 && (trump.is_some() || game_made) {
+        ask(
+            "slam",
+            Decision::SlamEntry {
+                strain,
+                threshold: val.slam,
+            },
+            (strain as i32, val.slam, 0),
+        );
+    }
+    if let Some(t) = suit_trump {
+        if (4..=6).contains(&level) {
+            ask("grand", Decision::Grand { trump: t }, (t as i32, 0, 0));
+        }
+    }
+    let nt3 = top.is_some_and(|(l, s)| (l, strain_rank(s)) >= (3, strain_rank(Strain::NoTrump)));
+    if trump.is_none() && !nt3 {
+        let mask = (0..4)
+            .filter(|&s| !bid_suits[side(bidder)][s])
+            .fold(0u8, |m, s| m | 1 << s);
+        if (0..4).any(|s| mask >> s & 1 != 0 && !me.stop(s)) {
+            ask(
+                "stoppers",
+                Decision::Stoppers { suits: mask },
+                (mask as i32, 0, 0),
+            );
+        }
     }
     out
 }

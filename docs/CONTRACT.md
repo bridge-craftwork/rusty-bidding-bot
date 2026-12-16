@@ -521,7 +521,8 @@ The shape, one object after each call (`RowGrey`):
 ```json
 {"public": [[100,100,100], [80,72,86], null, [100,100,100]],
  "seat":   [[100,100,100], null, [70,54,82], [100,100,100]],
- "q":      {"game": 56, "slam": 40}}
+ "q":      {"game": 56, "slam": 40},
+ "q_pre":  {"game": 71}}
 ```
 
 - `public` and `seat` have four entries, by seat (N, E, S, W). Each is
@@ -530,9 +531,15 @@ The shape, one object after each call (`RowGrey`):
 - `seat`: the call's bidder looks at his own hand and sees the other
   three. `null` for his own seat, and for all four when his hand is not
   known (`explain-auction` without `--deal`).
-- `q`: the bidder's decision greys, `grey_q` from his seat about his
+- `q_pre`: the decision the bidder FACED, before his call: the same
+  decision greys from his hand, about his partner as known after the
+  previous call (nothing known on the first call), with "applies" judged
+  at that point (the agreed trump and highest bid before his call). Same
+  keys, same absence rule as `q`. This is what a trigger acting before the
+  call reads.
+- `q`: after his call: the bidder's decision greys, `grey_q` from his seat about his
   partner's hand (a decision is his; there is no public `q`), for each
-  decision that applies after the call; empty when his hand is not known.
+  decision that applies after the call (what his call left); empty when his hand is not known.
   A decision applies when:
   - `game`: no game-level bid (3NT, 4M, 5m) has been made yet. It is
     stop / try / bid at his `invite_points` and `game_points`, in the

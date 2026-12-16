@@ -340,6 +340,12 @@ fn review_grey_is_logged_only_when_added() {
     assert!(g0.q.contains_key("game") && !g0.q.contains_key("slam"));
     let g6 = rows[6].grey.as_ref().unwrap();
     assert!(!g6.q.contains_key("game") && g6.q.contains_key("slam"));
+    // The decision he faced before his call: partner known as before it.
+    // East's opening says nothing of West: before and after agree.
+    assert_eq!(g0.q_pre, g0.q);
+    // Before West's 4H, a trump is agreed and no game bid has been made:
+    // game and slam both applied; after it, game no longer does.
+    assert!(g6.q_pre.contains_key("game") && !g6.q.contains_key("game"));
     // 15-17 HCP is something known of East, and nothing of the others.
     assert!(g0.public[Direction::East.to_index()].unwrap()[0] < 100);
     assert_eq!(g0.public[Direction::West.to_index()].unwrap()[0], 100);
@@ -349,7 +355,7 @@ fn review_grey_is_logged_only_when_added() {
     e.add_grey(&mut rows, vul, scoring, &none);
     for r in &rows {
         let g = r.grey.as_ref().unwrap();
-        assert!(g.seat.iter().all(|t| t.is_none()) && g.q.is_empty());
+        assert!(g.seat.iter().all(|t| t.is_none()) && g.q.is_empty() && g.q_pre.is_empty());
         assert!(g.public.iter().all(|t| t.is_some()));
     }
 }
