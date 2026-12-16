@@ -192,6 +192,9 @@ in its strongest form). Expensive; offline only.
 
 ### 1.6 Cost and where it lives
 
+**Status (2026-12-15):** built (`rbb_engine::grey`, docs/PRIMITIVES.md 8.1);
+terms not added; review column next.
+
 - Library: `rbb_engine::grey` beside `knowledge.rs`:
   `grey(&SeatKnowledge, unseen: &CardSet, known: &CardSet, features) ->
   GreyResult { grey, count_ln, hcp_hist, len_hist[4], features }`.

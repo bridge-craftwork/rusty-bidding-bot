@@ -803,6 +803,46 @@ four-plus. Tests `knowledge.rs`
 soundness property (`narrowing_never_excludes_a_hand_that_fits`, with
 disjunctive entries added to its list).
 
+### 8.1 The grey level (`rbb_engine::grey`, not a term)
+
+**Computes.** How much is known about one hidden hand, 0-100 (100 nothing
+known, 0 the hand's bridge class known), from a viewer's seat or the public
+view (JUDGMENT-TOOLS §1.1a). The bridge class is the four suit lengths and
+which unseen A, K, Q, J the hand holds; spot cards are not told apart. The
+grey is the entropy of the class over the hands the knowledge allows, each
+class weighted by the real hands it covers, as a share of the entropy with
+nothing known; two parts beside it, **shape** (the lengths) and **honours**
+(the placement given the lengths), which add to the whole. HCP, keycards,
+the trump queen and controls enter as constraints on the same classes.
+`grey_cards` is the older card-count measure. The **decision grey**
+`grey_q` is the entropy, in bits, of one decision's quantity (game: combined
+count over a threshold; slam entry: that and second-round controls; grand:
+his keycards, trump queen and side kings; 3NT: his stoppers where I have
+none), over log2 of the values it can take from my seat.
+
+**Reads.** `SeatKnowledge`: HCP, the four length ranges, balanced, freak,
+declarer and support points, the honour set (`hon`); the viewer's cards.
+Not read: quarter points, free-form `shown` expressions, control-bid state.
+
+**Provides.** No term. A library call (`grey::grey`, `grey::grey_q`) for the
+review, the panel and the decider; the slam benchmark's grey columns (a later
+PR). Uniform tallies (HCP, lengths, honour chances), the panel's first
+"suspected" values.
+
+**Code.** `crates/engine/src/grey.rs` (`grey`, `grey_q`, `baseline`,
+`HandRanges`, `from_knowledge`); `slam::PartnerRanges::from_hand` follows in
+Phase B.
+
+**Tests.** Rust, `grey.rs`: the hand-computed cases, the doc example, the
+monotonicity property (the total rises by at most half a point on random
+narrowing; parts may trade, see JUDGMENT-TOOLS §1.1a), the HonSet path
+against the filter path; reference values from the prototype `proto.py`
+(GREY-SPEC.md) to 1e-9.
+
+**Why.** Rick 2026-12-09 (grey level, spot cards ignored), 2026-12-15
+(build it in Rust; suit lengths a main component). Exact by enumeration:
+a few ms. Known vs suspected: only hard constraints lower it.
+
 ## 9. The tuning layer
 
 **Computes.** Nothing by itself: it supplies the constants the primitives read.
@@ -855,8 +895,8 @@ table model (layer 1, `we.game_odds`, and the switches; the cuts model is
 reading p, the grand-slam ask words (`we.grand_ask`, `we.grand_bid`; removed
 in the 2026-12-13 cleanup together with the dead `grand.*` tuning), and the
 live simulator (`crates/sim`, docs/SIM.md): built, not yet characterized, and
-no rule or term calls it. Judgment-tool ideas (decision grey level, sensitivity,
-sim triggers) are in docs/JUDGMENT-TOOLS.md.
+no rule or term calls it. Judgment-tool ideas (sensitivity, sim triggers) are in
+docs/JUDGMENT-TOOLS.md; the grey level is built (8.1).
 
 ## Inconsistencies found while writing this
 
