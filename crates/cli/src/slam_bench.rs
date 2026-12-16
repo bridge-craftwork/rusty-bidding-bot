@@ -45,6 +45,34 @@ pub enum SlamBenchCommand {
     Score(ScoreArgs),
     /// The accepted E/W reshuffles of cases as deals (no solving), for other entrants.
     Deals(DealsArgs),
+    /// Today's odds at the knowledge an auction leaves (another robot's bidding, read by
+    /// our engine): external entrant rows for `score --external` (entry b).
+    FromAuction(FromAuctionArgs),
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct FromAuctionArgs {
+    /// The run directory (its cases.jsonl gives the hands).
+    #[arg(long)]
+    dir: PathBuf,
+    /// JSONL `{"id", "dealer", "calls": ["Pass", "1H", ...]}`, the calls from the dealer
+    /// (cases' own frame: the pair under test is North-South).
+    #[arg(long)]
+    auctions: PathBuf,
+    /// Output JSONL for `score --external`: per case, decision maker and strain, an A0 row
+    /// (today's `worth`) and an A1 row (the menu's best), the odds at the knowledge the
+    /// whole auction leaves.
+    #[arg(long)]
+    out: PathBuf,
+    /// Per call of every auction: who, what, the rule that read it (none: "no rule").
+    #[arg(long)]
+    calls_out: Option<PathBuf>,
+    /// The card both sides are read with.
+    #[arg(long, default_value = "21GF-GIB")]
+    card: String,
+    /// The arms' suffix: `A0.<arm>`, `A1.<arm>`.
+    #[arg(long, default_value = "BENauc")]
+    arm: String,
 }
 
 #[derive(ClapArgs, Debug)]
@@ -145,6 +173,15 @@ pub struct ScoreArgs {
     /// the menu's best under its distribution.
     #[arg(long)]
     external: Vec<PathBuf>,
+    /// A robot's final contracts, JSONL `{"id", "level", "strain", "declarer"}` (level 0:
+    /// passed out; N or S, the pair's frame): each case gains the arms `<arm>.P` (the
+    /// regret within the primary strain's menu) and `<arm>.X` (against the best contract of
+    /// every strain), both on a common reference (the primary strain's game by the fixed
+    /// declarer). Prints how often it bids a slam against the truth's best.
+    #[arg(long)]
+    contracts: Option<PathBuf>,
+    #[arg(long, default_value = "BEN.bid")]
+    contracts_arm: String,
 }
 
 pub fn run(cmd: SlamBenchCommand) -> Result<()> {
@@ -153,6 +190,7 @@ pub fn run(cmd: SlamBenchCommand) -> Result<()> {
         SlamBenchCommand::Truth(a) => truth(a),
         SlamBenchCommand::Score(a) => score(a),
         SlamBenchCommand::Deals(a) => deals(a),
+        SlamBenchCommand::FromAuction(a) => from_auction(a),
     }
 }
 
@@ -758,6 +796,211 @@ fn deals(a: DealsArgs) -> Result<()> {
     Ok(())
 }
 
+// ---- from-auction (entry b) --------------------------------------------------
+
+/// The rows for one case's auction: per decision maker (North, South) and strain decided,
+/// today's odds from partner's ranges as our engine reads the whole auction
+/// (`Engine::slam_ranges`), as an A0 row (today's `worth`) and an A1 row (the menu's best),
+/// and one row per call with the rule that read it. `None` for a strain without an estimate
+/// (notrump, a role count below the table) is a row that plays game, as the A arms do.
+pub fn auction_rows(
+    engine: &rbb_engine::Engine,
+    id: &str,
+    dealer: Direction,
+    north: &Hand,
+    south: &Hand,
+    calls: &[Call],
+    arm: &str,
+) -> (Vec<Value>, Vec<Value>) {
+    let it = engine.interpret(dealer, Vulnerability::None, ScoringMethod::IMP, calls);
+    let (nf, sf) = (Facts::new(north), Facts::new(south));
+    let mut seat = dealer;
+    let mut call_rows = Vec::new();
+    for (i, (c, st)) in calls.iter().zip(&it.steps).enumerate() {
+        call_rows.push(json!({
+            "id": id, "index": i, "seat": dir_name(seat), "call": c.to_string(),
+            "rule": st.rule.as_ref().map(|r| format!("{}:{}", r.file, r.line)),
+            "artificial": st.artificial,
+            "explanation": st.explanation,
+        }));
+        seat = seat.next();
+    }
+    let mut rows = Vec::new();
+    for (me_name, me_dir, me, _partner) in [
+        ("N", Direction::North, &nf, &sf),
+        ("S", Direction::South, &sf, &nf),
+    ] {
+        for st in strains_of(&nf, &sf) {
+            let dist = if st == menu::NOTRUMP {
+                None
+            } else {
+                engine
+                    .slam_ranges(&it.position, me_dir, me, st)
+                    .and_then(|r| slam::odds_from(me, st, &r))
+                    .map(|(o, _)| menu::lumped(o.p11, o.p12, o.p13))
+            };
+            for (family, decision) in [("A0", "worth"), ("A1", "best")] {
+                rows.push(json!({
+                    "arm": format!("{family}.{arm}"), "id": id, "strain": STRAIN_NAMES[st],
+                    "me": me_name, "decision": decision, "dist": dist,
+                }));
+            }
+        }
+    }
+    (rows, call_rows)
+}
+
+fn from_auction(a: FromAuctionArgs) -> Result<()> {
+    let cases = read_jsonl(&a.dir.join("cases.jsonl"))?;
+    let by_id: BTreeMap<&str, &Value> = cases
+        .iter()
+        .filter_map(|c| Some((c["id"].as_str()?, c)))
+        .collect();
+    let rules = crate::embedded_rules().map_err(|d| format!("the embedded rules: {d:?}"))?;
+    let card = crate::card_or_stock(&rules.vocab, &a.card).map_err(|e| e.to_string())?;
+    let engine = rbb_engine::Engine::new(&card, &card, &rules);
+    let mut out = fs::File::create(&a.out)?;
+    let mut calls_out = match &a.calls_out {
+        Some(p) => Some(fs::File::create(p)?),
+        None => None,
+    };
+    let (mut cases_n, mut ns_calls, mut ns_passes, mut ns_norule, mut ns_pass_norule) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut top: BTreeMap<String, usize> = BTreeMap::new();
+    for v in read_jsonl(&a.auctions)? {
+        let id = v["id"].as_str().unwrap_or("");
+        let Some(c) = by_id.get(id) else { continue };
+        let dealer = dir_of(v["dealer"].as_str().unwrap_or("N"));
+        let calls: Vec<Call> = v["calls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|x| {
+                let t = x.as_str().unwrap_or("");
+                Call::from_pbn(t).ok_or_else(|| format!("{id}: bad call {t:?}"))
+            })
+            .collect::<std::result::Result<_, _>>()?;
+        let north = hand(c["north"].as_str().unwrap_or(""))?;
+        let south = hand(c["south"].as_str().unwrap_or(""))?;
+        let (rows, call_rows) = auction_rows(&engine, id, dealer, &north, &south, &calls, &a.arm);
+        for r in rows {
+            writeln!(out, "{r}")?;
+        }
+        for r in call_rows {
+            let ns = matches!(r["seat"].as_str(), Some("N" | "S"));
+            if ns {
+                if r["call"] == "Pass" || r["call"] == "P" {
+                    ns_passes += 1;
+                    ns_pass_norule += usize::from(r["rule"].is_null());
+                } else {
+                    ns_calls += 1;
+                    if r["rule"].is_null() {
+                        ns_norule += 1;
+                        *top.entry(r["call"].as_str().unwrap_or("").to_string())
+                            .or_default() += 1;
+                    }
+                }
+            }
+            if let Some(f) = calls_out.as_mut() {
+                writeln!(f, "{r}")?;
+            }
+        }
+        cases_n += 1;
+    }
+    println!(
+        "slam-bench from-auction: {cases_n} auctions on {}; N/S bids {ns_calls}, of them no rule {ns_norule}; N/S passes {ns_passes}, of them no rule {ns_pass_norule}",
+        a.card
+    );
+    let mut t: Vec<_> = top.into_iter().collect();
+    t.sort_by(|x, y| y.1.cmp(&x.1).then(x.0.cmp(&y.0)));
+    for (c, n) in t.iter().take(12) {
+        println!("  no rule: {c} x{n}");
+    }
+    Ok(())
+}
+
+/// A contract as the benchmark prices it: level, strain (C D H S NT = 0..4), declarer seat
+/// (0 North, 2 South) in the pair's frame.
+pub type Contract = (i32, usize, usize);
+
+/// A contract's value against the reference on the same layouts, averaged over the truth's
+/// tables: IMPs of the score difference (MP: its sign). `None` is a pass-out (score 0).
+pub fn contract_ev(
+    tables: &[[[u8; 5]; 4]],
+    c: Option<Contract>,
+    reference: Contract,
+    sc: Scoring,
+) -> f64 {
+    let vul = sc.vul();
+    let score = |c: Option<Contract>, t: &[[u8; 5]; 4]| {
+        c.map_or(0, |(l, st, d)| {
+            menu::contract_score(l, st, i32::from(t[d][st]), vul)
+        })
+    };
+    tables
+        .iter()
+        .map(|t| menu::value(sc, score(c, t) - score(Some(reference), t)))
+        .sum::<f64>()
+        / tables.len().max(1) as f64
+}
+
+/// What a robot's final contract costs against the truth, per scoring (the arms
+/// `<arm>.P` and `<arm>.X`): `p` against the best of the primary strain's menu, `x` against
+/// the best of every strain's menu and the contract itself; both on the reference of the
+/// primary strain's game by the fixed declarer, never negative. `best_p` is the primary
+/// menu's best level and `best_x` the best contract overall (level, strain), per scoring.
+pub struct BidScore {
+    pub p: [f64; 3],
+    pub x: [f64; 3],
+    pub best_p: [i32; 3],
+    pub best_x: [(i32, usize); 3],
+}
+
+pub fn bid_score(
+    tables: &[[[u8; 5]; 4]],
+    north: &Facts,
+    south: &Facts,
+    primary: usize,
+    c: Option<Contract>,
+) -> BidScore {
+    let reference = (
+        menu::game_level(primary),
+        primary,
+        declarer(north, south, primary),
+    );
+    let mut out = BidScore {
+        p: [0.0; 3],
+        x: [0.0; 3],
+        best_p: [0; 3],
+        best_x: [(0, 0); 3],
+    };
+    for (i, sc) in Scoring::ALL.into_iter().enumerate() {
+        let mine = contract_ev(tables, c, reference, sc);
+        let mut bp = (f64::NEG_INFINITY, menu::game_level(primary));
+        for l in menu::menu(primary) {
+            let v = contract_ev(tables, Some((l, primary, reference.2)), reference, sc);
+            if v > bp.0 + 1e-12 {
+                bp = (v, l);
+            }
+        }
+        let mut bx = (bp.0, (bp.1, primary));
+        for st in strains_of(north, south) {
+            let d = declarer(north, south, st);
+            for l in menu::menu(st) {
+                let v = contract_ev(tables, Some((l, st, d)), reference, sc);
+                if v > bx.0 + 1e-12 {
+                    bx = (v, (l, st));
+                }
+            }
+        }
+        out.p[i] = (bp.0 - mine).max(0.0);
+        out.x[i] = (bx.0 - mine).max(0.0);
+        out.best_p[i] = bp.1;
+        out.best_x[i] = bx.1;
+    }
+    out
+}
+
 // ---- truth ------------------------------------------------------------------
 
 fn truth(a: TruthArgs) -> Result<()> {
@@ -1306,24 +1549,24 @@ fn score(a: ScoreArgs) -> Result<()> {
         .as_array()
         .map(|v| v.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect())
         .unwrap_or_default();
-    // External entrants: (id, strain, me) -> [(arm, dist)].
-    let mut ext: BTreeMap<(String, String, String), Vec<(String, [f64; 14])>> = BTreeMap::new();
+    // External entrants: (id, strain, me) -> [(arm, dist, worth)]. A row without a `dist`
+    // has no estimate (plays game); `"decision": "worth"` plays today's `worth` on it.
+    type Ext = (String, Option<[f64; 14]>, bool);
+    let mut ext: BTreeMap<(String, String, String), Vec<Ext>> = BTreeMap::new();
     for path in &a.external {
         for v in read_jsonl(path)? {
-            let mut d = [0.0; 14];
-            for (i, x) in v["dist"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .take(14)
-            {
-                d[i] = x.as_f64().unwrap_or(0.0);
-            }
-            let total: f64 = d.iter().sum();
-            if total > 0.0 {
-                d.iter_mut().for_each(|x| *x /= total);
-            }
+            let dist = v["dist"].as_array().map(|arr| {
+                let mut d = [0.0; 14];
+                for (i, x) in arr.iter().enumerate().take(14) {
+                    d[i] = x.as_f64().unwrap_or(0.0);
+                }
+                let total: f64 = d.iter().sum();
+                if total > 0.0 {
+                    d.iter_mut().for_each(|x| *x /= total);
+                }
+                d
+            });
+            let worth = v["decision"].as_str() == Some("worth");
             let key = |me: &str| {
                 (
                     v["id"].as_str().unwrap_or("").to_string(),
@@ -1337,10 +1580,39 @@ fn score(a: ScoreArgs) -> Result<()> {
                 None => vec!["N", "S"],
             };
             for m in mes {
-                ext.entry(key(m)).or_default().push((arm.clone(), d));
+                ext.entry(key(m))
+                    .or_default()
+                    .push((arm.clone(), dist, worth));
             }
         }
     }
+    // A robot's final contracts by case.
+    let mut bids: BTreeMap<String, Option<Contract>> = BTreeMap::new();
+    if let Some(path) = &a.contracts {
+        for v in read_jsonl(path)? {
+            let level = v["level"].as_i64().unwrap_or(0) as i32;
+            let st = STRAIN_NAMES
+                .iter()
+                .position(|n| Some(*n) == v["strain"].as_str());
+            let d = match v["declarer"].as_str() {
+                Some("S") => 2,
+                _ => 0,
+            };
+            bids.insert(
+                v["id"].as_str().unwrap_or("").to_string(),
+                match (level, st) {
+                    (1..=7, Some(st)) => Some((level, st, d)),
+                    _ => None,
+                },
+            );
+        }
+    }
+    // The bid summary: per scoring, weight of cases where it bids a slam and where the
+    // truth's best (primary strain's menu) is one, and both.
+    let mut bidstat = [[0.0f64; 4]; 3]; // [scoring][both, bid only, truth only, neither]
+    let mut bid_grand = [[0.0f64; 2]; 3]; // [scoring][bids 7, truth best 7]
+    let mut bid_primary = (0.0f64, 0.0f64); // weight bidding in the primary strain, total
+    let mut bid_cases = 0usize;
     let by_id: BTreeMap<&str, &Value> = truths
         .iter()
         .filter_map(|t| Some((t["id"].as_str()?, t)))
@@ -1432,14 +1704,26 @@ fn score(a: ScoreArgs) -> Result<()> {
                     STRAIN_NAMES[st].to_string(),
                     me_name.to_string(),
                 )) {
-                    for (arm, d) in list {
-                        let r = sc.map(|s| menu::regret(truth, st, menu::best(d, st, s).0, s));
-                        add(
-                            arm.clone(),
-                            r,
-                            json!({"p11": menu::at_least(d, 11), "p12": menu::at_least(d, 12),
-                                   "p13": menu::at_least(d, 13)}),
-                        );
+                    for (arm, d, worth) in list {
+                        let (r, info) = match d {
+                            Some(d) => (
+                                sc.map(|s| {
+                                    let l = if *worth {
+                                        today_worth(d, st, s)
+                                    } else {
+                                        menu::best(d, st, s).0
+                                    };
+                                    menu::regret(truth, st, l, s)
+                                }),
+                                json!({"p11": menu::at_least(d, 11), "p12": menu::at_least(d, 12),
+                                       "p13": menu::at_least(d, 13)}),
+                            ),
+                            None => (
+                                sc.map(|s| menu::regret(truth, st, menu::game_level(st), s)),
+                                Value::Null,
+                            ),
+                        };
+                        add(arm.clone(), r, info);
                     }
                 }
                 for lv in Level::ALL {
@@ -1473,6 +1757,39 @@ fn score(a: ScoreArgs) -> Result<()> {
                     add(format!("A1.{}", lv.name()), r1, Value::Null);
                 }
                 let is_primary = st == primary;
+                if is_primary {
+                    if let Some(c) = bids.get(id) {
+                        let b = bid_score(&tables, &north, &south, primary, *c);
+                        let info = json!({
+                            "contract": c.map(|(l, s2, d)| format!("{l}{}{}", STRAIN_NAMES[s2], ["N", "", "S"][d])),
+                            "best_p": b.best_p,
+                            "best_x": b.best_x.map(|(l, s2)| format!("{l}{}", STRAIN_NAMES[s2])),
+                        });
+                        add(format!("{}.P", a.contracts_arm), b.p, info.clone());
+                        add(format!("{}.X", a.contracts_arm), b.x, info);
+                        // The summary counts a case once (the two decision makers share it).
+                        if me_name == "N" {
+                            let w = w_cell * w_cap;
+                            let slam = c.is_some_and(|c| c.0 >= 6);
+                            let grand = c.is_some_and(|c| c.0 == 7);
+                            for i in 0..3 {
+                                let ts = b.best_p[i] >= 6;
+                                bidstat[i][match (slam, ts) {
+                                    (true, true) => 0,
+                                    (true, false) => 1,
+                                    (false, true) => 2,
+                                    _ => 3,
+                                }] += w;
+                                bid_grand[i][0] += w * f64::from(u8::from(grand));
+                                bid_grand[i][1] += w * f64::from(u8::from(b.best_p[i] == 7));
+                            }
+                            bid_primary.0 +=
+                                w * f64::from(u8::from(c.is_some_and(|c| c.1 == primary)));
+                            bid_primary.1 += w;
+                            bid_cases += 1;
+                        }
+                    }
+                }
                 if is_primary {
                     let w = 0.5 * w_cell * w_cap;
                     wsum += w;
@@ -1519,6 +1836,33 @@ fn score(a: ScoreArgs) -> Result<()> {
             v[1] / wsum.max(1e-12),
             v[2] / wsum.max(1e-12)
         );
+    }
+    if bid_cases > 0 {
+        let tot = bid_primary.1.max(1e-12);
+        println!(
+            "\n{} slams, {bid_cases} cases (weights cell x min(1/P11, {}); the truth's best is the primary strain's menu best); bids in the primary strain {:.1}%",
+            a.contracts_arm,
+            a.cap,
+            100.0 * bid_primary.0 / tot
+        );
+        println!(
+            "{:<8} {:>8} {:>10} {:>10} {:>8} {:>10} {:>10} {:>10}",
+            "scoring", "bid 6+", "truth 6+", "both", "false", "missed", "bid 7", "truth 7"
+        );
+        for (i, sc) in Scoring::ALL.into_iter().enumerate() {
+            let b = bidstat[i];
+            println!(
+                "{:<8} {:>7.1}% {:>9.1}% {:>9.1}% {:>7.1}% {:>9.1}% {:>9.1}% {:>9.1}%",
+                sc.name(),
+                100.0 * (b[0] + b[1]) / tot,
+                100.0 * (b[0] + b[2]) / tot,
+                100.0 * b[0] / tot,
+                100.0 * b[1] / tot,
+                100.0 * b[2] / tot,
+                100.0 * bid_grand[i][0] / tot,
+                100.0 * bid_grand[i][1] / tot
+            );
+        }
     }
     eprintln!("rows in {}", out_path.display());
     Ok(())
@@ -1672,5 +2016,164 @@ mod tests {
                 assert!(ladder[5] <= 5, "{me}{st}: {ladder:?}");
             }
         }
+    }
+
+    /// Twelve tricks to North or South in spades on every layout (N long in spades).
+    fn spade_tables(n: usize) -> Vec<[[u8; 5]; 4]> {
+        vec![[[6, 6, 8, 12, 9], [0; 5], [6, 6, 8, 12, 9], [0; 5]]; n]
+    }
+
+    #[test]
+    fn bid_score_prices_a_contract_against_the_menu() {
+        let n = Facts::new(&Hand::from_pbn("AKT6543.A7.6.KQ5").unwrap());
+        let s = Facts::new(&Hand::from_pbn("Q98.K93.KQT94.94").unwrap());
+        let t = spade_tables(20);
+        // The pair makes twelve in spades every time: six spades is the best of every menu.
+        let six = bid_score(&t, &n, &s, 3, Some((6, 3, 0)));
+        assert_eq!(six.p, [0.0; 3]);
+        assert_eq!(six.x, [0.0; 3]);
+        assert_eq!(six.best_p, [6; 3]);
+        assert_eq!(six.best_x, [(6, 3); 3]);
+        // Game costs the slam bonus: 4S+2 = 480 against 6S = 980 nv (+10 IMPs).
+        let game = bid_score(&t, &n, &s, 3, Some((4, 3, 0)));
+        assert_eq!(game.p[0], f64::from(slam::imps(980 - 480)));
+        assert_eq!(game.x, game.p);
+        // MP: the sign of the difference.
+        assert_eq!(game.p[2], 1.0);
+        // Bidding the wrong strain, or passing out, costs at least that much.
+        let nt = bid_score(&t, &n, &s, 3, Some((3, 4, 0)));
+        assert!(nt.p[0] > game.p[0]);
+        let out = bid_score(&t, &n, &s, 3, None);
+        assert!(out.p[0] > nt.p[0]);
+        // In the primary strain, the figure is the scorer's own regret.
+        let mut truth = [0.0; 14];
+        truth[12] = 1.0;
+        assert_eq!(game.p[0], menu::regret(&truth, 3, 4, Scoring::ImpNv));
+        assert_eq!(game.p[1], menu::regret(&truth, 3, 4, Scoring::ImpVul));
+    }
+
+    #[test]
+    fn from_auction_rows_follow_the_knowledge() {
+        let rules = crate::embedded_rules().expect("rules");
+        let card = crate::card_or_stock(&rules.vocab, "21GF-GIB").expect("card");
+        let engine = rbb_engine::Engine::new(&card, &card, &rules);
+        let n = Hand::from_pbn("AKT6543.A7.6.KQ5").unwrap();
+        let s = Hand::from_pbn("Q98.K93.KQT94.94").unwrap();
+        let call = |t: &str| Call::from_pbn(t).unwrap();
+        let calls: Vec<Call> = ["1S", "Pass", "4S", "Pass", "Pass", "Pass"]
+            .map(call)
+            .into();
+        let (rows, call_rows) = auction_rows(
+            &engine,
+            "t:1:NS",
+            Direction::North,
+            &n,
+            &s,
+            &calls,
+            "BENauc",
+        );
+        assert_eq!(call_rows.len(), 6);
+        assert_eq!(call_rows[0]["seat"], "N");
+        assert!(!call_rows[0]["rule"].is_null(), "1S has a rule");
+        // Decision makers N and S; strains: spades (10-card fit), diamonds? (1+5), NT.
+        let strains = strains_of(&Facts::new(&n), &Facts::new(&s));
+        assert_eq!(rows.len(), 2 * 2 * strains.len());
+        let get = |arm: &str, me: &str, st: &str| {
+            rows.iter()
+                .find(|r| r["arm"] == arm && r["me"] == me && r["strain"] == st)
+                .unwrap_or_else(|| panic!("{arm} {me} {st}"))
+        };
+        for me in ["N", "S"] {
+            assert!(get("A0.BENauc", me, "NT")["dist"].is_null());
+            let d = get("A1.BENauc", me, "S");
+            assert_eq!(d["decision"], "best");
+            assert_eq!(get("A0.BENauc", me, "S")["decision"], "worth");
+            let dist: Vec<f64> = d["dist"]
+                .as_array()
+                .expect("spades have an estimate")
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect();
+            assert_eq!(dist.len(), 14);
+            assert!((dist.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        }
+        // A pass-out says nothing about partner: the odds are computed from open ranges
+        // (never panics) and the same for both seats' views of an unbid auction.
+        let (rows, _) = auction_rows(
+            &engine,
+            "t:2:NS",
+            Direction::North,
+            &n,
+            &s,
+            &vec![Call::Pass; 4],
+            "BENauc",
+        );
+        assert_eq!(rows.len(), 2 * 2 * strains.len());
+    }
+
+    #[test]
+    fn score_reads_external_worth_rows_and_contracts() {
+        let dir = std::env::temp_dir().join(format!("slam-bench-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let hex: String = "668c9".to_string() + "00000" + "668c9" + "00000";
+        let id = "s1:1:NS";
+        let case = json!({"id": id, "dealer": "N", "north": "AKT6543.A7.6.KQ5",
+                          "south": "Q98.K93.KQT94.94", "cell": 0});
+        fs::write(dir.join("cases.jsonl"), format!("{case}\n")).unwrap();
+        let truth = json!({"id": id, "k11": 20, "tables": vec![hex; 20]});
+        fs::write(dir.join("truth.jsonl"), format!("{truth}\n")).unwrap();
+        fs::write(dir.join("manifest.json"), "{}").unwrap();
+        let mut d = [0.0; 14];
+        d[12] = 1.0;
+        let ext = |arm: &str, decision: &str, dist: Value| {
+            json!({"arm": arm, "id": id, "strain": "S", "me": "N", "decision": decision,
+                   "dist": dist})
+        };
+        let rows = [
+            ext("X.best", "best", json!(d)),
+            ext("X.worth", "worth", json!(d)),
+            ext("X.none", "best", Value::Null),
+        ];
+        let text: Vec<String> = rows.iter().map(|r| r.to_string()).collect();
+        fs::write(dir.join("ext.jsonl"), text.join("\n")).unwrap();
+        let bids = json!({"id": id, "level": 4, "strain": "S", "declarer": "N"});
+        fs::write(dir.join("bids.jsonl"), format!("{bids}\n")).unwrap();
+        let out = dir.join("scores.jsonl");
+        score(ScoreArgs {
+            dir: dir.clone(),
+            out: Some(out.clone()),
+            cap: 10.0,
+            sensitivity: false,
+            grey: false,
+            threads: 1,
+            external: vec![dir.join("ext.jsonl")],
+            contracts: Some(dir.join("bids.jsonl")),
+            contracts_arm: "T.bid".into(),
+        })
+        .unwrap();
+        let rows = read_jsonl(&out).unwrap();
+        let north = rows
+            .iter()
+            .find(|r| r["me"] == "N" && r["strain"] == "S")
+            .unwrap();
+        let reg = |arm: &str, i: usize| north["arms"][arm]["regret"][i].as_f64().unwrap();
+        // Certain twelve: the menu's best is six; today's worth also says six.
+        assert_eq!(reg("X.best", 0), 0.0);
+        assert_eq!(reg("X.worth", 0), 0.0);
+        // No estimate: plays game, and pays for the missed slam; the bid arms too.
+        assert!(reg("X.none", 0) > 0.0);
+        assert!((reg("X.none", 0) - reg("T.bid.P", 0)).abs() < 1e-9);
+        assert!((reg("T.bid.P", 0) - reg("T.bid.X", 0)).abs() < 1e-9);
+        // Both decision makers carry the bid (it is the pair's contract).
+        let south = rows
+            .iter()
+            .find(|r| r["me"] == "S" && r["strain"] == "S")
+            .unwrap();
+        assert_eq!(
+            south["arms"]["T.bid.P"]["regret"],
+            north["arms"]["T.bid.P"]["regret"]
+        );
+        assert_eq!(north["arms"]["T.bid.P"]["info"]["contract"], "4SN");
+        fs::remove_dir_all(&dir).ok();
     }
 }

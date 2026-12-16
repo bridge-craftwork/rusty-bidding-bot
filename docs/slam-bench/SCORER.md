@@ -190,6 +190,42 @@ scoring, on the primary strain (the best fit, or NT). It also gives slices by ro
 band and fit, and the Brier score of today's P(12) and P(13) per level, with the truth's
 own shuffle noise p(1 − p)/n removed.
 
+## Entrant (b): a robot's bidding (`from-auction`, `score --contracts`; Rick 2026-12-15)
+
+A robot bids the pair (East and West pass throughout, as the truth assumes silence), and the
+auction is scored two ways. BEN is the first (`probes/tools/slam_bench_ben_b.py`; a
+development reference, never a gate).
+
+1. **The robot's contract** (`score --contracts FILE`, rows `{"id", "level", "strain",
+   "declarer"}` in the pair's frame, level 0 a pass-out). Its value is
+   `EV(c) = mean over the n tables of f(score(c, t) - score(ref, t))`, the contract played by
+   its own declarer (so declarer choice is part of the skill), against a common reference,
+   the primary strain's game by the fixed declarer. Two arms, regret never negative:
+   - `<arm>.P`: the best of the primary strain's menu minus `EV(c)`. In the primary strain
+     it is the scorer's own regret (part scores included: level below game is priced like any
+     level); a contract in another strain is priced on the same reference.
+   - `<arm>.X`: the best contract of every strain's menu (and `c` itself) minus `EV(c)`: the
+     whole-contract cost, strain choice included.
+   Both decision makers of a case carry the same figure (half weight each), so the arm sits
+   in the headline table beside A0 and A1. The slam table prints how often the robot bids
+   six or more against the truth's best (the primary menu's best, by scoring): both, false
+   slams, missed slams, and grands.
+2. **Ours from its auction** (`rbb slam-bench from-auction`): the auction is read by our
+   engine (card `21GF-GIB`, not vulnerable, IMPs, every call from the dealer, the pair's
+   frame), and for each decision maker (North, South) and strain decided partner's ranges are
+   what the knowledge after the whole auction holds, read as `we.slam` reads them
+   (`Engine::slam_ranges`: the same `with_seat` narrowing by the reader's own HCP and
+   honours, then `slam::odds_from`). The arms `A0.<arm>` (today's `worth`) and `A1.<arm>`
+   (the menu's best) go through `score --external` (`"decision": "worth"` selects A0; a row
+   without `dist` plays game, as the A arms do without an estimate). Notrump has no estimate.
+   The knowledge is the auction's end: a decision maker who had passed earlier is still asked
+   at the end. `--calls-out` lists each call with the rule that read it, so calls our rules do
+   not read ("no rule") can be counted.
+
+The robot plays its own system and our rules read it with the closest card, so a call read
+as no rule or read differently leaves the ranges wider or wrong; that is part of what the
+row measures, and the count is reported.
+
 ## Reproducibility
 
 - Results are tagged by the rbb version, the rules id and this scorer's version
