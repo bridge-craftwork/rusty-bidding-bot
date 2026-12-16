@@ -4,11 +4,12 @@
 //! Stage 1 (this module): layer A (`suit`, the single-suit solver, double dummy and the
 //! PIMC declarer; `table`, the per-suit table, native only), the opponents' layouts and
 //! partner's hand (`deal`), and a [`Plan`] interface with the placeholder [`BaselinePlan`].
-//! Nothing reads an auction or a rule, and nothing in the engine calls it yet (the
-//! `tuning.slam.odds` switch stays off).
+//! Nothing reads an auction or a rule. The engine calls it through `odds` only under
+//! `tuning.slam.odds = counter` (section 13; off by default).
 
 pub mod deal;
 pub mod declarer;
+pub mod odds;
 pub mod plan;
 pub mod suit;
 pub mod table;

@@ -2003,7 +2003,19 @@ impl<'a> Ctx<'a> {
         // `slam::partner_view` turns the ranges into the table's view (`PartnerView`)
         // and the keycard weights.
         let ranges = self.slam_ranges(t)?;
-        Ok(crate::slam::odds_from(hand, t, &ranges))
+        let table = crate::slam::odds_from(hand, t, &ranges);
+        if self.valuation.slam_odds != crate::facts::SlamOdds::Counter {
+            return Ok(table);
+        }
+        // The counter (`tuning.slam.odds = counter`): the same ranges, the same output. Where
+        // its sampler finds no hands, the table's answer stands. The table is read for the
+        // top of the range (its `PartnerView::top` hcp) and as the fallback.
+        let top_hcp = crate::slam::partner_view(hand, t, &ranges).top.hcp.0;
+        let (main, top) = crate::tricks::odds::counter_odds(hand, t, &ranges, top_hcp);
+        let Some(main) = main else {
+            return Ok(table);
+        };
+        Ok(Some((main, top.or_else(|| table.and_then(|x| x.1)))))
     }
 
     /// Partner's ranges for trump `t` as the knowledge holds them, as the actor reads
@@ -4666,6 +4678,58 @@ mod term_tests {
         assert_eq!(ctx.cond(&when_of("partner.hcp<=16"), &mut b), Ok(Tri::True));
         // Publicly South is still unknown.
         assert_eq!(pos.knowledge[south].len[3].lo, 0);
+    }
+
+    /// `tuning.slam.odds` (docs/TRICK-COUNTER.md section 13): `table` is the table's answer,
+    /// bit for bit what the engine gave before the switch; `counter` reads the same ranges
+    /// through the trick counter and gives its own number; both answer `we.slam`, `we.grand`
+    /// and `we.worth_*` from the same input.
+    #[test]
+    fn the_odds_switch_changes_the_source_only() {
+        use crate::facts::{Facts, SlamOdds};
+        use bridge_types::Hand;
+        let mut pos = Position::new(Direction::North, Vulnerability::None, ScoringMethod::IMP);
+        let south = Direction::South.to_index();
+        for e in ["S>=4, S<=5", "hcp>=14, hcp<=17"] {
+            assert!(pos.knowledge[south].add(when_of(e)));
+        }
+        let hand = Facts::new(&Hand::from_pbn("AKQ52.KQ5.A83.72").unwrap());
+        let params = Params::default();
+        let at = |odds: SlamOdds, e: &str| {
+            let ctx = Ctx {
+                pos: &pos,
+                actor: Direction::North,
+                hand: Some(&hand),
+                params: &params,
+                valuation: Valuation {
+                    slam_odds: odds,
+                    ..Valuation::default()
+                },
+                private: None,
+            };
+            ctx.eval(&when_of(e), &mut Bindings::default())
+        };
+        for e in ["we.slam(S)", "we.grand(S)"] {
+            let table = at(SlamOdds::Table, e).unwrap();
+            // The default valuation is the table.
+            let default = {
+                let ctx = Ctx {
+                    pos: &pos,
+                    actor: Direction::North,
+                    hand: Some(&hand),
+                    params: &params,
+                    valuation: Valuation::default(),
+                    private: None,
+                };
+                ctx.eval(&when_of(e), &mut Bindings::default()).unwrap()
+            };
+            assert_eq!(format!("{table:?}"), format!("{default:?}"), "{e}");
+            let counter = at(SlamOdds::Counter, e).unwrap();
+            assert_ne!(format!("{table:?}"), format!("{counter:?}"), "{e}");
+            // The same input twice gives the same number.
+            let again = at(SlamOdds::Counter, e).unwrap();
+            assert_eq!(format!("{counter:?}"), format!("{again:?}"), "{e}");
+        }
     }
 
     /// An answer to an ask is known exactly: "1 or 4 keycards" resolves

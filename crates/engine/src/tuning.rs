@@ -56,6 +56,7 @@ pub const ENGINE_TUNING: &[&str] = &[
     COMPETE_P_PARTSCORE,
     COMPETE_P_HIGH,
     ASK_TOP_SLICES,
+    SLAM_ODDS,
 ];
 
 /// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
@@ -73,6 +74,12 @@ pub const COMPETE_MARGIN: &str = "compete.margin";
 pub const COMPETE_LEAVE_TO_PARTNER: &str = "compete.leave_to_partner";
 pub const COMPETE_P_PARTSCORE: &str = "compete.p_partscore";
 pub const COMPETE_P_HIGH: &str = "compete.p_high";
+
+/// `slam.odds` (an enum, `table` or `counter`): where Layer 1's chances of twelve and thirteen
+/// tricks (`we.slam`, `we.grand`, `we.worth_*`) come from: the table of double-dummy counts, or
+/// the trick counter (`tricks::odds`, docs/TRICK-COUNTER.md section 13). Without the key,
+/// `table`.
+pub const SLAM_ODDS: &str = "slam.odds";
 
 /// `reading.ask_top_slices` (an enum, `deny` or `skip`): whether a
 /// forcing artificial call with no strength top of its own (NMF, fourth
@@ -94,7 +101,7 @@ pub fn ask_top_slices_skipped(tuning: &SideTuning) -> bool {
 pub fn engine_kind(name: &str) -> Kind {
     match name {
         COMPETE_ENFORCE => Kind::Bool,
-        ASK_TOP_SLICES => Kind::Enum,
+        ASK_TOP_SLICES | SLAM_ODDS => Kind::Enum,
         _ => Kind::Int,
     }
 }

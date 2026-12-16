@@ -49,6 +49,18 @@ pub struct Valuation {
     /// The fitted counts the side's tuning supplies, by name
     /// (`hand_quality(<name>)`, `tuning::FITTED_PREFIX`); `None` without.
     pub fitted: Option<&'static FittedTables>,
+    /// Where the slam odds come from (`tuning::SLAM_ODDS`).
+    pub slam_odds: SlamOdds,
+}
+
+/// `tuning.slam.odds`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SlamOdds {
+    /// The table of double-dummy counts (`slam::odds`).
+    #[default]
+    Table,
+    /// The trick counter (`tricks::odds`; native and WASM).
+    Counter,
 }
 
 /// A fitted count (`hand_quality(<name>)`, `tuning::FITTED_PREFIX`): rows
@@ -160,6 +172,7 @@ impl Default for Valuation {
             quality: HandQuality::default(),
             compete: crate::compete::CompeteTuning::default(),
             fitted: None,
+            slam_odds: SlamOdds::Table,
         }
     }
 }
@@ -249,6 +262,13 @@ impl Valuation {
             if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
                 *slot = *n as i32;
             }
+        }
+        if let Some(bridge_card::Value::Text(s)) = tuning.get(t::SLAM_ODDS) {
+            v.slam_odds = if s == "counter" {
+                SlamOdds::Counter
+            } else {
+                SlamOdds::Table
+            };
         }
         let fitted: std::collections::BTreeMap<String, FittedTable> = tuning
             .values
