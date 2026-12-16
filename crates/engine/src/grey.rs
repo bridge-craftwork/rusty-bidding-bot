@@ -298,7 +298,7 @@ struct Cons {
 
 impl Cons {
     fn new(h: &HandRanges) -> Cons {
-        let open = |r: R| r.0 <= 0 && r.1 >= 50;
+        let open = |r: R| r.0 <= 0 && r.1 >= 40;
         Cons {
             hcp: h.hcp,
             dp: h.dp,

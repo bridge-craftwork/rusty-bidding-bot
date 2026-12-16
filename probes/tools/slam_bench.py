@@ -3,6 +3,7 @@
 
     probes/tools/slam_bench.py truth --dir RUN [--rbb target/release/rbb] [--chunk 2000] [--cores 6]
     probes/tools/slam_bench.py report --dir RUN [--cap 10] [--boot 200] [--out RUN/report.md]
+                                      [--out-json RUN/grey.json]
 
 `truth` runs `rbb slam-bench truth` as a sequence of cpu-gate jobs of `--chunk` cases each
 (about 40 minutes at 6 cores), so other work interleaves; each job resumes where the last
@@ -13,6 +14,10 @@ arm on the primary strain, for IMPs not vulnerable, vulnerable and matchpoints, 
 cell x min(1/P11, cap) (headline) and cell x 1/P11 (unbiased) and bootstrap 95% intervals
 (cases resampled); slices by role-count band, fit and strain; calibration of today's P(12)
 and P(13) against the truth (Brier, with the truth's own shuffle noise taken out).
+
+When the rows carry `grey` (`rbb slam-bench score --grey`), the report adds regret against
+measured grey: by grey bin, the ladder, the trigger curve and the rank correlation
+(`grey_sections`). The levels L0-L5 stay the clue ladder that generates the views.
 """
 import argparse
 import json
@@ -92,6 +97,174 @@ def boot(cases_rows, arm, i, weight, reps, seed=1):
         vals.append(num / den if den else 0.0)
     vals.sort()
     return vals[int(0.025 * reps)], vals[int(0.975 * reps) - 1]
+
+
+GREY_LADDER = ["L0", "L1", "L2", "L3", "L4", "L5"]
+GREY_KINDS = [("whole", "whole grey"), ("slam", "slam-entry grey"), ("grand", "grand grey")]
+GREY_BINS = [(10 * k, 10 * k + 9 if k < 9 else 100) for k in range(10)]
+ARM_FAMILIES = ["A0", "A1"]
+
+
+def grey_bin(g):
+    return min(g // 10, 9)
+
+
+def grey_points(rows, weight):
+    """(case, level, kind, arm family) points: one per (decision, ladder level) with a grey."""
+    pts = []
+    for r in rows:
+        gr = r.get("grey")
+        if not gr:
+            continue
+        for lv in GREY_LADDER:
+            gl = gr.get(lv)
+            if not gl:
+                continue
+            for fam in ARM_FAMILIES:
+                arm = r["arms"].get(f"{fam}.{lv}")
+                if not arm:
+                    continue
+                pts.append({"id": r["id"], "lv": lv, "fam": fam, "w": weight(r),
+                            "reg": arm["regret"], "g": gl})
+    return pts
+
+
+def boot_ratio(parts, reps, seed=1):
+    """95% interval of sum(num)/sum(den), the cases (keys of parts) resampled."""
+    keys = list(parts.values())
+    if not keys or not reps:
+        return float("nan"), float("nan")
+    rng = random.Random(seed)
+    m = len(keys)
+    vals = []
+    for _ in range(reps):
+        num = den = 0.0
+        for _ in range(m):
+            x, y = keys[rng.randrange(m)]
+            num += x
+            den += y
+        vals.append(num / den if den else 0.0)
+    vals.sort()
+    return vals[int(0.025 * reps)], vals[max(int(0.975 * reps) - 1, 0)]
+
+
+def wranks(xs, ws):
+    """Weighted midranks (ties share the mean rank), as fractions of the total weight."""
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    total = sum(ws)
+    out = [0.0] * len(xs)
+    acc = 0.0
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and xs[order[j + 1]] == xs[order[i]]:
+            j += 1
+        wsum = sum(ws[order[k]] for k in range(i, j + 1))
+        mid = (acc + wsum / 2) / total
+        for k in range(i, j + 1):
+            out[order[k]] = mid
+        acc += wsum
+        i = j + 1
+    return out
+
+
+def wspearman(xs, ys, ws):
+    if len(xs) < 3 or sum(ws) <= 0:
+        return float("nan")
+    rx, ry = wranks(xs, ws), wranks(ys, ws)
+    tw = sum(ws)
+    mx = sum(w * x for w, x in zip(ws, rx)) / tw
+    my = sum(w * y for w, y in zip(ws, ry)) / tw
+    cov = sum(w * (x - mx) * (y - my) for w, x, y in zip(ws, rx, ry))
+    vx = sum(w * (x - mx) ** 2 for w, x in zip(ws, rx))
+    vy = sum(w * (y - my) ** 2 for w, y in zip(ws, ry))
+    return cov / (vx * vy) ** 0.5 if vx > 0 and vy > 0 else float("nan")
+
+
+def grey_sections(rows, capped, reps, p):
+    """Regret against measured grey (docs/slam-bench/SCORER.md, "Grey"). Returns the JSON."""
+    pts = grey_points(rows, capped)
+    if not pts:
+        return None
+    result = {"bins": {}, "ladder": {}, "trigger": {}, "spearman": {}}
+    p("\n## Regret by grey bin (primary strain, capped weights, ladder L0-L5)\n")
+    p("Each point is a decision at one ladder level: that level's arm (A0.Lx / A1.Lx) against "
+      "that level's grey. imp_nv here; imp_vul and mp are in the JSON. The interval resamples "
+      "cases.\n")
+    for kind, label in GREY_KINDS:
+        for fam in ARM_FAMILIES:
+            sel = [x for x in pts if x["fam"] == fam and x["g"].get(kind) is not None]
+            if not sel:
+                continue
+            total = sum(x["w"] * x["reg"][0] for x in sel)
+            p(f"\n**{label}, {fam}**\n")
+            p("| grey | decisions | mean regret [95%] | share of regret |")
+            p("|---|---|---|---|")
+            for b, (lo, hi) in enumerate(GREY_BINS):
+                bs = [x for x in sel if grey_bin(x["g"][kind]) == b]
+                if not bs:
+                    continue
+                parts = defaultdict(lambda: [0.0, 0.0])
+                for x in bs:
+                    parts[x["id"]][0] += x["w"] * x["reg"][0]
+                    parts[x["id"]][1] += x["w"]
+                num = sum(v[0] for v in parts.values())
+                den = sum(v[1] for v in parts.values())
+                ci = boot_ratio(parts, reps)
+                p(f"| {lo}-{hi} | {len(bs)} | {num / den:.3f} [{ci[0]:.3f}, {ci[1]:.3f}] | "
+                  f"{num / total if total else float('nan'):.1%} |")
+                result["bins"].setdefault(kind, {}).setdefault(fam, {})[f"{lo}-{hi}"] = {
+                    "n": len(bs),
+                    "regret": [sum(x["w"] * x["reg"][i] for x in bs) / den for i in range(3)],
+                    "imp_nv_ci": ci, "share_imp_nv": num / total if total else None}
+    p("\n## The ladder: mean grey and regret per level\n")
+    p("| level | whole | shape | honours | slam | grand | A0 regret | A1 regret |")
+    p("|---|---|---|---|---|---|---|---|")
+    for lv in GREY_LADDER:
+        by = [r for r in rows if r.get("grey") and r["grey"].get(lv)]
+        if not by:
+            continue
+        den = sum(capped(r) for r in by)
+        cells = []
+        for key in ("whole", "shape", "honours", "slam", "grand"):
+            v = [(capped(r), r["grey"][lv][key]) for r in by if r["grey"][lv].get(key) is not None]
+            d = sum(w for w, _ in v)
+            cells.append(sum(w * g for w, g in v) / d if d else float("nan"))
+        regs = [sum(capped(r) * r["arms"][f"{fam}.{lv}"]["regret"][0] for r in by) / den
+                for fam in ARM_FAMILIES]
+        p(f"| {lv} | " + " | ".join(f"{c:.1f}" for c in cells) + " | " +
+          " | ".join(f"{x:.3f}" for x in regs) + " |")
+        result["ladder"][lv] = {"grey": cells, "regret_imp_nv": regs}
+    p("\n## Trigger curve (decisions with grey above t, and the regret they carry; imp_nv)\n")
+    p("Feeds JUDGMENT-TOOLS 2.3 and 8 Q2.\n")
+    for kind in ("slam", "grand"):
+        for fam in ARM_FAMILIES:
+            sel = [x for x in pts if x["fam"] == fam and x["g"].get(kind) is not None]
+            if not sel:
+                continue
+            tw = sum(x["w"] for x in sel)
+            tr = sum(x["w"] * x["reg"][0] for x in sel)
+            p(f"\n**{kind} grey, {fam}**\n")
+            p("| t | share of decisions | share of regret |")
+            p("|---|---|---|")
+            for t in range(10, 100, 10):
+                above = [x for x in sel if x["g"][kind] > t]
+                sd = sum(x["w"] for x in above) / tw if tw else float("nan")
+                sr = sum(x["w"] * x["reg"][0] for x in above) / tr if tr else float("nan")
+                p(f"| {t} | {sd:.1%} | {sr:.1%} |")
+                result["trigger"].setdefault(kind, {}).setdefault(fam, {})[t] = [sd, sr]
+    p("\n## Rank correlation of grey with regret (weighted Spearman, imp_nv)\n")
+    p("| grey | A0 | A1 |")
+    p("|---|---|---|")
+    for kind, label in GREY_KINDS:
+        vals = []
+        for fam in ARM_FAMILIES:
+            sel = [x for x in pts if x["fam"] == fam and x["g"].get(kind) is not None]
+            vals.append(wspearman([x["g"][kind] for x in sel], [x["reg"][0] for x in sel],
+                                  [x["w"] for x in sel]))
+        p(f"| {label} | " + " | ".join(f"{v:+.3f}" for v in vals) + " |")
+        result["spearman"][kind] = dict(zip(ARM_FAMILIES, vals))
+    return result
 
 
 def report(a):
@@ -192,6 +365,10 @@ def report(a):
             p(f"| {k} | {n} | {sum(x[0] for x in v) / n:+.4f} | {sum(abs(x[0]) for x in v) / n:.4f} | "
               f"{sum(1 for x in v if abs(x[0]) < 1e-12) / n:.0%} | {sum(x[1] for x in v) / n:+.4f} | "
               f"{sum(abs(x[1]) for x in v) / n:.4f} |")
+    grey_json = grey_sections(rows, capped, a.boot, p)
+    if grey_json is not None and a.out_json:
+        with open(a.out_json, "w") as f:
+            json.dump(grey_json, f, indent=1)
     text = "\n".join(out) + "\n"
     with open(a.out or os.path.join(a.dir, "report.md"), "w") as f:
         f.write(text)
@@ -214,6 +391,7 @@ def main():
     r.add_argument("--cap", type=float, default=10.0)
     r.add_argument("--boot", type=int, default=200)
     r.add_argument("--out")
+    r.add_argument("--out-json", help="the grey tables (all scorings) as JSON")
     a = ap.parse_args()
     {"truth": truth, "report": report}[a.cmd](a)
 
