@@ -46,7 +46,7 @@ that play KK Relay switched on (`bidding_conventions/kk_relay`,
 treatments `kk_relay:control_ask` and `kk_relay:denial_cuebids` default
 on).  `--card` takes any card file or stock name instead.
 
-  probes/tools/kk_examples.py [--cache FILE] [--rbb target/release/rbb]
+  probes/tools/kk_examples.py [--cache FILE] [--rbb target/release/rbb] [--rules PACK]
                               [--detail FILE] [--only ch05,ch14] [--limit N]
                               [--workers 2] [--show ID] [--validate-only]
   probes/tools/kk_examples.py --self-test
@@ -313,14 +313,15 @@ def check_tag_vs_reading(nums, know):
 # ---------------------------------------------------------------- rbb
 
 class Rbb:
-    def __init__(self, binary, card):
+    def __init__(self, binary, card, rules=None):
         self.binary, self.card = binary, card
+        self.rules = ["--rules", rules] if rules else []
 
     def batch(self, args, rows, timeout=600):
         if not rows:
             return []
         inp = "\n".join(json.dumps(r) for r in rows) + "\n"
-        p = subprocess.run([self.binary] + args + ["-c", self.card, "--batch"], input=inp,
+        p = subprocess.run([self.binary] + args + ["-c", self.card, "--batch"] + self.rules, input=inp,
                            capture_output=True, text=True, timeout=timeout)
         out = [json.loads(l) for l in p.stdout.splitlines() if l.strip()]
         if len(out) != len(rows):
@@ -330,7 +331,7 @@ class Rbb:
 
     def explain(self, auction, dealer, vul):
         cmd = [self.binary, "explain-auction", "-a", " ".join(auction), "-d", dealer,
-               "-c", self.card, "--json"]
+               "-c", self.card, "--json"] + self.rules
         if vul:
             cmd += ["-v", vul]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
@@ -605,6 +606,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--cache", default=DEFAULT_CACHE, help="the private examples.jsonl")
     ap.add_argument("--rbb", default=DEFAULT_RBB, help="the rbb binary (read-only use)")
+    ap.add_argument("--rules", help="a pack checkout or snapshot instead of the compiled-in rules")
     ap.add_argument("--card", help="a card file or stock name instead of the generated KK Relay card")
     ap.add_argument("--detail", help="detail file (default: detail.jsonl next to the cache)")
     ap.add_argument("--only", help="comma-separated id prefixes, e.g. ch05,ch14-p230")
@@ -631,7 +633,7 @@ def main():
         return 1 if bad else 0
     cache_dir = os.path.dirname(os.path.abspath(a.cache))
     card = a.card or make_card(BASE_CARD, cache_dir)
-    results = run_examples(examples, Rbb(a.rbb, card), a.workers)
+    results = run_examples(examples, Rbb(a.rbb, card, a.rules), a.workers)
     detail = a.detail or os.path.join(cache_dir, "detail.jsonl")
     with open(detail, "w") as f:
         for r in results.values():
