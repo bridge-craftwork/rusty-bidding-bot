@@ -23,6 +23,7 @@ use bridge_types::{
 };
 use clap::{Args as ClapArgs, Subcommand};
 use rayon::prelude::*;
+use rbb_engine::grey::{self, HandRanges};
 use rbb_engine::menu::{self, Scoring};
 use rbb_engine::slam::{self, PartnerRanges};
 use rbb_engine::Facts;
@@ -32,7 +33,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 
 pub const SCHEMA_CASE: &str = "slam-bench/case/1";
 pub const SCHEMA_TRUTH: &str = "slam-bench/truth/1";
-pub const SCORER_VERSION: &str = "slam-bench/scorer/1";
+pub const SCORER_VERSION: &str = "slam-bench/scorer/2";
 
 #[derive(Subcommand, Debug)]
 pub enum SlamBenchCommand {
@@ -131,6 +132,14 @@ pub struct ScoreArgs {
     /// move when one input moves.
     #[arg(long)]
     sensitivity: bool,
+    /// Also the grey level of each decision at every level (docs/PRIMITIVES.md 8.1): per row a
+    /// `grey` object, per level the whole-hand grey with its shape and honours parts, the card
+    /// count measure, the slam-entry grey and (suit strains) the grand grey. Off by default.
+    #[arg(long)]
+    grey: bool,
+    /// Threads for `--grey` (default RBB_CPUS).
+    #[arg(long, default_value_t = 0)]
+    threads: usize,
     /// Other entrants' trick distributions, JSONL `{"arm", "id", "strain", "me"?, "dist":
     /// [14 numbers]}` (`me` N or S; without it, both decision makers): each arm is scored by
     /// the menu's best under its distribution.
@@ -854,10 +863,12 @@ pub enum Level {
     L2WR,
     /// L4 read fully.
     L4R,
+    /// L4 plus every A, K, Q and J placed (the relay level: grey about 0). Its odds are L4's.
+    L5,
 }
 
 impl Level {
-    pub const ALL: [Level; 9] = [
+    pub const ALL: [Level; 10] = [
         Level::L0,
         Level::L1,
         Level::L2,
@@ -867,6 +878,7 @@ impl Level {
         Level::L2W,
         Level::L2WR,
         Level::L4R,
+        Level::L5,
     ];
     /// L1 the band; L2 + shape; L3 + controls (no input today); L4 + keycards and queen.
     pub fn clues(self) -> u8 {
@@ -880,6 +892,7 @@ impl Level {
             Level::L2W => CLUE_BAND | CLUE_SHAPE | WIDE_SHAPE,
             Level::L2WR => CLUE_BAND | CLUE_SHAPE | WIDE_SHAPE | READ_LENGTHS,
             Level::L4R => 31 | READ_LENGTHS,
+            Level::L5 => 31 | CLUE_RELAY,
         }
     }
     fn name(self) -> &'static str {
@@ -893,6 +906,7 @@ impl Level {
             Level::L2W => "L2W",
             Level::L2WR => "L2WR",
             Level::L4R => "L4R",
+            Level::L5 => "L5",
         }
     }
 }
@@ -915,6 +929,9 @@ pub const CLUE_QUEEN: u8 = 16;
 /// and read fully (`PartnerView::read_lengths`, Rick 2026-12-15).
 pub const WIDE_SHAPE: u8 = 32;
 pub const READ_LENGTHS: u8 = 64;
+/// Every A, K, Q and J placed (the relay): a level of its own (`Level::L5`), not a Shapley
+/// clue, and no odds input (`ranges_with` ignores it).
+pub const CLUE_RELAY: u8 = 128;
 pub const CLUES: [(&str, u8); 5] = [
     ("band", CLUE_BAND),
     ("shape", CLUE_SHAPE),
@@ -923,26 +940,23 @@ pub const CLUES: [(&str, u8); 5] = [
     ("queen", CLUE_QUEEN),
 ];
 
-/// Partner's ranges given exactly the clues in `clues`; his lengths as `len` (his own, or
-/// perturbed ones).
-pub fn ranges_with(
+/// Partner's ranges given exactly the clues in `clues`, suit-indexed (`grey::HandRanges`):
+/// the one source of the odds' input (`ranges_with`) and of the grey. His lengths are `len`
+/// (his own, or perturbed ones); `hand`, his real hand, gives the controls and the relay's
+/// placement of the honours (without it those clues add nothing). `trump` may be 4 (notrump):
+/// then the keycard and queen clues add nothing.
+pub fn hand_ranges_parts(
     clues: u8,
     hcp: i32,
     len: [i32; 4],
     keycards: i32,
     queen: bool,
     trump: usize,
-) -> PartnerRanges {
-    let mut r = PartnerRanges {
-        len: (0, 13),
-        side: [(0, 13); 3],
-        hcp: (0, 37),
-        dp: (0, 40),
-        tp: (0, 40),
-        q: None,
-        keycards: 0b11_1111,
-        read_lengths: clues & READ_LENGTHS != 0,
-    };
+    hand: Option<&Facts>,
+) -> HandRanges {
+    let mut r = HandRanges::open();
+    r.dp = (0, 40);
+    r.tp = [(0, 40); 4];
     let band = if clues & CLUE_BAND != 0 {
         let lo = hcp.clamp(0, 37) / 3 * 3;
         (lo, lo + 2)
@@ -953,27 +967,88 @@ pub fn ranges_with(
     if clues & CLUE_SHAPE != 0 {
         let w = i32::from(clues & WIDE_SHAPE != 0);
         let lr = |l: i32| ((l - w).max(0), (l + w).min(13));
-        r.len = lr(len[trump]);
-        let mut side = [(0, 0); 3];
-        for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != trump)) {
-            *slot = lr(len[s]);
+        for s in 0..4 {
+            r.len[s] = lr(len[s]);
         }
-        r.side = side;
         // His length points and shortness points as the ranges allow them.
         let lp = |l: i32| (l - 4).max(0);
-        let lp_lo: i32 = (0..4).map(|s| lp(lr(len[s]).0)).sum();
-        let lp_hi: i32 = (0..4).map(|s| lp(lr(len[s]).1)).sum();
-        let sp = slam::shortness_points_range(&side, r.len);
+        let lp_lo: i32 = r.len.iter().map(|x| lp(x.0)).sum();
+        let lp_hi: i32 = r.len.iter().map(|x| lp(x.1)).sum();
         r.dp = (band.0 + lp_lo, band.1 + lp_hi);
-        r.tp = (band.0 + sp.0, band.1 + sp.1);
+        for t in 0..4 {
+            let mut side = [(0, 0); 3];
+            for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != t)) {
+                *slot = r.len[s];
+            }
+            let sp = slam::shortness_points_range(&side, r.len[t]);
+            r.tp[t] = (band.0 + sp.0, band.1 + sp.1);
+        }
     }
-    if clues & CLUE_KEYCARDS != 0 {
-        r.keycards = 1 << keycards.clamp(0, 5);
+    if trump < 4 && clues & CLUE_KEYCARDS != 0 {
+        r.honours.keycards = Some((trump, 1 << keycards.clamp(0, 5)));
     }
-    if clues & CLUE_QUEEN != 0 {
-        r.q = Some(queen);
+    if trump < 4 && clues & CLUE_QUEEN != 0 {
+        let bit = 1u16 << (4 * trump + 2);
+        if queen {
+            r.honours.held |= bit;
+        } else {
+            r.honours.denied |= bit;
+        }
+    }
+    if let Some(p) = hand {
+        // Placement: bit 4 * suit + rank (A K Q J), held or denied by his real hand.
+        let place = |r: &mut HandRanges, s: usize, rank: usize, value: u8| {
+            let bit = 1u16 << (4 * s + rank);
+            if p.has(s, value) {
+                r.honours.held |= bit;
+            } else {
+                r.honours.denied |= bit;
+            }
+        };
+        for s in 0..4 {
+            if clues & CLUE_CONTROLS != 0 {
+                place(&mut r, s, 0, 14);
+                place(&mut r, s, 1, 13);
+            }
+            if clues & CLUE_RELAY != 0 {
+                for (rank, value) in [(0, 14), (1, 13), (2, 12), (3, 11)] {
+                    place(&mut r, s, rank, value);
+                }
+            }
+        }
     }
     r
+}
+
+/// Partner's real hand at a level, suit-indexed (the grey's input).
+pub fn hand_ranges_with(clues: u8, partner: &Facts, trump: usize) -> HandRanges {
+    hand_ranges_parts(
+        clues,
+        partner.hcp,
+        partner.len,
+        if trump < 4 {
+            partner.keycards(Some(trump))
+        } else {
+            0
+        },
+        trump < 4 && partner.has(trump, 12),
+        trump,
+        Some(partner),
+    )
+}
+
+/// Partner's ranges given exactly the clues in `clues` (the odds' input), from the same
+/// suit-indexed ranges as the grey.
+pub fn ranges_with(
+    clues: u8,
+    hcp: i32,
+    len: [i32; 4],
+    keycards: i32,
+    queen: bool,
+    trump: usize,
+) -> PartnerRanges {
+    let h = hand_ranges_parts(clues, hcp, len, keycards, queen, trump, None);
+    PartnerRanges::from_hand(&h, trump, clues & READ_LENGTHS != 0)
 }
 
 pub fn ranges_for(clues: u8, partner: &Facts, trump: usize) -> PartnerRanges {
@@ -1159,6 +1234,70 @@ fn function_sensitivity(me: &Facts, partner: &Facts, st: usize) -> Value {
     json!({"base": [base.0, base.1], "delta": out})
 }
 
+/// The strains scored for a pair: every suit with an 8+ fit, and notrump.
+fn strains_of(north: &Facts, south: &Facts) -> Vec<usize> {
+    (0..4)
+        .filter(|&s| north.len[s] + south.len[s] >= 8)
+        .chain([menu::NOTRUMP])
+        .collect()
+}
+
+/// The slam threshold the grey's slam-entry decision uses (the benchmark's role-count 33).
+const GREY_SLAM_THRESHOLD: i32 = 33;
+
+/// The grey of one pair at every level, per (me, strain): `{"L0": {"whole", "shape",
+/// "honours", "cards", "slam", "grand"}, ...}`. The baseline is computed once per hand seen.
+fn grey_of_case(north: &Facts, south: &Facts) -> BTreeMap<(&'static str, usize), Value> {
+    let mut out = BTreeMap::new();
+    for (me_name, me, partner) in [("N", north, south), ("S", south, north)] {
+        let view = grey::View::seat(me);
+        let base = grey::baseline(&view);
+        // The whole-hand grey does not depend on the strain unless a clue names the trump.
+        let mut cache: BTreeMap<u8, Option<grey::Grey>> = BTreeMap::new();
+        for st in strains_of(north, south) {
+            let mut levels = serde_json::Map::new();
+            for lv in Level::ALL {
+                let clues = lv.clues();
+                let hr = hand_ranges_with(clues, partner, st);
+                let whole = if clues & (CLUE_KEYCARDS | CLUE_QUEEN) == 0 {
+                    cache
+                        .entry(clues)
+                        .or_insert_with(|| grey::grey(&view, &base, &hr))
+                        .clone()
+                } else {
+                    grey::grey(&view, &base, &hr)
+                };
+                let slam_g = grey::grey_q(
+                    me,
+                    &hr,
+                    grey::Decision::SlamEntry {
+                        strain: st,
+                        threshold: GREY_SLAM_THRESHOLD,
+                    },
+                );
+                let grand = if st < 4 {
+                    grey::grey_q(me, &hr, grey::Decision::Grand { trump: st })
+                } else {
+                    None
+                };
+                levels.insert(
+                    lv.name().to_string(),
+                    json!({
+                        "whole": whole.as_ref().map(|g| g.grey),
+                        "shape": whole.as_ref().map(|g| g.shape),
+                        "honours": whole.as_ref().map(|g| g.honours),
+                        "cards": whole.as_ref().map(|g| g.cards),
+                        "slam": slam_g.map(|d| d.grey),
+                        "grand": grand.map(|d| d.grey),
+                    }),
+                );
+            }
+            out.insert((me_name, st), Value::Object(levels));
+        }
+    }
+    out
+}
+
 fn score(a: ScoreArgs) -> Result<()> {
     let cases = read_jsonl(&a.dir.join("cases.jsonl"))?;
     let truths = read_jsonl(&a.dir.join("truth.jsonl"))?;
@@ -1206,6 +1345,27 @@ fn score(a: ScoreArgs) -> Result<()> {
         .iter()
         .filter_map(|t| Some((t["id"].as_str()?, t)))
         .collect();
+    // The grey of every decision (rayon over cases), when asked.
+    let mut greys: BTreeMap<String, BTreeMap<(&'static str, usize), Value>> = BTreeMap::new();
+    if a.grey {
+        let pool = pool(a.threads)?;
+        let list: Vec<(String, Facts, Facts)> = cases
+            .iter()
+            .filter_map(|c| {
+                let id = c["id"].as_str()?;
+                by_id.get(id)?;
+                let n = hand(c["north"].as_str()?).ok()?;
+                let s = hand(c["south"].as_str()?).ok()?;
+                Some((id.to_string(), Facts::new(&n), Facts::new(&s)))
+            })
+            .collect();
+        let done: Vec<(String, BTreeMap<(&'static str, usize), Value>)> = pool.install(|| {
+            list.par_iter()
+                .map(|(id, n, s)| (id.clone(), grey_of_case(n, s)))
+                .collect()
+        });
+        greys.extend(done);
+    }
     let out_path = a.out.unwrap_or_else(|| a.dir.join("scores.jsonl"));
     let mut out = fs::File::create(&out_path)?;
     // Summary: weighted regret by arm and scoring, primary strain, capped weights.
@@ -1249,10 +1409,7 @@ fn score(a: ScoreArgs) -> Result<()> {
         let pf = features(&north, &south);
         let primary = pf.suit.unwrap_or(menu::NOTRUMP);
         // Strains decided: every suit with an 8+ fit, and notrump.
-        let strains: Vec<usize> = (0..4)
-            .filter(|&s| north.len[s] + south.len[s] >= 8)
-            .chain([menu::NOTRUMP])
-            .collect();
+        let strains = strains_of(&north, &south);
         for (me_name, me, partner) in [("N", &north, &south), ("S", &south, &north)] {
             for &st in &strains {
                 let truth = &fixed[st];
@@ -1335,6 +1492,8 @@ fn score(a: ScoreArgs) -> Result<()> {
                 };
                 let row = json!({
                     "sensitivity": sens,
+                    "grey": greys.get(id).and_then(|m| m.get(&(me_name, st))).cloned()
+                        .unwrap_or(Value::Null),
                     "id": id, "me": me_name, "strain": STRAIN_NAMES[st], "primary": is_primary,
                     "cell": cell, "w_cell": w_cell, "w_sel": w_sel, "n": n,
                     "truth": {"p11": menu::at_least(truth, 11), "p12": menu::at_least(truth, 12),
@@ -1409,5 +1568,109 @@ mod tests {
         let h = table_hex(&t);
         let back = hex_tricks(&h).unwrap();
         assert_eq!(back[2][4], 2 * 3 + 4);
+    }
+
+    /// The odds' ranges as they were before the grey (`HandRanges` did not exist): the oracle.
+    fn old_ranges_with(
+        clues: u8,
+        hcp: i32,
+        len: [i32; 4],
+        keycards: i32,
+        queen: bool,
+        trump: usize,
+    ) -> PartnerRanges {
+        let mut r = PartnerRanges {
+            len: (0, 13),
+            side: [(0, 13); 3],
+            hcp: (0, 37),
+            dp: (0, 40),
+            tp: (0, 40),
+            q: None,
+            keycards: 0b11_1111,
+            read_lengths: clues & READ_LENGTHS != 0,
+        };
+        let band = if clues & CLUE_BAND != 0 {
+            let lo = hcp.clamp(0, 37) / 3 * 3;
+            (lo, lo + 2)
+        } else {
+            (0, 37)
+        };
+        r.hcp = band;
+        if clues & CLUE_SHAPE != 0 {
+            let w = i32::from(clues & WIDE_SHAPE != 0);
+            let lr = |l: i32| ((l - w).max(0), (l + w).min(13));
+            r.len = lr(len[trump]);
+            let mut side = [(0, 0); 3];
+            for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != trump)) {
+                *slot = lr(len[s]);
+            }
+            r.side = side;
+            let lp = |l: i32| (l - 4).max(0);
+            let lp_lo: i32 = (0..4).map(|s| lp(lr(len[s]).0)).sum();
+            let lp_hi: i32 = (0..4).map(|s| lp(lr(len[s]).1)).sum();
+            let sp = slam::shortness_points_range(&side, r.len);
+            r.dp = (band.0 + lp_lo, band.1 + lp_hi);
+            r.tp = (band.0 + sp.0, band.1 + sp.1);
+        }
+        if clues & CLUE_KEYCARDS != 0 {
+            r.keycards = 1 << keycards.clamp(0, 5);
+        }
+        if clues & CLUE_QUEEN != 0 {
+            r.q = Some(queen);
+        }
+        r
+    }
+
+    /// Seeded N/S pairs from a shuffled deck.
+    fn pairs(n: usize) -> Vec<(Facts, Facts)> {
+        let mut rng = SplitMix(0x5EED);
+        (0..n)
+            .map(|_| {
+                let mut v = deck();
+                for i in (1..v.len()).rev() {
+                    let j = rng.below(i + 1);
+                    v.swap(i, j);
+                }
+                (
+                    Facts::new(&Hand::from_cards(v[..13].to_vec())),
+                    Facts::new(&Hand::from_cards(v[13..26].to_vec())),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ranges_with_through_hand_ranges_is_identity() {
+        for (n, s) in pairs(200) {
+            for p in [&n, &s] {
+                for clues in 0u8..128 {
+                    for trump in 0..4 {
+                        let kc = p.keycards(Some(trump));
+                        let q = p.has(trump, 12);
+                        let new = ranges_with(clues, p.hcp, p.len, kc, q, trump);
+                        let old = old_ranges_with(clues, p.hcp, p.len, kc, q, trump);
+                        assert_eq!(format!("{new:?}"), format!("{old:?}"), "clues {clues}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn grey_ladder_falls() {
+        // The whole grey never rises along L0 >= L1 >= L2 >= L3 >= L4 >= L5 (the total can
+        // wobble by a fraction of a point, see grey.rs), and L5 is near 0.
+        for (n, s) in pairs(20) {
+            let g = grey_of_case(&n, &s);
+            for ((me, st), levels) in &g {
+                let w = |l: &str| levels[l]["whole"].as_i64().unwrap();
+                let ladder = ["L0", "L1", "L2", "L3", "L4", "L5"].map(w);
+                for pair in ladder.windows(2) {
+                    assert!(pair[1] <= pair[0] + 1, "{me}{st}: {ladder:?}");
+                }
+                assert!(ladder[0] >= 99, "{ladder:?}");
+                assert!(ladder[5] <= 5, "{me}{st}: {ladder:?}");
+            }
+        }
     }
 }

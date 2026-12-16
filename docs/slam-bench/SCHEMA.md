@@ -169,4 +169,5 @@ Reshuffle k of case `id`:
   - `shapley`: per arm (`A0`, `A1`) and scoring, each clue's Shapley value, plus the regret
     with no clue (`empty`) and with all five (`full`);
   - `function`: the L4 base P(12) and P(13), and each move's change in them (`delta`).
+- `grey` (with `score --grey`; null otherwise): per level `{whole, shape, honours, cards, slam, grand}`, see SCORER.md "Grey".
 - The arms are in SCORER.md.

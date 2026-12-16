@@ -343,6 +343,40 @@ pub struct PartnerRanges {
     pub read_lengths: bool,
 }
 
+impl PartnerRanges {
+    /// The slam view's ranges from the suit-indexed ones (`grey::HandRanges`), with
+    /// suit `x` as trump: `len` is `h.len[x]`, `side` the other three in suit order, `hcp`
+    /// and `dp` as they are, `tp` is `h.tp[x]`, `q` the held (true) or denied (false) bit
+    /// of x's queen, `keycards` the filter's mask when it is for trump x (else any count).
+    pub fn from_hand(h: &crate::grey::HandRanges, x: usize, read_lengths: bool) -> PartnerRanges {
+        let mut side = [(0, 13); 3];
+        for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != x)) {
+            *slot = h.len[s];
+        }
+        let qbit = 1u16 << (4 * x + 2);
+        let q = if h.honours.held & qbit != 0 {
+            Some(true)
+        } else if h.honours.denied & qbit != 0 {
+            Some(false)
+        } else {
+            None
+        };
+        PartnerRanges {
+            len: h.len[x],
+            side,
+            hcp: h.hcp,
+            dp: h.dp,
+            tp: h.tp[x],
+            q,
+            keycards: match h.honours.keycards {
+                Some((t, mask)) if t == x => mask,
+                _ => 0b11_1111,
+            },
+            read_lengths,
+        }
+    }
+}
+
 /// The table's view of partner (`view`), the same at the top of his ranges (`top`), and
 /// the keycard weights over [unknown, none missing, one, two or more] (`kcw`).
 #[derive(Debug, Clone, Copy)]
@@ -904,5 +938,31 @@ mod tests {
         )
         .unwrap();
         assert!((a.p12 - b.p12).abs() < 1e-12 && (a.p13 - b.p13).abs() < 1e-12);
+    }
+}
+
+#[cfg(test)]
+mod from_hand_tests {
+    use super::*;
+    use crate::grey::HandRanges;
+
+    #[test]
+    fn from_hand_reads_the_trump_suit() {
+        let mut h = HandRanges::open();
+        h.hcp = (12, 14);
+        h.len = [(1, 1), (3, 3), (2, 2), (7, 7)];
+        h.tp = [(0, 40), (0, 40), (0, 40), (13, 15)];
+        h.honours.denied = 1 << (4 * 3 + 2);
+        h.honours.keycards = Some((3, 0b10));
+        let p = PartnerRanges::from_hand(&h, 3, true);
+        assert_eq!(p.len, (7, 7));
+        assert_eq!(p.side, [(1, 1), (3, 3), (2, 2)]);
+        assert_eq!(
+            (p.hcp, p.tp, p.q, p.keycards),
+            ((12, 14), (13, 15), Some(false), 0b10)
+        );
+        assert!(p.read_lengths);
+        let p = PartnerRanges::from_hand(&h, 2, false);
+        assert_eq!((p.len, p.q, p.keycards), ((2, 2), None, 0b11_1111));
     }
 }

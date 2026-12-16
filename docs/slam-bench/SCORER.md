@@ -100,6 +100,7 @@ Later providers (trick counting, BEN, the sim, `we.game`'s inputs) plug in the s
 | L2 | + exact shape: trump and side-suit lengths exact; declarer and support points = band + his length or shortness points |
 | L3 | + controls by suit: no input today, so the same as L2 (a structural zero) |
 | L4 | + keycards (his count exact) and the trump queen |
+| L5 | L4 + **every A, K, Q and J placed** (the relay level, `CLUE_RELAY` 128). No odds input reads the placement, so its regret equals L4's; its grey is 0 to a few points. Not a Shapley clue |
 | L2R, L4R | L2, L4 with his lengths **read fully** (`PartnerView::read_lengths`): the shortness classes his ranges leave possible, and at equal trump length the shortness points they allow (Rick 2026-12-15: suit lengths are a main component of the grey level) |
 | L2W | L2 with his lengths known only to one card either way (a grey shape), read as a class |
 | L2WR | L2W read fully |
@@ -148,6 +149,40 @@ cards, by swapping a card between the pair and E/W's pool. Solve the changed pai
 a case whose `shuffle_id` is the original's, so both see the same permutations of E/W's
 cards. Then compare the move in the function with the move in the truth.
 
+## Grey (`score --grey`; Rick 2026-12-15, docs/PRIMITIVES.md 8.1)
+
+Off by default, so existing runs keep their seconds. With it, each row gains a `grey`
+object, one entry per level (`L0` ... `L5`, and the other levels):
+`{"whole", "shape", "honours", "cards", "slam", "grand"}`, integers 0-100 (`null` where
+there is none: `grand` in notrump).
+
+- The view is the decision maker's seat (`grey::View::seat`); the baseline is computed once
+  per hand.
+- Partner's `HandRanges` at a level come from `hand_ranges_with` (band, exact or wide
+  shape with his declarer and support points, controls = his A and K of every suit placed,
+  keycards, the trump queen, and at L5 every A, K, Q and J). `ranges_with`, the odds'
+  input, is `PartnerRanges::from_hand` of the same ranges (a test holds it identical to the
+  pre-grey function for every clue mask 0..128).
+- `slam` is `grey_q(SlamEntry {strain, threshold: 33})`, `grand` `grey_q(Grand {trump})`.
+  The whole-hand values are cached per (me, clues) unless a keycard or queen clue names
+  the trump.
+- Computed in parallel over cases (`--threads`, default `RBB_CPUS`).
+
+The report then adds **regret against measured grey** (the levels stay the clue ladder that
+generates the views; the Shapley table is unchanged):
+
+1. regret by grey bin (0-9 ... 90-100) for whole, slam and grand grey, A0 and A1, primary
+   strain, capped weights, with bootstrap intervals (cases resampled) and the share of all
+   regret; imp_vul and mp go to `--out-json`;
+2. the ladder: mean grey of each kind and the mean regret per level;
+3. the trigger curve: for t = 10 ... 90 the share of decisions with grey above t and the
+   share of regret they carry (slam and grand), for JUDGMENT-TOOLS 2.3 and 8 Q2;
+4. the weighted Spearman correlation of grey with regret.
+
+Expected: regret falls with the decision grey much more steeply than with the whole grey
+(JUDGMENT-TOOLS 1.4); L3 and L5 lower the grey without lowering regret, which shows the
+odds' missing inputs (controls, exact honours).
+
 ## Report
 
 `probes/tools/slam_bench.py report` gives the weighted mean regret per arm for each
@@ -158,7 +193,7 @@ own shuffle noise p(1 − p)/n removed.
 ## Reproducibility
 
 - Results are tagged by the rbb version, the rules id and this scorer's version
-  (`slam-bench/scorer/1`).
+  (`slam-bench/scorer/2`).
 - The same `cases.jsonl` and `truth.jsonl` give the same scores.
 - The reshuffles are specified bit for bit (SCHEMA.md), so another implementation can
   regenerate and check the truth.
