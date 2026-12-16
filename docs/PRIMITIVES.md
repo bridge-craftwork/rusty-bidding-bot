@@ -835,8 +835,9 @@ nothing known; two parts beside it, **shape** (the lengths) and **honours**
 (the placement given the lengths), which add to the whole. HCP, keycards,
 the trump queen and controls enter as constraints on the same classes.
 `grey_cards` is the older card-count measure. The **decision grey**
-`grey_q` is the entropy, in bits, of one decision's quantity (game: combined
-count over a threshold; slam entry: that and second-round controls; grand:
+`grey_q` is the entropy, in bits, of one decision's quantity (game: stop, try
+or bid, the `we.game` cuts (2.4a) on the combined count, `game_points` and
+`invite_points`, three values where all are possible from my seat; slam entry: that and second-round controls; grand:
 his keycards, trump queen and side kings; 3NT: his stoppers where I have
 none), over log2 of the values it can take from my seat.
 
@@ -846,7 +847,13 @@ Not read: quarter points, free-form `shown` expressions, control-bid state.
 
 **Provides.** No term. A library call (`grey::grey`, `grey::grey_q`) for the
 review, the panel and the decider; the slam benchmark's grey columns (a later
-PR). Uniform tallies (HCP, lengths, honour chances), the panel's first
+PR). **Logged** (Rick 2026-12-15; no rule or trigger reads it): on each row of
+the review (`Engine::add_grey`, `review_grey.rs`), per seat, whole / shape /
+honours from the public view and from the bidder's seat, and the bidder's
+`grey_q` for each decision that applies (game, slam, grand, 3NT stoppers; the
+definitions are in docs/CONTRACT.md "Grey in the review"). `explain-auction
+--json` always carries it, its text under `--grey`; `bid-pbn --json --grey`
+and `compare --grey --json` log it per call, off by default. Uniform tallies (HCP, lengths, honour chances), the panel's first
 "suspected" values.
 
 **Code.** `crates/engine/src/grey.rs` (`grey`, `grey_q`, `baseline`,
@@ -860,7 +867,10 @@ against the filter path; reference values from the prototype `proto.py`
 (GREY-SPEC.md) to 1e-9.
 
 **Why.** Rick 2026-12-09 (grey level, spot cards ignored), 2026-12-15
-(build it in Rust; suit lengths a main component). Exact by enumeration:
+(build it in Rust; suit lengths a main component). The game decision's q is
+three-valued, stop / try / bid, not binary: this follows Rick's 12-15
+approval of the grey definition with the `we.game` cut points (the spec's
+Q4 first read it binary). Exact by enumeration:
 a few ms. Known vs suspected: only hard constraints lower it.
 
 ## 9. The tuning layer

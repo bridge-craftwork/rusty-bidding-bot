@@ -57,6 +57,9 @@ pub struct Options {
     /// `ns:path=value` or `ew:path=value` changes one side's card only
     /// (a convention self A/B: one pair plays it, the other does not).
     pub card_changes: Vec<String>,
+    /// Log the grey level after each of our calls (`BoardResult::grey`).
+    /// Off by default: it costs time and adds to every board's JSON.
+    pub grey: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -223,6 +226,9 @@ pub fn run_with(
             r.ns_card = scenario.ns_card.clone();
             r.generator = scenario.generator.clone();
             r.ew_card = scenario.ew_card.clone();
+            if opts.grey {
+                board::add_grey(&mut r, engine, board);
+            }
             // With a table in the file par costs nothing to look up, and
             // every board gets it (how often each side reaches par counts
             // the boards where the contracts match too). Without one it

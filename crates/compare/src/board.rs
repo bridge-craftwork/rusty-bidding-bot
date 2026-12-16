@@ -173,6 +173,26 @@ pub struct BoardResult {
     /// `we.compete` at our own decisions where a scope held.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub compete: Vec<CompeteMark>,
+    /// The grey level after each of our calls, aligned with `ours`
+    /// (`compare --grey`; docs/CONTRACT.md "Grey in the review"). Absent
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grey: Option<Vec<rbb_engine::RowGrey>>,
+}
+
+/// Log the grey of `ours`, call by call, with every hand of the deal known.
+pub fn add_grey(r: &mut BoardResult, engine: &Engine, board: &Board) {
+    let hands: [Option<bridge_types::Hand>; 4] =
+        std::array::from_fn(|i| Some(board.deal.hand(Direction::ALL[i]).clone()));
+    let mut rows = engine.review(
+        r.dealer,
+        r.vul,
+        r.scoring.unwrap_or_default(),
+        &r.ours,
+        &hands,
+    );
+    engine.add_grey(&mut rows, r.vul, r.scoring.unwrap_or_default(), &hands);
+    r.grey = Some(rows.into_iter().filter_map(|x| x.grey).collect());
 }
 
 /// `we.compete` at one of our own calls (`rbb_engine::CompeteTrace`).
@@ -393,6 +413,7 @@ pub fn compare(engine: &Engine, scenario: &str, board: &Board) -> Option<BoardRe
         problems,
         knowledge,
         compete,
+        grey: None,
     })
 }
 

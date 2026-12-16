@@ -38,6 +38,9 @@ pub struct Options {
     /// the slack in HCP and suit lengths, 0 exact. Off unless the
     /// hidden `--oracle` flag is given (`rbb_engine::oracle`).
     pub oracle: Option<i32>,
+    /// With `--json`: log the grey level after each call (`grey` on every
+    /// call; docs/CONTRACT.md "Grey in the review"). Off by default.
+    pub grey: bool,
 }
 
 #[derive(Debug, Default)]
@@ -249,10 +252,22 @@ pub fn bid_json(
                 if !auction.complete {
                     stats.runaway += 1;
                 }
+                let grey = opts.grey.then(|| {
+                    let played: Vec<Call> =
+                        auction.calls.iter().map(|c| c.step.call.clone()).collect();
+                    let hands: [Option<bridge_types::Hand>; 4] =
+                        std::array::from_fn(|i| Some(board.deal.hand(Direction::ALL[i]).clone()));
+                    let scoring = scoring_of(board, opts);
+                    let mut rows =
+                        engine.review(*dealer, board.vulnerable, scoring, &played, &hands);
+                    engine.add_grey(&mut rows, board.vulnerable, scoring, &hands);
+                    rows.into_iter().map(|r| r.grey).collect::<Vec<_>>()
+                });
                 let calls: Vec<serde_json::Value> = auction
                     .calls
                     .iter()
-                    .map(|c| {
+                    .enumerate()
+                    .map(|(n, c)| {
                         let s = &c.step;
                         let explained =
                             s.rule.is_some() && (opts.all_meanings || s.alert.is_some());
@@ -280,6 +295,9 @@ pub fn bid_json(
                                 row["standard"] = serde_json::to_value(s.announced.standard())
                                     .unwrap_or(serde_json::Value::Null);
                             }
+                        }
+                        if let Some(g) = grey.as_ref().and_then(|g| g.get(n)) {
+                            row["grey"] = serde_json::to_value(g).unwrap_or_default();
                         }
                         row
                     })
@@ -498,6 +516,7 @@ mod tests {
             ew_card: "b.bbsa".into(),
             audience: None,
             oracle: None,
+            grey: false,
         }
     }
 
@@ -552,6 +571,40 @@ mod tests {
         out.lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn grey_is_logged_per_call_only_when_asked() {
+        let (out, _) = bid_json(INPUT, &engine(), &opts(), None).unwrap();
+        for c in json_rows(&out)[0]["calls"].as_array().unwrap() {
+            assert!(c.get("grey").is_none());
+        }
+        let mut o = opts();
+        o.grey = true;
+        let (with, _) = bid_json(INPUT, &engine(), &o, None).unwrap();
+        let (mut a, mut b) = (json_rows(&out), json_rows(&with));
+        let calls = b[0]["calls"].as_array_mut().unwrap();
+        assert!(!calls.is_empty());
+        for c in calls.iter_mut() {
+            let g = c.as_object_mut().unwrap().remove("grey").unwrap();
+            assert_eq!(g["public"].as_array().unwrap().len(), 4);
+            assert_eq!(g["seat"].as_array().unwrap().len(), 4);
+            assert!(g["q"].is_object());
+            // The bidder's own seat is not logged in his view.
+            assert_eq!(
+                g["seat"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|v| v.is_null())
+                    .count(),
+                1
+            );
+        }
+        // Nothing else changed.
+        a[0].as_object_mut().unwrap().remove("calls");
+        b[0].as_object_mut().unwrap().remove("calls");
+        assert_eq!(a, b);
     }
 
     #[test]

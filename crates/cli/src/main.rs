@@ -180,6 +180,11 @@ enum Command {
         /// Write the full report (every board) as JSON.
         #[arg(long)]
         json: Option<PathBuf>,
+        /// Log the grey level after each of our calls in the JSON (`grey`
+        /// on every board, aligned with `ours`; docs/CONTRACT.md "Grey in
+        /// the review"). Off by default: it costs time. Not used by any rule.
+        #[arg(long)]
+        grey: bool,
     },
     /// Ask bba-cli how it bids chosen hands, and compare our engine with it.
     ///
@@ -375,6 +380,11 @@ enum Command {
         /// With --json, solve the boards that carry no double-dummy table.
         #[arg(long, requires = "json")]
         par: bool,
+        /// With --json, log the grey level after each call (`grey` on every
+        /// call; docs/CONTRACT.md "Grey in the review"). Off by default: it
+        /// costs time. Not used by any rule.
+        #[arg(long, requires = "json")]
+        grey: bool,
         /// Double-dummy cache file (shared with compare).
         #[arg(long, default_value = ".rbb-cache/dd.jsonl")]
         dd_cache: PathBuf,
@@ -892,6 +902,11 @@ enum Command {
         /// Print the rows as JSON.
         #[arg(long)]
         json: bool,
+        /// Show the grey level (how much is known of each hand) under each
+        /// call in the text output. `--json` always carries it, in `grey`
+        /// on each row (docs/CONTRACT.md "Grey in the review").
+        #[arg(long)]
+        grey: bool,
         /// Who the announcements are written for: `human` (the default
         /// text), `brill` (the seat service's robots: every bound they can
         /// use, lengths in digits, the transfer's suit) or `standard` (the
@@ -1336,6 +1351,7 @@ fn run(cli: Cli) -> Result<()> {
             auctions,
             worst,
             json,
+            grey,
         } => {
             card_changes.extend(ns_changes.iter().map(|c| format!("ns:{c}")));
             card_changes.extend(ew_changes.iter().map(|c| format!("ew:{c}")));
@@ -1355,6 +1371,7 @@ fn run(cli: Cli) -> Result<()> {
                 par_all,
                 dd_cache,
                 card_changes,
+                grey,
             };
             if let Some(min) = min_coverage {
                 opts.scenarios = covered_scenarios(&opts, min)?;
@@ -1756,6 +1773,7 @@ fn run(cli: Cli) -> Result<()> {
             rules_at,
             json,
             par,
+            grey,
             dd_cache,
         } => {
             use bridge_types::{Call, ScoringMethod};
@@ -1791,6 +1809,7 @@ fn run(cli: Cli) -> Result<()> {
                 ew_card,
                 audience,
                 oracle: rbb_engine::oracle(),
+                grey,
             };
             let started = std::time::Instant::now();
             let cache = par.then(|| rbb_compare::par::DdCache::open(dd_cache));
@@ -1971,6 +1990,7 @@ fn run(cli: Cli) -> Result<()> {
             meaning,
             heard_by,
             json,
+            grey,
             audience,
             regulator,
         } => explain_auction(
@@ -1989,6 +2009,7 @@ fn run(cli: Cli) -> Result<()> {
             &meaning_texts(meanings.as_deref(), &meaning)?,
             heard_by,
             json,
+            grey,
             audience.unwrap_or_default(),
             regulator.unwrap_or_default(),
         ),
@@ -2972,6 +2993,7 @@ fn explain_auction(
     meanings: &[String],
     heard_by: Option<char>,
     json: bool,
+    grey: bool,
     audience: rbb_engine::Audience,
     regulator: rbb_engine::Regulator,
 ) -> Result<()> {
@@ -3021,7 +3043,10 @@ fn explain_auction(
             None => None,
         },
     };
-    let rows = engine.review_with(dealer, vul, scoring, &calls, &hands, &heard);
+    let mut rows = engine.review_with(dealer, vul, scoring, &calls, &hands, &heard);
+    if json || grey {
+        engine.add_grey(&mut rows, vul, scoring, &hands);
+    }
     for w in rows.iter().flat_map(|r| &r.step.warnings) {
         if w.starts_with("announced") {
             eprintln!("warning: {w}");

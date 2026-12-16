@@ -2068,6 +2068,7 @@ mod end_to_end {
             par_all: false,
             dd_cache: std::env::temp_dir().join("rbb-workbench-ticket-dd.jsonl"),
             card_changes: vec![],
+            grey: false,
         };
         let engines = Engines::for_options(&opts).unwrap();
         let report = rbb_compare::run_with(&opts, &engines, &|_, _| {}).unwrap();

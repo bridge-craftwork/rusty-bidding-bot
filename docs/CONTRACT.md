@@ -495,7 +495,65 @@ alerted call, or every explained call with `--all-meanings`), `shown`
 when the board carries a double-dummy table or `--par` solved one, `dd`:
 `tricks` (declarer's, in the contract's strain), `score_ns` (North-South's
 score for the contract at that result), `par_ns`, `par`, `source` (`file`
-or `solved`). A board that cannot be bid is `{"board", "error"}`.
+or `solved`). A board that cannot be bid is `{"board", "error"}`. With
+`--grey`, each of `calls` also carries `grey` (see "Grey in the review").
+
+#### Grey in the review (logging only)
+
+The grey level (docs/PRIMITIVES.md 8.1: how much is known of a hidden
+hand, 0 to 100) is logged, never read: no term, no rule and no call uses
+it. Where it appears:
+
+| Command | Output | When |
+|---|---|---|
+| `explain-auction --json` | `grey` on every review row | always |
+| `explain-auction` (text) | a `grey (whole/shape/honours): ...` line under each call | `--grey` |
+| `bid-pbn --json` | `grey` on every entry of `calls` | `--grey` |
+| `compare --json` | `grey` on every board: an array aligned with `ours` | `--grey` |
+
+Without the flag, `bid-pbn --json`, `compare --json` and the text of
+`explain-auction` are byte-identical to the build before. `explain-auction
+--json` gains the field `grey` on each row and nothing else; the rows of
+`call --knowledge` and the workbench's tickets do not carry it.
+
+The shape, one object after each call (`RowGrey`):
+
+```json
+{"public": [[100,100,100], [80,72,86], null, [100,100,100]],
+ "seat":   [[100,100,100], null, [70,54,82], [100,100,100]],
+ "q":      {"game": 56, "slam": 40},
+ "q_pre":  {"game": 71}}
+```
+
+- `public` and `seat` have four entries, by seat (N, E, S, W). Each is
+  `[whole, shape, honours]`, integers 0..=100, or `null`.
+- `public`: nobody's cards are seen. Always present, every seat.
+- `seat`: the call's bidder looks at his own hand and sees the other
+  three. `null` for his own seat, and for all four when his hand is not
+  known (`explain-auction` without `--deal`).
+- `q_pre`: the decision the bidder FACED, before his call: the same
+  decision greys from his hand, about his partner as known after the
+  previous call (nothing known on the first call), with "applies" judged
+  at that point (the agreed trump and highest bid before his call). Same
+  keys, same absence rule as `q`. This is what a trigger acting before the
+  call reads.
+- `q`: after his call: the bidder's decision greys, `grey_q` from his seat about his
+  partner's hand (a decision is his; there is no public `q`), for each
+  decision that applies after the call (what his call left); empty when his hand is not known.
+  A decision applies when:
+  - `game`: no game-level bid (3NT, 4M, 5m) has been made yet. It is
+    stop / try / bid at his `invite_points` and `game_points`, in the
+    side's agreed trump, else notrump.
+  - `slam`: nobody has bid above the five level, and his side has agreed a
+    trump or a game-level bid has been made. At his slam points.
+  - `grand`: his side has agreed a suit and the highest bid is at the
+    four, five or six level.
+  - `stoppers`: his side has agreed no trump, nobody has bid 3NT or more,
+    and some suit his side has not bid is one he does not stop.
+- The partner's hand is what the call left known of him
+  (`SeatKnowledge`); the grey is computed as `grey::grey` and `grey::grey_q`
+  define it. The honours part can exceed what the whole suggests because
+  the parts trade; read `whole` first.
 
 #### `alerts.toml`: announcement text (rule language 7)
 

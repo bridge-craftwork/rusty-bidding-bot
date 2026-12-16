@@ -145,8 +145,14 @@ pub struct Grey {
 /// A decision whose grey is asked (strain 0..=3 for C D H S, 4 for notrump).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Decision {
-    /// Is the combined count at least `threshold`?
-    Game { strain: usize, threshold: i32 },
+    /// The game decision as `we.game` cuts it (Rick 2026-12-15): `bid` when
+    /// the combined count reaches `threshold` (`game_points`), `try` when it
+    /// reaches `invite` (`invite_points`), `stop` below.
+    Game {
+        strain: usize,
+        threshold: i32,
+        invite: i32,
+    },
     /// The combined count at least `threshold`, and second-round control of
     /// every side suit between us (notrump: the count only).
     SlamEntry { strain: usize, threshold: i32 },
@@ -755,15 +761,56 @@ pub fn grey_q(me: &Facts, partner: &HandRanges, d: Decision) -> Option<DecisionG
     };
 
     match d {
-        Decision::Game { strain, threshold } => {
+        Decision::Game {
+            strain,
+            threshold,
+            invite,
+        } => {
             let count = count_for(strain);
-            let mut qf = |c: &Cell| (count(c.li, c.hcp) >= threshold) as usize;
-            let acc = accumulate(&prep, partner, &zero, false, 2, &mut qf)?;
+            let mut qf = |c: &Cell| {
+                let n = count(c.li, c.hcp);
+                if n >= threshold {
+                    2
+                } else if n >= invite {
+                    1
+                } else {
+                    0
+                }
+            };
+            let acc = accumulate(&prep, partner, &zero, false, 3, &mut qf)?;
             let dist = vec![
-                ("no game".to_string(), acc.q[0] / acc.w),
-                ("game".to_string(), acc.q[1] / acc.w),
+                ("stop".to_string(), acc.q[0] / acc.w),
+                ("try".to_string(), acc.q[1] / acc.w),
+                ("bid".to_string(), acc.q[2] / acc.w),
             ];
-            Some(finish(dist, 1.0))
+            // The values he can reach from my seat, counted from my cards
+            // alone: his part is at least 0 and at most every unseen point
+            // plus the most length or shortness points a hand can add (11).
+            let unseen_hcp: i32 = (0..4)
+                .map(|s| {
+                    [(0, 4), (1, 3), (2, 2), (3, 1)]
+                        .iter()
+                        .filter(|(b, _)| prep.unseen[s] >> b & 1 != 0)
+                        .map(|(_, v)| v)
+                        .sum::<i32>()
+                })
+                .sum();
+            let (mine_lo, mine_hi, extra) = if strain == 4 {
+                (mine.hcp, mine.hcp, 0)
+            } else {
+                let side: i32 = (0..4)
+                    .filter(|&s| s != strain)
+                    .map(|s| short(mine.len[s]))
+                    .sum();
+                let tp = mine.hcp + side.min(mine.len[strain]);
+                let dp = mine.hcp + mine.excess;
+                (tp.min(dp), tp.max(dp), 11)
+            };
+            let hi = mine_hi + unseen_hcp.min(37) + extra;
+            let possible = (mine_lo < invite) as u32
+                + (mine_lo < threshold && hi >= invite && invite < threshold) as u32
+                + (hi >= threshold) as u32;
+            Some(finish(dist, (possible.max(1) as f64).log2()))
         }
         Decision::SlamEntry { strain, threshold } => {
             let count = count_for(strain);
@@ -903,9 +950,8 @@ pub fn grey_q(me: &Facts, partner: &HandRanges, d: Decision) -> Option<DecisionG
 // From the engine's knowledge
 
 /// A seat's knowledge as the grey's ranges, seen by `view` (the viewer's A, K
-/// and Q are taken out of the honour set). Read by the review column and the
-/// decider (the next PR); only the tests call it here.
-#[allow(dead_code)]
+/// and Q are taken out of the honour set). Read by the review log
+/// (`review_grey.rs`); the decider may read it later.
 pub(crate) fn from_knowledge(k: &SeatKnowledge, view: &View) -> HandRanges {
     let r = |x: crate::knowledge::Range| (x.lo, x.hi);
     let tri = |t: Tri| match t {
@@ -1216,11 +1262,12 @@ mod tests {
             Decision::Game {
                 strain: 4,
                 threshold: 25,
+                invite: 23,
             },
         )
         .unwrap();
         assert_eq!(d.grey, 0);
-        close(d.dist[1].1, 1.0, 1e-12);
+        close(d.dist[2].1, 1.0, 1e-12);
         // And a coin flip is a hundred.
         let mut hr = HandRanges::open();
         hr.hcp = (0, 37);
@@ -1230,10 +1277,43 @@ mod tests {
             Decision::Game {
                 strain: 4,
                 threshold: 25,
+                invite: 23,
             },
         )
         .unwrap();
         assert!(d.grey > 0);
+    }
+
+    /// The game decision is three-valued (stop / try / bid, the `we.game`
+    /// cuts): reference values from `proto.py game3` (GREY-SPEC.md).
+    #[test]
+    fn game_is_stop_try_bid() {
+        let me = facts_of("AK5.KQ4.AQ3.K432"); // 21 HCP
+        let d = Decision::Game {
+            strain: 4,
+            threshold: 25,
+            invite: 23,
+        };
+        let mut hr = HandRanges::open();
+        hr.hcp = (0, 6);
+        let g = grey_q(&me, &hr, d).unwrap();
+        assert_eq!(
+            g.dist.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(),
+            ["stop", "try", "bid"]
+        );
+        close(g.dist[0].1, 0.10666012881702346, 1e-9);
+        close(g.dist[1].1, 0.26209521278180153, 1e-9);
+        close(g.dist[2].1, 0.6312446584011749, 1e-9);
+        close(g.bits, 1.2696961753649065, 1e-9);
+        close(g.max_bits, 3f64.log2(), 1e-12);
+        assert_eq!(g.grey, 80);
+        let g = grey_q(&me, &HandRanges::open(), d).unwrap();
+        close(g.dist[2].1, 0.8017618387387687, 1e-9);
+        assert_eq!(g.grey, 56);
+        // 23 HCP is already an invite: "stop" cannot happen, two values.
+        let big = facts_of("AK5.AKQ.A43.K432");
+        let g = grey_q(&big, &HandRanges::open(), d).unwrap();
+        close(g.max_bits, 1.0, 1e-12);
     }
 
     #[test]
@@ -1490,6 +1570,7 @@ mod tests {
                 Decision::Game {
                     strain: 3,
                     threshold: 26,
+                    invite: 23,
                 },
                 Decision::SlamEntry {
                     strain: 3,
