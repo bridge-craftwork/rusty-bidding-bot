@@ -359,11 +359,11 @@ fn groups(prep: &Prep, hf: &HonourFilter, tagf: &dyn Fn(u16) -> u32) -> Vec<Grou
         let ok = m16 & held == held
             && m16 & denied == 0
             && hf.keycards.is_none_or(|(t, mask)| {
-                let kc = honours::keycards(a, Some(t)) as u32;
+                let kc = honours::keycards(m16, Some(t)) as u32;
                 mask >> kc & 1 != 0
             })
             && hf.controls.is_none_or(|(lo, hi)| {
-                let c = honours::controls(a);
+                let c = honours::controls(m16);
                 c >= lo && c <= hi
             })
             && hf.set.as_ref().is_none_or(|s| s.contains(a));
@@ -371,7 +371,7 @@ fn groups(prep: &Prep, hf: &HonourFilter, tagf: &dyn Fn(u16) -> u32) -> Vec<Grou
             let q = (0..4).fold(0u8, |m, s| {
                 m | ((((a >> (3 * s)) & 0b111).count_ones() as u8) << (2 * s))
             });
-            let p = honours::points(a) as u8;
+            let p = honours::points(m16) as u8;
             let tag = tagf(a);
             let i = *index.entry((q, p, tag)).or_insert_with(|| {
                 out.push(Group {
@@ -858,7 +858,7 @@ pub fn grey_q(me: &Facts, partner: &HandRanges, d: Decision) -> Option<DecisionG
                 .filter(|&s| s != trump && akq >> (3 * s + 1) & 1 != 0)
                 .count();
             let tagf = |a: u16| {
-                let kc = honours::keycards(a, Some(trump)) as u32;
+                let kc = honours::keycards(to16(a), Some(trump)) as u32;
                 let qn = (a >> (3 * trump + 2) & 1) as u32;
                 let sk = (0..4)
                     .filter(|&s| s != trump && a >> (3 * s + 1) & 1 != 0)
@@ -962,13 +962,13 @@ pub(crate) fn from_knowledge(k: &SeatKnowledge, view: &View) -> HandRanges {
     let set = k.hon.as_ref().map(|_| {
         let mut others = 0u16;
         for s in 0..4 {
-            for (rank, value) in [(0, ACE), (1, KING), (2, QUEEN)] {
+            for (rank, value) in [(0, ACE), (1, KING), (2, QUEEN), (3, JACK)] {
                 if view.seen[s] & (1 << value) != 0 {
                     others |= honours::card_bit(s, rank);
                 }
             }
         }
-        Arc::new(k.honours(others))
+        Arc::new(k.honours(others).project_akq())
     });
     HandRanges {
         hcp: r(k.hcp),
@@ -1219,9 +1219,9 @@ mod tests {
         let mut by_filter = HandRanges::open();
         by_filter.honours.keycards = Some((3, 0b10010));
         let mut by_set = HandRanges::open();
-        by_set.honours.set = Some(Arc::new(HonSet::from_fn(|h| {
-            matches!(honours::keycards(h, Some(3)), 1 | 4)
-        })));
+        by_set.honours.set = Some(Arc::new(
+            HonSet::from_fn(|h| matches!(honours::keycards(h, Some(3)), 1 | 4)).project_akq(),
+        ));
         let a = grey(&v, &b, &by_filter).unwrap();
         let c = grey(&v, &b, &by_set).unwrap();
         assert_eq!(a.grey_f, c.grey_f);

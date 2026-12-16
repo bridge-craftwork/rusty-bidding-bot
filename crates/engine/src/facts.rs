@@ -458,6 +458,14 @@ impl Facts {
             .sum()
     }
 
+    /// Controls as the KK relay counts them: ace 2, king 1, a king in a
+    /// suit of exactly one card not counted (`relay.controls`).
+    pub fn relay_controls(&self) -> i32 {
+        (0..4)
+            .map(|s| 2 * self.has(s, ACE) as i32 + (self.has(s, KING) && self.len[s] != 1) as i32)
+            .sum()
+    }
+
     /// Losing-trick count: per suit, the top min(length, 3) cards less the
     /// ace, the king (with 2+ cards) and the queen (with 3+ cards) held.
     pub fn losers(&self) -> i32 {

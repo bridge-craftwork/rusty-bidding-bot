@@ -1307,6 +1307,25 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// `relay.<term>`: the KK relay's own counts. `relay.controls` is my
+    /// hand's controls without a king alone in its suit; for a seat whose
+    /// hand I do not see, what its honours and lengths allow.
+    fn relay_attr(&self, seg: &Segment) -> R<Val> {
+        match (seg.name.as_str(), &seg.args) {
+            ("controls", None) => Ok(match self.hand {
+                Some(f) => Val::Num(Range::point(f.relay_controls())),
+                None => {
+                    let k = self.self_knowledge();
+                    let (sure, _) = crate::honours::singles(&k.len);
+                    Val::Num(k.honour_range(self.others_honours(self.actor), |h| {
+                        crate::honours::relay_controls(h, sure)
+                    }))
+                }
+            }),
+            (n, _) => Err(format!("unknown term `relay.{n}`")),
+        }
+    }
+
     fn path(&self, path: &[Segment], b: &mut Bindings) -> R<Val> {
         // The partnership sums, for a caller that did not expand them
         // (rules are expanded when they are flattened: `macros`).
@@ -1342,6 +1361,7 @@ impl<'a> Ctx<'a> {
                 };
                 (v, &path[2..])
             }
+            "relay" if path.len() > 1 => (self.relay_attr(&path[1])?, &path[2..]),
             _ => (self.name(first, b)?, &path[1..]),
         };
         for seg in rest {
@@ -1826,7 +1846,8 @@ impl<'a> Ctx<'a> {
                         "A" => Some(0),
                         "K" => Some(1),
                         "Q" => Some(2),
-                        "J" | "T" => None,
+                        "J" => Some(3),
+                        "T" => None,
                         r => return Err(format!("has(rank, suit): `{r}` is not A K Q J or T")),
                     },
                     _ => return Err("has(rank, suit): rank is A K Q J or T".into()),
@@ -2118,7 +2139,7 @@ impl<'a> Ctx<'a> {
             Some(f) if seat != self.actor => {
                 let mut m = 0;
                 for s in 0..4 {
-                    for (r, rank) in [ACE, KING, QUEEN].into_iter().enumerate() {
+                    for (r, rank) in [ACE, KING, QUEEN, JACK].into_iter().enumerate() {
                         if f.has(s, rank) {
                             m |= crate::honours::card_bit(s, r);
                         }
@@ -2830,6 +2851,7 @@ impl<'a> Ctx<'a> {
     fn term(&self, e: &Expr, b: &mut Bindings, keep: bool) -> Option<Expr> {
         match e {
             Expr::Int { .. } => Some(e.clone()),
+            Expr::Path { path } if crate::honours::is_relay_controls(path) => Some(e.clone()),
             Expr::Path { path } if path.len() == 1 => {
                 let seg = &path[0];
                 let n = seg.name.as_str();
@@ -3028,6 +3050,8 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
                     )
                 }),
                 "partner" | "lho" | "rho" | "shown" | "they" => false,
+                // `relay.controls` counts my own hand.
+                "relay" => true,
                 _ if path.len() > 1 => false,
                 n => {
                     named(SELF_ATTRS, n)
@@ -3641,7 +3665,7 @@ const SEAT_ATTRS: &[Term] = &[
     f(
         "has",
         "(rank, x)",
-        "A, K or Q in x as the calls show it (an answer to an ask, a quality), less my own cards; J and T unknown",
+        "A, K, Q or J in x as the calls show it (an answer to an ask, a quality), less my own cards; T unknown",
     ),
     f("stop", "(x)", "not tracked: unknown"),
     t("semibalanced", "not tracked: unknown"),
@@ -3798,6 +3822,11 @@ const WE_ATTRS: &[Term] = &[
         "the game decision in strain x (a suit or N), compared with `is`: `we.game(x) is bid` (or `try`, `stop`). The `cuts` model, today's arithmetic: bid when my count plus partner at `at` reaches `game_points`, try when my count plus partner at `at_try` reaches `invite_points`, stop otherwise. My count is `measure` if given, else by role: points in N; in a suit HCP plus length when I hold more cards than partner has shown, else `tp(x)`. Partner is read in his role's measure (HCP opposite N; support points when I am the long hand; declarer points when he is). Anchors are words: `likely` his likely floor (default for `at`), `floor` his honest floor, `mid` the middle of his likely range, `top` his likely top (default for `at_try`), or a card parameter (a nominal floor, never below his honest one); hand-dependent",
     ),
 ];
+/// `relay.`: the KK relay's counts (docs/kk-relay-design.md).
+const RELAY_ATTRS: &[Term] = &[t(
+    "controls",
+    "my controls as the KK relay counts them: ace 2, king 1, a king alone in its suit (a singleton) not counted; `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled",
+)];
 /// `they.`: the opponents.
 const THEY_ATTRS: &[Term] = &[
     t("bid", "the opponents have bid or doubled"),
@@ -3907,6 +3936,7 @@ pub fn terms_reference() -> String {
     );
     table("Our partnership", "", "we.", WE_ATTRS);
     table("The opponents", "", "they.", THEY_ATTRS);
+    table("The relay", "", "relay.", RELAY_ATTRS);
     table("Other names", "", "", BARE_NAMES);
     table("Words", "Values compared with `=` or `is`.", "", SYMBOLS);
     table(
@@ -3954,7 +3984,7 @@ fn check_path(path: &[Segment], params: &[&str], out: &mut Vec<String>) {
     let prefixed = path.len() > 1
         && matches!(
             first.name.as_str(),
-            "partner" | "lho" | "rho" | "shown" | "me" | "we" | "they"
+            "partner" | "lho" | "rho" | "shown" | "me" | "we" | "they" | "relay"
         );
     let (head, rest) = if prefixed {
         let seg = &path[1];
@@ -3962,6 +3992,7 @@ fn check_path(path: &[Segment], params: &[&str], out: &mut Vec<String>) {
         let ok = match first.name.as_str() {
             "we" => named(WE_ATTRS, n),
             "they" => named(THEY_ATTRS, n),
+            "relay" => named(RELAY_ATTRS, n),
             "me" => match &seg.args {
                 Some(_) => n == "named" || named(SELF_FUNCS, n) || named(POSITION_FUNCS, n),
                 None => n == "opened" || bare_name_ok(n, params),
@@ -5806,6 +5837,9 @@ mod term_tests {
         for n in THEY_ATTRS {
             exprs.push(format!("they.{}{}", n.name, arg(n.name)));
         }
+        for n in RELAY_ATTRS {
+            exprs.push(format!("relay.{}", n.name));
+        }
         // `strength` is only compared with a band (tested with the bands).
         exprs.extend(["N", "NT"].map(String::from));
         for x in exprs {
@@ -5907,7 +5941,7 @@ mod knowledge_soundness {
     fn holding(f: &Facts) -> u16 {
         let mut m = 0;
         for s in 0..4 {
-            for (r, rank) in [ACE, KING, QUEEN].into_iter().enumerate() {
+            for (r, rank) in [ACE, KING, QUEEN, JACK].into_iter().enumerate() {
                 if f.has(s, rank) {
                     m |= crate::honours::card_bit(s, r);
                 }
