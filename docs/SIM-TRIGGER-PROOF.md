@@ -314,8 +314,10 @@ reading, not the dealing; it can be dropped if time is short.
 Its outputs go under `.rbb-cache/sim-trigger/<run>/` and are never committed
 (the spread table is unlicensed). **No engine change:** `rbb sim --batch`
 already takes everything needed. A decision point is "at call i": the
-auction before it, the hand of call i's bidder, and `q` from row i of the
-log (his greys about his partner after the call). The candidates (section
+auction before it, the hand of call i's bidder, and `q_pre` from row i of
+the log (his grey_q about partner from the knowledge after call i-1, the
+decision he faces; `q` is after the call and is not read, and a log without
+`q_pre` is refused). The whole-grey baseline is the `seat` view of partner. The candidates (section
 3) come from the contract our auction reached; the alternative game of the
 3NT-stoppers type is the major (else minor) named by our side in the
 auction so far, and a point without one is dropped and counted.

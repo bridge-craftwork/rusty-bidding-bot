@@ -14,7 +14,10 @@ board the `grey` array aligned with `ours`, whose row i has `q`, the bidder's de
 about his partner after call i, per decision type (game, slam, grand, stoppers).
 
 A decision point is call i of our auction: the position is the auction before it, the hand
-of its bidder, `q` from row i. Per board and type one point is kept (the lowest seeded
+of its bidder, `q_pre` from row i (his grey_q about partner from the knowledge after call
+i-1, the decision he faces; `q` is after the call and is never read; a log without `q_pre`
+is refused). Types that do not apply are absent from the dict. The game q is stop/try/bid
+(three outcomes) but still 0-100, so the 10-point bins stand. Whole grey: `seat` row. Per board and type one point is kept (the lowest seeded
 hash), then cells (source x type x grey_q bin of 10) keep their first `--per-cell` by a
 second hash; weight = cell population / cell sample. A subsample of `--subsample` points
 (stratified by cell) is also run at N = 500.
@@ -222,9 +225,13 @@ def extract_points(board, source, card_prefix, drops):
     calls = [call_text(c) for c in ours]
     out = []
     for i, row in enumerate(grey):
+        if "q_pre" not in row:
+            sys.exit("sim_trigger: grey row without `q_pre` (board %s, call %d): this log predates the "
+                     "decision grey before the call; regenerate it with a rbb that writes `q_pre` "
+                     "(`q` is computed after the call and is not the decision point)" % (board.get("board"), i))
         bidder = SEATS[(SEATS.index(dealer) + i) % 4]
         for typ in TYPES:
-            q = (row.get("q") or {}).get(typ)
+            q = (row["q_pre"] or {}).get(typ)   # a type that does not apply is absent
             if q is None:
                 continue
             if side(contract[2]) != side(bidder):
@@ -235,7 +242,7 @@ def extract_points(board, source, card_prefix, drops):
                 drops[why] += 1
                 continue
             pi = (SEATS.index(bidder) + 2) % 4
-            sg = (row.get("seat") or [None] * 4)[pi] or (row.get("public") or [None] * 4)[pi]
+            sg = (row.get("seat") or [None] * 4)[pi]   # the bidder's view of his partner
             out.append({
                 "source": source, "scenario": board.get("scenario", ""), "board": str(board["board"]),
                 "i": i, "type": typ, "q": int(q), "qbin": qbin(q),
@@ -851,7 +858,10 @@ def synth_board(rng, k):
             q["slam"] = rng.randrange(0, 101)
         if i == 4:
             q["stoppers"] = rng.randrange(0, 101)
-        grey.append({"public": [[100, 100, 100]] * 4, "seat": [[60, 50, 70]] * 4, "q": q})
+        seat = [[60, 50, 70]] * 4
+        seat[i % 4] = None   # the bidder's own seat
+        grey.append({"public": [[100, 100, 100]] * 4, "seat": seat, "q_pre": q,
+                     "q": {"game": rng.randrange(0, 101)}})
     return {"scenario": "Synth", "ns_card": "21GF-DEFAULT", "ew_card": "21GF-DEFAULT", "board": str(k),
             "dealer": "North", "vul": rng.choice(["None", "NS", "EW", "All"]), "scoring": "Matchpoints",
             "deal": "N:" + " ".join(hands), "ours": [c(t) for t in calls], "our_contract": "3N N", "grey": grey}
@@ -949,6 +959,13 @@ def cmd_self_test(a):
         assert candidate_set("stoppers", (3, "N", "N"), ["1NT", "P"], "N")[0] is None
         cs, _ = candidate_set("stoppers", (3, "N", "N"), ["1S", "P", "2S", "P"], "N")
         assert cs == (["3NT:N", "4S"], 0), cs
+        bad = dict(boards[0])
+        bad["grey"] = [{k: v for k, v in r.items() if k != "q_pre"} for r in bad["grey"]]
+        try:
+            extract_points(bad, "x", "21GF", collections.Counter())
+            raise AssertionError("a log without q_pre was accepted")
+        except SystemExit as e:
+            assert "q_pre" in str(e)
         pb = extract_points(boards[0], "x", "21GF", collections.Counter())
         assert pb and all(p["hand"].count(".") == 3 for p in pb)
         line = sim_line(pts[0], "act")
