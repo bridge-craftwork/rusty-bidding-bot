@@ -1067,6 +1067,31 @@ impl Engine {
         d
     }
 
+    /// Partner's ranges for trump `t` as `actor` reads them in `pos` with `hand`: the
+    /// input `we.slam`, `we.grand` and `we.worth_*` give `slam::odds_from` (the slam-odds
+    /// benchmark's `from-auction`, docs/slam-bench/SCORER.md). `None` for a bad trump.
+    pub fn slam_ranges(
+        &self,
+        pos: &Position,
+        actor: Direction,
+        hand: &Facts,
+        t: usize,
+    ) -> Option<crate::slam::PartnerRanges> {
+        if t > 3 {
+            return None;
+        }
+        let params = crate::eval::Params::default();
+        let ctx = Ctx {
+            pos,
+            actor,
+            hand: Some(hand),
+            params: &params,
+            valuation: self.valuation[side(actor)],
+            private: None,
+        };
+        ctx.slam_ranges(t).ok()
+    }
+
     /// An empty auction.
     pub fn start(&self, dealer: Direction, vul: Vulnerability, scoring: ScoringMethod) -> Position {
         let mut pos = Position::new(dealer, vul, scoring);

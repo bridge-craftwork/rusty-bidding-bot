@@ -2000,10 +2000,17 @@ impl<'a> Ctx<'a> {
         let Some(hand) = self.hand else {
             return Ok(None);
         };
-        // Partner's ranges as the knowledge holds them; `slam::partner_view` turns
-        // them into the table's view (`PartnerView`) and the keycard weights.
+        // `slam::partner_view` turns the ranges into the table's view (`PartnerView`)
+        // and the keycard weights.
+        let ranges = self.slam_ranges(t)?;
+        Ok(crate::slam::odds_from(hand, t, &ranges))
+    }
+
+    /// Partner's ranges for trump `t` as the knowledge holds them, as the actor reads
+    /// them (`with_seat`): what `slam_odds` feeds `slam::odds_from`.
+    pub(crate) fn slam_ranges(&self, t: usize) -> R<crate::slam::PartnerRanges> {
         let others_p = self.others_honours(self.partner());
-        let ranges = self.with_seat(self.partner(), |k| {
+        self.with_seat(self.partner(), |k| {
             let q = match k.honours(others_p).card(crate::honours::card_bit(t, 2)) {
                 Tri::True => Some(true),
                 Tri::False => Some(false),
@@ -2027,8 +2034,7 @@ impl<'a> Ctx<'a> {
                 // (docs/PRIMITIVES.md, slam odds: identity until then).
                 read_lengths: false,
             })
-        })?;
-        Ok(crate::slam::odds_from(hand, t, &ranges))
+        })
     }
 
     /// `we.worth_yes / worth_ask / worth_try(level, x, c)`: Layer 2 (`slam::worth`) for a
