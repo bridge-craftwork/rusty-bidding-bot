@@ -15,7 +15,7 @@
    "play": false
   },
   "bidding_conventions/checkback": {
-   "play": true
+   "play": false
   },
   "bidding_conventions/control_bids": {},
   "bidding_conventions/depo": {
@@ -120,6 +120,7 @@
   "bidding_conventions/roudi": {
    "play": false
   },
+  "bidding_conventions/serious_3nt": {},
   "bidding_conventions/smolen": {},
   "bidding_conventions/soloway": {
    "play": false,
@@ -141,6 +142,7 @@
   },
   "bidding_conventions/two_way_game_tries": {},
   "bidding_conventions/two_way_nmf": {
+   "play": false,
    "by_passed_hand": false
   },
   "bidding_conventions/walsh": {
@@ -160,6 +162,7 @@
   "bidding_conventions/wilkosz": {
    "play": false
   },
+  "bidding_conventions/xyz": {},
   "competitive_bidding/bromad": {},
   "competitive_bidding/cappelletti": {
    "for": [
@@ -227,7 +230,9 @@
    "min_hcp": 16,
    "min_hcp_balanced": 17,
    "passed_hand": true,
-   "two_nt_opening": "smp"
+   "two_nt_opening": "smp",
+   "rebid_ladder": "smp",
+   "transfers_over_clubs": true
   }
  },
  "settings": {
