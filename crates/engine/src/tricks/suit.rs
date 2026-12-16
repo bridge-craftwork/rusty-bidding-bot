@@ -219,6 +219,13 @@ impl Solver {
             return 0;
         }
         let leader = lead_from(&h, leader);
+        // A cap at or above the longest holding is no cap: one memo entry for all of them.
+        let longest = h.iter().map(|x| x.count_ones()).max().unwrap_or(0) as u8;
+        let kind = if kind & 0x1F > longest {
+            (kind & !0x1F) | longest
+        } else {
+            kind
+        };
         let h = compact(h);
         let k = key(h, leader) | u64::from(kind) << 54;
         if let Some(&v) = self.memo_k.get(&k) {

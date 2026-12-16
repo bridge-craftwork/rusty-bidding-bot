@@ -133,7 +133,17 @@ Layouts are dealt from the position's own seed (FNV-1a of `id|level[|me|strain]`
 so dd and sd see the same layouts and any two runs agree. `--counter-samples` (default 200) is
 the number of layouts a distribution, or of partner hands a ranged level. `--ids FILE` and
 `--limit N` score a subset. `--counter-worst FILE` writes the plan's worst layouts
-(`|plan - truth| >= 2`) with the plan's parts.
+(`|plan - truth| >=` `--counter-worst-min`, default 2; two a case and strain, or every layout with
+`--counter-worst-all`) with the plan's parts and the layout's East and West hands.
+`--counter-plan` picks the plan layer: `declarer` (docs/TRICK-COUNTER.md 12; `declarer-no<part>`
+switches a part off for ablation) or `baseline` (the stage-1 placeholder). The per-layout arm
+regenerates the truth's accepted layouts (the silence check, ~4 s a case); `slam-bench deals`
+writes them once and `--counter-layouts FILE` reads them instead (seconds for 500 cases). The
+plan-error table is printed for all cases and for the two halves by the parity of the case's
+deal number, and `probes/tools/slam_bench.py report` adds a halves table for every arm, the
+counter's arms on the grey ladder, and the adoption check of ruling 4 (`T.L4.<mode>` against
+`A1.L4` by the L4 grey's bins). `rbb tricks plan "N:..." --strain S` runs a plan on one whole deal
+and prints its parts beside the double-dummy result.
 
 ## Sensitivity (`score --sensitivity`; Rick 2026-12-15)
 

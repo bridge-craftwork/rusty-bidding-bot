@@ -84,6 +84,9 @@ pub struct CountArgs {
     samples: usize,
     #[arg(long, default_value = "race")]
     formula: String,
+    /// The plan: `declarer` (docs/TRICK-COUNTER.md 12) or `baseline` (with `--formula`).
+    #[arg(long, default_value = "declarer")]
+    plan: String,
     #[arg(long)]
     json: bool,
 }
@@ -222,11 +225,15 @@ fn count(a: CountArgs) -> Result<()> {
         seed: 1,
         use_table: false,
     };
-    let plan = BaselinePlan { formula };
+    let plan: Box<dyn tricks::Plan> = if a.plan == "baseline" {
+        Box::new(BaselinePlan { formula })
+    } else {
+        Box::new(tricks::DeclarerPlan::named(&a.plan).ok_or("unknown plan")?)
+    };
     let mut oracle = SuitOracle::default();
     let t0 = std::time::Instant::now();
     let out = tricks::count_pair(
-        &plan,
+        &*plan,
         &mut oracle,
         &Src::Hand(&ns),
         &Src::Hand(&ss),
@@ -251,12 +258,7 @@ fn count(a: CountArgs) -> Result<()> {
                               "mean_ruffs": out.mean_ruffs, "mean_lead_cost": out.mean_lead_cost})
         );
     } else {
-        println!(
-            "{} ({:.0} ms, {} layouts)",
-            tricks::Plan::name(&plan),
-            ms,
-            a.samples
-        );
+        println!("{} ({:.0} ms, {} layouts)", plan.name(), ms, a.samples);
         for &st in &strains {
             let d = out.dists[st].as_ref().unwrap();
             println!(

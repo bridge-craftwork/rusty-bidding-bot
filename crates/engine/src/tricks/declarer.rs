@@ -594,7 +594,7 @@ fn nt_suit(sv: &mut Solver, v: &View, s: usize, k: &Knobs) -> NtSuit {
     let long_hand = if v.l(D, s) >= v.l(M, s) { D } else { M };
     let blocked = k.entries && !has_entry(v, s, long_hand);
     let mut f = [0i32; 14];
-    for n in 1..=13u8 {
+    for n in 1..=rounds.max(1) as u8 {
         let mut best = 0;
         for seat in [D, M] {
             if h[seat] != 0 {
@@ -602,6 +602,9 @@ fn nt_suit(sv: &mut Solver, v: &View, s: usize, k: &Knobs) -> NtSuit {
             }
         }
         f[n as usize] = i32::from(best);
+    }
+    for n in (rounds.max(1) as usize + 1)..14 {
+        f[n] = f[n - 1];
     }
     let t = f[13];
     let mut r = 0;

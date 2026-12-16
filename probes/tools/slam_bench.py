@@ -106,7 +106,9 @@ def boot(cases_rows, arm, i, weight, reps, seed=1):
 GREY_LADDER = ["L0", "L1", "L2", "L3", "L4", "L5"]
 GREY_KINDS = [("whole", "whole grey"), ("slam", "slam-entry grey"), ("grand", "grand grey")]
 GREY_BINS = [(10 * k, 10 * k + 9 if k < 9 else 100) for k in range(10)]
-ARM_FAMILIES = ["A0", "A1"]
+# Arm families on the grey ladder: name -> the arm at level `lv` (today's odds, and the trick
+# counter's arms when the rows carry them).
+ARM_FAMILIES = {"A0": "A0.{lv}", "A1": "A1.{lv}", "T.dd": "T.{lv}.dd", "T.sd": "T.{lv}.sd"}
 
 
 def grey_bin(g):
@@ -124,8 +126,8 @@ def grey_points(rows, weight):
             gl = gr.get(lv)
             if not gl:
                 continue
-            for fam in ARM_FAMILIES:
-                arm = r["arms"].get(f"{fam}.{lv}")
+            for fam, tmpl in ARM_FAMILIES.items():
+                arm = r["arms"].get(tmpl.format(lv=lv))
                 if not arm:
                     continue
                 pts.append({"id": r["id"], "lv": lv, "fam": fam, "w": weight(r),
@@ -222,8 +224,11 @@ def grey_sections(rows, capped, reps, p):
                     "regret": [sum(x["w"] * x["reg"][i] for x in bs) / den for i in range(3)],
                     "imp_nv_ci": ci, "share_imp_nv": num / total if total else None}
     p("\n## The ladder: mean grey and regret per level\n")
-    p("| level | whole | shape | honours | slam | grand | A0 regret | A1 regret |")
-    p("|---|---|---|---|---|---|---|---|")
+    fams = [f for f, t in ARM_FAMILIES.items()
+            if any(t.format(lv=lv) in r["arms"] for r in rows[:50] for lv in GREY_LADDER)]
+    p("| level | whole | shape | honours | slam | grand | " +
+      " | ".join(f"{f} regret" for f in fams) + " |")
+    p("|---" * (6 + len(fams)) + "|")
     for lv in GREY_LADDER:
         by = [r for r in rows if r.get("grey") and r["grey"].get(lv)]
         if not by:
@@ -234,8 +239,13 @@ def grey_sections(rows, capped, reps, p):
             v = [(capped(r), r["grey"][lv][key]) for r in by if r["grey"][lv].get(key) is not None]
             d = sum(w for w, _ in v)
             cells.append(sum(w * g for w, g in v) / d if d else float("nan"))
-        regs = [sum(capped(r) * r["arms"][f"{fam}.{lv}"]["regret"][0] for r in by) / den
-                for fam in ARM_FAMILIES]
+        regs = []
+        for fam in fams:
+            arm = ARM_FAMILIES[fam].format(lv=lv)
+            hv = [r for r in by if arm in r["arms"]]
+            dn = sum(capped(r) for r in hv)
+            regs.append(sum(capped(r) * r["arms"][arm]["regret"][0] for r in hv) / dn
+                        if dn else float("nan"))
         p(f"| {lv} | " + " | ".join(f"{c:.1f}" for c in cells) + " | " +
           " | ".join(f"{x:.3f}" for x in regs) + " |")
         result["ladder"][lv] = {"grey": cells, "regret_imp_nv": regs}
@@ -258,8 +268,8 @@ def grey_sections(rows, capped, reps, p):
                 p(f"| {t} | {sd:.1%} | {sr:.1%} |")
                 result["trigger"].setdefault(kind, {}).setdefault(fam, {})[t] = [sd, sr]
     p("\n## Rank correlation of grey with regret (weighted Spearman, imp_nv)\n")
-    p("| grey | A0 | A1 |")
-    p("|---|---|---|")
+    p("| grey | " + " | ".join(ARM_FAMILIES) + " |")
+    p("|---" * (1 + len(ARM_FAMILIES)) + "|")
     for kind, label in GREY_KINDS:
         vals = []
         for fam in ARM_FAMILIES:
@@ -269,6 +279,41 @@ def grey_sections(rows, capped, reps, p):
         p(f"| {label} | " + " | ".join(f"{v:+.3f}" for v in vals) + " |")
         result["spearman"][kind] = dict(zip(ARM_FAMILIES, vals))
     return result
+
+
+def adoption_section(rows, capped, reps, p):
+    """Ruling 4 (docs/TRICK-COUNTER.md): the counter's T.L4 against A1.L4, by the L4 grey's
+    bins (whole and slam-entry), so "no worse at any grey level" can be read off; with the
+    difference's interval (cases resampled)."""
+    pairs = [(f"T.L4.{m}", "A1.L4") for m in ("dd", "sd")]
+    pairs = [x for x in pairs if any(x[0] in r["arms"] for r in rows[:50])]
+    if not pairs or not any(r.get("grey", {}).get("L4") for r in rows[:200]):
+        return
+    p("\n## Adoption check: the counter at L4 against A1.L4 by L4 grey (capped, imp_nv)\n")
+    p("Difference = counter minus A1.L4 (negative: the counter loses less). Ruling 4 asks for "
+      "no bin clearly worse.\n")
+    for arm, ref in pairs:
+        for kind in ("whole", "slam"):
+            p(f"\n**{arm} vs {ref}, {kind} grey at L4**\n")
+            p("| grey | decisions | counter | A1.L4 | difference [95%] |")
+            p("|---|---|---|---|---|")
+            for b, (lo, hi) in enumerate(GREY_BINS):
+                sel = [r for r in rows if arm in r["arms"] and ref in r["arms"]
+                       and r.get("grey", {}).get("L4", {}).get(kind) is not None
+                       and grey_bin(r["grey"]["L4"][kind]) == b]
+                if not sel:
+                    continue
+                parts = defaultdict(lambda: [0.0, 0.0])
+                for r in sel:
+                    w = capped(r)
+                    parts[r["id"]][0] += w * (r["arms"][arm]["regret"][0] - r["arms"][ref]["regret"][0])
+                    parts[r["id"]][1] += w
+                den = sum(v[1] for v in parts.values())
+                ma = sum(capped(r) * r["arms"][arm]["regret"][0] for r in sel) / den
+                mr = sum(capped(r) * r["arms"][ref]["regret"][0] for r in sel) / den
+                ci = boot_ratio(parts, reps)
+                p(f"| {lo}-{hi} | {len(sel)} | {ma:.3f} | {mr:.3f} | {ma - mr:+.3f} "
+                  f"[{ci[0]:+.3f}, {ci[1]:+.3f}] |")
 
 
 def report(a):
@@ -303,6 +348,27 @@ def report(a):
                 lo, hi = boot(by_case, arm, i, wf, a.boot) if a.boot else (float("nan"),) * 2
                 cells.append(f"{m:.3f} [{lo:.3f}, {hi:.3f}]")
         p(f"| {arm} | " + " | ".join(cells) + " |")
+    # Halves: the cases split by the parity of their deal number (`s1:2175:EW` is odd), for
+    # the adoption rule's "halves agree" (docs/TRICK-COUNTER.md, ruling 4).
+    def half(r):
+        try:
+            return int(r["id"].split(":")[1]) % 2
+        except (IndexError, ValueError):
+            return 0
+    p("\n## Halves (capped, imp_nv; cases by the parity of their deal number)\n")
+    p("| arm | even | odd |")
+    p("|---|---|---|")
+    for arm in arms:
+        hs = []
+        for h in (0, 1):
+            sub = [r for r in rows if half(r) == h]
+            hb = defaultdict(list)
+            for r in sub:
+                hb[r["id"]].append(r)
+            m = wmean(sub, arm, 0, capped)
+            lo, hi = boot(hb, arm, 0, capped, a.boot) if a.boot else (float("nan"),) * 2
+            hs.append(f"{m:.3f} [{lo:.3f}, {hi:.3f}]")
+        p(f"| {arm} | " + " | ".join(hs) + " |")
     # Slices (capped weights, IMPs not vulnerable).
     for name, key, labels in (("role-count band", 0, S_BANDS), ("fit", 1, FITS)):
         p(f"\n## By {name} (capped, imp_nv)\n")
@@ -431,6 +497,7 @@ def report(a):
               f"{sum(1 for x in v if abs(x[0]) < 1e-12) / n:.0%} | {sum(x[1] for x in v) / n:+.4f} | "
               f"{sum(abs(x[1]) for x in v) / n:.4f} |")
     grey_json = grey_sections(rows, capped, a.boot, p)
+    adoption_section(rows, capped, a.boot, p)
     if grey_json is not None and a.out_json:
         with open(a.out_json, "w") as f:
             json.dump(grey_json, f, indent=1)

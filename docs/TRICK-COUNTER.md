@@ -2,9 +2,9 @@
 
 Design (2026-12-15), approved to build by Rick on 2026-12-16 with the rulings of the next
 section. **Stage 1 is built** (section 11: the suit solver and table, the layout sampler, the
-plan interface with a placeholder plan, the benchmark's counter arms); the plan layer proper
-is the next stage. Nothing in the rules changes, and the engine does not call the counter
-(`tuning.slam.odds` stays off).
+plan interface with a placeholder plan, the benchmark's counter arms), and **so is the plan
+layer** (section 12: `DeclarerPlan`, with its measurements and what remains). Nothing in the
+rules changes, and the engine does not call the counter (`tuning.slam.odds` stays off).
 
 **What it proposes.** A code primitive, `rbb_engine::tricks`, that counts
 declarer's tricks the way a declarer plans the play: losers suit by suit,
@@ -849,3 +849,98 @@ promotion, stoppers and the notrump timing, per-target plans, the sd lead model 
 placeholder, and the engine switch (`tuning.slam.odds`, off). Also open: partner sampling by
 the grey's class weights (stage 1 draws uniformly, ruling 7), E/W silence weights (ruling 6),
 the regression yardstick of 7.3, and the second track of section 8.
+
+---
+
+## 12. The plan layer as built (2026-12-16)
+
+`rbb_engine::tricks::declarer::DeclarerPlan` (crates/engine/src/tricks/declarer.rs), registered in
+`counter::make_plan` as `declarer` (now the default of `rbb tricks count`; `rbb tricks plan "N:..."
+--strain S` runs it on one whole deal and prints its parts beside the double-dummy result).
+`BaselinePlan` stays, as `--counter-plan baseline`. Parts can be switched off for ablation
+(`declarer-norev`, `-notl`, `-noor`, `-noquick`, `-noattack`, `-nodefruff`, `-noentries`,
+`-noourlead`, `-norounds`; `declarer-revstrict`). Squeezes, endplays and trump coups are not
+counted (ruling 2). The logic below is written from the standard declarer-play technique
+(loser counting, ruffing, establishment, timing, entries); nothing is fitted: every choice was
+made by reading the per-layout errors and the benchmark's regret, as section 7.1 prescribes.
+
+### 12.1 Layer A additions
+
+`Solver::capped_kind` (suit.rs): the single-suit double-dummy value with four switches.
+
+- **capped**: our tricks in the first n rounds. A hand's losers are the rounds lost while it still
+  follows; a hand's "extra" tricks are those taken after it is void.
+- **run**: tricks taken one after another before the other side wins one (cashing without losing
+  the lead; the defence's quick tricks when the hands are rotated).
+- **our side leads every round**: in a suit played alone, a round the defence wins hands it the
+  lead, and it must lead the suit back, often into our tenace. In a whole deal it exits in another
+  suit. This mode gives the lead back to our better hand after every round the defence wins; it
+  is what the plan counts with (it cut the suit bias by about 0.1 trick and the per-layout regret
+  by a third).
+- **no free transfer**: the solver assumes an entry when the winning hand has no card left (its
+  partner leads). With this switch the suit stops there instead; the notrump count uses it when
+  the long hand has no outside entry.
+
+### 12.2 Suit contracts
+
+A loser count from a **master hand**: declarer (the long-trump hand), or dummy on a **dummy
+reversal**. Every card of the master is a winner or a loser; the plan counts how many losers
+survive.
+
+1. **Losers per side suit**, with the honours opposite seen: the rounds the suit loses while the
+   master still follows (capped, our side leading). KQ opposite Ax is no loser; Kx opposite Ax is
+   one; a king opposite a singleton is a loser and a wasted value.
+2. **Quick losers** (timing): the defence leads first and cashes its run in each suit while both
+   declarer's hands still follow (a hand with trumps stops it once void). Those losers are fixed:
+   nothing later removes them. A second class: the defence's winners in those rounds when it is
+   on lead later; they are cashed as soon as declarer concedes anything (a trump loser, an
+   unremovable loser, a slow establishment), unless a fast discard has removed them first.
+3. **Ruffs in the other hand**: the master's losers in rounds after the other hand is void, as
+   many as its trumps allow, after
+   - the defence's **trump leads**: one after it has cashed its quick tricks (unless it attacks a
+     suit instead), and one each time it gets in before a ruff that needs a round lost first; a
+     trump lead that gives declarer a trump trick is not made;
+   - **over-ruffs**: the defender who plays after the ruffing hand, void in the suit with a trump
+     above the ruffing hand's best, beats the ruffs in rounds he no longer follows; declarer may
+     draw any number of rounds first (each costs the ruffing hand a trump), and the best is taken;
+   - **transport**: each ruff needs the lead back in the master hand: its side winners the other
+     hand can lead to, a ruff of the other hand's suit there (with spare trumps), or the master's
+     trumps above the defence's (each costs the other hand a trump).
+4. **Trumps**: the master's trump losers, counted with the ruffing hand's lowest trumps removed;
+   and every trump trick the defence takes in rounds after the master is void (a defender longer
+   in trumps than the master, or a winner there): a loss on which the master throws one of its
+   losers. This is what keeps a dummy reversal honest (dummy's two trumps do not draw KT87).
+5. **Discards** on the other hand's winners in rounds after the master is void (its long suit,
+   its aces in a suit the master is void in): fast when they come within our run and no defender
+   who keeps a trump trick can ruff them, slow otherwise (after a concession, when the second-class
+   losers have gone).
+6. **The defence's ruffs**: at the opening, West leads a suit East is void in (or holds a singleton
+   under West's winner) and East ruffs a trick declarer would have won, with a trump that is not a
+   trump trick anyway, again as often as West gets back in; later, when declarer concedes before
+   the defenders' trumps are drawn, one ruff for a defender void in a suit his partner can lead
+   (declarer may draw first, at the price of the ruffing hand's trumps).
+7. **The opening**: the defence picks the worst for declarer among "cash, then lead a trump" and
+   "cash, then attack suit s" (the attacked suit valued with the defence leading it); declarer
+   picks the master hand and the number of ruffs. A dummy reversal counts only when it ruffs at
+   least once and takes no discards on the long hand's trump length (its gain is the ruffs).
+
+### 12.3 Notrump
+
+A race over the four suits: per suit our tricks and our run (our side leading, without a free
+transfer when the long hand has no outside entry), our tricks when the defence leads it, the
+defence's quick tricks and its tricks when it plays the suit out, and the concessions a suit needs
+(the fewest rounds that give its tricks, less the tricks). Declarer chooses which suits to develop
+(the others give only their run); the defence chooses the suit it attacks. The defence takes per
+suit the most of its quick tricks, our concessions there, and its long cards when it gets in once
+more after knocking out our stoppers and its long hand can reach them (an outside entry, or the
+winner of one of our concessions). Our hands have thirteen cards each: the rounds left after the
+defence's tricks are shared among our suits (a small knapsack), so a hand that must discard on its
+partner's long suit loses winners of its own. Tricks = min(ours, 13 − theirs), the best set against
+the worst attack.
+
+### 12.4 Single dummy
+
+`Mode::Sd`: the defence leads by the lead model of section 4.2 (no dd-worst lead), and in each suit
+declarer loses what the PIMC declarer of layer A loses against double dummy on that layout. The
+plan's own choices (master hand, number of ruffs, developed suits) are still made per layout: a
+small double-dummy leak, left for the per-target plans (12.7).
