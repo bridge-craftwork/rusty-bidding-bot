@@ -5,7 +5,7 @@
     sim_trigger.py sample --run DIR --input corpus=compare.json [--input random=...]
                           [--seed 1] [--per-cell 250] [--subsample 2000] [--card-prefix 21GF]
     sim_trigger.py run    --run DIR [--rbb target/release/rbb] [--cores 6] [--chunk 2000]
-                          [--stages n40,act,fit,n500] [--limit N] [--no-gate]
+                          [--stages n40,act,fit,n500] [--limit N] [--types game,slam] [--no-gate]
     sim_trigger.py report --run DIR [--boot 500] [--boot-logit 40] [--out DIR/report.md]
     sim_trigger.py --self-test
 
@@ -361,14 +361,15 @@ def real_runner(a):
     return run
 
 
-def run_stages(run_dir, stages, cores, chunk, limit, runner, log=print):
+def run_stages(run_dir, stages, cores, chunk, limit, runner, log=print, types=None):
     pts = read_jsonl(os.path.join(run_dir, "points.jsonl"))
     cdir = os.path.join(run_dir, "cache")
     os.makedirs(cdir, exist_ok=True)
     for stage in stages:
         path = os.path.join(cdir, f"{stage}.jsonl")
         done = {r["id"] for r in read_jsonl(path)}
-        todo = [p for p in pts if f"{p['id']}|{stage}" not in done and (stage != "n500" or p["r_sample"])]
+        todo = [p for p in pts if f"{p['id']}|{stage}" not in done and (stage != "n500" or p["r_sample"])
+                and (not types or p["type"] in types)]
         if limit:
             todo = todo[:limit]
         log(f"stage {stage}: {len(todo)} to do, {len(done)} cached")
@@ -394,25 +395,32 @@ def run_stages(run_dir, stages, cores, chunk, limit, runner, log=print):
 
 
 def cmd_run(a):
-    run_stages(a.run, a.stages.split(","), a.cores, a.chunk, a.limit, real_runner(a))
+    run_stages(a.run, a.stages.split(","), a.cores, a.chunk, a.limit, real_runner(a),
+               types=a.types.split(",") if a.types else None)
 
 
 # ------------------------------------------------------------------ score
 
 def partner_hcp(conditions, bidder):
-    """Partner's HCP range from the sim's condition text for his seat: (lo, hi) or None."""
+    """Partner's HCP range from the sim's condition lines for his seat (the leading lines are
+    `hcp(seat) >= lo` and `hcp(seat) <= hi`; the long lines after them are not read): (lo, hi) or None."""
     if not conditions:
         return None
     pi = SEATS.index(bidder) ^ 2
-    txt = " ".join(conditions[pi]) if pi < len(conditions) and conditions[pi] else ""
-    lo = [int(x) for x in re.findall(r"hcp\(\w+\)\s*>=\s*(\d+)", txt)]
-    hi = [int(x) for x in re.findall(r"hcp\(\w+\)\s*<=\s*(\d+)", txt)]
-    for x in re.findall(r"hcp\(\w+\)\s*==\s*(\d+)", txt):
-        lo.append(int(x))
-        hi.append(int(x))
-    if not lo and not hi:
+    lines = conditions[pi] if pi < len(conditions) and conditions[pi] else []
+    lo = hi = None
+    for ln in lines:
+        m = re.fullmatch(r"hcp\(\w+\)\s*(>=|<=|==)\s*(\d+)", ln.strip())
+        if not m:
+            continue
+        v = int(m.group(2))
+        if m.group(1) in (">=", "=="):
+            lo = v if lo is None else max(lo, v)
+        if m.group(1) in ("<=", "=="):
+            hi = v if hi is None else min(hi, v)
+    if lo is None and hi is None:
         return None
-    return (max(lo) if lo else 0, min(hi) if hi else 37)
+    return (lo if lo is not None else 0, hi if hi is not None else 37)
 
 
 def choose(imps, lo, hi):
@@ -861,7 +869,7 @@ def stub_runner(qbyid):
             r0 = random.Random(h64("stub", ln["hand"], ln["auction"], stage == "act"))
             rows = [[0.0 if j == st else r0.gauss(edge, 6.0) for j in range(nc)] for _ in range(n)]
             res = {"id": ln["id"], "samples": {"accepted": n}, "ms": {"total": 5.0}, "threads": 2,
-                   "conditions": [[], ["(hcp(east) >= 15 and hcp(east) <= 17)"], [], []]}
+                   "conditions": [[], ["hcp(east) >= 15", "hcp(east) <= 17", "((hcp(east) >= 16) || (x))"], [], []]}
             if stage == "fit":
                 res["samples"]["accepted"] = 1 if r0.random() < 0.8 else 0
                 res["empty"] = res["samples"]["accepted"] == 0
@@ -969,6 +977,7 @@ def main():
     r.add_argument("--chunk", type=int, default=2000, help="points a cpu-gate job")
     r.add_argument("--stages", default="n40,act,fit,n500")
     r.add_argument("--limit", type=int, default=0, help="at most this many points a stage (testing)")
+    r.add_argument("--types", default="", help="only these decision types, comma-separated (testing)")
     r.add_argument("--no-gate", action="store_true", help="skip cpu-gate (not for real runs)")
     p = sub.add_parser("report")
     p.add_argument("--run", required=True)

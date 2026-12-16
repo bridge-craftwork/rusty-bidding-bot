@@ -279,8 +279,16 @@ N = 40.
 | Analysis | Python, seconds | 0 |
 
 **Total: about 7 core-hours, roughly 1 hour at `-c 6`**, run in the daytime
-under cpu-gate (Rick, 2026-12-15). The tool's tiny-sample timings replace
-these estimates in the PR; the projection is repeated there.
+under cpu-gate (Rick, 2026-12-15).
+
+**Measured (tiny sample, 2026-12-15, `-c 2`, real referee; sim core-seconds
+a point, and a point's wall core-seconds with the engine reading the
+auction, about 0.2 s a line):** N = 40: 0.25 / 0.46; N = 500: game 2.5 / 2.8,
+slam 3.1 / 3.6, grand 3.2 / 3.7, stoppers 3.9 / 6.2 (two points); the actual
+deal 0.03 / 0.07; the fit check 0.03 / 0.24. Projected for the full run:
+20,000 × (0.46 + 0.07 + 0.24) + 2,000 × ~3.5 ≈ 22,400 core-s, **about
+6.2 core-hours, about 1 hour at `-c 6`**. The fit line is mostly the engine's
+reading, not the dealing; it can be dropped if time is short.
 
 - Run `cpu-gate.sh -c 6 rbb sim --batch --threads 6` in resumable chunks,
   with a cache keyed by point, so a killed job loses only the chunk in
