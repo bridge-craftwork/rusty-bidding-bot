@@ -26,9 +26,9 @@ What it does, per example:
 * **Expand** the auction.  An auction with no Pass and no X/XX in it
   (an uncontested relay sequence recorded as one side's calls only) gets
   the opponents' Passes put back between the calls.  The dealer is the
-  cache's, else the first seat of the hands in N, W, ... order of
-  opening (N for N/S hands, W for W/E hands).  A single hand with no
-  dealer cannot be seated: its calls are only read, not compared.
+  cache's, else the opener's seat as the book draws it: N for N/S hands,
+  W for W/E hands (also for a lone hand).  No hands and no dealer: the
+  example is `unseated` and not run.
 * **Decide**: for every call made by a seat whose hand the book shows,
   `rbb call --batch` is asked what the engine bids after the book's
   auction so far.  The example matches when every such call agrees.
@@ -175,12 +175,13 @@ def expand(ex):
     dealer = ex.get("dealer")
     if dealer is None:
         h = set(ex.get("hands", {}))
-        if len(h) >= 2 and h <= {"N", "S"}:
+        if h and h <= {"N", "S"}:
             dealer = "N"
-        elif len(h) >= 2 and h <= {"E", "W"}:
+        elif h and h <= {"E", "W"}:
             dealer = "W"
         elif len(h) >= 2:
             dealer = "N" if "N" in h else None
+        # (a lone hand is taken to sit where the book draws it: W or N opens)
     return dealer, calls, expanded
 
 
@@ -220,14 +221,15 @@ def validate_example(ex):
         n = 0
         for si, p in enumerate(parts):
             for ch in p:
-                if ch not in RANKS:
+                if ch not in RANKS + "x":
                     probs.append("%s: bad card %r" % (seat, ch))
                     continue
                 n += 1
-                if (si, ch) in seen:
+                if ch != "x" and (si, ch) in seen:
                     probs.append("%s%s%s held by %s and %s" % (SUITS[si], ch, "", seen[(si, ch)], seat))
-                seen[(si, ch)] = seat
-            if len(set(p)) != len(p):
+                if ch != "x":
+                    seen[(si, ch)] = seat
+            if len(set(p.replace("x", ""))) != len(p.replace("x", "")):
                 probs.append("%s: repeated card in a suit" % seat)
         if n != 13:
             probs.append("%s: %d cards" % (seat, n))
@@ -544,7 +546,7 @@ SYNTHETIC = [
     {"id": "t-bad", "chapter": 0, "page": 0, "hands": {"N": "AKQ.AKQ.AKQ.AKQ", "S": "AKQJ.QJT.KQJ.AKQ"},
      "dealer": "N", "vul": None, "auction": ["2H", "2D"], "tags": ["", ""], "topic": "other", "notes": ""},
     # no dealer, single hand: cannot be seated
-    {"id": "t-one", "chapter": 0, "page": 0, "hands": {"W": "AK4.KQ3.QJ75.AK2"}, "dealer": None,
+    {"id": "t-one", "chapter": 0, "page": 0, "hands": {}, "dealer": None,
      "vul": None, "auction": ["1C", "1D"], "tags": ["", ""], "topic": "other", "notes": ""},
 ]
 
