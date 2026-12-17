@@ -646,7 +646,8 @@ classes) takes its best of five, six and seven, and their mean beats the best no
 `ask_contract` goes. *Try*: the same "yes" at partner's top. `c` credits a stop with the
 level's score on the layouts where the level makes, with chance `c`, which is the break-even's
 own `c`. Off, bit-for-bit what it was (`compare --limit 50` byte-identical); the switch never
-reaches the reading of partner. Measured in TRICK-COUNTER 14.2.
+reaches the reading of partner. Measured in TRICK-COUNTER 14.2: neutral with the counter (+61 IMPs
+pooled over 12,000 board-tables, z +0.5), -53 with the table (z -1.1); not adopted.
 
 **Code.** `slam::worth` `slam.rs:468`, `stakes` `slam.rs:329`, `p_star`
 `slam.rs:344`, `ask_ev` `slam.rs:442`, `ask_contract` `slam.rs:419`, `score`
