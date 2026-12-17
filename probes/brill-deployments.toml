@@ -470,3 +470,31 @@ recorded_id = 15
 rbb = "v0.27.0"
 seat = "v0.12.1"
 card = "Brill-GIB-BBO"
+
+[[deployment]]
+date = "2026-12-17"
+kind = "bidding"
+label = "seat v0.12.2 / rbb v0.27.0"
+what = "Brill's hosts: seat v0.12.1 -> v0.12.2"
+evidence = "rusty-seat-service tag v0.12.2 (GitHub bridge-craftwork/rusty-seat-service): :v0.12.2-combined and :latest-combined published 2026-12-16T18:59:24Z (CI run 49878062389, job build-and-push-combined); Brill's hosts pull :latest-combined at 06:15 Europe/Copenhagen and switch after a real /lead answers, so in force from 2026-12-17 06:15 CET. Pins rbb v0.27.0, convention-card v0.65.0; card Brill-GIB-BBO (the image's default); player ghcr.io/lorserker/ben-cardbot:0.9.0.8"
+confidence = "scheduled"
+host = "brill"
+published_at = "2026-12-16T18:59:24Z"
+effective_at = "2026-12-17T05:15:00Z"
+rbb = "v0.27.0"
+seat = "v0.12.2"
+card = "Brill-GIB-BBO"
+
+[[deployment]]
+date = "2026-12-17"
+kind = "bidding"
+label = "seat v0.12.2 / rbb v0.27.0"
+what = "Recorded: git_describe v0.12.1 -> v0.12.2"
+evidence = "rusty-seat-service deployments row 16, started 2026-12-16T18:59:54Z: seat v0.12.2 (image :main), rbb v0.27.0 (676ba05), convention-card v0.65.0, pack 46-16d70fa03a63ca82, card Brill-GIB-BBO, BEN 0.9.0.8"
+confidence = "recorded"
+host = "droplet"
+started_at = "2026-12-16T18:59:54Z"
+recorded_id = 16
+rbb = "v0.27.0"
+seat = "v0.12.2"
+card = "Brill-GIB-BBO"
