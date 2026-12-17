@@ -573,7 +573,10 @@ marks a KK relay ask: the question it is, kept in the side's relay state with
 the pending ask (kind `relay`). The teller's rules write `shows relay.answer
 = n` (a hand term) under `step(n)`; `relay.ready`, `partner.relay.ready |
 counted | more | next` read the state. Any other call by the asker, or an
-opponent's bid, ends the relay. See CONTRACT.md "Relay answers".
+opponent's bid, ends the relay. `relay.room(4{trump})` says the worst answer
+partner can give to my next relay still leaves that call available and not
+itself the relay (the Death Response check); it is a hand term, and unknown to
+a reader. See CONTRACT.md "Relay answers".
 
 **Captaincy by agreement** (rule language 10). `sets captain=me` makes the
 caller the captain (`we.captain`), as if his partner had limited his hand: the

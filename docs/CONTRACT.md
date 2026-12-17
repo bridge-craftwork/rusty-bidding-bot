@@ -461,7 +461,10 @@ or a pattern that is not exact: no value (the condition is false).
 `partner.relay.counted` that the count of controls is settled for the denial
 asks, `partner.relay.more` that some holding may still answer an item, and
 `partner.relay.next` is the range of steps he may answer next (`.max` the
-worst answer). The walk has five points the book leaves open, with the
+worst answer). `relay.room(<call>)` (a hand term, unknown to a reader) is true when
+every answer he may give to the asker's next relay (the cheapest call that is
+not a sign-off, as `step(1 skip 3N long6)` reads it) leaves the call available
+and not itself the relay: the Death Response check. The walk has five points the book leaves open, with the
 readings adopted in the pack's notes; `RBB_KK_VARIANT` (`q1=b,q5=a,...`) switches
 them for an experiment.
 
@@ -1166,6 +1169,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 |---|---|
 | `relay.controls` | my controls as the KK relay counts them: ace 2, king 1, a king alone in its suit (a singleton) not counted; `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled |
 | `relay.answer` | the step my hand gives to partner's pending relay ask (a control ask or a denial ask), capped at 7♣: a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n |
+| `relay.room(call)` | `relay.room(4{trump})`: after any answer partner can give to my next relay (the cheapest call above the last bid that is not a sign-off, as `step(1 skip 3N long6)` reads it), `call` is still a call I can make that is not itself the relay: the answer is that call or a cheaper bid in its strain (I pass), or the call lies above the answer and is not the next relay (the Death Response, Ch. 14 pp. 226-227). False when some answer, over the holdings he may have less my cards, leaves no room; unknown when I do not see the hand (a reader never finds the rule impossible), his pattern is not exact or the call is unknown; a hand term |
 | `relay.ready` | the seat's four lengths are publicly exact, so the relay function can run (`relay.ready`, `partner.relay.ready`) |
 | `relay.counted` | `partner.relay.counted`: partner's count of controls is settled for the denial asks, a single value or within 0-2 (the next relay is a denial ask, not a control ask) |
 | `relay.denial` | `partner.relay.denial`: a denial ask (or the queens shortcut) has been made in this relay, so the control ask is behind it |

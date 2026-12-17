@@ -1371,8 +1371,12 @@ impl<'a> Ctx<'a> {
     /// `relay.<term>`: the KK relay's own counts. `relay.controls` is my
     /// hand's controls without a king alone in its suit; for a seat whose
     /// hand I do not see, what its honours and lengths allow.
-    fn relay_attr(&self, seg: &Segment) -> R<Val> {
+    fn relay_attr(&self, seg: &Segment, b: &mut Bindings) -> R<Val> {
         match (seg.name.as_str(), &seg.args) {
+            ("room", Some(args)) if args.len() == 1 => self.relay_room(&args[0], b),
+            ("room", _) => {
+                Err("`relay.room(<call>)` takes one call, `relay.room(4{trump})`".into())
+            }
             ("controls", None) => Ok(match self.hand {
                 Some(f) => Val::Num(Range::point(f.relay_controls())),
                 None => {
@@ -1423,6 +1427,113 @@ impl<'a> Ctx<'a> {
         })
     }
 
+    /// The question partner `d` is asked next, with `cap` steps to 7C: the
+    /// control ask while his count is not settled, else the next denial ask
+    /// (the 0-2 bucket after a 0-2 answer), from what his calls have shown.
+    fn relay_next_spec(&self, d: Direction, len: [u8; 4], cap: u8) -> crate::relay::Spec {
+        use crate::relay::{Spec, Stage};
+        let k = self.pos.knowledge(d);
+        let (sure, _) = crate::honours::singles(&k.len);
+        let ctl = untied_set(k).range_of(|h| crate::honours::relay_controls(h, sure));
+        let (counted, bucket, floor) = match ctl {
+            Some(r) => (
+                r.lo == r.hi || r.hi <= 2,
+                r.hi <= 2 && r.lo != r.hi,
+                if r.lo >= 3 { r.lo as u8 } else { 0 },
+            ),
+            None => (false, false, 0),
+        };
+        let live = self
+            .pos
+            .side_state(d)
+            .relay
+            .as_ref()
+            .filter(|r| !r.ended && r.stage != Stage::Ctl);
+        if counted {
+            Spec {
+                stage: live.map_or(if bucket { Stage::Dcb02 } else { Stage::Dcb }, |r| r.stage),
+                len,
+                arg: live.map_or(0, |r| r.asks) + 1,
+                cap,
+            }
+        } else {
+            Spec {
+                stage: Stage::Ctl,
+                len,
+                arg: floor,
+                cap,
+            }
+        }
+    }
+
+    /// `relay.room(<call>)`: after the worst answer partner can give to the
+    /// asker's next relay (the cheapest call above the last bid that is not
+    /// a sign-off: 3NT, game and above in partner's 6+ suit; `step(1 skip 3N
+    /// long6)`), is `call` still a call the asker can make that is not
+    /// itself the relay? Every answer partner can give over the holdings he
+    /// may have (my cards removed) must leave room: the answer is the call
+    /// itself or a cheaper bid in its strain (the asker passes), or the call
+    /// lies above the answer and is not the next relay (the Death Response,
+    /// Ch. 13 p. 193, Ch. 14 pp. 226-227, Ch. 17 p. 378: the answer one step
+    /// under the planned sign-off makes the sign-off a relay). Unknown when
+    /// the hand is not seen (a reader never finds the rule impossible), the
+    /// pattern is not exact or no call is named; false when some answer
+    /// leaves no room.
+    fn relay_room(&self, arg: &Expr, b: &mut Bindings) -> R<Val> {
+        use crate::relay::{long6_of, relay_steps_over};
+        let unknown = Ok(Val::Bool(Tri::Unknown));
+        if self.hand.is_none() {
+            return unknown;
+        }
+        let want = match self.eval(arg, b)? {
+            Val::Call(Call::Bid { level, strain }) => (level, strain_rank(strain)),
+            Val::Nothing => return unknown,
+            other => return Err(format!("`relay.room({arg})` needs a bid, not {other:?}")),
+        };
+        let d = self.partner();
+        let k = self.pos.knowledge(d);
+        let (Some(len), Some(last)) = (exact_lengths(&k.len), self.last_bid()) else {
+            return unknown;
+        };
+        let long = long6_of(&k.len);
+        // Bids are numbered level-major, C D H S N from 0 (1C); 7C is 30.
+        let at = |(l, r): (u8, u8)| (l as i32 - 1) * 5 + r as i32;
+        let bid = |n: i32| ((n / 5 + 1) as u8, (n % 5) as u8);
+        let relay_after = |n: i32| -> Option<i32> {
+            ((n + 1)..35).find(|&m| {
+                let (l, r) = bid(m);
+                !relay_steps_over(l, r, &long)
+            })
+        };
+        let Some(ask) = relay_after(at(last)) else {
+            return unknown;
+        };
+        let cap = (30 - ask).clamp(0, 255) as u8;
+        if cap == 0 {
+            return unknown;
+        }
+        let sp = self.relay_next_spec(d, len, cap);
+        let table = crate::relay::table(&sp);
+        let mut seen = [false; 256];
+        for h in k.honours(self.others_honours(d)).iter() {
+            seen[table[h as usize] as usize] = true;
+        }
+        let call = at(want);
+        let mut any = false;
+        for n in (1..=cap as i32).filter(|&n| seen[n as usize]) {
+            any = true;
+            let answer = ask + n;
+            let (_, ar) = bid(answer);
+            // Pass: the answer is the call or a cheaper bid in its strain.
+            let pass = answer <= call && ar == want.1;
+            let above = call > answer && relay_after(answer) != Some(call);
+            if !(pass || above) {
+                return Ok(Val::Bool(Tri::False));
+            }
+        }
+        Ok(Val::Bool(if any { Tri::True } else { Tri::Unknown }))
+    }
+
     /// `partner.relay.<x>`: the relay terms of another seat, read from its
     /// public knowledge.
     fn relay_seat_attr(&self, d: Direction, seg: &Segment) -> R<Val> {
@@ -1460,17 +1571,7 @@ impl<'a> Ctx<'a> {
                         Val::Num(Range::new(1, 40))
                     });
                 };
-                let (sure, _) = crate::honours::singles(&k.len);
                 let set = k.honours(self.others_honours(d));
-                let ctl = untied_set(k).range_of(|h| crate::honours::relay_controls(h, sure));
-                let (counted, bucket, floor) = match ctl {
-                    Some(r) => (
-                        r.lo == r.hi || r.hi <= 2,
-                        r.hi <= 2 && r.lo != r.hi,
-                        if r.lo >= 3 { r.lo as u8 } else { 0 },
-                    ),
-                    None => (false, false, 0),
-                };
                 let st = self.pos.side_state(d);
                 let live = st
                     .relay
@@ -1492,22 +1593,7 @@ impl<'a> Ctx<'a> {
                     };
                     return Ok(Val::Bool(crate::relay::more_range(&set, &sp)));
                 }
-                let sp = if counted {
-                    Spec {
-                        stage: live
-                            .map_or(if bucket { Stage::Dcb02 } else { Stage::Dcb }, |r| r.stage),
-                        len,
-                        arg: asked + 1,
-                        cap,
-                    }
-                } else {
-                    Spec {
-                        stage: Stage::Ctl,
-                        len,
-                        arg: floor,
-                        cap,
-                    }
-                };
+                let sp = self.relay_next_spec(d, len, cap);
                 let t = crate::relay::table(&sp);
                 Ok(Val::Num(
                     set.range_of(|h| t[h as usize] as i32)
@@ -1575,7 +1661,7 @@ impl<'a> Ctx<'a> {
                 };
                 (v, &path[2..])
             }
-            "relay" if path.len() > 1 => (self.relay_attr(&path[1])?, &path[2..]),
+            "relay" if path.len() > 1 => (self.relay_attr(&path[1], b)?, &path[2..]),
             _ => (self.name(first, b)?, &path[1..]),
         };
         self.apply_rest(val, rest)
@@ -4061,6 +4147,11 @@ const RELAY_ATTRS: &[Term] = &[
         "answer",
         "the step my hand gives to partner's pending relay ask (a control ask or a denial ask), capped at 7♣: a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n",
     ),
+    f(
+        "room",
+        "(call)",
+        "`relay.room(4{trump})`: after any answer partner can give to my next relay (the cheapest call above the last bid that is not a sign-off, as `step(1 skip 3N long6)` reads it), `call` is still a call I can make that is not itself the relay: the answer is that call or a cheaper bid in its strain (I pass), or the call lies above the answer and is not the next relay (the Death Response, Ch. 14 pp. 226-227). False when some answer, over the holdings he may have less my cards, leaves no room; unknown when I do not see the hand (a reader never finds the rule impossible), his pattern is not exact or the call is unknown; a hand term",
+    ),
     t(
         "ready",
         "the seat's four lengths are publicly exact, so the relay function can run (`relay.ready`, `partner.relay.ready`)",
@@ -4401,7 +4492,9 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
                 }
             };
             match (n, path.get(1)) {
-                ("relay", Some(seg)) if seg.name == "answer" => out.push("`relay.answer`".into()),
+                ("relay", Some(seg)) if matches!(seg.name.as_str(), "answer" | "room") => {
+                    out.push(format!("`relay.{}`", seg.name))
+                }
                 ("me", Some(seg)) if self_term(&seg.name, seg.args.is_some()) => {
                     out.push(format!("`me.{}`", seg.name))
                 }
