@@ -142,12 +142,16 @@ pub enum CallPos {
 
 /// One thing `step(n skip ...)` passes over: a call (`3N`, `4x`,
 /// `6{trump}`) or, written bare, every bid in a strain: `trump`, `N`, `H`,
-/// or a suit variable.
+/// or a suit variable; or `long6` (rule language 10), the bids at game and
+/// above in every suit partner has shown six or more of (KK relay: a game
+/// bid in the teller's long suit is to play, so the asker's relay steps
+/// over it).
 fn step_skip(c: &mut Cursor) -> Result<StepSkip, PError> {
     if let Some(Tok::Word(w)) = c.peek() {
         let w = w.clone();
         let strain = match w.as_str() {
             "C" | "D" | "H" | "S" | "N" | "NT" => strain(&w),
+            "long6" => Some(StrainSpec::Interp(w.clone())),
             v if SUIT_VARS.contains(&v) => strain(&w),
             v if v.len() > 1 && v.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_') => {
                 Some(StrainSpec::Interp(w.clone()))
@@ -814,5 +818,20 @@ mod tests {
         let toks = lex("step(1 skip P)").unwrap();
         let mut c = Cursor::new(&toks, "");
         assert!(call(&mut c, CallPos::Rule).is_err());
+    }
+
+    /// `long6` (rule language 10) is a strain form of the skip list and
+    /// prints back as written.
+    #[test]
+    fn step_skip_long6() {
+        let toks = lex("step(1 skip 3N long6)").unwrap();
+        let mut c = Cursor::new(&toks, "");
+        let spec = call(&mut c, CallPos::Rule).unwrap();
+        assert!(
+            matches!(&spec, CallSpec::Step { n: 1, skip } if skip.len() == 2
+                && matches!(&skip[1], StepSkip::Strain { strain: StrainSpec::Interp(w) } if w == "long6")),
+            "{spec:?}"
+        );
+        assert_eq!(spec.to_string(), "step(1 skip 3N long6)");
     }
 }

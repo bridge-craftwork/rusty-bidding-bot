@@ -426,8 +426,14 @@ after 1N (P)
   has bound, `6{trump}`), or a bare strain naming every bid in it at any
   level: `trump` (the agreed trump), `N`, `C D H S`, or a suit variable
   (bound suits only; an unbound variable or an unknown trump skips
-  nothing). The reserved list is written in the rule, so each answer shows
-  what it steps over:
+  nothing). *Rule language 10:* `long6` names the bids at game and above
+  (4 in a major, 5 in a minor, through 7) in every suit partner's calls have
+  shown six or more of: a game bid in the teller's long suit is to play, so
+  the KK asker's relay steps over it (`step(1 skip 3N long6)`; Ch. 14,
+  pp. 225-229). It is a strain form rather than a `define`: a skip list is
+  read as part of the call, not as a condition, and the level cut and a
+  6-6 teller's two suits do not fit a single strain. The reserved list is
+  written in the rule, so each answer shows what it steps over:
 
   ```
   after 1N (P) 4C (P)

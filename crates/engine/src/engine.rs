@@ -3155,6 +3155,29 @@ fn expand(
                                 .map(|(c, _)| c),
                         );
                     }
+                    // `long6` (language 10): game and above in every suit the
+                    // seat's partner has shown six or more of.
+                    bidspec::ast::StepSkip::Strain {
+                        strain: StrainSpec::Interp(name),
+                    } if name == "long6" => {
+                        let k = ctx.pos.knowledge(ctx.actor.partner());
+                        let long = crate::relay::long6_of(&k.len);
+                        for level in 1..=7u8 {
+                            for (rank, strain) in [
+                                Strain::Clubs,
+                                Strain::Diamonds,
+                                Strain::Hearts,
+                                Strain::Spades,
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            {
+                                if crate::relay::relay_steps_over(level, rank as u8, &long) {
+                                    calls.push(Call::Bid { level, strain });
+                                }
+                            }
+                        }
+                    }
                     bidspec::ast::StepSkip::Strain { strain } => {
                         let st = match strain {
                             StrainSpec::Lit(x) => Some(crate::eval::strain_from_spec(*x)),

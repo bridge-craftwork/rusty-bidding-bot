@@ -25,7 +25,8 @@ language 10 puts the jacks into the honour set (`has(J,x)` is known, see
 "Honours" below), `relay.controls`, and the relay answer function
 (`relay.answer`, `sets relay=`, the `partner.relay.*` terms; "Relay
 answers" below), `sets captain=me` (captaincy by agreement, "State: `sets` and
-questions" below), the KK relay terms (docs/kk-relay-design.md); no earlier
+questions" below), `step(1 skip long6)` (the KK asker's relay steps over a game bid in the
+teller's long suit, LANGUAGE.md 5), the KK relay terms (docs/kk-relay-design.md); no earlier
 file loads differently, but a file
 that reads a jack (`has(J,x)` in a `shows`) is read with the jack known.
 

@@ -140,3 +140,66 @@ fn the_fixture_cases_pass() {
         assert!(o.passed, "{}", o.report());
     }
 }
+
+// `long6` (rule language 10): the bids at game and above in every suit
+// partner has shown six or more of. The openers here only give North a long
+// suit; South's relay steps over a game bid in it (KK Relay, Ch. 14,
+// pp. 225-229).
+const LONG6: &str = r#"
+module long6 "long6 skip"
+
+when opening
+  4D  "hearts"  shows H>=6
+  4C  "spades"  shows S>=6
+  5C  "diamonds"  shows D>=6
+  4N  "no long suit"  shows hcp >= 0
+
+after 4D (P)
+  step(1 skip long6)  "relay"  artificial
+after 4C (P)
+  step(1 skip long6)  "relay"  artificial
+after 5C (P)
+  step(1 skip long6)  "relay"  artificial
+after 4N (P)
+  step(1 skip long6)  "relay"  artificial
+"#;
+
+fn long6_relay(auction: &str) -> String {
+    let vocab = rbb_engine::rules_vocabulary(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pack/pack.json"),
+    )
+    .unwrap();
+    let modules = vec![bidspec::compile(LONG6, "long6.bid", vocab.registry()).unwrap()];
+    let card = Card::new(&vocab);
+    let rules = RuleSet {
+        manifest: None,
+        vocab,
+        modules,
+        announced: Default::default(),
+        alerts: Default::default(),
+        tuning: Default::default(),
+        convention_names: Default::default(),
+    };
+    let e = Engine::new(&card, &card, &rules);
+    e.bid(
+        &Hand::from_pbn("AKQ2.KQ3.J32.432").unwrap(),
+        Direction::North,
+        Vulnerability::None,
+        ScoringMethod::Matchpoints,
+        &calls(auction),
+    )
+    .call
+    .to_pbn()
+}
+
+#[test]
+fn long6_steps_over_game_in_the_partners_long_suit() {
+    // 4D shows hearts 6+: 4H is to play, so the relay is 4S.
+    assert_eq!(long6_relay("4D P"), "4S");
+    // 4C shows spades 6+: the next step 4D is not a game bid, nothing is skipped.
+    assert_eq!(long6_relay("4C P"), "4D");
+    // 5C shows diamonds 6+: 5D is game in a minor, so the relay is 5H.
+    assert_eq!(long6_relay("5C P"), "5H");
+    // No suit shown: nothing is skipped.
+    assert_eq!(long6_relay("4N P"), "5C");
+}
