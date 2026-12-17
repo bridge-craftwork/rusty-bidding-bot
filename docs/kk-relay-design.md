@@ -3,7 +3,8 @@
 Design note, 2026-12-16. Rick's answers to the eight open questions are
 folded in (section 9, "Rulings 12-16"); steps 1-3 of section 8 (no engine
 change) are being built, the engine steps are not. Section 10 details
-gap E1 (the relay answer function) for its implementation.
+gap E1 (the relay answer function) for its implementation; section 11
+(2026-12-17) designs the Grammy and Two-to-Go tracks.
 
 **Ruling (Rick, 2026-12-16).** KK Relay is built whether or not the A/B
 shows a gain: it is a card option Rick wants to practise. The self A/B
@@ -225,6 +226,7 @@ nothing of interference later in the relay. Our choices are in section
   pattern. After the shape, four of opener's major is to play, never a
   relay, and with opener's hand capped by the strong club the
   responder's sign-offs stand (p. 601).
+- Both tracks are designed in section 11.
 - Relays after a semi-positive or double negative, a weak notrump, a 1NT
   rebid, opener's 2♦ or 2♣ rebid and a 1♦ opening (pp. 606-614): out of
   scope.
@@ -479,7 +481,8 @@ Proposed treatments on `kk_relay` (one pack PR, batched with the
 
 Grammy on a 2/1 card (ruling 6) is an option of the `grammy`
 convention, off by default; the book's sign-off rule assumes a limited
-opener, so it is only offered where the card says so.
+opener, so it is only offered where the card says so. Section 11.2 names
+it: `grammy:unlimited_opener` (bool, false).
 
 `control_ask = false` or `denial_cuebids = false` stop the relay after
 the shape (the asker sets the contract from the shape, with keycard
@@ -733,7 +736,7 @@ day-based estimates). Engine and pack PRs alternate; each pack PR runs
 | 8 | Reading check (7.2), fix what it finds | `probes/tools/` | 2-3 |
 | 9 | Engine E3: jacks in `HonSet` (16 cards), `has(J, x)` for partner; reading check again | `honours.rs`, `eval.rs` | 3-5 |
 | 10 | Evaluation: deal selection, self A/B with the decomposition, grand-shape count; results in the notes | `probes/self-ab.toml`, `.rbb-cache/kk-ab/` | 2-3 (CPU overnight) |
-| 11 | Two-to-Go and Grammy: their difference tables, entries, `.test`; Grammy's sign-off rule (p. 601) | pack `two_to_go/`, `grammy/` | 3-5 |
+| 11 | Two-to-Go and Grammy: their difference tables, entries, `.test`; Grammy's sign-off rule (p. 601). Superseded by section 11.9 (12-17 hours) | pack `two_to_go/`, `grammy/` | 3-5 |
 | | **Total** | | **~30-46** |
 
 Steps 1-3 need no engine change and can start at once; 4-5 can run in
@@ -1254,6 +1257,453 @@ superseded for E1 by this table; E2 is in hand, E5 and E6 stay small.
 
 ---
 
+## 11. Grammy and Two-to-Go: the tracks where opener describes
+
+Design, 2026-12-17, for the pack PRs that follow the KK core (ruling 5:
+these two last). Book facts are cited by chapter and printed page and
+put in our own words; no example hand is used. It replaces step 11 of
+section 8. The ruling of 2026-12-16 holds here too: the tracks are built
+as card options, and the A/B of 11.8 informs, it never blocks.
+
+**The result in one line.** No engine gap for v1: both tracks are
+coding tables for the existing generator (generalised), pack rules, and
+two small shared modules carved out of today's KK files. One optional
+engine change (E8, `relay.room` with extra sign-offs) makes the
+off-by-default room check exact on Grammy; it can wait.
+
+### 11.1 What the two tracks have in common
+
+- **Roles swap.** On both tracks the **opener is the teller** and the
+  responder is the asker (Ch. 20, pp. 594, 597). Everything after the
+  shape in the engine is already seat-free: `RelayState.asker` is
+  whichever seat says `sets relay=` (10.3), `relay.answer` is a hand term
+  of whoever is asked, `sets captain=me` names its caller (E4). What is
+  not seat-free is the pack: the KK asker's rules carry `me.opened`
+  (`kk-relay-asker.bid`), and the teller's answer rules live in a module
+  switched on by `kk_relay` alone.
+- **Opener is capped.** A Precision 1M or 2♣ opening is 10-15 (the
+  engine reads both so on Standard-Modern-Precision), so the book's
+  premise holds: no super-positive, no teller override, the asker's
+  sign-offs are final (p. 601, said for Grammy; we apply it to
+  Two-to-Go, whose opener is capped the same way, p. 594).
+- **Normal principles after the shape** (p. 601): the control ask (the
+  next step, 3NT skipped), the zoom where an exact-pattern node ends
+  below 3NT, the denial cue bids with the scans, the sign-offs of
+  section 1.6. Both tracks read KK's treatments for these
+  (`kk_relay:control_ask`, `denial_cuebids`, `queen_shortcut`,
+  `room_check`): one partnership setting for the relay method, whichever
+  track started it. A card with Grammy on and KK off still has their
+  defaults.
+- **No 7-4-1-1 reserved step.** Both tracks give 7-4-1-1 its own route
+  (Grammy p. 598, Two-to-Go p. 595), so every equal-short answer is an
+  exact pattern and the literal node of 10.5.4 has no counterpart here.
+- **Uncontested only in v1.** Ruling 4 and section 4.4 as KK has them
+  built: the generated contexts are written with passes, so an
+  opponent's bid ends the track and bidding turns natural; a double
+  ends it too until KK's generator learns the `(X)` alternatives of
+  4.2, which the tracks then inherit. The entry is off over a double or
+  an overcall of the opening (the book's interference page, Ch. 20,
+  p. 610, covers only the 1♣ opening; p. 593 counts competition against
+  relays in general). Our choice, recorded as such.
+
+**Reuse.**
+
+| Piece | Source | Change |
+|---|---|---|
+| Shape tree | `scripts/gen_kk_relay.py`, node kinds of `kk-coding.toml` | generalised to a track table (11.6); own tables `grammy/grammy-coding.toml`, `two_to_go/two-to-go-coding.toml` |
+| One-suiter node and its patterns | KK's `one`, `one_hs`, `one_ms`, `one_hd`, `one_eq`, `one_pat`, verbatim | Two-to-Go drops 5-3-3-2 (11.3) |
+| Shortness and pattern nodes | KK's `short2`, `long2` kinds | offsets and patterns per track (tables below) |
+| Teller's control and denial answers | the 17 `step(n)` rules of `kk-relay-answers.bid` (`relay.answer`) | moved to a shared module (11.5) |
+| Asker's denial asks, queen shortcut, room sign-offs | `kk-relay-asker.bid` | an opener-teller copy, shared by both tracks (11.5) |
+| Engine: walk, reading, floor, cap, captaincy, `long6` | E1-E6 | none |
+
+### 11.2 Grammy (Ch. 20, pp. 597-605)
+
+**Entry.** `1M (P) 2C`: a game-forcing relay, alerted and artificial,
+`sets forcing=game, captain=me` (the key makes the responder captain
+on every card, whether or not the opening's range already did).
+Conditions:
+
+- unpassed responder (`!passed_hand`): the relay lives only in a game
+  force (p. 593), and a passed hand cannot force game opposite a capped
+  opener;
+- the opening is capped: the card plays a strong club
+  (`param strong = bidding_conventions/precision_1c default false`), or
+  the new treatment `grammy:unlimited_opener` is on (ruling 6, below);
+- game-forcing values by the card's own floor for a 2/1 game force (the
+  strength terms of the 2/1 2♣ rule in `rules/base/responses.bid`);
+- at most three cards in opener's major.
+
+**Which hands relay.** The book offers two schemes for the other
+responses (p. 601): keep them all (a natural game-forcing 2♦, Jacoby
+2NT and so on), leaving responder the choice; or make 2♣ the only game
+force and the other calls non-forcing, which the book only outlines
+(some transfers may be included). The second is not defined well enough
+to be a spec, so we play the first (settled by text, p. 601). The choice
+it leaves responder is ours: **2♣ takes every game-forcing hand without
+four-card support** for opener's major. Fit hands keep Jacoby 2NT, the
+splinters, Bergen and the direct raises: the relay shows at most three
+of the major, so it never competes for them. At priority 1 the relay
+outranks the natural game-forcing responses (the 2/1 suits, 1♠
+over 1♥, the strong jump shift, 3NT and the three-card-fit starts, all
+priority 0 to -3 on SMP today). Basis: the relay's gains are slam and
+choice-of-game decisions in a game force (p. 593), and every Grammy
+deal of pp. 602-605 relays without a four-card fit, a long own suit
+included.
+
+**Gates.** The natural 2♣ responses of `rules/base/responses.bid` (the
+standard 11+ one and the 2/1 game-forcing one, about lines 316 and 321
+today, and the three-card-fit start near line 458) take `!grammy_on`
+(`grammy_on` = the convention and its cap condition above), so a 2♣
+after 1M is never read as clubs while Grammy is on. Nothing else is
+gated: opener's 2/1 rebids are outranked by the generated answers
+(priority 6, as on KK), and the conv_priority_sweep checks it. On a
+card whose 1M-2♣ was not game forcing (SMP with `major_responses =
+standard`), the invitational club hands lose 2♣ and take the card's next
+choice; the book's 2♣ is a game force (p. 597), so this is the card's
+cost, recorded in the notes. The stock SMP card plays
+`major_responses = two_over_one`.
+
+**Opener's answers** (our layout; F the opened major, OM the other
+major; calls after `1M (P) 2C (P)` and each relay, the relay always the
+cheapest call). Grammy shows the type first, then the second suit by
+rank (OM high, diamonds middle, clubs low), then the shortness, then the
+pattern (pp. 597-601):
+
+| Node | Answers |
+|---|---|
+| Type, after 2♣ | 2♦ short two-suiter, or the three-suiter (5-4-4-0); 2♥ long two-suiter; 2♠ and up one-suiter, KK's one-suiter node at **the same calls** (p. 597): 2♠ high-short or six with a high doubleton, 2NT middle-short, 3♣ equal, 3♦ up low-short with the patterns 5332, 6331, 7231, 7321, 7330 |
+| Short two: second suit, after 2♦ 2♥ | 2♠ OM, or the three-suiter; 2NT diamonds; 3♣ the 7-4-1-1 (fast route); 3♦ and up clubs, answered at once with the shortness node's own calls |
+| After 2♠ 2NT | 3♣ the three-suiter (slow route); 3♦ and up the shortness node with OM as the second suit |
+| Short two: shortness (after the second suit and a relay; clubs at once) | 3♦ high-short, relay 3♥, then the patterns from 3♠; 3♥ 5-4-2-2 (exact); 3♠ and up low-short: 5431, 6421, 6430, 7420 at 3♠, 3NT, 4♣, 4♦ (KK's short two-suiter answers two steps up, p. 598) |
+| 7-4-1-1 or 5-4-4-0, after 3♣ and the 3♦ relay | 3♥, 3♠, 3NT: the three patterns the opening allows, in ascending order of the other three suits' lengths read in rank order as a three-digit number (p. 598) |
+| Long two: second suit, after 2♥ 2♠ | 2NT OM, or six clubs with five of F and 1-1 (slow route); 3♣ diamonds; 3♦ six diamonds with five of F and 1-1 (exact); 3♥ and up clubs, answered at once with the shortness node's own calls (p. 599) |
+| After 2NT 3♣ | 3♦ six clubs, five of F, 1-1 (exact); 3♥ and up the shortness node with OM |
+| Long two: shortness | 3♥ high-short, relay 3♠, then the patterns from 3NT; 3♠ 6-5-1-1 with six of F (exact); 3NT and up low-short: 5521, 5530, 5620, 6520 at 3NT, 4♣, 4♦, 4♥ (KK's long two-suiter patterns two steps up, pp. 600-601) |
+
+**Patterns the opening rules out are skipped** in the final expansion
+(p. 601): the generator drops every concrete pattern the opening cannot
+hold and numbers the rest from the node's first call. The opening
+(5-card majors, as base.bid and SMP open): after 1♥, hearts five or
+more and spades at most four, or five spades with six or more hearts;
+after 1♠, spades five or more and hearts no longer than spades (5-5
+opens 1♠; five spades with six hearts opens 1♥). So after 1♥ the
+major-major long two-suiter is 5=6=0=2 on high-short and 5=6=2=0 on
+low-short, nothing else.
+
+**A node left with one pattern is a leaf**: its answer is exact and no
+relay follows (the next relay is the control ask). Settled by text: the
+book names the single pattern left as known (p. 601) and treats
+Two-to-Go's lone equal-short pattern the same way (p. 595).
+
+**After the shape.**
+
+- **Four of opener's major is a sign-off** wherever opener has shown
+  five or more in it, both majors when he has shown five of each
+  (p. 601: four of any such major). The asker's relays, the control ask
+  included, step over it; the teller's answers do not (they count plain
+  steps, 10.6). The book's reason is the Death Response: the asker with
+  a fit must be able to stop in four (p. 601). The control ask is
+  covered because the text makes that call a sign-off after the shape,
+  and a control ask on it would contradict that.
+- **The control ask is generated literally**, one rule a leaf (11.6):
+  the leaf's auction is known, so is the call (the next step over 3NT,
+  game and up in a suit shown six or more, and four of a major shown
+  five or more). A zoom leaf's 0-2 call is followed by the denial ask
+  instead (the count is settled, 1.6), as `kk-relay-asker.bid` does
+  today. The arithmetic: a one-suiter shown at 3♠ or at 3NT is asked
+  with 4♣; after 1♠, a major two-suiter shown at 4♦ (six spades, five
+  hearts) is asked with 4NT, both 4♥ and 4♠ being sign-offs.
+- **The denial asks** are the opener-teller copy of 11.5, with the skip
+  list per majors shown five or more.
+- **The teller passes every non-relay call of the asker from 3NT up**
+  (p. 601: responder's sign-offs are final; no overrides). A rule in the
+  Grammy module at priority 8: `me.opened, relay.ready, we.captain is
+  partner, !asked, partner.last >= 3N` with Grammy's discriminator
+  (`shown.H>=5 | shown.S>=5`). `!asked` leaves room for the natural slam
+  tries of section 6 when they land (they will set an ask).
+- **Placement** (3NT, the 4♦ puppet, natural slam tries, the strain) is
+  section 6's shared work, not built for KK either. Until it lands the
+  asker's non-relay calls come from the generic fallbacks, as on KK. The
+  4♦ puppet is redundant when hearts are opener's major (4♥ is already a
+  sign-off); section 6 decides.
+- **No super-positive and no zoom past 3NT** (opener capped, p. 601;
+  KK's `super_positive` is off anyway). A zoom at an end below 3NT
+  stays: the book's Grammy grand on pp. 604-605 shows one (the
+  equal-short one-suiter ends at 3♠, so 3NT shows that pattern with
+  three or more controls), and the control ask then counts from the
+  floor of three.
+
+**Grammy on a 2/1 card** (ruling 6). New treatment
+`bidding_conventions/grammy:unlimited_opener` (bool, default false;
+label: Grammy also when the 1M opening is not limited by a strong club).
+With it, the entry above holds on a card without a strong club. The
+book's no-override premise does not hold there; the teller's override
+over a sign-off is the 1♣ track's (bid on in keycards when his cards
+and the asker's sequence say the controls are there, Ch. 14, p. 227),
+which is section 6's work for KK. Until that lands the 2/1 teller passes
+like the capped one, recorded as a known weakness of the option.
+
+### 11.3 Two-to-Go (Ch. 20, pp. 594-596)
+
+**The opening.** The book's 2♣ is six or more clubs, 10-15, possibly a
+four-card major, never a five-card major (opened as the major, p. 594).
+SMP's 2♣ (`precision-1c-opening.bid`) takes 6♣ with a five-card major
+too (checked: 1=5=1=6 and 5=1=1=6 hands open 2♣ there today). With
+`two_to_go` on, the 2♣ opening gains `S<=4, H<=4` and those hands open
+the major (settled by text, p. 594: the structure has no place for
+them). The opening change is part of the option and shows in the A/B
+(11.8).
+
+**Entry.** `2C:natural_clubs (P) 2D`: game-forcing relay, alerted and
+artificial, `sets forcing=game, captain=me`, with game values opposite
+10-15 and six clubs (`strength(...) >= game` on the card's measure).
+Uncontested only (11.1); over a double SMP's responses stand.
+
+**The other responses** (p. 596), not forcing: 2♥/2♠ natural,
+constructive, five or more; 2NT natural invitation; 3♣ a courtesy
+raise; 3♦, 3♥, 3♠ natural invitations. Over 2NT or 3♣ an accepting
+opener shows a shortness if he has one, otherwise natural bidding (a
+4-4 major fit can still be found). The book defines the response set as
+part of the track, so with `two_to_go` on these replace SMP's responses
+in `precision-2c.bid` wholesale (`!ttg` on them, as KK gated SMP's 1♣
+responses). The ranges are ours (the book gives none): 2M 8-11 (SMP's),
+2NT 11-12, 3♣ 8-10 with three or more clubs, the three-level suits six
+or more with 10-12. Opener's answers over 2NT and 3♣: 3♦, 3♥, 3♠ a
+singleton or void there (accepting), 3NT accepting without one, 3♣ over
+2NT and pass over 3♣ declining; later calls natural (generic rules).
+
+**Opener's answers** (our layout; calls after `2C (P) 2D (P)` and each
+relay). Two-to-Go shows whether there is a second suit, then the second
+suit by rank (spades high, hearts middle, diamonds low), then the
+shortness, then the pattern (pp. 594-596):
+
+| Node | Answers |
+|---|---|
+| Type, after 2♦ | 2♥ a second suit; 2♠ and up a one-suiter: KK's one-suiter node after 1♣-1NT at **the same calls** (p. 594), with 5-3-3-2 impossible, so every expansion that does not go through 3♣ starts one pattern later: 6331, 7231, 7321, 7330 at 3♦, 3♥, 3♠, 3NT (the routes through 3♣, the six-card hands with two doubletons and the 7-2-2-2, are unchanged) |
+| Second suit, after 2♥ 2♠ | 2NT spades, or six clubs, five diamonds and 1-1 (slow route); 3♣ hearts; 3♦ six clubs and five diamonds with the majors 2-0 (fast route); 3♥ and up diamonds, answered at once with the shortness node's own calls (p. 595) |
+| After 2NT 3♣ | 3♦ six clubs, five diamonds, 1-1 (exact); 3♥ and up the shortness node with spades |
+| After 3♦ 3♥ | 3♠ and 3NT: the two majors' 2-0 orders, by the same numerical order as Grammy's exact nodes (p. 596) |
+| Shortness (after the second suit and a relay; diamonds at once) | 3♥ high-short, relay 3♠, then the patterns from 3NT; 3♠ 7-4-1-1 (exact, the only equal pattern without 5-4-2-2); 3NT and up low-short: 6421, 6430, 7420 at 3NT, 4♣, 4♦ (5-4-3-1 impossible, p. 595) |
+
+The one-suiter low-short expansion now ends at 3NT (7330): an end at
+3NT is passable and nothing zooms past it (1.3); the ends below 3NT (the
+3♠ ends of the two-doubleton nodes) zoom as on KK. The two-suiter
+expansions end at 4♦.
+
+**After the shape.** As Grammy, without the four-of-a-major skip (the
+teller has no five-card major). Clubs are always six or more, so
+`long6` already makes 5♣ and up sign-offs for the asker (Ch. 14,
+pp. 225-229). The teller passes the asker's non-relay calls from 3NT up
+(the same rule, discriminator `shown.C>=6, shown.H<=4, shown.S<=4`).
+
+### 11.4 Captaincy, room, engine gaps
+
+- **Captaincy (E4).** `sets captain=me` on the entry relay (2♣, 2♦) and
+  on every ask after the shape, as on KK. Nothing new.
+- **Room (E5).** `relay.room(call)` computes the next relay as `step(1
+  skip 3N long6)`. On Two-to-Go that is right. On Grammy it is wrong in
+  one place, the place p. 601 is about: when the next step would be four
+  of opener's five-card major, the engine takes 4M for the relay, while
+  on Grammy it is a sign-off and the asker does have room. The error is
+  on the safe side (the asker signs off one relay early), and the
+  check is off by default (`room_check`), so v1 lives with it, recorded
+  in the notes.
+- **E8 (optional, later): extra sign-offs for `relay.room`.** A second
+  argument naming the calls the track adds to the sign-offs:
+  `relay.room(4H, 4H 4S)` (the same skip words as `step(n skip ...)`,
+  so a rule writes its own track's list). Files:
+  `crates/engine/src/eval.rs` (`relay_room` arguments, the term table
+  text), `crates/engine/src/relay.rs` (`relay_steps_over` takes the
+  extra list), CONTRACT.md and `rbb bid terms --doc`; rule language 11
+  (an older engine must refuse the two-argument form). About 1-1.5
+  Claude hours. Worth doing when Grammy's room check is first A/B'd.
+- **The four-of-a-major skip needs no engine change**: the control asks
+  are literal (the generator writes the call), and the generic denial
+  asks of 11.5 come in variants conditioned on which majors partner has
+  shown five of, each with a literal skip list (`skip 3N long6 4H`).
+  A strain word for it (`major5`, like `long6`) would be tidier and
+  could ride with E8 if E8 is built.
+- **Nothing else.** The answer function, its reading, the floor from a
+  zoom, the cap at 7♣, `relay.ready`, `partner.relay.counted` and
+  `.more`, and the captaincy key are seat-free and track-free. Gaps
+  E8 and up: none required.
+
+### 11.5 Pack layout
+
+| File | Holds |
+|---|---|
+| `kk_relay/relay-answers.bid` (new, generated) | the 17 generic `step(n)` answer rules (`shows relay.answer = n`), moved out of `kk-relay-answers.bid`. **No `convention` line**: active on every card. Safe, because nothing matches without `asked relay`, which only a track's ask sets; the teller then answers on every track, and we read an opponent pair's relay too |
+| `kk_relay/kk-relay-answers.bid` | keeps KK's literal 7-4-1-1 node only |
+| `kk_relay/relay-opener-asks.bid` (new, hand-written) | the responder-asker's rules after the control ask, for both tracks: the denial asks (four skip-list variants: neither major shown five or more, hearts only, spades only, both), the 4NT queen shortcut, the room sign-offs. No `convention` line; every context says `!me.opened, partner.opened, !they.bid, answered relay`, so it only ever follows a track's own control ask (KK's asker is the opener and keeps `kk-relay-asker.bid`). KK's treatments read as params |
+| `grammy/convention.toml` | the `unlimited_opener` treatment |
+| `grammy/grammy-coding.toml` | Grammy's coding table, our wording, page cites |
+| `grammy/grammy-entry.bid` | the 2♣ relay, the teller's pass over sign-offs |
+| `grammy/grammy-shape.bid`, `grammy-eol.bid`, `grammy-asks.bid` | generated: shape relays and answers, the end-of-line calls with their zooms, the literal control ask (or first denial ask) after every leaf |
+| `grammy/grammy.test`, `grammy-shape.test`, `grammy-answers.test`, `grammy.notes.md` | hand-made cases, generated cases, notes with Sources |
+| `two_to_go/...` | the same set: `two-to-go-coding.toml`, `two-to-go-entry.bid` (the 2♦ relay, the other responses, opener over 2NT and 3♣, the pass), the generated three, tests, notes |
+| `rules/base/responses.bid` | `!grammy_on` on the natural 2♣ responses to 1M |
+| `precision_1c/precision-2c.bid`, `precision-1c-opening.bid` | `!ttg` on SMP's responses to 2♣; the 2♣ opening's `S<=4, H<=4` when `two_to_go` is on |
+| `alerts.toml` | entries for 1M-2♣ (Grammy) and 2♣-2♦ (Two-to-Go); the rest by the rules' flags |
+
+A module can read another convention's field as a param, so the gates
+are `param grammy = bidding_conventions/grammy default false` and so on,
+as KK's gates on `precision_1c` do.
+
+### 11.6 The generator
+
+`scripts/gen_kk_relay.py` grows from one table to a list of tracks;
+KK's output must stay byte-identical (`--check` on KK first).
+
+1. **A track header** in each table: the root call(s) and their
+   `after` form (`1H`, `1S`, `2C:natural_clubs`), the asker's entry relay
+   (`2C`, `2D`), the fixed first suit (F = the opened suit), the
+   opening's length condition (11.2, 11.3), the module names and the
+   track's skip rule after the shape (`major5` on Grammy).
+2. **Suits named by role** in the table where a track has one per
+   opening: `G = "OM"` (the other major) resolved per opening, so one
+   Grammy table serves 1♥ and 1♠.
+3. **Drop and renumber.** A pattern node lists its generics in order
+   and its first call; the generator maps each to its concrete pattern,
+   drops those the opening condition rules out, and numbers the rest
+   from the first call (Two-to-Go's 5-3-3-2 and 5-4-3-1, Grammy's
+   impossible major pairs). An interior answer whose subtree is empty is
+   dropped too; a node left with one pattern becomes a leaf (11.2).
+4. **A numeric exact node**: the concrete patterns of a generic with F
+   fixed, ordered by the other three suits' lengths read in rank order
+   as a number, calls from the first (Grammy's 7-4-1-1 and 5-4-4-0,
+   Two-to-Go's 6-5-2-0).
+5. **The end of the line** per node from the calls actually used; no
+   super-positive ladder on a track (`super_positive = false` in the
+   header); zoom calls only for ends below 3NT.
+6. **The literal post-shape ask** after every leaf (11.2), with
+   `sets relay=controls, captain=me` (or `relay=denial` after a 0-2
+   zoom), `when !room_check | kk_room_ok`, priority 6.
+7. **Tests**: the leaf and relay cases with the track's root and seats
+   (N opens, S relays), opener's hands of the leaf pattern within the
+   opening's range (10-15, seeded) and a fixed responder hand that
+   cannot be raised to Jacoby (three or fewer in the major); the answer
+   walk cases with `relay_call` knowing the track's extra skips.
+8. `--check` covers every track's generated files.
+
+### 11.7 Test plan
+
+- **`.test` cases** (own hands; generated, seeded, and a few by hand),
+  on `21GF-DEFAULT` with `precision_1c` on,
+  `precision_1c:major_responses=two_over_one` and the track's field:
+  - every leaf of each track and every relay (generated, as KK's
+    `kk-relay-shape.test`): about 160 Grammy leaves over both majors and
+    about 40 Two-to-Go leaves;
+  - the control ask after each kind of leaf, its 4M skip on Grammy
+    (after 1♠, a major two-suiter shown at 4♦ is asked with 4NT), and
+    the answer walk to the end for a seeded sample (generated);
+  - by hand: the entry and its gates (GF without a four-card fit relays;
+    a four-card fit bids Jacoby; a passed hand never relays; over a
+    double or an overcall no relay; on a 2/1 card nothing changes unless
+    `unlimited_opener`); the zoom on Grammy's 3♠ ends; the teller passing
+    3NT and 4M; Two-to-Go's opening change (6♣ with five spades opens
+    1♠), its other responses and opener's accept/decline over 2NT and
+    3♣; a bid during the relay ending it.
+- **Identity.** With every relay field off, `compare --limit 50` over all
+  scenarios byte-identical to main and `bid test` over the pack unchanged
+  (the shared modules match nothing without a relay ask). With
+  `kk_relay` on, KK's generated files and `.test` results unchanged.
+- **Priority sweep.** `conv_priority_sweep.py --only grammy,two_to_go`:
+  the tracks' follow-ups outrank the generic rules in their auctions
+  (Rick, 2026-12-14).
+- **Book examples, counts only.** `kk_examples.py --only ch20` over the
+  private cache: Ch. 20 holds 7 Grammy examples (pp. 598-605, 2 with
+  hands), 2 tagged control ask (pp. 603-604, 1 with hands), 4 Two-to-Go
+  (pp. 594-596, none with hands) and 10 others (the competing tables on
+  p. 604 and the tracks of pp. 606-614, out of scope). Expect, before
+  and after: (a) a rule makes every teller call of the 13 track examples
+  (the read check, which needs no hands); (b) the teller's calls agree
+  on the examples with hands; (c) asker calls agree up to the first
+  natural slam try, which is section 6's placement (one Grammy deal
+  turns on one). Report teller and asker agreement apart, mismatches by
+  id in the notes.
+- **Reading check** (7.2) with the tracks' routes once the tool exists:
+  the lengths exact at every leaf, the honour set after the asks.
+
+### 11.8 Evaluation: self A/B (the 7.3 pattern)
+
+BBA plays neither track, so each is judged against ourselves: the same
+deals, `Standard-Modern-Precision` (it plays `two_over_one`), the
+track's field off and on **for North-South only** (`--ns-set
+bidding_conventions/grammy=true`, `.../two_to_go=true`), scored by
+`errors_diff.py` for the side that used it, p-weighted contract errors,
+both halves agreeing; informs, never blocks.
+
+- **Deals**, targeted (Rick 12-12), about 2,000 each, with stored DD
+  tables, under `.rbb-cache/grammy-ab/` and `.rbb-cache/ttg-ab/`,
+  PBS-shaped for `self_ab.py`, with `[[ab]]` entries in
+  `probes/self-ab.toml`. `rbb select --rotate` over the Pavlicek index
+  as the prefilter (Grammy: North 10-15 with a five-card major, South
+  12+ with at most three of it; Two-to-Go: North 10-15 with six or more
+  clubs, South 12+), then a build step in the pattern of
+  `kk_grand_set.py` (`rbb call --batch`): North opens the major (2♣)
+  and South's call with the field on is the relay.
+- **Report**: the verdict line, the class table, the boards by kind of
+  difference (strain, game or partscore, small slam, grand), and the
+  decomposition with `kk_relay:control_ask` and `denial_cuebids` off
+  (shape only, shape and count, the full relay). Two-to-Go reports the
+  boards whose opening changed (six clubs with a five-card major) apart
+  from the rest. Grammy also on `21GF-DEFAULT` with `unlimited_opener`,
+  as a second row.
+- CPU: `cpu-gate.sh -c 4`, overnight or when the machine is free.
+
+### 11.9 Implementation steps (Sonnet)
+
+Claude hours; `./dev-build.sh` only; never `git stash`; the pack is
+edited by pull request there. No engine PR is needed.
+
+| # | Step | Where | Hours |
+|---|---|---|---|
+| 1 | Shared modules: move the 17 answer rules to `relay-answers.bid` (no convention line); write `relay-opener-asks.bid`; KK identity (`gen --check`, `bid test`, `compare --limit 50`) | pack `kk_relay/`, `scripts/gen_kk_relay.py` | 1-1.5 |
+| 2 | Generator: track header, role suits, drop and renumber, numeric node, one-pattern leaf, end of line per track, literal post-shape asks, track tests, `--check` for all | `scripts/gen_kk_relay.py` | 3-4 |
+| 3 | Grammy table from pp. 597-601, our wording, page cites | `grammy/grammy-coding.toml` | 1-1.5 |
+| 4 | Grammy entry: the 2♣ rule and its conditions, the `!grammy_on` gates in `responses.bid`, the teller's pass, `unlimited_opener` in `convention.toml`, hand-made `.test`, alerts entry | `grammy/`, `rules/base/responses.bid`, `alerts.toml` | 1.5-2 |
+| 5 | Two-to-Go table from pp. 594-596 | `two_to_go/two-to-go-coding.toml` | 0.5-1 |
+| 6 | Two-to-Go entry: 2♦, the other responses and opener's answers over 2NT and 3♣, `!ttg` on SMP's responses, the opening's `S<=4, H<=4`, the pass, `.test`, alerts entry | `two_to_go/`, `precision_1c/` | 1.5-2 |
+| 7 | Checks: `bid test`, the priority sweep, identity compare, `kk_examples.py --only ch20` (through `cpu-gate.sh`), notes with Sources for both tracks | | 1-1.5 |
+| 8 | Evaluation of 11.8, results in the notes | `probes/self-ab.toml`, `.rbb-cache/` | 2-3 (CPU overnight) |
+| | **Total** | | **12-17** |
+| (opt.) | E8, `relay.room` extra sign-offs, rule language 11; then `kk_room_ok` on Grammy passes the major's four | engine, pack | 1-1.5 |
+
+Steps 1-2 first (KK identity is their gate); 3-4 and 5-6 can then run
+in parallel. Placement (section 6) is not in this list: the tracks get it
+when KK does.
+
+### 11.10 Open questions, settled
+
+Settled by the book's text (chapter and page), the rest by our choice
+where the book is silent:
+
+| # | Question | Reading adopted | Basis |
+|---|---|---|---|
+| 1 | Other responses beside Grammy's 2♣ | keep the card's (Jacoby 2NT, the 2/1 suits stay defined) | text, Ch. 20 p. 601: the all-non-forcing scheme is only outlined |
+| 2 | Which hands relay | every game force without four-card support; fit hands keep Jacoby and the raises | text, p. 593 (relay for slam and choice of game, only in a game force); the four deals of pp. 602-605 |
+| 3 | Four of opener's major after the shape | a sign-off for the asker, both majors when five of each are shown, the control ask included | text, p. 601 |
+| 4 | A pattern node with one possible pattern | a leaf, no relay | text, p. 601 (the lone pattern is known) and p. 595 (the lone equal-short pattern) |
+| 5 | Impossible patterns | dropped, the rest renumbered from the node's first call | text, p. 601 (Grammy) and p. 594 (Two-to-Go's one-step drop) |
+| 6 | Zoom and super-positive on the tracks | zoom at ends below 3NT; no super-positive, no teller override, sign-offs final | text, p. 601 (opener capped); pp. 604-605 (a zoom on Grammy) |
+| 7 | Two-to-Go's opening | six clubs with a five-card major opens the major when the option is on | text, p. 594 |
+| 8 | Two-to-Go's other responses | the book's set replaces SMP's; ranges ours | text, p. 596 (ranges not given) |
+| 9 | Interference | entry off over a double or overcall; during the track as KK (a bid ends it; a double too until KK's generator handles it) | ours: the book's interference page covers only 1♣ (p. 610), p. 593 counts competition against relays; ruling 4 |
+| 10 | Grammy on a 2/1 card | the `unlimited_opener` treatment, off; the teller passes sign-offs until KK's override (p. 227) is built | ruling 6; text, Ch. 14 p. 227 for the override |
+| 11 | KK treatments on the tracks | read from `kk_relay` (one relay method a partnership) | ours |
+
+**Open questions for Rick: none.** No true tie was left: where the book
+offers two schemes (question 1) the other is not specified enough to
+build. Two choices of ours he may want to overrule at his next
+check-in, neither blocking: the relay taking every no-fit game force
+(question 2; the alternative is only slam-interest hands, which needs a
+judgment rule we do not have), and Two-to-Go replacing SMP's other 2♣
+responses wholesale (question 8; the alternative keeps SMP's and adds
+only the 2♦ relay, leaving the invitational hands without a call).
+
+---
+
 ## Sources
 
 - Karen McCallum and Kit Woolsey, *KK Relay*, Bridge Winners Press,
@@ -1285,6 +1735,18 @@ superseded for E1 by this table; E2 is in hand, E5 and E6 stay small.
   2026-12-16. The worked holdings in 10.2 are ours. The example counts in
   10.7 come from `probes/tools/kk_examples.py` over the private cache
   (counts by chapter and topic only).
+- Section 11 (Grammy and Two-to-Go): Ch. 20 pp. 593-605 and p. 610,
+  read 2026-12-17; Ch. 14 p. 227 (the teller's override, for the 2/1
+  option). Engine checks: `rbb bid rules -a "1H P"` and `-a "2C P"`, and
+  `explain-auction -a "1H P 2C"`, on Standard-Modern-Precision and
+  21GF-DEFAULT, `--rules ../bridge-common-conventions --rules-at
+  origin/bottom-review` (the pack's integration branch, with the KK E1-E6
+  work), rbb origin/main d31b520 (rule language 10); `rbb call` on six-club
+  hands with a five-card major (SMP opens them 2♣). Example counts for
+  Ch. 20 from the private cache, by page and topic only. Pack files read:
+  `scripts/gen_kk_relay.py`, `kk_relay/` (coding table, generated and
+  hand-written modules, notes), `grammy/` and `two_to_go/convention.toml`,
+  `precision-2c.bid`, `rules/base/responses.bid`.
 - Rick's rulings: 2026-12-16 (build regardless; A/B informs), 2026-12-12
   (the grand-shape count; targeted deal sets), 2026-12-14 (convention
   follow-ups outrank; captaincy as engine state), 2026-10-05 (self A/B
