@@ -61,3 +61,17 @@ S AKQ.AQ4.AKJ3.KJ3      | 1C P 1D P        | 3NT    | 26 balanced
 N 82.KJ863.Q43.754      | 1D 2C            | 2D     | transfer to hearts over their club overcall
 S AJ8742.K5.K83.92      | 1S P 2C P 2S P 3S P | 3NT | Serious 3NT: mild slam interest
 S KQ.Q74.AJ852.K93      | 1D P 1S P 1NT P 2C P | 2D | XYZ: the forced relay
+
+# ── Standard-Modern-Precision-KK (cards/json/Standard-Modern-Precision-KK.json):
+# SMP with KK Relay on (cards/README.md; docs/kk-relay-design.md). It is the
+# card's name that is tested here: the card JSON switches the convention on.
+# The KK rules are in the pack from bottom-review on: until the compiled-in
+# snapshot has them (scripts/sync_pack.py), the two cases marked (needs the
+# KK rules) fail on it; the others pass on both. Verified with `rbb call`
+# on the pack's origin/bottom-review (plain SMP bids 2NT, 1D, 2H, 2S).
+card    json/Standard-Modern-Precision-KK.json
+S AQ976.T2.K32.J54      |                  | 1S     | the opening is still SMP's
+S AKQ52.AQ4.KJ3.A5      | 1C P 1H P        | 1S     | KK: the opener relays (needs the KK rules; SMP: 2NT, 22-24 balanced)
+N KJ976.84.QT3.J85      | 1C P             | 1D     | KK: negative, 0-8 HCP
+N 8.KQJ96.AT73.K64      | 1C P             | 1S     | KK: hearts, fewer than four spades, 9+ (needs the KK rules; SMP: 2H)
+N KJ976.84.QT3.J85      | 1C P 1H P 1S P   | 2S     | KK: shape step, high-short (SMP: 2S raise)

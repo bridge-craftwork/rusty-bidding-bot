@@ -264,6 +264,26 @@ is exported from the JSON: it carries the BBA keys only; our engine plays the
 JSON, which names the strong club and the 2♦ shapes. Needs the pack's
 `precision` branch (rules number 205+ once merged).
 
+## Standard-Modern-Precision-KK
+
+Display name "Standard-Modern-Precision + KK" (`metadata.display_name` in
+the JSON; the stock name is the file name and the `-c` argument, which
+cannot hold a space or a `+`). It is `json/Standard-Modern-Precision.json`
+with `bidding_conventions/kk_relay` switched on and nothing else changed:
+KK Relay (McCallum and Woolsey) over the Precision 1♣ positive. Its two
+treatments take the pack's defaults, `control_ask` and `denial_cuebids`
+both on, as docs/kk-relay-design.md section 5 intends. Design, status and
+what is built so far: docs/kk-relay-design.md.
+
+`kk_relay` has no `.bbsa` key (BBA plays none of it), so
+`bbsa/Standard-Modern-Precision-KK.bbsa`, exported from the JSON, is
+identical to the SMP card's: it only gives the card a name in the stock
+listing (the WASM `stock_cards` and the seat service list the `.bbsa`
+names). Every consumer plays the JSON when a stock card has one
+(`rbb_assets::card_json`: the CLI, the `.test` runner, the WASM build, the
+seat service), so KK is on wherever the name is chosen. A `.bbsa` taken
+from this card elsewhere is plain SMP.
+
 ## Known gaps (fields or mappings missing)
 
 For a convention-card pull request:
