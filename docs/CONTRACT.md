@@ -24,7 +24,8 @@ prints it (`rbb 0.27.0 (rule language 10)`), and so does the last line of
 language 10 puts the jacks into the honour set (`has(J,x)` is known, see
 "Honours" below), `relay.controls`, and the relay answer function
 (`relay.answer`, `sets relay=`, the `partner.relay.*` terms; "Relay
-answers" below), the KK relay terms (docs/kk-relay-design.md); no earlier
+answers" below), `sets captain=me` (captaincy by agreement, "State: `sets` and
+questions" below), the KK relay terms (docs/kk-relay-design.md); no earlier
 file loads differently, but a file
 that reads a jack (`has(J,x)` in a `shows`) is read with the jack known.
 
@@ -467,8 +468,11 @@ them for an experiment.
 
 `sets` changes the calling side's state when the call is made (chosen or
 read): `forcing=round|game|none`, `trump=<strain>`, `ladder=control|stopper`
-(records the suits a ladder call skipped and named), and
-`ask=<kind>(<args>)`. An
+(records the suits a ladder call skipped and named), `captain=me` (language
+10: the caller is the captain by agreement, as if his partner had limited his
+hand; it changes who may start a slam move, never how a call is read, and
+the first to limit or to say so keeps it), `relay=controls|denial|queens`
+("Relay answers" above), and `ask=<kind>(<args>)`. An
 `ask` is a question to partner: at partner's next turn `asked <kind>(...)`
 holds for partner, and binds its arguments; once partner has called,
 `answered <kind>(...)` holds for the asker, whatever partner bid, until
@@ -476,7 +480,7 @@ the asker calls again. The kind is a free name (`keycards`, `transfer`,
 `majors`), agreed only between the rules that set and read it. A round
 force never weakens a game force.
 
-These four are the only states, and each value must have the form listed
+These are the only states, and each value must have the form listed
 in the [reference](#state-set-by-sets) (`SET_KEYS` beside `apply_sets` in
 `crates/engine/src/engine.rs`); anything else refuses the load
 (`check_sets`, run with `check_terms`).
@@ -1224,6 +1228,7 @@ Not conditions: what a rule's `sets` clause may assign (`sets forcing=game, trum
 | `sets trump=x` | the agreed strain: a suit, `N`/`NT`, a suit variable or `trump` |
 | `sets ladder=control/stopper` | a ladder call (control or stopper bids, recorded alike): the suits it skipped, other than trump, become `denied(x)` for the caller, the suit it names `cued(x)` |
 | `sets limit=preempt/splinter` | the call limits its bidder whatever its range (`preempt`: a weak two, a preempt, a weak jump overcall or shift; `splinter`: responder's splinter, a limited raise): partner is the captain (`we.captain`), unless one of us limited earlier |
+| `sets captain=me` | captaincy by agreement: the caller is the captain (`we.captain`), as if his partner had limited his hand; sticky like a limit (the first of us to limit or to say so keeps it). The KK asker's first relay; it changes who may start a slam move (what a call may choose), never how any call is read |
 | `sets relay=controls/denial/queens` | a KK relay ask: `controls` the control ask, `denial` the next denial cue-bid ask, `queens` the 4NT shortcut into the queen scan; also sets the pending ask (kind `relay`). Partner's answer is `shows relay.answer = n`; the call that follows any other call of the asker, or an opponent's bid, ends the relay (docs/kk-relay-design.md 10.3) |
 | `sets ask=kind(x, ...)` | a question to partner, read by `asked kind(...)` and `answered kind(...)`; the kind is a free name, the arguments (optional) each a suit, `N`/`NT`, a suit variable or `trump` |
 

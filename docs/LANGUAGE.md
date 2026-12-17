@@ -569,6 +569,13 @@ the pending ask (kind `relay`). The teller's rules write `shows relay.answer
 counted | more | next` read the state. Any other call by the asker, or an
 opponent's bid, ends the relay. See CONTRACT.md "Relay answers".
 
+**Captaincy by agreement** (rule language 10). `sets captain=me` makes the
+caller the captain (`we.captain`), as if his partner had limited his hand: the
+KK asker says it on his first relay, so the teller, who limits nothing, makes
+no slam move of his own. It is sticky like a limit (the first of us to limit
+or to say so keeps it) and changes who may START a slam move, never how a
+call is read (PRIMITIVES.md 2.4).
+
 **Control-bid dialogue.** A ladder call says so with `sets ladder=control`;
 the engine then records, for the caller, the suits the call skipped
 (`partner.denied(x)`, `me.denied(x)`) and the suit it names

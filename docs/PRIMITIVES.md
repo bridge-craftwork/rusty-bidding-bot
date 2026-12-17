@@ -326,6 +326,21 @@ moved. A call limits its bidder (`position::limits_hand`) when it is:
 - a call whose rule says so by its own test, `sets limit=preempt` or
   `limit=splinter` (`LIMIT_KINDS`), for a preempt or responder's splinter.
 
+**By agreement** (language 10, KK relay E4). Where neither hand limits
+(a 1C opener of 16+ opposite an unbalanced teller of 9+ with no top), the
+system hands the role over by a call of its own: `sets captain=me` on the
+KK asker's first relay makes the caller the captain, which is to say the
+side's `limited` hand becomes his partner, as a limit would set it. It is
+sticky the same way: the first of us to limit, or to say so, keeps it,
+so a hand that had already limited stays limited and the key then changes
+nothing. The teller then makes no slam move of his own through
+`may_start_slam`; the overrides the system defines (the super-positive,
+balanced 15+, the keycard answer over a sign-off) are his own rules and do
+not read the gate. It is the explicit form of BIDDING-MODEL section 2's
+proposal that an ask and its answer hand the role over. Code: `engine.rs`
+`apply_sets` (`captain`), `SET_KEYS`, `check_assign`; test
+`captain_me_hands_the_captaincy_to_the_caller`.
+
 The older per-call term `captain` (partner's range at most
 `CAPTAIN_WIDTH = 3` wide and narrower than mine, or partner answered my
 question; read afresh at each call) is still in the term table, but no
@@ -341,7 +356,10 @@ hand never starts a control bid or keycard ask; it may ask keycards once
 the captain has started control bidding) and `captain_signed_off` (no
 slam move over the captain's sign-off in game, e.g. 1H-3S-4H).
 
-**Reading.** The gates restrict which calls we CHOOSE, never how we READ
+**Reading.** `sets captain=me` is no exception to this: it moves the
+side's captaincy, which gates only what a hand may start, and the KK pack
+carries it on the asker's relay with the same OR-ed `gate_reader` rule for
+any gate that reads it. The gates restrict which calls we CHOOSE, never how we READ
 partner (pack #326, v0.27.0): each gate is OR-ed with `gate_reader`, a
 condition on the caller's hand that no hand meets and that a reader cannot
 judge. A robot partner who asks 4NT or control-bids as the limited hand
