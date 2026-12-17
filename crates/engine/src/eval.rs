@@ -4180,12 +4180,12 @@ const WE_ATTRS: &[Term] = &[
     f(
         "worth_yes",
         "(level, x, c)",
-        "layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop (tuning `slam.worth = menu`: the menu's best level over the trick distribution is the level or higher)",
+        "layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop (tuning `slam.worth = menu`: the menu's best contract over the trick distribution, against the other table's, failing slams doubled with the yardstick's p, is the level or higher)",
     ),
     f(
         "worth_ask",
         "(level, x, c)",
-        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: the best level for each answer, on average, beats the best now)",
+        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: each class of keycards missing playing what the rules bid after the answer, valued over the trick distribution, beats the best now)",
     ),
     f(
         "worth_try",

@@ -1430,4 +1430,51 @@ with agreeing halves and |z| >= 2). Before the menu can be judged as the gate it
 be, the two gaps above need closing: a minor's menu with 3NT on it (the reference and the levels
 per strain; ruling 3's strain arm), and an ask whose continuation is what the rules will bid
 (either `ask_contract`'s fixed classes under the menu's distributions, or the rules after the
-answer reading the menu too). Questions for Rick are in the report of this work.
+answer reading the menu too). Rick answered the questions on 2026-12-16 (below): v2 builds
+them (14.4) and is measured in 14.5.
+
+### Rulings 12-16 (menu)
+
+Rick's answers (2026-12-16, after 14.2) to the questions of this work:
+
+1. **The ask's continuation is what the rules bid today.** The ask keeps `ask_contract`'s
+   classes (six with at most one keycard missing, else five; for a grand seven with none, else
+   six) and values them with the menu's distributions. The rules after the answer reading the
+   menu is a later, separate step.
+2. **A minor's menu includes 3NT** as the cross-strain reference: the minor ask is weighed
+   against the 3NT on offer.
+3. **A grand's reference stays six**, as p*'s.
+4. **A failing slam is scored doubled, p-weighted**, as the yardstick scores it (TOOLS 2.2, the
+   default p model).
+
+### 14.4 Design deltas (menu v2)
+
+All under `slam.worth = menu`; the default and `break_even` are unchanged.
+
+- **The ask** (ruling 1, `menu::worth`): the answer classes are the three keycard classes, and
+  class k plays `slam::ask_contract(target, minor, k)` against the reference. The best level per
+  class and the trump-queen split are gone.
+- **The doubled slam** (ruling 4, `rbb_engine::doubling`): the yardstick's fitted models
+  (`probes/doubling-p-model.json`, compiled in; profile `default`, the mean of BBA and Brill,
+  clamped 0.01-0.97 as `rbb_compare::errors` does). A failing six or seven, ours or the
+  reference's, is valued p doubled and 1 - p undoubled (four combinations, so the IMP scale is
+  applied to each score difference). The model's auction features are those of an uncontested
+  auction: at a decision the auction is not over, and the opponents' calls so far are not
+  read (a gap). The defenders' trumps, trump honours and HCP behind and in front of declarer
+  come from each counted layout: the counter now keeps its layouts as records
+  (`tricks::odds::Rec`: keycards missing, tricks, notrump tricks, defenders) and derives its
+  odds from them, unchanged. Under the table the defenders' features sit at the model's means.
+  Contracts below six are never doubled, as the ruling names slams.
+- **3NT on a minor's menu** (ruling 2): under the counter a minor counts notrump on the same
+  layouts, by the same fixed declarer, seeded by the same position (the plan draws nothing from
+  the generator, so the trump counts are identical; unit test
+  `notrump_is_counted_on_the_same_layouts`). The menu is then 3NT, 5m, 6m, 7m, valued against
+  3NT; "yes" is six or seven of the minor. The table has no notrump count, so `table + menu`
+  keeps five as a minor's floor (the two arms now differ in this too). The cost: a minor
+  decision under the menu counts twice as many plans.
+- **The grand** (ruling 3): unchanged, six and seven against six.
+- Tests: `menu::tests::worth_from_the_menu` (the one-missing class plays six and loses),
+  `a_failing_slam_is_doubled_with_p`, `a_minor_weighs_the_ask_against_three_notrump`,
+  `doubling::tests::slams_are_doubled_more_as_they_go_further_down`,
+  `tricks::odds::tests::counts_split_by_answer_and_add_up` and
+  `notrump_is_counted_on_the_same_layouts`.
