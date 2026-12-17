@@ -35,5 +35,13 @@ mod tests {
         assert!(card("21GF-DEFAULT").is_some());
         assert!(card_json("Natural").is_some());
         assert!(card_json("21GF-DEFAULT").is_none());
+        // The SMP + KK card: listed through its .bbsa, played from its JSON,
+        // which switches KK Relay on (the .bbsa has no key for it).
+        assert!(card("Standard-Modern-Precision-KK").is_some());
+        let kk = card_json("Standard-Modern-Precision-KK").unwrap();
+        assert!(kk.contains("\"bidding_conventions/kk_relay\""));
+        assert!(!card_json("Standard-Modern-Precision")
+            .unwrap()
+            .contains("kk_relay"));
     }
 }
