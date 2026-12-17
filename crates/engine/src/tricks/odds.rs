@@ -130,12 +130,14 @@ fn keycards_of(h: &Suits, t: usize) -> i32 {
 }
 
 /// One counted layout: the keycards missing from the pair (0, 1, 2 for two or more), declarer's
-/// tricks in the trump suit, and the defenders' holdings the doubling chance reads
+/// tricks in the trump suit (and in notrump when asked), and the defenders' holdings the doubling chance reads
 /// (`doubling::Defenders`, from declarer's seat).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rec {
     pub missing: u8,
     pub tricks: u8,
+    /// Declarer's tricks in notrump on the same layout, when counted (a minor under the menu).
+    pub nt: Option<u8>,
     pub def: Defenders,
 }
 
@@ -199,6 +201,7 @@ impl Counts {
             .map(|r| Lay {
                 w: 1.0 / n,
                 t: i32::from(r.tricks),
+                nt: r.nt.map(i32::from),
                 def: Some(r.def),
             })
             .collect()
@@ -252,8 +255,9 @@ fn defenders(t: usize, lho: &Suits, rho: &Suits) -> Defenders {
 }
 
 /// The tricks counted on `n` layouts, or `None` when partner's ranges let fewer than 10 hands
-/// through the sampler.
-fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str) -> Option<Counts> {
+/// through the sampler. With `nt`, notrump is counted on the same layouts by the same declarer
+/// (the plan draws nothing from the generator, so the layouts are those of the count without).
+fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str, nt: bool) -> Option<Counts> {
     let me = deal::suits_of(mine);
     let my_len = deal::len_of(&me)[t];
     let my_hcp = mine.hcp;
@@ -272,16 +276,22 @@ fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str) -> Option<
                 // The fixed declarer: more trumps, then more HCP, then me.
                 let p_len = deal::len_of(&p)[t];
                 let i_declare = (p_len, hcp_of(&p)) <= (my_len, my_hcp);
-                let (d, def) = if i_declare {
-                    (frame(t, &me, &p, &east, &west), defenders(t, &east, &west))
+                let (hands, def) = if i_declare {
+                    ((&me, &p, &east, &west), defenders(t, &east, &west))
                 } else {
-                    (frame(t, &p, &me, &west, &east), defenders(t, &west, &east))
+                    ((&p, &me, &west, &east), defenders(t, &west, &east))
                 };
+                let d = frame(t, hands.0, hands.1, hands.2, hands.3);
                 let tricks = plan_on(plan, &mut o, &d, Mode::Dd).tricks;
+                let nt_tricks = nt.then(|| {
+                    let d = frame(crate::menu::NOTRUMP, hands.0, hands.1, hands.2, hands.3);
+                    plan_on(plan, &mut o, &d, Mode::Dd).tricks.min(13)
+                });
                 let missing = (5 - my_kc - keycards_of(&p, t)).clamp(0, 2) as u8;
                 recs.push(Rec {
                     missing,
                     tricks: tricks.min(13),
+                    nt: nt_tricks,
                     def,
                 });
             }
@@ -302,7 +312,7 @@ pub fn counter_odds(
     p: &PartnerRanges,
     top_hcp: i32,
 ) -> (Option<Odds>, Option<Odds>) {
-    let (main, top) = counter_counts(mine, t, p, top_hcp);
+    let (main, top) = counter_counts(mine, t, p, top_hcp, false);
     (main.map(|c| c.odds()), top.map(|c| c.odds()))
 }
 
@@ -313,17 +323,25 @@ pub fn counter_counts(
     t: usize,
     p: &PartnerRanges,
     top_hcp: i32,
+    nt: bool,
 ) -> (Option<Counts>, Option<Counts>) {
     let n = samples();
     let hand = format!("{:?}", deal::suits_of(mine));
+    // The seed is the position's; the memo tells the counts with notrump apart.
     let key = format!("{hand}|{t}|{p:?}|{n}");
-    let main = cached(&key, || count(mine, t, &hand_ranges(t, p), n, &key));
+    let memo = if nt { format!("{key}|nt") } else { key.clone() };
+    let main = cached(&memo, || count(mine, t, &hand_ranges(t, p), n, &key, nt));
     let top = if p.hcp.1 > p.hcp.0 {
         let mut hr = hand_ranges(t, p);
         hr.hcp = (top_hcp, top_hcp);
         let tkey = format!("{key}|top{top_hcp}");
-        cached(&tkey, || {
-            count(mine, t, &hr, (n / TOP_SHARE).max(10), &tkey)
+        let tmemo = if nt {
+            format!("{tkey}|nt")
+        } else {
+            tkey.clone()
+        };
+        cached(&tmemo, || {
+            count(mine, t, &hr, (n / TOP_SHARE).max(10), &tkey, nt)
         })
     } else {
         main.clone()
@@ -402,7 +420,7 @@ mod tests {
     fn counts_split_by_answer_and_add_up() {
         let me = f("AKQ52.KQ5.A83.72");
         let p = ranges((3, 4), (10, 14));
-        let (c, _) = counter_counts(&me, 3, &p, 14);
+        let (c, _) = counter_counts(&me, 3, &p, 14, false);
         let c = c.expect("counts");
         let (o, _) = counter_odds(&me, 3, &p, 14);
         // The odds are the counts', summed over the queen.
@@ -423,6 +441,22 @@ mod tests {
         for r in &c.recs {
             assert!(r.def.t_behind + r.def.t_front <= 13 - 5 - 3);
         }
+    }
+
+    /// Notrump counted beside a minor leaves the trump count as it was (same layouts).
+    #[test]
+    fn notrump_is_counted_on_the_same_layouts() {
+        let me = f("A5.KQ5.AKQ852.72");
+        let p = ranges((3, 4), (10, 14));
+        let (a, ta) = counter_counts(&me, 1, &p, 14, false);
+        let (b, tb) = counter_counts(&me, 1, &p, 14, true);
+        let (a, b) = (a.expect("counts"), b.expect("counts"));
+        assert_eq!(a.recs.len(), b.recs.len());
+        for (x, y) in a.recs.iter().zip(&b.recs) {
+            assert_eq!((x.missing, x.tricks, x.def), (y.missing, y.tricks, y.def));
+            assert!(x.nt.is_none() && y.nt.is_some());
+        }
+        assert_eq!(ta.map(|c| c.odds().p12), tb.map(|c| c.odds().p12));
     }
 
     /// Timing of one `worth` decision under the menu, from each source: the table's odds and
@@ -459,7 +493,7 @@ mod tests {
             let _ = worth(6, 3, Scoring::ImpNv, 0.0, &ti, false);
             table_ms += t0.elapsed().as_secs_f64() * 1e3;
             let t1 = std::time::Instant::now();
-            let (c, top) = counter_counts(&me, 3, &r, 14);
+            let (c, top) = counter_counts(&me, 3, &r, 14, false);
             let c = c.expect("counts");
             let ci = WorthInput {
                 now: c.lays(),

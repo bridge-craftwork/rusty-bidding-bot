@@ -2394,7 +2394,11 @@ impl<'a> Ctx<'a> {
         // its sampler finds no hands, the table's answer stands. The table is read for the
         // top of the range (its `PartnerView::top` hcp) and as the fallback.
         let top_hcp = crate::slam::partner_view(hand, t, &ranges).top.hcp.0;
-        let (main, top) = crate::tricks::odds::counter_counts(hand, t, &ranges, top_hcp);
+        // A minor under the menu counts notrump on the same layouts: 3NT is its reference
+        // (docs/TRICK-COUNTER.md section 14, Rick 2026-12-16). The trump counts, and so the
+        // odds, are the same either way.
+        let nt = t < 2 && self.valuation.slam_worth == crate::facts::SlamWorth::Menu;
+        let (main, top) = crate::tricks::odds::counter_counts(hand, t, &ranges, top_hcp, nt);
         let Some(main) = main else {
             return Ok(table.map(from_table));
         };
