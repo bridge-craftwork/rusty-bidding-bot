@@ -1233,3 +1233,100 @@ binary, the pack at PR 344:
   partner draws (ruling 7).
 - The switch stays available (`--set tuning.slam.odds=counter`) for those; the default is the
   table.
+
+---
+
+## 14. The menu's expected value in the gate: `tuning.slam.worth = menu` (2026-12-16)
+
+Rick approved it on 2026-12-15 (section 3: "the break-even retires with this work"); 13.5 named
+it the first next step. Built behind a second switch, **off by default**: `slam.worth`,
+`break_even | menu`, declared in the pack's `tuning/common.toml` beside `slam.odds` and read by
+the engine by name (`tuning::SLAM_WORTH`, `Valuation::slam_worth`). The two switches are
+independent, so the A/B can tell the gate's effect from the source's.
+
+### 14.1 Design (frozen before any measurement)
+
+**One choke point.** `Ctx::worth_of` (eval.rs) is the only place `we.worth_yes / ask / try`
+are decided; it reads Layer 1 from `Ctx::slam_layer1` (the one place the odds source is
+chosen; `slam_odds` is its odds part) and hands it to `slam::worth` (break-even) or
+`menu::worth` (menu). `keycards_assume_high`'s p* (six on the higher of an ambiguous count)
+is not a `worth` decision and keeps its break-even.
+
+**What the menu reads** (`menu::WorthInput`): declarer's trick distribution now, the same split
+by what an ask would tell (each class's share and distribution), and at partner's top.
+
+- *Under `counter`*: the counter's layouts, kept as counts (`tricks::odds::Counts`, the
+  histogram of tricks by keycards missing, none / one / two or more, and by whether the pair
+  holds the trump queen). The odds `we.slam`, `we.grand` and the break-even read are computed
+  from the same counts, summed over the queen, so `counter + break_even` is bit-for-bit what it
+  was (no draw of the generator moves). The distribution now is all layouts; the answers are
+  the six (keycards, queen) classes; the top is the count at his top.
+- *Under `table`*: the table's p11, p12 and p13 as `menu::lumped` distributions (13 with p13,
+  12 with p12 - p13, 11 with p11 - p12, ten the rest), and the answers are its three keycard
+  classes (the queen is averaged inside each: the table has no queen split per class). So
+  `table + menu` changes the gate and not the source.
+- Where the counter has no answer (fewer than ten hands through the sampler) the table's
+  distributions stand, part by part, as the odds do.
+
+**The decision** (`menu::worth(target, strain, scoring, c, input, asked)`):
+
+- *yes*: the best level now is `target` or higher. For a small slam (`target` 6) the levels are
+  the menu's: game, five, six, seven (five is game in a minor). For a grand (7) they are six and
+  seven: the grand is decided over the small slam, as the break-even of seven over six was.
+- *ask* (only before partner has answered, as before): each answer class takes its best level
+  among those an ask leaves, and the classes' mean beats the best now. An ask passes the game
+  below five, so the levels after it are five, six and seven for a small slam (six and seven
+  for a grand): five going down where the game made is what the ask costs, as `ask_ev`
+  counted it. Seven stays on the menu after a small-slam ask (the rules go on to kings with
+  none missing). `ask_contract`'s fixed contract per class goes: each class plays its best.
+- *try*: the best level with partner at his top is `target` or higher.
+- The four answers stay exclusive (yes, then ask, then try, then no), as `slam::worth`'s.
+
+**The reference contract.** Each level is valued against the other table's contract in the same
+strain: the game for a small slam (as `menu::ev` and the benchmark do), six for a grand. At
+IMPs the reference matters, because the scale is not linear: valued against game, 7S vulnerable
+on 13 tricks over 6S is 17 - 13 = 4 IMPs and one down is -13 - 13 = -26, a break-even of 87%;
+against six it is +13 / -17, 57%, the break-even's own figure. Valued against the level below,
+a two-level choice on a lumped distribution is exactly the break-even (unit test
+`the_menu_agrees_with_the_break_even_on_a_lumped_major`); the menu differs where the
+distribution has more than two outcomes (down two, five down, overtricks) and where the ask's
+classes are split more finely.
+
+**Partner's correction `c`** (the rules' third argument, the chance he corrects a wrong stop):
+a stop below `target` is credited, on the layouts where `target` makes, with `target`'s score
+with chance `c` (`menu::ev_corrected`). This is the break-even's `c`: L / (L + (1 - c) G) is
+exactly where `target` and the corrected stop are equal on a two-outcome distribution. Every
+rule in the pack passes 0 today.
+
+**The fixed declarer.** The counter's (more trumps, then more HCP, then me, section 13.1): the
+distribution is that hand's tricks with `x` as trumps. No other strain is on this menu: `worth`
+asks about a suit; the choice among strains (6NT against 6S, two fits) stays the benchmark's
+X arm (ruling 3) and is not part of this gate.
+
+**Scoring.** IMPs at the bidder's vulnerability (`imp_nv` / `imp_vul`), or matchpoints as the
+sign of the difference against the reference (`menu::scoring_of`): at matchpoints the sign of
+the difference between two levels on the same layout does not depend on vulnerability.
+Undoubled throughout: a failing contract is not taken as doubled (the p-weighted doubled score
+of TOOLS 2.2 is the next thing the menu needs, below).
+
+**Determinism.** The menu is arithmetic over the counts; the counts are the counter's, seeded by
+the whole input and memoised, so a position gives the same answer every time (unit test
+`the_worth_switch_is_identity_off_and_deterministic_on`, which also checks that the default
+valuation answers `worth_*` exactly as `break_even` under the table).
+
+**What the menu lacks** (not built here, recorded for the next step):
+
+1. Doubled contracts: a failing slam is scored undoubled; the opponents' double (p-weighted,
+   TOOLS 2.2) would make the failing layouts dearer, mostly at seven.
+2. Notrump and other strains: 6NT at matchpoints, the second fit.
+3. The kings: the answer classes split by keycards and the queen only; the king ask after
+   them is not resolved, so the grand's ask is credited less than it could be.
+4. A minor's answer can pass five of the minor (4NT - 5S over clubs): the levels after an ask
+   are taken as available, as the break-even's `ask_contract` took them.
+5. Single dummy (ruling 1): the distributions are double dummy, so the menu sees declarer
+   making what only DD makes; the DD-to-SD ruler comes first.
+6. Partner's draws are uniform within his ranges (ruling 7); the grey weights come later.
+
+**Selections.** The design and its unit tests were frozen before any run with the switch.
+None of the three selections was looked at for this design; A and B shaped the counter's
+sampler (section 13.3), C did not.

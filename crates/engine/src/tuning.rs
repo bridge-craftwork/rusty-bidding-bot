@@ -57,6 +57,7 @@ pub const ENGINE_TUNING: &[&str] = &[
     COMPETE_P_HIGH,
     ASK_TOP_SLICES,
     SLAM_ODDS,
+    SLAM_WORTH,
 ];
 
 /// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
@@ -81,6 +82,12 @@ pub const COMPETE_P_HIGH: &str = "compete.p_high";
 /// `table`.
 pub const SLAM_ODDS: &str = "slam.odds";
 
+/// `slam.worth` (an enum, `break_even` or `menu`): how Layer 2 (`we.worth_yes / ask / try`)
+/// decides: the break-even `p* = L / (L + (1 - c) G)` of the level over the one below
+/// (`slam::worth`), or the menu's expected value over the trick distribution
+/// (`menu::worth`, docs/TRICK-COUNTER.md section 14). Without the key, `break_even`.
+pub const SLAM_WORTH: &str = "slam.worth";
+
 /// `reading.ask_top_slices` (an enum, `deny` or `skip`): whether a
 /// forcing artificial call with no strength top of its own (NMF, fourth
 /// suit forcing, Stayman, a transfer) takes the negative inference of the
@@ -101,7 +108,7 @@ pub fn ask_top_slices_skipped(tuning: &SideTuning) -> bool {
 pub fn engine_kind(name: &str) -> Kind {
     match name {
         COMPETE_ENFORCE => Kind::Bool,
-        ASK_TOP_SLICES | SLAM_ODDS => Kind::Enum,
+        ASK_TOP_SLICES | SLAM_ODDS | SLAM_WORTH => Kind::Enum,
         _ => Kind::Int,
     }
 }

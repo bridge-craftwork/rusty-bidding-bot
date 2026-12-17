@@ -57,7 +57,7 @@ thread_local! {
         ..SuitOracle::default()
     });
     static PLAN: DeclarerPlan = DeclarerPlan::default();
-    static CACHE: RefCell<HashMap<String, Option<Odds>>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<HashMap<String, Option<Counts>>> = RefCell::new(HashMap::new());
 }
 
 /// Partner's ranges for trump `t` as the suit-indexed ranges the sampler reads.
@@ -127,16 +127,93 @@ fn keycards_of(h: &Suits, t: usize) -> i32 {
     (0..4).map(|s| i32::from(h[s] >> 12 & 1)).sum::<i32>() + i32::from(h[t] >> 11 & 1)
 }
 
-/// The odds from counting `n` layouts, or `None` when partner's ranges let fewer than 10 hands
+/// Declarer's tricks counted on the layouts of one decision, by the keycards missing from the
+/// pair (none, one, two or more) and whether the pair holds the trump queen (no, yes): what
+/// partner's answers to an ask would tell apart (docs/TRICK-COUNTER.md section 14). The odds
+/// (`Counts::odds`) and the menu's distributions (`Counts::dist`, `Counts::answers`) are read
+/// from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Counts {
+    pub by: [[[u32; 14]; 2]; 3],
+}
+
+impl Counts {
+    /// Layouts counted.
+    pub fn total(&self) -> u32 {
+        self.by.iter().flatten().flatten().sum()
+    }
+
+    /// The trick histogram of a keycard class, the queen cases added.
+    fn class(&self, m: usize) -> [u32; 14] {
+        std::array::from_fn(|k| self.by[m][0][k] + self.by[m][1][k])
+    }
+
+    /// The chances of 11+, 12+ and 13 tricks, overall and by keycard class (`slam::Odds`).
+    pub fn odds(&self) -> Odds {
+        let by: [[u32; 14]; 3] = std::array::from_fn(|m| self.class(m));
+        let ge = |c: &[u32; 14], k: usize| f64::from(c[k..].iter().sum::<u32>());
+        let all: [u32; 14] = std::array::from_fn(|k| by.iter().map(|b| b[k]).sum());
+        let done = self.total();
+        let total = f64::from(done);
+        let mut by_missing = [Missing::default(); 3];
+        for (m, c) in by_missing.iter_mut().zip(&by) {
+            let w: f64 = c.iter().map(|&x| f64::from(x)).sum();
+            if w > 0.0 {
+                *m = Missing {
+                    w: w / total,
+                    p11: ge(c, 11) / w,
+                    p12: ge(c, 12) / w,
+                    p13: ge(c, 13) / w,
+                };
+            }
+        }
+        Odds {
+            p11: ge(&all, 11) / total,
+            p12: ge(&all, 12) / total,
+            p13: ge(&all, 13) / total,
+            n: u64::from(done),
+            by_missing,
+        }
+    }
+
+    /// The distribution of declarer's tricks over every layout (P(t), t = 0..=13).
+    pub fn dist(&self) -> [f64; 14] {
+        let total = f64::from(self.total().max(1));
+        std::array::from_fn(|k| {
+            f64::from(self.by.iter().flatten().map(|c| c[k]).sum::<u32>()) / total
+        })
+    }
+
+    /// The layouts split by what an ask tells (keycards missing, the trump queen): each
+    /// non-empty class's share of the layouts and its distribution.
+    pub fn answers(&self) -> Vec<(f64, [f64; 14])> {
+        let total = f64::from(self.total().max(1));
+        self.by
+            .iter()
+            .flatten()
+            .filter_map(|c| {
+                let n: u32 = c.iter().sum();
+                (n > 0).then(|| {
+                    let w = f64::from(n);
+                    (w / total, std::array::from_fn(|k| f64::from(c[k]) / w))
+                })
+            })
+            .collect()
+    }
+}
+
+/// The tricks counted on `n` layouts, or `None` when partner's ranges let fewer than 10 hands
 /// through the sampler.
-fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str) -> Option<Odds> {
+fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str) -> Option<Counts> {
     let me = deal::suits_of(mine);
     let my_len = deal::len_of(&me)[t];
     let my_hcp = mine.hcp;
     let my_kc = keycards_of(&me, t);
+    let my_q = me[t] >> 10 & 1 == 1;
     let mut rng = Rng(deal::fnv(key));
-    // Tricks by keycards missing from the pair: none, one, two or more.
-    let mut by = [[0u32; 14]; 3];
+    // Tricks by keycards missing from the pair (none, one, two or more) and the pair's trump
+    // queen.
+    let mut by = [[[0u32; 14]; 2]; 3];
     let mut done = 0usize;
     ORACLE.with(|o| {
         PLAN.with(|plan| {
@@ -157,7 +234,8 @@ fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str) -> Option<
                 };
                 let tricks = plan_on(plan, &mut o, &d, Mode::Dd).tricks as usize;
                 let missing = (5 - my_kc - keycards_of(&p, t)).clamp(0, 2) as usize;
-                by[missing][tricks.min(13)] += 1;
+                let queen = usize::from(my_q || p[t] >> 10 & 1 == 1);
+                by[missing][queen][tricks.min(13)] += 1;
                 done += 1;
             }
         })
@@ -165,28 +243,7 @@ fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str) -> Option<
     if done < 10 {
         return None;
     }
-    let ge = |c: &[u32; 14], k: usize| f64::from(c[k..].iter().sum::<u32>());
-    let all: [u32; 14] = std::array::from_fn(|k| by.iter().map(|b| b[k]).sum());
-    let total = done as f64;
-    let mut by_missing = [Missing::default(); 3];
-    for (m, c) in by_missing.iter_mut().zip(&by) {
-        let w: f64 = c.iter().map(|&x| f64::from(x)).sum();
-        if w > 0.0 {
-            *m = Missing {
-                w: w / total,
-                p11: ge(c, 11) / w,
-                p12: ge(c, 12) / w,
-                p13: ge(c, 13) / w,
-            };
-        }
-    }
-    Some(Odds {
-        p11: ge(&all, 11) / total,
-        p12: ge(&all, 12) / total,
-        p13: ge(&all, 13) / total,
-        n: done as u64,
-        by_missing,
-    })
+    Some(Counts { by })
 }
 
 /// The counter's odds for trump `t`, over what partner may hold, with the odds at his top
@@ -198,6 +255,18 @@ pub fn counter_odds(
     p: &PartnerRanges,
     top_hcp: i32,
 ) -> (Option<Odds>, Option<Odds>) {
+    let (main, top) = counter_counts(mine, t, p, top_hcp);
+    (main.map(|c| c.odds()), top.map(|c| c.odds()))
+}
+
+/// The counted layouts behind `counter_odds` (the same count, from the same memo): what the
+/// menu reads under `tuning.slam.worth = menu`.
+pub fn counter_counts(
+    mine: &Facts,
+    t: usize,
+    p: &PartnerRanges,
+    top_hcp: i32,
+) -> (Option<Counts>, Option<Counts>) {
     let n = samples();
     let hand = format!("{:?}", deal::suits_of(mine));
     let key = format!("{hand}|{t}|{p:?}|{n}");
@@ -215,7 +284,7 @@ pub fn counter_odds(
     (main, top)
 }
 
-fn cached(key: &str, f: impl FnOnce() -> Option<Odds>) -> Option<Odds> {
+fn cached(key: &str, f: impl FnOnce() -> Option<Counts>) -> Option<Counts> {
     if let Some(v) = CACHE.with(|c| c.borrow().get(key).copied()) {
         return v;
     }
@@ -280,6 +349,79 @@ mod tests {
             .unwrap();
         assert!(strong.p12 > 0.5, "{strong:?}");
         assert!(weak.p12 < 0.2, "{weak:?}");
+    }
+
+    #[test]
+    fn counts_split_by_answer_and_add_up() {
+        let me = f("AKQ52.KQ5.A83.72");
+        let p = ranges((3, 4), (10, 14));
+        let (c, _) = counter_counts(&me, 3, &p, 14);
+        let c = c.expect("counts");
+        let (o, _) = counter_odds(&me, 3, &p, 14);
+        // The odds are the counts', summed over the queen.
+        assert_eq!(format!("{:?}", c.odds()), format!("{:?}", o.unwrap()));
+        let d = c.dist();
+        assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        assert!((crate::menu::at_least(&d, 12) - c.odds().p12).abs() < 1e-9);
+        let a = c.answers();
+        assert!(a.len() >= 2 && a.len() <= 6, "{}", a.len());
+        assert!((a.iter().map(|x| x.0).sum::<f64>() - 1.0).abs() < 1e-9);
+        for (_, d) in &a {
+            assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        }
+    }
+
+    /// Timing of one `worth` decision under the menu, from each source: the table's odds and
+    /// the counter's counts (each hand new, so the memo does not hit), then the menu. Run with
+    /// `cargo test --release -p rbb-engine --lib worth_timing -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn worth_timing() {
+        use crate::menu::{lumped, worth, Scoring, WorthInput};
+        let hands = [
+            "AKQ52.KQ5.A83.72",
+            "AKQ52.KQ5.A83.J2",
+            "AKQ52.KQ5.A83.T2",
+            "AKQ52.KQ5.A84.72",
+            "AKQ52.KQ6.A83.72",
+        ];
+        let r = ranges((3, 5), (10, 14));
+        let (mut table_ms, mut counter_ms, mut menu_us) = (0.0, 0.0, 0.0);
+        for h in hands {
+            let me = f(h);
+            let t0 = std::time::Instant::now();
+            let (o, top) = crate::slam::odds_from(&me, 3, &r).expect("table");
+            let ti = WorthInput {
+                now: lumped(o.p11, o.p12, o.p13),
+                answers: o
+                    .by_missing
+                    .iter()
+                    .map(|m| (m.w, lumped(m.p11, m.p12, m.p13)))
+                    .collect(),
+                top: top.map_or(lumped(o.p11, o.p12, o.p13), |x| lumped(x.p11, x.p12, x.p13)),
+            };
+            let _ = worth(6, 3, Scoring::ImpNv, 0.0, &ti, false);
+            table_ms += t0.elapsed().as_secs_f64() * 1e3;
+            let t1 = std::time::Instant::now();
+            let (c, top) = counter_counts(&me, 3, &r, 14);
+            let c = c.expect("counts");
+            let ci = WorthInput {
+                now: c.dist(),
+                answers: c.answers(),
+                top: top.map_or(c.dist(), |x| x.dist()),
+            };
+            let t2 = std::time::Instant::now();
+            let _ = worth(6, 3, Scoring::ImpNv, 0.0, &ci, false);
+            menu_us += t2.elapsed().as_secs_f64() * 1e6;
+            counter_ms += t1.elapsed().as_secs_f64() * 1e3;
+        }
+        let n = hands.len() as f64;
+        println!(
+            "per decision: table + menu {:.2} ms, counter + menu {:.1} ms (the menu itself {:.1} us)",
+            table_ms / n,
+            counter_ms / n,
+            menu_us / n
+        );
     }
 
     /// Timing of one decision's odds (a main count and the count at his top), by how much his
