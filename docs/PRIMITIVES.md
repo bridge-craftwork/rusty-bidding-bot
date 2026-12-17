@@ -41,7 +41,9 @@ actor at one position. Three facts shape all the primitives.
 - **Knowledge of other seats.** Each seat has a `SeatKnowledge`
   (`knowledge.rs:134`): HCP, lengths, points of both kinds, support points
   per suit (`tp`), declarer points (`dp`), the honours its calls allow
-  (`honours.rs`), and, once the engine has counted them, its *likely* ranges.
+  (`honours.rs`: the holdings of A, K, Q and J of every suit, 65,536 states,
+  since language 10; `has(J,x)` is known for partner, and `quality` and
+  `controls` still count A K Q only), and, once the engine has counted them, its *likely* ranges.
   Primitives read partner's range through `Ctx::with_seat` and friends.
 - **Likely, not honest.** Rick, 2026-12-09: strength is measured against the
   hands partner's calls usually hold, not the extremes (a light opening's
@@ -467,6 +469,13 @@ five, narrowed by the counts his answer allows (a set of honour holdings, not a
 range: "1 or 4" is `{1, 4}`), the deck and his HCP (four keycards are 15 HCP
 at least). `partner.keycards(x)` reads publicly as the range, exact once my own
 keycards are out.
+
+**`relay.controls`** (language 10, KK relay E2) is `controls` less a king
+alone in its suit: my hand's exact count, and for a seat whose calls showed
+honours, what its set allows with the lengths the same call showed (a suit
+that may or may not be a singleton is read either way, so no hand is
+excluded). The general `controls` is unchanged. `Facts::relay_controls`,
+`honours::relay_controls`, `honours::condition_set(e, sure, maybe)`.
 
 **Code.** `Facts::keycards` `facts.rs:705`; `honours::keycards`
 `honours.rs:149`; the honour sets `honours.rs:28` (`HonSet`),

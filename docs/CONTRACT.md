@@ -17,11 +17,14 @@ second is what a good convention file does.
 ### The language, and its version
 
 The grammar and the model are in [LANGUAGE.md](LANGUAGE.md). This engine
-reads **rule language 9** and still reads 8 down to 1: `rbb --version`
-prints it (`rbb 0.27.0 (rule language 9)`), and so does the last line of
-`rbb bid check`. Language 8 added `we.captain` and language 9 `we.game`
-("Tools for a conventions author" below has a section for each); no
-earlier file loads or reads differently.
+reads **rule language 10** and still reads 9 down to 1: `rbb --version`
+prints it (`rbb 0.27.0 (rule language 10)`), and so does the last line of
+`rbb bid check`. Language 8 added `we.captain`, language 9 `we.game`
+("Tools for a conventions author" below has a section for each) and
+language 10 puts the jacks into the honour set (`has(J,x)` is known, see
+"Honours" below), the first step of the KK relay terms
+(docs/kk-relay-design.md); no earlier file loads differently, but a file
+that reads a jack (`has(J,x)` in a `shows`) is read with the jack known.
 
 **Language 6 is language 5 plus the reading of forcing asks** (2026-12-13,
 docs/JUDGMENT-LAYER.md §4, "Asks and top slices"): the engine tuning key
@@ -403,13 +406,13 @@ denials (a rule needing no more strength than the ask) and band denials
 support and declarer points) never exclude a hand the calls allow.
 
 **Honours** are known exactly, not as ranges: each seat carries the set
-of holdings of the twelve top honours (A, K, Q of each suit) its calls
-allow. A `shows` (or a denial) written in honour terms, `keycards(x)`,
-`has(rank,x)` for A K Q, `controls`, `quality(x)` and arithmetic over
+of holdings of the sixteen top honours (A, K, Q, J of each suit; 65,536
+holdings, 8 KB, language 10) its calls allow. A `shows` (or a denial) written in honour terms, `keycards(x)`,
+`has(rank,x)` for A K Q J, `controls`, `quality(x)` and arithmetic over
 them (`controls - keycards(N) - keycards(N) - has(K,t) = 1`), filters
 that set; "1 or 4" stays 1 or 4. The set is read within the seat's HCP
-range (A 4, K 3, Q 2; the jacks add at most 4) and suit lengths (no
-more of a suit's honours than its length). `partner.keycards(x)`,
+range (A 4, K 3, Q 2, J 1: with the jacks in the set the HCP is exact) and
+suit lengths (no more of a suit's honours than its length). `partner.keycards(x)`,
 `partner.has(rank,x)`, `partner.controls` and `partner.quality(x)` read
 it, and when I am choosing a call the cards I hold are out of it: the
 "1 or 4" facing my three keycards reads 1. The ranges themselves are
@@ -423,8 +426,13 @@ choosing, a seat whose calls spoke of honours is read again with my
 honours out and its honour conditions narrowing the ranges too, so a
 condition mixing honours and lengths settles (his "trump queen or ten
 trumps between us", `has(Q,t) | t >= 10 - my shown length`, facing my
-queen says ten trumps). Jacks and tens are not tracked (`has(J,x)` is
-unknown).
+queen says ten trumps). Tens are not tracked (`has(T,x)` is
+unknown). `quality(x)` counts A, K and Q only; a jack is never part of it.
+`relay.controls` (language 10) is `controls` without a king alone in its
+suit (the KK relay's count): `shows relay.controls >= 3` narrows the set
+with the lengths the same call showed, a suit that may be a singleton read
+both ways. The set's HCP tie keeps the allowance of four for jacks it had
+before, so no existing honour reading changes.
 
 ### State: `sets` and questions
 
@@ -1055,7 +1063,7 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `partner.cued(x)` | in the control-bid dialogue that seat has shown a control in x |
 | `partner.bypassed(x[, call])` | that seat's last bid went past an available bid in x (above `call` when given) |
 | `partner.named(x)` | that seat has made a natural bid in x (a suit or N) at any point; calls a rule marks artificial do not count (`me.named(x)`: I have) |
-| `partner.has(rank, x)` | A, K or Q in x as the calls show it (an answer to an ask, a quality), less my own cards; J and T unknown |
+| `partner.has(rank, x)` | A, K, Q or J in x as the calls show it (an answer to an ask, a quality), less my own cards; T unknown |
 | `partner.stop(x)` | not tracked: unknown |
 | `partner.semibalanced` | not tracked: unknown |
 | `partner.tp(x)` | support points with x as trump, when a raise showed them; else HCP |
@@ -1117,6 +1125,12 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `they.still_bidding` | one of the opponents' last calls is not a pass (or one has not called yet) |
 | `they.game_reached` | the opponents' last bid is game or higher and it is their contract |
 | `they.over_our_game` | their last bid holds the contract and was made over our bid of game or higher |
+
+### The relay
+
+| Term | Meaning |
+|---|---|
+| `relay.controls` | my controls as the KK relay counts them: ace 2, king 1, a king alone in its suit (a singleton) not counted; `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled |
 
 ### Other names
 

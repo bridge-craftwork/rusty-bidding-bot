@@ -251,7 +251,7 @@ fn serialize_honours<S: serde::Serializer>(
 
 /// The cards held in every holding of `h`, and those held in none.
 fn held_and_denied(h: &HonSet) -> (u16, u16) {
-    let (mut all, mut any) = (0xfffu16, 0u16);
+    let (mut all, mut any) = (0xffffu16, 0u16);
     for x in h.iter() {
         all &= x;
         any |= x;
@@ -259,7 +259,7 @@ fn held_and_denied(h: &HonSet) -> (u16, u16) {
     if h.is_empty() {
         all = 0;
     }
-    (all, !any & 0xfff)
+    (all, !any)
 }
 
 /// The honours known, in a phrase: `♠AQ held, not ♥K, aces 1|4`.
@@ -334,7 +334,7 @@ impl SeatKnowledge {
         let mut pats = [0u8; 4];
         for x in h.iter() {
             for (s, p) in pats.iter_mut().enumerate() {
-                *p |= 1 << ((x >> (3 * s)) & 7);
+                *p |= 1 << ((x >> (4 * s)) & 7);
             }
         }
         let (mut lo, mut hi) = (0, 0);
@@ -663,7 +663,8 @@ impl SeatKnowledge {
         // to the ranges (`honours` ties them when read, and can fall back
         // to the answers alone when the two cannot both hold); one mixed
         // with other terms is narrowed through the ranges.
-        if let Some(set) = honours::condition_set(&e) {
+        let (sure, maybe) = honours::singles(&self.len);
+        if let Some(set) = honours::condition_set(&e, sure, maybe) {
             let n = match &self.hon {
                 Some(h) => h.and(&set),
                 None => (*set).clone(),
@@ -1595,7 +1596,12 @@ fn shape_hull(len: &[Range; 4], pattern: &str) -> Option<[Range; 4]> {
 fn narrow(k: Bounds, e: &Expr, positive: bool) -> Bounds {
     let mut out = k;
     // A condition on honours alone narrows the honour set, exactly.
-    if let Some(set) = out.track_hon.then(|| honours::condition_set(e)).flatten() {
+    let (sure, maybe) = honours::singles(&out.len);
+    if let Some(set) = out
+        .track_hon
+        .then(|| honours::condition_set(e, sure, maybe))
+        .flatten()
+    {
         if positive {
             out.narrow_honours(&set);
         } else {
@@ -1768,8 +1774,8 @@ fn hcp_outside_suit(e: &Expr) -> Option<usize> {
 }
 
 /// The most HCP a hand can hold in suit `s` given what is known: by its
-/// length (a singleton A 4, a doubleton AK 7, else 10), and by the A K Q
-/// the honour set allows, a jack besides (it is not tracked).
+/// length (a singleton A 4, a doubleton AK 7, else 10), and by the A K Q J
+/// the honour set allows.
 fn hcp_in_max(b: &Bounds, s: usize) -> i32 {
     let by_len = match b.len[s].hi {
         i32::MIN..=0 => 0,
@@ -1783,11 +1789,11 @@ fn hcp_in_max(b: &Bounds, s: usize) -> i32 {
         .filter(|_| b.track_hon)
         .and_then(|h| {
             h.range_of(|x| {
-                let c = |r: u32| ((x >> (3 * s + r as usize)) & 1) as i32;
-                4 * c(0) + 3 * c(1) + 2 * c(2)
+                let c = |r: u32| ((x >> (4 * s + r as usize)) & 1) as i32;
+                4 * c(0) + 3 * c(1) + 2 * c(2) + c(3)
             })
         })
-        .map(|r| r.hi + 1);
+        .map(|r| r.hi);
     by_hon.map_or(by_len, |v| v.min(by_len))
 }
 
@@ -2040,6 +2046,33 @@ mod tests {
             .shows
             .clone()
             .unwrap()
+    }
+
+    /// `relay.controls` leaves a singleton king out, reading the lengths
+    /// the same call showed (they are added before its honours).
+    #[test]
+    fn relay_controls_leave_out_a_singleton_king() {
+        // 4=4=4=1 with a king-alone club suit allowed: exactly 3 relay
+        // controls cannot be A+K+K with the club king bare.
+        let shape = "S=4, H=4, D=4, C=1";
+        let mut k = SeatKnowledge::default();
+        assert!(k.add_meaning(expr(shape), 0));
+        k.add_honours(expr(&format!("{shape}, relay.controls = 0")));
+        // No ace, and no king outside the singleton: a bare club king is
+        // allowed (it counts nothing), a king elsewhere is not.
+        let h = k.honours(0);
+        assert!(h.contains(honours::card_bit(0, 1)));
+        assert!(!h.contains(honours::card_bit(3, 1)));
+        assert!(!h.contains(honours::card_bit(0, 0)));
+        // With the lengths unsettled the club king counts as an upper bound.
+        let mut open = SeatKnowledge::default();
+        open.add_honours(expr("relay.controls = 0"));
+        assert!(open.honours(0).contains(honours::card_bit(0, 1)));
+        // The plain `controls` counts it.
+        let mut plain = SeatKnowledge::default();
+        assert!(plain.add_meaning(expr(shape), 0));
+        plain.add_honours(expr(&format!("{shape}, controls = 0")));
+        assert!(!plain.honours(0).contains(honours::card_bit(0, 1)));
     }
 
     #[test]
