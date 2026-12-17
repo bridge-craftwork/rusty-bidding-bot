@@ -237,7 +237,8 @@
    "passed_hand": true,
    "two_nt_opening": "smp",
    "rebid_ladder": "smp",
-   "transfers_over_clubs": true
+   "transfers_over_clubs": true,
+   "major_responses": "two_over_one"
   }
  },
  "settings": {
@@ -267,7 +268,7 @@
    },
    "min_length_1st_2nd": 5,
    "one_nt_response": {
-    "forcing": false,
+    "forcing": true,
     "semi_forcing": false
    }
   },

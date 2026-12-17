@@ -217,6 +217,15 @@ The `.bbsa` stays BBA's card, byte for byte. When the `.bbsa` changes
   `rules/base/preempts.notes.md`). Also on in `json/Brill.json`. Off by
   default, so 21GF-DEFAULT and the textbook cards keep the good suit.
 
+- GIB's tree, 2026-12-14 (Rick, "follow GIB on the GIB card", the GIB gap
+  scan; the pack's notes name each): `minor_suit_transfers.style =
+  two_nt_three_c` with `minor_suit_stayman` on over 1NT (2S Minor Stayman,
+  2NT a transfer to clubs, 3C to diamonds), `jacoby_transfers.
+  super_accept_doubleton`, and `splinters.opener_three_level` (opener's
+  jump below responder's major, 1C-1H-3D, is a splinter). The last needs the
+  pack that has the treatment (bridge-common-conventions `gap-fix-b`);
+  older rules read the field as unknown and play the natural jump shift.
+
 `rbb compare` reads Practice-Bidding-Scenarios' own `bbsa/` (BBA's
 cards), not these: there 21GF-GIB plays the field off unless the run sets
 it (`--ew-set preempts.vul_one_honour=true` for the random deals'
@@ -254,7 +263,8 @@ Daniel Neill's Standard Modern Precision (SMP), 2nd ed., Master Point Press
 | `bidding_conventions/precision_1c`, responses `strength`, 16+ (17+ balanced), passed-hand positives | 1♣ 16+/17+ balanced; 1♦ 0-7, 1♥ 8-11, 12+ natural (pp. 13, 15, 36, 45; App. D, p. 202) |
 | `precision_2d:shapes = with_4315` | 2♦ 4414, 4405, 4315, 3415 (p. 12) |
 | `Kickback 0314` on (RKCB 0314 one above four of the trump suit) | Kickback Roman Keycard Blackwood, pp. 95-98 |
-| `Checkback` on | XYZ two-way checkback Stayman (Part 2, p. 109) |
+| `bidding_conventions/xyz` on; `checkback` off (the .bbsa: `Checkback`, `Two Way New Minor Forcing` and `Two suit takeout double` 0) | XYZ two-way checkback Stayman (Part 2, p. 109) |
+| `precision_1c.major_responses = two_over_one`, `major_openings.one_nt_response.forcing` | over 1♥/1♠ a two-over-one response is game forcing and 1NT is forcing, as on the 2/1 cards (Rick 2026-12-16) |
 | 1NT 14-16, Precision 2♦, Bergen, Cappelletti, Michaels/Unusual, Gambling 3NT | as BBA's `Precision-14-16`; Gambling 3NT, p. 12 |
 
 Serious 3NT / Last Train and the implied cue bid are always on in the rules

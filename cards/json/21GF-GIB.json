@@ -53,7 +53,7 @@
     "bidding_conventions/jacoby_2nt": {},
     "bidding_conventions/jacoby_transfers": {
       "super_accept": true,
-      "super_accept_doubleton": false,
+      "super_accept_doubleton": true,
       "vs_2c": true,
       "vs_double": true
     },
@@ -69,8 +69,8 @@
       "play": false
     },
     "bidding_conventions/minor_suit_stayman": {
-      "play": false,
-      "over_1nt": false,
+      "play": true,
+      "over_1nt": true,
       "over_2nt": false
     },
     "bidding_conventions/minor_suit_transfers": {
@@ -78,11 +78,11 @@
       "over_2nt": true,
       "over_2nt_3s_clubs": false,
       "over_2nt_4c_diamonds": false,
-      "style": "two_s_three_c",
+      "style": "two_nt_three_c",
       "three_c_diamonds": true,
-      "two_nt_clubs": false,
+      "two_nt_clubs": true,
       "two_nt_diamonds": false,
-      "two_s_clubs": true
+      "two_s_clubs": false
     },
     "bidding_conventions/multi_2d": {
       "play": false
@@ -126,7 +126,9 @@
       "play": true,
       "extended": false
     },
-    "bidding_conventions/splinters": {},
+    "bidding_conventions/splinters": {
+      "opener_three_level": true
+    },
     "bidding_conventions/stayman": {
       "garbage": false,
       "over_2nt_both_majors": false

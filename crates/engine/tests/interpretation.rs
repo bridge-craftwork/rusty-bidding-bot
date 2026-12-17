@@ -403,9 +403,10 @@ fn announcements_by_audience() {
         ),
         (
             "2H",
-            "Weak two: six hearts; 4-10 HCP, unbalanced, 1-4 spades, 6 hearts, 1-4 diamonds, \
+            "Weak two: 6+ hearts; 4-10 HCP, unbalanced, 1-4 spades, 6 hearts, 1-4 diamonds, \
              1-4 clubs",
-            "Weak two: 6 hearts; 4-10 HCP, unbalanced, 1-4 spades, 1-4 diamonds, 1-4 clubs",
+            "Weak two: 6+ hearts; 4-10 HCP, unbalanced, 1-4 spades, 6 hearts, 1-4 diamonds, \
+             1-4 clubs",
         ),
     ];
     let read = |e: &Engine, a: &str| {
