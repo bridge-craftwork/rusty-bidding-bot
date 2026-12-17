@@ -460,7 +460,7 @@ or a pattern that is not exact: no value (the condition is false).
 asks, `partner.relay.more` that some holding may still answer an item, and
 `partner.relay.next` is the range of steps he may answer next (`.max` the
 worst answer). The walk has five points the book leaves open, with the
-readings adopted in the pack's notes; `RBB_KK_VARIANT` (`q1=b,...`) switches
+readings adopted in the pack's notes; `RBB_KK_VARIANT` (`q1=b,q5=a,...`) switches
 them for an experiment.
 
 ### State: `sets` and questions

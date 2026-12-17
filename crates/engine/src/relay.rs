@@ -65,7 +65,7 @@ pub struct Spec {
 
 /// The readings of the points the book leaves open (design 10.9). Each
 /// field is a switch between two readings; the first named is the one
-/// adopted. `RBB_KK_VARIANT` (e.g. `q1=b,q3=b`) sets them for an
+/// adopted. `RBB_KK_VARIANT` (e.g. `q1=b,q5=a`) sets them for an
 /// experiment (`kk_examples.py`); the default is the adopted reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Variant {
@@ -82,7 +82,8 @@ pub struct Variant {
     /// counting neither.
     pub both_counts: bool,
     /// Q5: after the last jack a run of yeses goes on into the singleton
-    /// king, against ending the answer there.
+    /// king, against ending the answer there (adopted: the singleton-king
+    /// scan is its own ask, Ch. 14 p. 254; `q5=a` restores the zoom).
     pub zoom_into_sk: bool,
 }
 
@@ -93,13 +94,13 @@ impl Default for Variant {
             zero_like_one: true,
             tie_leaves_lowest: true,
             both_counts: true,
-            zoom_into_sk: true,
+            zoom_into_sk: false,
         }
     }
 }
 
 impl Variant {
-    /// Parse `q1=b,q3=b`; unknown text is ignored.
+    /// Parse `q1=b,q5=a`; unknown text is ignored.
     pub fn parse(s: &str) -> Variant {
         let mut v = Variant::default();
         for part in s.split(',') {
@@ -109,7 +110,7 @@ impl Variant {
                 "q2" => v.zero_like_one = !b,
                 "q3" => v.tie_leaves_lowest = !b,
                 "q4" => v.both_counts = !b,
-                "q5" => v.zoom_into_sk = !b,
+                "q5" => v.zoom_into_sk = part.trim().ends_with("=a"),
                 _ => {}
             }
         }
@@ -560,6 +561,19 @@ mod tests {
         assert_eq!(it.iter().filter(|i| matches!(i, Item::Sk(_))).count(), 1);
         let it = items(&[1, 1, 5, 6], &Variant::parse("q1=b"));
         assert_eq!(it.iter().filter(|i| matches!(i, Item::Sk(_))).count(), 2);
+    }
+
+    #[test]
+    fn the_singleton_king_is_its_own_ask() {
+        // 5=4=3=1, all queens and jacks of the long suits, the club king: no
+        // controls, so the walk starts at the queens and runs to the jacks' end.
+        let h = hold("SQJ HQJ DQJ CK");
+        let sp = |m| spec(Stage::Dcb, 5, 4, 3, 1, m);
+        let own = Variant::default();
+        assert_eq!(answer_with(h, &sp(1), &own), 7);
+        assert_eq!(answer_with(h, &sp(2), &own), 2);
+        let zoom = Variant::parse("q5=a");
+        assert_eq!(answer_with(h, &sp(1), &zoom), 8);
     }
 
     #[test]
