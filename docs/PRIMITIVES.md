@@ -895,6 +895,36 @@ approval of the grey definition with the `we.game` cut points (the spec's
 Q4 first read it binary). Exact by enumeration:
 a few ms. Known vs suspected: only hard constraints lower it.
 
+### 8.2 Relay answers (`relay.answer`, `sets relay=`, `partner.relay.*`)
+
+**Inputs.** The teller's shown exact pattern, the stage (control ask with
+its floor, or the m-th denial ask, entered normally, after a 0-2 answer or at
+the queens), the cap (steps from the ask up to 7C) and his holding of the
+sixteen honours. All but the holding are public (`SideState::relay`, set by
+`sets relay=`).
+
+**Outputs.** `relay.answer`, an int step (my hand); for the asker the
+honour set of the teller narrowed to the holdings giving that step; the
+control floor, `partner.relay.ready|counted|more|next`.
+
+**Code.** `rbb_engine::relay` (`walk`, `table`, `items`), `honours::value`
+(the frozen term `relay_walk(stage, S, H, D, C, arg, cap)`), `eval.rs`
+(`relay_attr`, `relay_seat_attr`), `engine.rs` (`relay_ask`, `end_relay`).
+The walk is replayed from its start on each holding because the cursor is
+not public (design 10.1). Items: ace-king of every long suit but the last in
+scan order, then queens, jacks, then the singleton king. Five readings the
+book leaves open (design 10.9, q1-q5) are switchable
+(`relay::Variant`, `RBB_KK_VARIANT`); the pack notes record the one adopted
+and its basis. No distorted shapes in v1 (q6).
+
+**Tests.** `relay.rs` unit tests (worked holdings, items, the round trip
+through the honour set), the pack's `kk-relay-answers.test` (generated from
+an independent Python walk) and `kk_examples.py --only ch13,ch14,ch15`.
+
+**Rulings.** Rick 2026-12-16 (KK Relay built regardless; jacks in the
+honour set; no distorted shapes in v1); the doubles and bids during the
+relay: our own rule (design 4.4).
+
 ## 9. The tuning layer
 
 **Computes.** Nothing by itself: it supplies the constants the primitives read.
