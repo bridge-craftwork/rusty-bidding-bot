@@ -155,79 +155,201 @@ pub fn at_least(dist: &[f64; 14], tricks: usize) -> f64 {
     dist[tricks.min(13)..].iter().sum()
 }
 
-/// What Layer 2 reads under `tuning.slam.worth = menu` (docs/TRICK-COUNTER.md section 14):
-/// declarer's tricks in the trump strain over what partner may hold (`now`), the same split by
-/// what an ask would tell (each class's share and distribution, `answers`), and with partner at
-/// the top of his ranges (`top`). From the counter's layouts, or the table's p11, p12 and p13
-/// as `lumped` distributions.
-#[derive(Debug, Clone)]
-pub struct WorthInput {
-    pub now: [f64; 14],
-    pub answers: Vec<(f64, [f64; 14])>,
-    pub top: [f64; 14],
+/// One layout of the menu's input: its weight, declarer's tricks in the trump strain and, for a
+/// minor (Rick 2026-12-16: 3NT is a minor's reference), in notrump on the same layout, and the
+/// defenders' holdings the doubling chance reads (`None`: a lumped trick count from the table).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lay {
+    pub w: f64,
+    pub t: i32,
+    pub nt: Option<i32>,
+    pub def: Option<crate::doubling::Defenders>,
 }
 
-/// The expected value of `level` against the `reference` contract in the same strain (the
-/// other table's), when partner corrects a stop below `target` to `target` with chance `c` on
-/// the layouts where `target` makes (the break-even's `c`: he corrects a wrong stop, never a
-/// right one).
-pub fn ev_corrected(
-    dist: &[f64; 14],
-    strain: usize,
-    level: i32,
-    reference: i32,
-    target: i32,
-    c: f64,
-    scoring: Scoring,
-) -> f64 {
-    let vul = scoring.vul();
-    let v = |l: i32, t: i32| {
-        value(
-            scoring,
-            contract_score(l, strain, t, vul) - contract_score(reference, strain, t, vul),
-        )
-    };
+/// Layouts from a distribution of tricks (the table's lumped p11, p12, p13): no notrump count.
+pub fn lays_of(dist: &[f64; 14]) -> Vec<Lay> {
     dist.iter()
         .enumerate()
-        .map(|(t, &p)| {
-            let t = t as i32;
-            if level < target && c > 0.0 && t >= 6 + target {
-                p * ((1.0 - c) * v(level, t) + c * v(target, t))
+        .filter(|(_, &w)| w > 0.0)
+        .map(|(t, &w)| Lay {
+            w,
+            t: t as i32,
+            nt: None,
+            def: None,
+        })
+        .collect()
+}
+
+/// What Layer 2 reads under `tuning.slam.worth = menu` (docs/TRICK-COUNTER.md section 14):
+/// the layouts over what partner may hold (`now`), the same split by the keycards an ask would
+/// find missing (none, one, two or more: each class's share and layouts, `answers`), and with
+/// partner at the top of his ranges (`top`); the declaring side's vulnerability and the
+/// defenders' (for the doubling chance and a doubled score). Weights within each list sum to
+/// one. From the counter's layouts, or the table's p11, p12 and p13 lumped.
+#[derive(Debug, Clone)]
+pub struct WorthInput {
+    pub now: Vec<Lay>,
+    pub answers: [(f64, Vec<Lay>); 3],
+    pub top: Vec<Lay>,
+    pub vul: bool,
+    pub def_vul: bool,
+    /// Score a failing slam doubled with the yardstick's chance (always, in the engine; off
+    /// in the tests that check the undoubled arithmetic).
+    pub doubled: bool,
+}
+
+impl WorthInput {
+    /// Every layout carries a notrump count (the counter counted 3NT beside a minor).
+    fn has_nt(&self) -> bool {
+        let all = |l: &[Lay]| !l.is_empty() && l.iter().all(|x| x.nt.is_some());
+        all(&self.now)
+            && all(&self.top)
+            && self
+                .answers
+                .iter()
+                .all(|(_, l)| l.iter().all(|x| x.nt.is_some()))
+    }
+}
+
+/// A contract on the menu: a level in the trump strain, or in notrump (3NT beside a minor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Con {
+    pub level: i32,
+    pub nt: bool,
+}
+
+impl Con {
+    fn trump(level: i32) -> Con {
+        Con { level, nt: false }
+    }
+}
+
+/// Declarer's score in `level` of `strain` on `tricks`, doubled when `dbl`.
+pub fn score(level: i32, strain: usize, tricks: i32, vul: bool, dbl: bool) -> i32 {
+    let need = 6 + level;
+    if !dbl || tricks >= need {
+        // Making doubled contracts never enter the menu.
+        return contract_score(level, strain, tricks, vul);
+    }
+    let down = need - tricks;
+    let mut pen = 0;
+    for k in 1..=down {
+        pen += match (vul, k) {
+            (false, 1) => 100,
+            (false, 2 | 3) => 200,
+            (true, 1) => 200,
+            _ => 300,
+        };
+    }
+    -pen
+}
+
+/// The strain and declarer's tricks of a contract on a layout.
+fn on(con: Con, strain: usize, l: &Lay) -> (usize, i32) {
+    if con.nt {
+        (NOTRUMP, l.nt.unwrap_or(l.t))
+    } else {
+        (strain, l.t)
+    }
+}
+
+/// The doubling chance of a contract failing on a layout: a failing slam is doubled with the
+/// yardstick's p (Rick 2026-12-16: scored as the yardstick scores it, TOOLS 2.2); below six,
+/// undoubled.
+fn p_double(con: Con, strain: usize, l: &Lay, input: &WorthInput) -> f64 {
+    let (st, t) = on(con, strain, l);
+    let ut = 6 + con.level - t;
+    if !input.doubled || con.level < 6 || ut <= 0 {
+        return 0.0;
+    }
+    crate::doubling::p(
+        con.level,
+        st == NOTRUMP,
+        ut,
+        input.vul,
+        input.def_vul,
+        l.def.as_ref(),
+    )
+}
+
+/// The value of `con` against `reference` on one layout, each side's failing slam doubled with
+/// its chance p.
+fn value_on(
+    con: Con,
+    reference: Con,
+    strain: usize,
+    l: &Lay,
+    input: &WorthInput,
+    scoring: Scoring,
+) -> f64 {
+    let (p, q) = (
+        p_double(con, strain, l, input),
+        p_double(reference, strain, l, input),
+    );
+    let (s1, t1) = on(con, strain, l);
+    let (s2, t2) = on(reference, strain, l);
+    let mut v = 0.0;
+    for (ours, wo) in [(false, 1.0 - p), (true, p)] {
+        if wo == 0.0 {
+            continue;
+        }
+        for (theirs, wt) in [(false, 1.0 - q), (true, q)] {
+            if wt == 0.0 {
+                continue;
+            }
+            let d = score(con.level, s1, t1, input.vul, ours)
+                - score(reference.level, s2, t2, input.vul, theirs);
+            v += wo * wt * value(scoring, d);
+        }
+    }
+    v
+}
+
+/// The expected value of `con` against the `reference` contract (the other table's), when
+/// partner corrects a stop below `target` to `target` in the trump strain with chance `c` on
+/// the layouts where `target` makes (the break-even's `c`: he corrects a wrong stop, never a
+/// right one).
+#[allow(clippy::too_many_arguments)]
+pub fn ev_corrected(
+    lays: &[Lay],
+    strain: usize,
+    con: Con,
+    reference: Con,
+    target: i32,
+    c: f64,
+    input: &WorthInput,
+    scoring: Scoring,
+) -> f64 {
+    lays.iter()
+        .map(|l| {
+            let v = value_on(con, reference, strain, l, input, scoring);
+            if con.level < target && c > 0.0 && l.t >= 6 + target {
+                let up = value_on(Con::trump(target), reference, strain, l, input, scoring);
+                l.w * ((1.0 - c) * v + c * up)
             } else {
-                p * v(level, t)
+                l.w * v
             }
         })
         .sum()
 }
 
-/// The best of `levels` (the lowest of equal values) with partner's correction, and its value,
-/// against the lowest of them.
+/// The best of `menu` (the first of equal values) with partner's correction, and its value,
+/// against the first of them.
 fn choose(
-    dist: &[f64; 14],
+    lays: &[Lay],
     strain: usize,
-    levels: &[i32],
+    menu: &[Con],
     target: i32,
     c: f64,
+    input: &WorthInput,
     scoring: Scoring,
-) -> (i32, f64) {
-    choose_ref(dist, strain, levels, levels[0], target, c, scoring)
-}
-
-/// `choose` against a given reference contract.
-fn choose_ref(
-    dist: &[f64; 14],
-    strain: usize,
-    levels: &[i32],
-    reference: i32,
-    target: i32,
-    c: f64,
-    scoring: Scoring,
-) -> (i32, f64) {
-    let mut out = (levels[0], f64::NEG_INFINITY);
-    for &l in levels {
-        let v = ev_corrected(dist, strain, l, reference, target, c, scoring);
+) -> (Con, f64) {
+    let reference = menu[0];
+    let mut out = (menu[0], f64::NEG_INFINITY);
+    for &con in menu {
+        let v = ev_corrected(lays, strain, con, reference, target, c, input, scoring);
         if v > out.1 + 1e-12 {
-            out = (l, v);
+            out = (con, v);
         }
     }
     out
@@ -236,15 +358,19 @@ fn choose_ref(
 /// Layer 2 from the menu (`tuning.slam.worth = menu`): is `target` (6, a small slam; 7, a grand)
 /// in `strain` worth bidding now, worth asking for, worth it only at partner's top, or not.
 ///
-/// - The choice now is among the menu's levels: game, five, six and seven for a small slam;
-///   six and seven for a grand (decided over the small slam, as the break-even of seven over
-///   six is). Each is valued against the lowest of them, the other table's contract (game for
-///   a small slam, six for a grand: at IMPs the reference matters, the scale is not linear).
-///   *Yes* when the best is `target` or higher.
-/// - *Ask* (before partner has answered): each class of answers takes its own best level among
-///   those an ask leaves (five and up: the ask passes the game below five), and the mean over
-///   the classes beats the best now.
-/// - *Try*: the best level at partner's top is `target` or higher.
+/// - The choice now is among the menu's contracts: game, five, six and seven for a small slam in
+///   a major; 3NT, five, six and seven in a minor when the layouts count notrump (Rick
+///   2026-12-16: the minor ask is weighed against the 3NT on offer; the table has no notrump
+///   count, so its minor menu starts at five); six and seven for a grand (decided over the
+///   small slam, as the break-even of seven over six is). Each is valued against the first of
+///   them, the other table's contract (at IMPs the reference matters, the scale is not
+///   linear). A failing slam, ours or the other table's, is doubled with the yardstick's
+///   chance p. *Yes* when the best is `target` or higher in the trump strain.
+/// - *Ask* (before partner has answered): each class of keycards missing plays the contract the
+///   rules bid after the answer (`slam::ask_contract`: six with at most one missing, else five;
+///   for a grand seven with none, else six; Rick 2026-12-16), and the mean over the classes
+///   beats the best now.
+/// - *Try*: the best contract at partner's top is `target` or higher.
 ///
 /// `c` is the chance partner corrects a wrong stop (`ev_corrected`).
 pub fn worth(
@@ -256,15 +382,20 @@ pub fn worth(
     asked: bool,
 ) -> crate::slam::Worth {
     use crate::slam::Worth;
-    let now: Vec<i32> = if target >= 7 {
-        vec![6, 7]
+    let minor = strain < 2;
+    let now: Vec<Con> = if target >= 7 {
+        vec![Con::trump(6), Con::trump(7)]
+    } else if minor && input.has_nt() {
+        std::iter::once(Con { level: 3, nt: true })
+            .chain(menu(strain).into_iter().map(Con::trump))
+            .collect()
     } else {
-        menu(strain)
+        menu(strain).into_iter().map(Con::trump).collect()
     };
     let reference = now[0];
-    let after: Vec<i32> = now.iter().copied().filter(|&l| l >= 5).collect();
-    let (best, best_v) = choose(&input.now, strain, &now, target, c, scoring);
-    if best >= target {
+    let is_slam = |con: Con| !con.nt && con.level >= target;
+    let (best, best_v) = choose(&input.now, strain, &now, target, c, input, scoring);
+    if is_slam(best) {
         return Worth::Yes;
     }
     if !asked {
@@ -273,7 +404,20 @@ pub fn worth(
             let asked_v: f64 = input
                 .answers
                 .iter()
-                .map(|(w, d)| w * choose_ref(d, strain, &after, reference, target, c, scoring).1)
+                .enumerate()
+                .map(|(k, (w, lays))| {
+                    let (fin, _) = crate::slam::ask_contract(target, minor, k);
+                    w * ev_corrected(
+                        lays,
+                        strain,
+                        Con::trump(fin),
+                        reference,
+                        target,
+                        c,
+                        input,
+                        scoring,
+                    )
+                })
                 .sum::<f64>()
                 / wsum;
             if asked_v > best_v + 1e-9 {
@@ -281,7 +425,7 @@ pub fn worth(
             }
         }
     }
-    if choose(&input.top, strain, &now, target, c, scoring).0 >= target {
+    if is_slam(choose(&input.top, strain, &now, target, c, input, scoring).0) {
         Worth::Try
     } else {
         Worth::No
@@ -342,8 +486,21 @@ mod tests {
         assert!((l.iter().sum::<f64>() - 1.0).abs() < 1e-12);
         assert!((at_least(&l, 12) - 0.6).abs() < 1e-12);
     }
-    fn input(now: [f64; 14], answers: Vec<(f64, [f64; 14])>, top: [f64; 14]) -> WorthInput {
-        WorthInput { now, answers, top }
+    /// The answers as (share, distribution) by keycards missing: none, one, two or more.
+    /// Nobody vulnerable, nothing doubled (the tests that need either set it).
+    fn input(now: [f64; 14], answers: &[(f64, [f64; 14])], top: [f64; 14]) -> WorthInput {
+        let mut a: [(f64, Vec<Lay>); 3] = Default::default();
+        for (k, (w, d)) in answers.iter().enumerate() {
+            a[k] = (*w, lays_of(d));
+        }
+        WorthInput {
+            now: lays_of(&now),
+            answers: a,
+            top: lays_of(&top),
+            vul: false,
+            def_vul: false,
+            doubled: false,
+        }
     }
 
     #[test]
@@ -353,35 +510,43 @@ mod tests {
         let mut d = [0.0; 14];
         d[12] = 0.7;
         d[10] = 0.3;
-        let i = input(d, vec![(1.0, d)], d);
+        let i = input(d, &[(1.0, d)], d);
         for s in Scoring::ALL {
             assert_eq!(worth(6, 3, s, 0.0, &i, false), Worth::Yes, "{s:?}");
         }
         // Twelve 45 times in a hundred, eleven the rest: not now. An ask that sorts the
-        // layouts (twelve always in the first class, eleven in the second) pays; one that
-        // tells nothing does not.
+        // layouts (twelve always with none missing, eleven with two missing, where the rules
+        // stop in five) pays; one that tells nothing does not.
         let (mut make, mut fail) = ([0.0; 14], [0.0; 14]);
         make[12] = 1.0;
         fail[11] = 1.0;
         let mut mix = [0.0; 14];
         mix[12] = 0.45;
         mix[11] = 0.55;
-        let sorts = input(mix, vec![(0.45, make), (0.55, fail)], mix);
+        let sorts = input(mix, &[(0.45, make), (0.0, mix), (0.55, fail)], mix);
         // When the second class makes only ten, five goes down there and the ask loses.
         let mut ten = [0.0; 14];
         ten[10] = 1.0;
         let mut mix10 = [0.0; 14];
         mix10[12] = 0.45;
         mix10[10] = 0.55;
-        let costly = input(mix10, vec![(0.45, make), (0.55, ten)], mix10);
+        let costly = input(mix10, &[(0.45, make), (0.0, mix10), (0.55, ten)], mix10);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &costly, false), Worth::No);
+        // The rules bid six with one keycard missing (Rick 2026-12-16: the continuation is
+        // what the rules bid), so an ask whose eleven-trick layouts fall in that class loses
+        // where its best level per class (five) would have won.
+        let one_missing = input(mix, &[(0.45, make), (0.55, fail)], mix);
+        assert_eq!(
+            worth(6, 3, Scoring::ImpNv, 0.0, &one_missing, false),
+            Worth::No
+        );
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &sorts, false), Worth::Ask);
         // Once asked, no second ask: at his top it is the same, so no.
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &sorts, true), Worth::No);
-        let blind = input(mix, vec![(1.0, mix)], mix);
+        let blind = input(mix, &[(0.0, mix), (0.0, mix), (1.0, mix)], mix);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &blind, false), Worth::No);
         // At his top twelve always: try.
-        let top = input(mix, vec![(1.0, mix)], make);
+        let top = input(mix, &[(0.0, mix), (0.0, mix), (1.0, mix)], make);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &top, false), Worth::Try);
         // The grand is decided over six: thirteen three times in four (p* of seven over six is
         // 17 / 30 vulnerable). Against game it would not be: 2210 - 710 is 17 IMPs, 1460 - 710
@@ -389,7 +554,8 @@ mod tests {
         let mut g = [0.0; 14];
         g[13] = 0.75;
         g[12] = 0.25;
-        let gi = input(g, vec![(1.0, g)], g);
+        let mut gi = input(g, &[(1.0, g)], g);
+        gi.vul = true;
         assert_eq!(worth(7, 3, Scoring::ImpVul, 0.0, &gi, false), Worth::Yes);
         assert_eq!(worth(6, 3, Scoring::ImpVul, 0.0, &gi, false), Worth::Yes);
     }
@@ -405,7 +571,8 @@ mod tests {
             let ps = p_star(st, 0.0);
             for p12 in [ps - 0.02, ps + 0.02] {
                 let d = lumped(1.0, p12, 0.0);
-                let i = input(d, vec![], d);
+                let mut i = input(d, &[], d);
+                i.vul = vul;
                 let w = worth(6, 3, scoring_of(true, vul), 0.0, &i, true);
                 assert_eq!(w == Worth::Yes, p12 >= ps, "vul {vul} p12 {p12} p* {ps}");
             }
@@ -419,14 +586,134 @@ mod tests {
         let mut d = [0.0; 14];
         d[12] = 0.6;
         d[11] = 0.4;
-        let i = input(d, vec![], d);
+        let i = input(d, &[], d);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &i, true), Worth::Yes);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.9, &i, true), Worth::No);
         // Always corrected, the stop is worth six's making layouts without its failing ones.
-        let e = ev_corrected(&d, 3, 4, 4, 6, 1.0, Scoring::ImpNv);
+        let e = ev_corrected(
+            &i.now,
+            3,
+            Con::trump(4),
+            Con::trump(4),
+            6,
+            1.0,
+            &i,
+            Scoring::ImpNv,
+        );
         assert!((e - 0.6 * 11.0).abs() < 1e-12, "{e}");
-        // Without correction, the plain menu value.
-        let plain = ev_corrected(&d, 3, 6, 4, 6, 0.0, Scoring::ImpNv);
-        assert!((plain - ev(&d, 3, 6, Scoring::ImpNv)).abs() < 1e-12);
+    }
+
+    /// A failing slam doubled with the yardstick's p (Rick 2026-12-16) costs more than
+    /// undoubled, and the doubled score is the table's.
+    #[test]
+    fn a_failing_slam_is_doubled_with_p() {
+        assert_eq!(score(6, 3, 11, false, true), -100);
+        assert_eq!(score(6, 3, 9, false, true), -500);
+        assert_eq!(score(6, 3, 10, true, true), -500);
+        assert_eq!(score(6, 3, 8, true, true), -1100);
+        assert_eq!(score(6, 3, 12, true, true), 1430);
+        // Twelve tricks 55 times in a hundred, ten the rest. Six down two against 4S making:
+        // -100 - 420 is 11 IMPs, doubled -300 - 420 is 12; so doubling with p costs 0.45 p.
+        let mut d = [0.0; 14];
+        d[12] = 0.55;
+        d[10] = 0.45;
+        let plain = input(d, &[], d);
+        let mut i = plain.clone();
+        i.doubled = true;
+        let undoubled = ev_corrected(
+            &plain.now,
+            3,
+            Con::trump(6),
+            Con::trump(4),
+            6,
+            0.0,
+            &plain,
+            Scoring::ImpNv,
+        );
+        let doubled = ev_corrected(
+            &i.now,
+            3,
+            Con::trump(6),
+            Con::trump(4),
+            6,
+            0.0,
+            &i,
+            Scoring::ImpNv,
+        );
+        let p = crate::doubling::p(6, false, 2, false, false, None);
+        assert!(p > 0.0 && p < 1.0);
+        assert!(
+            (undoubled - doubled - 0.45 * p).abs() < 1e-9,
+            "{undoubled} {doubled} {p}"
+        );
+        // Game does not fail here and is never doubled: its value is the same either way.
+        let g0 = ev_corrected(
+            &plain.now,
+            3,
+            Con::trump(4),
+            Con::trump(4),
+            6,
+            0.0,
+            &plain,
+            Scoring::ImpNv,
+        );
+        let g1 = ev_corrected(
+            &i.now,
+            3,
+            Con::trump(4),
+            Con::trump(4),
+            6,
+            0.0,
+            &i,
+            Scoring::ImpNv,
+        );
+        assert_eq!(g0, g1);
+    }
+
+    /// A minor's menu with notrump counted starts at 3NT (Rick 2026-12-16): an ask that the
+    /// diamond menu alone would take loses when 3NT makes where five diamonds is the floor.
+    #[test]
+    fn a_minor_weighs_the_ask_against_three_notrump() {
+        use crate::slam::Worth;
+        // Diamonds: twelve tricks with none missing (10%), ten with two missing (90%), where
+        // the ask stops in five.
+        let mk = |t: i32, nt: Option<i32>, w: f64| Lay {
+            w,
+            t,
+            nt,
+            def: None,
+        };
+        let with = |nt: Option<i32>| {
+            let now = vec![mk(12, nt, 0.1), mk(10, nt, 0.9)];
+            WorthInput {
+                answers: [
+                    (0.1, vec![mk(12, nt, 1.0)]),
+                    (0.0, Vec::new()),
+                    (0.9, vec![mk(10, nt, 1.0)]),
+                ],
+                top: now.clone(),
+                now,
+                vul: false,
+                def_vul: false,
+                doubled: false,
+            }
+        };
+        // Against five diamonds (no notrump count) the ask gains: six where it makes, five
+        // down one where the other table is down one too.
+        assert_eq!(
+            worth(6, 1, Scoring::ImpNv, 0.0, &with(None), false),
+            Worth::Ask
+        );
+        // 3NT making everywhere: the ask's five diamonds down one costs 10 IMPs nine times in
+        // ten against it.
+        assert_eq!(
+            worth(6, 1, Scoring::ImpNv, 0.0, &with(Some(9)), false),
+            Worth::No
+        );
+        // 3NT failing (eight tricks): five diamonds is no worse, the ask pays again.
+        assert_eq!(
+            worth(6, 1, Scoring::ImpNv, 0.0, &with(Some(8)), false),
+            Worth::Ask
+        );
     }
 }

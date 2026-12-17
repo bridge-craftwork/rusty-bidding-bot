@@ -451,29 +451,36 @@ struct Layer1 {
 
 impl Layer1 {
     /// What the menu reads (docs/TRICK-COUNTER.md section 14): the counter's distributions
-    /// and its layouts split by what an ask tells (keycards missing, the trump queen); from
-    /// the table, its p11, p12 and p13 as lumped distributions, split by its three keycard
-    /// classes. Each part falls back on the table's where the counter has none.
-    fn menu_input(&self) -> crate::menu::WorthInput {
-        let lump = |o: &crate::slam::Odds| crate::menu::lumped(o.p11, o.p12, o.p13);
+    /// and its layouts split by the keycards an ask finds missing; from the table, its p11,
+    /// p12 and p13 as lumped distributions, split by its three keycard classes. Each part falls back on the table's where the counter has none.
+    fn menu_input(&self, vul: bool, def_vul: bool) -> crate::menu::WorthInput {
+        let lump =
+            |o: &crate::slam::Odds| crate::menu::lays_of(&crate::menu::lumped(o.p11, o.p12, o.p13));
         let (now, answers) = match &self.counts {
-            Some(c) => (c.dist(), c.answers()),
+            Some(c) => (c.lays(), c.answers()),
             None => (
                 lump(&self.odds),
-                self.odds
-                    .by_missing
-                    .iter()
-                    .filter(|m| m.w > 0.0)
-                    .map(|m| (m.w, crate::menu::lumped(m.p11, m.p12, m.p13)))
-                    .collect(),
+                self.odds.by_missing.map(|m| {
+                    (
+                        m.w.max(0.0),
+                        crate::menu::lays_of(&crate::menu::lumped(m.p11, m.p12, m.p13)),
+                    )
+                }),
             ),
         };
         let top = match (&self.top_counts, &self.top) {
-            (Some(c), _) => c.dist(),
+            (Some(c), _) => c.lays(),
             (None, Some(o)) => lump(o),
-            (None, None) => now,
+            (None, None) => now.clone(),
         };
-        crate::menu::WorthInput { now, answers, top }
+        crate::menu::WorthInput {
+            now,
+            answers,
+            top,
+            vul,
+            def_vul,
+            doubled: true,
+        }
     }
 }
 
@@ -2387,13 +2394,20 @@ impl<'a> Ctx<'a> {
         // its sampler finds no hands, the table's answer stands. The table is read for the
         // top of the range (its `PartnerView::top` hcp) and as the fallback.
         let top_hcp = crate::slam::partner_view(hand, t, &ranges).top.hcp.0;
-        let (main, top) = crate::tricks::odds::counter_counts(hand, t, &ranges, top_hcp);
+        // A minor under the menu counts notrump on the same layouts: 3NT is its reference
+        // (docs/TRICK-COUNTER.md section 14, Rick 2026-12-16). The trump counts, and so the
+        // odds, are the same either way.
+        let nt = t < 2 && self.valuation.slam_worth == crate::facts::SlamWorth::Menu;
+        let (main, top) = crate::tricks::odds::counter_counts(hand, t, &ranges, top_hcp, nt);
         let Some(main) = main else {
             return Ok(table.map(from_table));
         };
         Ok(Some(Layer1 {
             odds: main.odds(),
-            top: top.map(|c| c.odds()).or_else(|| table.and_then(|x| x.1)),
+            top: top
+                .as_ref()
+                .map(|c| c.odds())
+                .or_else(|| table.and_then(|x| x.1)),
             counts: Some(main),
             top_counts: top,
         }))
@@ -2463,7 +2477,10 @@ impl<'a> Ctx<'a> {
                 t,
                 crate::menu::scoring_of(self.pos.is_imps(), self.pos.is_vulnerable(self.actor)),
                 c,
-                &l1.menu_input(),
+                &l1.menu_input(
+                    self.pos.is_vulnerable(self.actor),
+                    self.pos.is_vulnerable(self.actor.next()),
+                ),
                 asked,
             )));
         }
@@ -4163,12 +4180,12 @@ const WE_ATTRS: &[Term] = &[
     f(
         "worth_yes",
         "(level, x, c)",
-        "layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop (tuning `slam.worth = menu`: the menu's best level over the trick distribution is the level or higher)",
+        "layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop (tuning `slam.worth = menu`: the menu's best contract over the trick distribution, against the other table's, failing slams doubled with the yardstick's p, is the level or higher)",
     ),
     f(
         "worth_ask",
         "(level, x, c)",
-        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: the best level for each answer, on average, beats the best now)",
+        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: each class of keycards missing playing what the rules bid after the answer, valued over the trick distribution, beats the best now)",
     ),
     f(
         "worth_try",

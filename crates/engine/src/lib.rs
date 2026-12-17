@@ -10,6 +10,7 @@ pub mod alerting;
 pub mod cases;
 pub mod compete;
 mod contract;
+pub mod doubling;
 mod engine;
 mod eval;
 pub mod explain;

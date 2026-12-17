@@ -15,8 +15,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use crate::doubling::Defenders;
 use crate::facts::Facts;
 use crate::grey::HandRanges;
+use crate::menu::Lay;
 use crate::slam::{Missing, Odds, PartnerRanges};
 
 use super::deal::{self, Rng, Suits};
@@ -127,25 +129,39 @@ fn keycards_of(h: &Suits, t: usize) -> i32 {
     (0..4).map(|s| i32::from(h[s] >> 12 & 1)).sum::<i32>() + i32::from(h[t] >> 11 & 1)
 }
 
-/// Declarer's tricks counted on the layouts of one decision, by the keycards missing from the
-/// pair (none, one, two or more) and whether the pair holds the trump queen (no, yes): what
-/// partner's answers to an ask would tell apart (docs/TRICK-COUNTER.md section 14). The odds
-/// (`Counts::odds`) and the menu's distributions (`Counts::dist`, `Counts::answers`) are read
-/// from it.
+/// One counted layout: the keycards missing from the pair (0, 1, 2 for two or more), declarer's
+/// tricks in the trump suit (and in notrump when asked), and the defenders' holdings the doubling chance reads
+/// (`doubling::Defenders`, from declarer's seat).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rec {
+    pub missing: u8,
+    pub tricks: u8,
+    /// Declarer's tricks in notrump on the same layout, when counted (a minor under the menu).
+    pub nt: Option<u8>,
+    pub def: Defenders,
+}
+
+/// Declarer's tricks counted on the layouts of one decision (docs/TRICK-COUNTER.md section 14).
+/// The odds (`Counts::odds`) and the menu's layouts (`Counts::lays`, `Counts::answers`) are
+/// read from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Counts {
-    pub by: [[[u32; 14]; 2]; 3],
+    pub recs: Vec<Rec>,
 }
 
 impl Counts {
     /// Layouts counted.
     pub fn total(&self) -> u32 {
-        self.by.iter().flatten().flatten().sum()
+        self.recs.len() as u32
     }
 
-    /// The trick histogram of a keycard class, the queen cases added.
+    /// The trick histogram of a keycard class.
     fn class(&self, m: usize) -> [u32; 14] {
-        std::array::from_fn(|k| self.by[m][0][k] + self.by[m][1][k])
+        let mut c = [0u32; 14];
+        for r in self.recs.iter().filter(|r| usize::from(r.missing) == m) {
+            c[usize::from(r.tricks).min(13)] += 1;
+        }
+        c
     }
 
     /// The chances of 11+, 12+ and 13 tricks, overall and by keycard class (`slam::Odds`).
@@ -176,45 +192,78 @@ impl Counts {
         }
     }
 
-    /// The distribution of declarer's tricks over every layout (P(t), t = 0..=13).
-    pub fn dist(&self) -> [f64; 14] {
-        let total = f64::from(self.total().max(1));
-        std::array::from_fn(|k| {
-            f64::from(self.by.iter().flatten().map(|c| c[k]).sum::<u32>()) / total
-        })
-    }
-
-    /// The layouts split by what an ask tells (keycards missing, the trump queen): each
-    /// non-empty class's share of the layouts and its distribution.
-    pub fn answers(&self) -> Vec<(f64, [f64; 14])> {
-        let total = f64::from(self.total().max(1));
-        self.by
+    /// The menu's layouts, of equal weight, from the records `keep` takes.
+    fn lays_where(&self, keep: impl Fn(&Rec) -> bool) -> Vec<Lay> {
+        let n = self.recs.iter().filter(|r| keep(r)).count().max(1) as f64;
+        self.recs
             .iter()
-            .flatten()
-            .filter_map(|c| {
-                let n: u32 = c.iter().sum();
-                (n > 0).then(|| {
-                    let w = f64::from(n);
-                    (w / total, std::array::from_fn(|k| f64::from(c[k]) / w))
-                })
+            .filter(|r| keep(r))
+            .map(|r| Lay {
+                w: 1.0 / n,
+                t: i32::from(r.tricks),
+                nt: r.nt.map(i32::from),
+                def: Some(r.def),
             })
             .collect()
+    }
+
+    /// Every layout, for the menu.
+    pub fn lays(&self) -> Vec<Lay> {
+        self.lays_where(|_| true)
+    }
+
+    /// The layouts split by the keycards an ask finds missing (none, one, two or more): each
+    /// class's share and its layouts (empty for an empty class).
+    pub fn answers(&self) -> [(f64, Vec<Lay>); 3] {
+        let total = f64::from(self.total().max(1));
+        std::array::from_fn(|m| {
+            let n = self
+                .recs
+                .iter()
+                .filter(|r| usize::from(r.missing) == m)
+                .count();
+            if n == 0 {
+                return (0.0, Vec::new());
+            }
+            (
+                n as f64 / total,
+                self.lays_where(|r| usize::from(r.missing) == m),
+            )
+        })
+    }
+}
+
+/// The defenders as the doubling chance reads them: trumps, trump honours (A, K, Q) and HCP of
+/// the hand on declarer's left (behind him) and on his right (in front).
+fn defenders(t: usize, lho: &Suits, rho: &Suits) -> Defenders {
+    let tr = |h: &Suits| {
+        (
+            h[t].count_ones() as i32,
+            (h[t] >> 10 & 0b111).count_ones() as i32,
+        )
+    };
+    let (t_behind, h_behind) = tr(lho);
+    let (t_front, h_front) = tr(rho);
+    Defenders {
+        t_behind,
+        h_behind,
+        t_front,
+        h_front,
+        hcp_behind: hcp_of(lho),
+        hcp_front: hcp_of(rho),
     }
 }
 
 /// The tricks counted on `n` layouts, or `None` when partner's ranges let fewer than 10 hands
-/// through the sampler.
-fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str) -> Option<Counts> {
+/// through the sampler. With `nt`, notrump is counted on the same layouts by the same declarer
+/// (the plan draws nothing from the generator, so the layouts are those of the count without).
+fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str, nt: bool) -> Option<Counts> {
     let me = deal::suits_of(mine);
     let my_len = deal::len_of(&me)[t];
     let my_hcp = mine.hcp;
     let my_kc = keycards_of(&me, t);
-    let my_q = me[t] >> 10 & 1 == 1;
     let mut rng = Rng(deal::fnv(key));
-    // Tricks by keycards missing from the pair (none, one, two or more) and the pair's trump
-    // queen.
-    let mut by = [[[0u32; 14]; 2]; 3];
-    let mut done = 0usize;
+    let mut recs = Vec::with_capacity(n);
     ORACLE.with(|o| {
         PLAN.with(|plan| {
             let mut o = o.borrow_mut();
@@ -227,23 +276,31 @@ fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str) -> Option<
                 // The fixed declarer: more trumps, then more HCP, then me.
                 let p_len = deal::len_of(&p)[t];
                 let i_declare = (p_len, hcp_of(&p)) <= (my_len, my_hcp);
-                let d = if i_declare {
-                    frame(t, &me, &p, &east, &west)
+                let (hands, def) = if i_declare {
+                    ((&me, &p, &east, &west), defenders(t, &east, &west))
                 } else {
-                    frame(t, &p, &me, &west, &east)
+                    ((&p, &me, &west, &east), defenders(t, &west, &east))
                 };
-                let tricks = plan_on(plan, &mut o, &d, Mode::Dd).tricks as usize;
-                let missing = (5 - my_kc - keycards_of(&p, t)).clamp(0, 2) as usize;
-                let queen = usize::from(my_q || p[t] >> 10 & 1 == 1);
-                by[missing][queen][tricks.min(13)] += 1;
-                done += 1;
+                let d = frame(t, hands.0, hands.1, hands.2, hands.3);
+                let tricks = plan_on(plan, &mut o, &d, Mode::Dd).tricks;
+                let nt_tricks = nt.then(|| {
+                    let d = frame(crate::menu::NOTRUMP, hands.0, hands.1, hands.2, hands.3);
+                    plan_on(plan, &mut o, &d, Mode::Dd).tricks.min(13)
+                });
+                let missing = (5 - my_kc - keycards_of(&p, t)).clamp(0, 2) as u8;
+                recs.push(Rec {
+                    missing,
+                    tricks: tricks.min(13),
+                    nt: nt_tricks,
+                    def,
+                });
             }
         })
     });
-    if done < 10 {
+    if recs.len() < 10 {
         return None;
     }
-    Some(Counts { by })
+    Some(Counts { recs })
 }
 
 /// The counter's odds for trump `t`, over what partner may hold, with the odds at his top
@@ -255,7 +312,7 @@ pub fn counter_odds(
     p: &PartnerRanges,
     top_hcp: i32,
 ) -> (Option<Odds>, Option<Odds>) {
-    let (main, top) = counter_counts(mine, t, p, top_hcp);
+    let (main, top) = counter_counts(mine, t, p, top_hcp, false);
     (main.map(|c| c.odds()), top.map(|c| c.odds()))
 }
 
@@ -266,26 +323,34 @@ pub fn counter_counts(
     t: usize,
     p: &PartnerRanges,
     top_hcp: i32,
+    nt: bool,
 ) -> (Option<Counts>, Option<Counts>) {
     let n = samples();
     let hand = format!("{:?}", deal::suits_of(mine));
+    // The seed is the position's; the memo tells the counts with notrump apart.
     let key = format!("{hand}|{t}|{p:?}|{n}");
-    let main = cached(&key, || count(mine, t, &hand_ranges(t, p), n, &key));
+    let memo = if nt { format!("{key}|nt") } else { key.clone() };
+    let main = cached(&memo, || count(mine, t, &hand_ranges(t, p), n, &key, nt));
     let top = if p.hcp.1 > p.hcp.0 {
         let mut hr = hand_ranges(t, p);
         hr.hcp = (top_hcp, top_hcp);
         let tkey = format!("{key}|top{top_hcp}");
-        cached(&tkey, || {
-            count(mine, t, &hr, (n / TOP_SHARE).max(10), &tkey)
+        let tmemo = if nt {
+            format!("{tkey}|nt")
+        } else {
+            tkey.clone()
+        };
+        cached(&tmemo, || {
+            count(mine, t, &hr, (n / TOP_SHARE).max(10), &tkey, nt)
         })
     } else {
-        main
+        main.clone()
     };
     (main, top)
 }
 
 fn cached(key: &str, f: impl FnOnce() -> Option<Counts>) -> Option<Counts> {
-    if let Some(v) = CACHE.with(|c| c.borrow().get(key).copied()) {
+    if let Some(v) = CACHE.with(|c| c.borrow().get(key).cloned()) {
         return v;
     }
     let v = f();
@@ -294,7 +359,7 @@ fn cached(key: &str, f: impl FnOnce() -> Option<Counts>) -> Option<Counts> {
         if c.len() >= CACHE_CAP {
             c.clear();
         }
-        c.insert(key.to_string(), v);
+        c.insert(key.to_string(), v.clone());
     });
     v
 }
@@ -355,20 +420,43 @@ mod tests {
     fn counts_split_by_answer_and_add_up() {
         let me = f("AKQ52.KQ5.A83.72");
         let p = ranges((3, 4), (10, 14));
-        let (c, _) = counter_counts(&me, 3, &p, 14);
+        let (c, _) = counter_counts(&me, 3, &p, 14, false);
         let c = c.expect("counts");
         let (o, _) = counter_odds(&me, 3, &p, 14);
         // The odds are the counts', summed over the queen.
         assert_eq!(format!("{:?}", c.odds()), format!("{:?}", o.unwrap()));
-        let d = c.dist();
-        assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-9);
-        assert!((crate::menu::at_least(&d, 12) - c.odds().p12).abs() < 1e-9);
+        let l = c.lays();
+        assert!((l.iter().map(|x| x.w).sum::<f64>() - 1.0).abs() < 1e-9);
+        let p12: f64 = l.iter().filter(|x| x.t >= 12).map(|x| x.w).sum();
+        assert!((p12 - c.odds().p12).abs() < 1e-9);
         let a = c.answers();
-        assert!(a.len() >= 2 && a.len() <= 6, "{}", a.len());
         assert!((a.iter().map(|x| x.0).sum::<f64>() - 1.0).abs() < 1e-9);
-        for (_, d) in &a {
-            assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        for (k, (w, l)) in a.iter().enumerate() {
+            if *w > 0.0 {
+                assert!((l.iter().map(|x| x.w).sum::<f64>() - 1.0).abs() < 1e-9);
+                assert!((w - c.odds().by_missing[k].w).abs() < 1e-9);
+            }
         }
+        // Every layout deals the defenders the trumps the pair lacks.
+        for r in &c.recs {
+            assert!(r.def.t_behind + r.def.t_front <= 13 - 5 - 3);
+        }
+    }
+
+    /// Notrump counted beside a minor leaves the trump count as it was (same layouts).
+    #[test]
+    fn notrump_is_counted_on_the_same_layouts() {
+        let me = f("A5.KQ5.AKQ852.72");
+        let p = ranges((3, 4), (10, 14));
+        let (a, ta) = counter_counts(&me, 1, &p, 14, false);
+        let (b, tb) = counter_counts(&me, 1, &p, 14, true);
+        let (a, b) = (a.expect("counts"), b.expect("counts"));
+        assert_eq!(a.recs.len(), b.recs.len());
+        for (x, y) in a.recs.iter().zip(&b.recs) {
+            assert_eq!((x.missing, x.tricks, x.def), (y.missing, y.tricks, y.def));
+            assert!(x.nt.is_none() && y.nt.is_some());
+        }
+        assert_eq!(ta.map(|c| c.odds().p12), tb.map(|c| c.odds().p12));
     }
 
     /// Timing of one `worth` decision under the menu, from each source: the table's odds and
@@ -377,7 +465,7 @@ mod tests {
     #[test]
     #[ignore]
     fn worth_timing() {
-        use crate::menu::{lumped, worth, Scoring, WorthInput};
+        use crate::menu::{lays_of, lumped, worth, Scoring, WorthInput};
         let hands = [
             "AKQ52.KQ5.A83.72",
             "AKQ52.KQ5.A83.J2",
@@ -391,24 +479,29 @@ mod tests {
             let me = f(h);
             let t0 = std::time::Instant::now();
             let (o, top) = crate::slam::odds_from(&me, 3, &r).expect("table");
+            let lump = |o: &Odds| lays_of(&lumped(o.p11, o.p12, o.p13));
             let ti = WorthInput {
-                now: lumped(o.p11, o.p12, o.p13),
+                now: lump(&o),
                 answers: o
                     .by_missing
-                    .iter()
-                    .map(|m| (m.w, lumped(m.p11, m.p12, m.p13)))
-                    .collect(),
-                top: top.map_or(lumped(o.p11, o.p12, o.p13), |x| lumped(x.p11, x.p12, x.p13)),
+                    .map(|m| (m.w, lays_of(&lumped(m.p11, m.p12, m.p13)))),
+                top: top.as_ref().map_or(lump(&o), lump),
+                vul: false,
+                def_vul: false,
+                doubled: true,
             };
             let _ = worth(6, 3, Scoring::ImpNv, 0.0, &ti, false);
             table_ms += t0.elapsed().as_secs_f64() * 1e3;
             let t1 = std::time::Instant::now();
-            let (c, top) = counter_counts(&me, 3, &r, 14);
+            let (c, top) = counter_counts(&me, 3, &r, 14, false);
             let c = c.expect("counts");
             let ci = WorthInput {
-                now: c.dist(),
+                now: c.lays(),
                 answers: c.answers(),
-                top: top.map_or(c.dist(), |x| x.dist()),
+                top: top.map_or(c.lays(), |x| x.lays()),
+                vul: false,
+                def_vul: false,
+                doubled: true,
             };
             let t2 = std::time::Instant::now();
             let _ = worth(6, 3, Scoring::ImpNv, 0.0, &ci, false);

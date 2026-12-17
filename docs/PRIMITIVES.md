@@ -654,18 +654,19 @@ grand (level 7) in x worth bidding?
 
 **The menu behind a switch (`tuning.slam.worth`).** `break_even` (default) is everything
 above. `menu` decides the same four answers from the menu's expected value
-(`menu::worth`, docs/TRICK-COUNTER.md section 14): the trick distribution in x (the counter's
-layouts under `slam.odds = counter`, the table's p11, p12 and p13 lumped under `table`) is
-valued level by level against the other table's contract (game for a small slam, six for a
-grand), undoubled, at the bidder's IMPs or matchpoints. *Yes*: the best of game, five, six and
-seven is the level or higher (for a grand, seven beats six). *Ask*: each class of answers
-(the counter: keycards missing by the trump queen, six classes; the table: its three keycard
-classes) takes its best of five, six and seven, and their mean beats the best now: the fixed
-`ask_contract` goes. *Try*: the same "yes" at partner's top. `c` credits a stop with the
-level's score on the layouts where the level makes, with chance `c`, which is the break-even's
-own `c`. Off, bit-for-bit what it was (`compare --limit 50` byte-identical); the switch never
-reaches the reading of partner. Measured in TRICK-COUNTER 14.2: neutral with the counter (+61 IMPs
-pooled over 12,000 board-tables, z +0.5), -53 with the table (z -1.1); not adopted.
+(`menu::worth`, docs/TRICK-COUNTER.md section 14, with Rick's rulings of 2026-12-16): the
+layouts of tricks in x (the counter's under `slam.odds = counter`, the table's p11, p12 and p13
+lumped under `table`) are valued contract by contract against the other table's contract
+(game for a small slam in a major; 3NT for a minor, counted on the same layouts, when the
+counter supplies it; six for a grand), at the bidder's IMPs or matchpoints, a failing slam
+doubled with the yardstick's chance p (`rbb_engine::doubling`, the default p model, the
+defenders' holdings from each layout). *Yes*: the best of the menu is the level or higher in x.
+*Ask*: each class of keycards missing plays what the rules bid after the answer
+(`ask_contract`), and their mean beats the best now. *Try*: the same "yes" at partner's top.
+`c` credits a stop with the level's score on the layouts where the level makes, with chance
+`c`, the break-even's own `c`. Off, bit-for-bit what it was (`compare --limit 50`
+byte-identical); the switch never reaches the reading of partner. Measured in TRICK-COUNTER
+14.2 (v1) and 14.5 (v2: counter + menu +76 IMPs pooled, z +0.7; table + menu changes nothing); not adopted.
 
 **Code.** `slam::worth` `slam.rs:468`, `stakes` `slam.rs:329`, `p_star`
 `slam.rs:344`, `ask_ev` `slam.rs:442`, `ask_contract` `slam.rs:419`, `score`
@@ -680,7 +681,9 @@ pooled over 12,000 board-tables, z +0.5), -53 with the table (z -1.1); not adopt
 `rules/slam/rkcb-1430.test`. The menu: `menu::tests::worth_from_the_menu`,
 `the_menu_agrees_with_the_break_even_on_a_lumped_major`, `correction_favours_the_stop`,
 `eval::term_tests::the_worth_switch_is_identity_off_and_deterministic_on`,
-`tricks::odds::tests::counts_split_by_answer_and_add_up`. Measured in the pack by slam-site A/B
+`tricks::odds::tests::counts_split_by_answer_and_add_up`, `a_failing_slam_is_doubled_with_p`,
+`a_minor_weighs_the_ask_against_three_notrump`, `notrump_is_counted_on_the_same_layouts`,
+`doubling::tests`. Measured in the pack by slam-site A/B
 (`rkcb-1430.notes.md`: `worth_ask` lost 366 IMPs on 57 boards on the `1x-1M-4M`
 sequence because its answers bid six missing a keycard, so the rule uses
 `worth_yes` only, `rkcb-1430.bid:99`).
