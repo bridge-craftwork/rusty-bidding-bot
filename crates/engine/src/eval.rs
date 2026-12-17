@@ -451,9 +451,8 @@ struct Layer1 {
 
 impl Layer1 {
     /// What the menu reads (docs/TRICK-COUNTER.md section 14): the counter's distributions
-    /// and its layouts split by what an ask tells (keycards missing, the trump queen); from
-    /// the table, its p11, p12 and p13 as lumped distributions, split by its three keycard
-    /// classes. Each part falls back on the table's where the counter has none.
+    /// and its layouts split by the keycards an ask finds missing; from the table, its p11,
+    /// p12 and p13 as lumped distributions, split by its three keycard classes. Each part falls back on the table's where the counter has none.
     fn menu_input(&self) -> crate::menu::WorthInput {
         let lump = |o: &crate::slam::Odds| crate::menu::lumped(o.p11, o.p12, o.p13);
         let (now, answers) = match &self.counts {
@@ -462,10 +461,7 @@ impl Layer1 {
                 lump(&self.odds),
                 self.odds
                     .by_missing
-                    .iter()
-                    .filter(|m| m.w > 0.0)
-                    .map(|m| (m.w, crate::menu::lumped(m.p11, m.p12, m.p13)))
-                    .collect(),
+                    .map(|m| (m.w.max(0.0), crate::menu::lumped(m.p11, m.p12, m.p13))),
             ),
         };
         let top = match (&self.top_counts, &self.top) {

@@ -157,13 +157,13 @@ pub fn at_least(dist: &[f64; 14], tricks: usize) -> f64 {
 
 /// What Layer 2 reads under `tuning.slam.worth = menu` (docs/TRICK-COUNTER.md section 14):
 /// declarer's tricks in the trump strain over what partner may hold (`now`), the same split by
-/// what an ask would tell (each class's share and distribution, `answers`), and with partner at
-/// the top of his ranges (`top`). From the counter's layouts, or the table's p11, p12 and p13
-/// as `lumped` distributions.
+/// the keycards an ask would find missing (none, one, two or more: each class's share and
+/// distribution, `answers`), and with partner at the top of his ranges (`top`). From the
+/// counter's layouts, or the table's p11, p12 and p13 as `lumped` distributions.
 #[derive(Debug, Clone)]
 pub struct WorthInput {
     pub now: [f64; 14],
-    pub answers: Vec<(f64, [f64; 14])>,
+    pub answers: [(f64, [f64; 14]); 3],
     pub top: [f64; 14],
 }
 
@@ -210,19 +210,7 @@ fn choose(
     c: f64,
     scoring: Scoring,
 ) -> (i32, f64) {
-    choose_ref(dist, strain, levels, levels[0], target, c, scoring)
-}
-
-/// `choose` against a given reference contract.
-fn choose_ref(
-    dist: &[f64; 14],
-    strain: usize,
-    levels: &[i32],
-    reference: i32,
-    target: i32,
-    c: f64,
-    scoring: Scoring,
-) -> (i32, f64) {
+    let reference = levels[0];
     let mut out = (levels[0], f64::NEG_INFINITY);
     for &l in levels {
         let v = ev_corrected(dist, strain, l, reference, target, c, scoring);
@@ -241,9 +229,10 @@ fn choose_ref(
 ///   six is). Each is valued against the lowest of them, the other table's contract (game for
 ///   a small slam, six for a grand: at IMPs the reference matters, the scale is not linear).
 ///   *Yes* when the best is `target` or higher.
-/// - *Ask* (before partner has answered): each class of answers takes its own best level among
-///   those an ask leaves (five and up: the ask passes the game below five), and the mean over
-///   the classes beats the best now.
+/// - *Ask* (before partner has answered): each class of keycards missing plays the contract the
+///   rules bid after the answer (`slam::ask_contract`: six with at most one missing, else five;
+///   for a grand seven with none, else six; Rick 2026-12-16), and the mean over the classes
+///   beats the best now.
 /// - *Try*: the best level at partner's top is `target` or higher.
 ///
 /// `c` is the chance partner corrects a wrong stop (`ev_corrected`).
@@ -262,7 +251,6 @@ pub fn worth(
         menu(strain)
     };
     let reference = now[0];
-    let after: Vec<i32> = now.iter().copied().filter(|&l| l >= 5).collect();
     let (best, best_v) = choose(&input.now, strain, &now, target, c, scoring);
     if best >= target {
         return Worth::Yes;
@@ -270,10 +258,15 @@ pub fn worth(
     if !asked {
         let wsum: f64 = input.answers.iter().map(|a| a.0).sum();
         if wsum > 0.0 {
+            let minor = strain < 2;
             let asked_v: f64 = input
                 .answers
                 .iter()
-                .map(|(w, d)| w * choose_ref(d, strain, &after, reference, target, c, scoring).1)
+                .enumerate()
+                .map(|(k, (w, d))| {
+                    let (fin, _) = crate::slam::ask_contract(target, minor, k);
+                    w * ev_corrected(d, strain, fin, reference, target, c, scoring)
+                })
                 .sum::<f64>()
                 / wsum;
             if asked_v > best_v + 1e-9 {
@@ -342,8 +335,15 @@ mod tests {
         assert!((l.iter().sum::<f64>() - 1.0).abs() < 1e-12);
         assert!((at_least(&l, 12) - 0.6).abs() < 1e-12);
     }
-    fn input(now: [f64; 14], answers: Vec<(f64, [f64; 14])>, top: [f64; 14]) -> WorthInput {
-        WorthInput { now, answers, top }
+    /// The answers as (share, distribution) by keycards missing: none, one, two or more.
+    fn input(now: [f64; 14], answers: &[(f64, [f64; 14])], top: [f64; 14]) -> WorthInput {
+        let mut a = [(0.0, [0.0; 14]); 3];
+        a[..answers.len()].copy_from_slice(answers);
+        WorthInput {
+            now,
+            answers: a,
+            top,
+        }
     }
 
     #[test]
@@ -353,35 +353,43 @@ mod tests {
         let mut d = [0.0; 14];
         d[12] = 0.7;
         d[10] = 0.3;
-        let i = input(d, vec![(1.0, d)], d);
+        let i = input(d, &[(1.0, d)], d);
         for s in Scoring::ALL {
             assert_eq!(worth(6, 3, s, 0.0, &i, false), Worth::Yes, "{s:?}");
         }
         // Twelve 45 times in a hundred, eleven the rest: not now. An ask that sorts the
-        // layouts (twelve always in the first class, eleven in the second) pays; one that
-        // tells nothing does not.
+        // layouts (twelve always with none missing, eleven with two missing, where the rules
+        // stop in five) pays; one that tells nothing does not.
         let (mut make, mut fail) = ([0.0; 14], [0.0; 14]);
         make[12] = 1.0;
         fail[11] = 1.0;
         let mut mix = [0.0; 14];
         mix[12] = 0.45;
         mix[11] = 0.55;
-        let sorts = input(mix, vec![(0.45, make), (0.55, fail)], mix);
+        let sorts = input(mix, &[(0.45, make), (0.0, mix), (0.55, fail)], mix);
         // When the second class makes only ten, five goes down there and the ask loses.
         let mut ten = [0.0; 14];
         ten[10] = 1.0;
         let mut mix10 = [0.0; 14];
         mix10[12] = 0.45;
         mix10[10] = 0.55;
-        let costly = input(mix10, vec![(0.45, make), (0.55, ten)], mix10);
+        let costly = input(mix10, &[(0.45, make), (0.0, mix10), (0.55, ten)], mix10);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &costly, false), Worth::No);
+        // The rules bid six with one keycard missing (Rick 2026-12-16: the continuation is
+        // what the rules bid), so an ask whose eleven-trick layouts fall in that class loses
+        // where its best level per class (five) would have won.
+        let one_missing = input(mix, &[(0.45, make), (0.55, fail)], mix);
+        assert_eq!(
+            worth(6, 3, Scoring::ImpNv, 0.0, &one_missing, false),
+            Worth::No
+        );
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &sorts, false), Worth::Ask);
         // Once asked, no second ask: at his top it is the same, so no.
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &sorts, true), Worth::No);
-        let blind = input(mix, vec![(1.0, mix)], mix);
+        let blind = input(mix, &[(0.0, mix), (0.0, mix), (1.0, mix)], mix);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &blind, false), Worth::No);
         // At his top twelve always: try.
-        let top = input(mix, vec![(1.0, mix)], make);
+        let top = input(mix, &[(0.0, mix), (0.0, mix), (1.0, mix)], make);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &top, false), Worth::Try);
         // The grand is decided over six: thirteen three times in four (p* of seven over six is
         // 17 / 30 vulnerable). Against game it would not be: 2210 - 710 is 17 IMPs, 1460 - 710
@@ -389,7 +397,7 @@ mod tests {
         let mut g = [0.0; 14];
         g[13] = 0.75;
         g[12] = 0.25;
-        let gi = input(g, vec![(1.0, g)], g);
+        let gi = input(g, &[(1.0, g)], g);
         assert_eq!(worth(7, 3, Scoring::ImpVul, 0.0, &gi, false), Worth::Yes);
         assert_eq!(worth(6, 3, Scoring::ImpVul, 0.0, &gi, false), Worth::Yes);
     }
@@ -405,7 +413,7 @@ mod tests {
             let ps = p_star(st, 0.0);
             for p12 in [ps - 0.02, ps + 0.02] {
                 let d = lumped(1.0, p12, 0.0);
-                let i = input(d, vec![], d);
+                let i = input(d, &[], d);
                 let w = worth(6, 3, scoring_of(true, vul), 0.0, &i, true);
                 assert_eq!(w == Worth::Yes, p12 >= ps, "vul {vul} p12 {p12} p* {ps}");
             }
@@ -419,7 +427,7 @@ mod tests {
         let mut d = [0.0; 14];
         d[12] = 0.6;
         d[11] = 0.4;
-        let i = input(d, vec![], d);
+        let i = input(d, &[], d);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &i, true), Worth::Yes);
         assert_eq!(worth(6, 3, Scoring::ImpNv, 0.9, &i, true), Worth::No);
         // Always corrected, the stop is worth six's making layouts without its failing ones.

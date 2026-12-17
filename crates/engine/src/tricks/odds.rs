@@ -184,21 +184,19 @@ impl Counts {
         })
     }
 
-    /// The layouts split by what an ask tells (keycards missing, the trump queen): each
-    /// non-empty class's share of the layouts and its distribution.
-    pub fn answers(&self) -> Vec<(f64, [f64; 14])> {
+    /// The layouts split by the keycards an ask finds missing (none, one, two or more): each
+    /// class's share of the layouts and its distribution (zero for an empty class).
+    pub fn answers(&self) -> [(f64, [f64; 14]); 3] {
         let total = f64::from(self.total().max(1));
-        self.by
-            .iter()
-            .flatten()
-            .filter_map(|c| {
-                let n: u32 = c.iter().sum();
-                (n > 0).then(|| {
-                    let w = f64::from(n);
-                    (w / total, std::array::from_fn(|k| f64::from(c[k]) / w))
-                })
-            })
-            .collect()
+        std::array::from_fn(|m| {
+            let c = self.class(m);
+            let n: u32 = c.iter().sum();
+            if n == 0 {
+                return (0.0, [0.0; 14]);
+            }
+            let w = f64::from(n);
+            (w / total, std::array::from_fn(|k| f64::from(c[k]) / w))
+        })
     }
 }
 
@@ -364,10 +362,12 @@ mod tests {
         assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-9);
         assert!((crate::menu::at_least(&d, 12) - c.odds().p12).abs() < 1e-9);
         let a = c.answers();
-        assert!(a.len() >= 2 && a.len() <= 6, "{}", a.len());
         assert!((a.iter().map(|x| x.0).sum::<f64>() - 1.0).abs() < 1e-9);
-        for (_, d) in &a {
-            assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        for (k, (w, d)) in a.iter().enumerate() {
+            if *w > 0.0 {
+                assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+                assert!((w - c.odds().by_missing[k].w).abs() < 1e-9);
+            }
         }
     }
 
@@ -393,11 +393,7 @@ mod tests {
             let (o, top) = crate::slam::odds_from(&me, 3, &r).expect("table");
             let ti = WorthInput {
                 now: lumped(o.p11, o.p12, o.p13),
-                answers: o
-                    .by_missing
-                    .iter()
-                    .map(|m| (m.w, lumped(m.p11, m.p12, m.p13)))
-                    .collect(),
+                answers: o.by_missing.map(|m| (m.w, lumped(m.p11, m.p12, m.p13))),
                 top: top.map_or(lumped(o.p11, o.p12, o.p13), |x| lumped(x.p11, x.p12, x.p13)),
             };
             let _ = worth(6, 3, Scoring::ImpNv, 0.0, &ti, false);
