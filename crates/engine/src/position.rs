@@ -28,8 +28,27 @@ pub struct Ask {
     pub by: Direction,
 }
 
+/// The KK relay's public state (docs/kk-relay-design.md 10.3): which
+/// question is pending or was last asked, and what the count started from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RelayState {
+    pub asker: Direction,
+    pub stage: crate::relay::Stage,
+    /// The control ask's floor (0, or 3 and more after a zoom); the number
+    /// of denial asks so far, the pending one included, in `asks`.
+    pub floor: u8,
+    pub asks: u8,
+    /// The pending ask's call, for the cap: its level and strain rank.
+    pub at: (u8, u8),
+    /// The asker placed the contract, or they bid: the relay is over.
+    pub ended: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SideState {
+    /// The relay, once a control or denial ask is made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<RelayState>,
     pub trump: Option<Strain>,
     pub forcing: Forcing,
     pub forcing_by: Option<Direction>,

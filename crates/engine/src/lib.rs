@@ -25,6 +25,7 @@ pub mod meanings;
 pub mod menu;
 pub mod model;
 mod position;
+pub mod relay;
 mod review;
 mod review_grey;
 mod sample;

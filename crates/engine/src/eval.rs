@@ -173,6 +173,60 @@ const fn f(name: &'static str, args: &'static str, meaning: &'static str) -> Ter
     }
 }
 
+/// `relay.answer`, as a rule writes it.
+fn is_relay_answer(path: &[Segment]) -> bool {
+    path.len() == 2
+        && path[0].name == "relay"
+        && path[0].args.is_none()
+        && path[1].name == "answer"
+        && path[1].args.is_none()
+}
+
+/// The exact lengths a seat's calls have settled, by suit index.
+fn exact_lengths(len: &[Range; 4]) -> Option<[u8; 4]> {
+    let mut out = [0u8; 4];
+    for (i, r) in len.iter().enumerate() {
+        if r.lo != r.hi || !(0..=13).contains(&r.lo) {
+            return None;
+        }
+        out[i] = r.lo as u8;
+    }
+    Some(out)
+}
+
+/// The honour holdings a seat's calls allow, not tied to its HCP (the
+/// relay's counts are facts its calls state).
+fn untied_set(k: &SeatKnowledge) -> crate::honours::HonSet {
+    match &k.hon {
+        Some(h) => (**h).clone(),
+        None => crate::honours::HonSet::full(),
+    }
+}
+
+/// A hand's holding of the sixteen honours.
+fn holding_of(f: &Facts) -> u16 {
+    let mut m = 0;
+    for s in 0..4 {
+        for (r, rank) in [ACE, KING, QUEEN, JACK].into_iter().enumerate() {
+            if f.has(s, rank) {
+                m |= crate::honours::card_bit(s, r);
+            }
+        }
+    }
+    m
+}
+
+/// A strain's rank in the bidding order C D H S N.
+pub(crate) fn strain_rank(s: Strain) -> u8 {
+    match s {
+        Strain::Clubs => 0,
+        Strain::Diamonds => 1,
+        Strain::Hearts => 2,
+        Strain::Spades => 3,
+        Strain::NoTrump => 4,
+    }
+}
+
 fn named(list: &[Term], n: &str) -> bool {
     list.iter().any(|t| t.name == n)
 }
@@ -1322,8 +1376,155 @@ impl<'a> Ctx<'a> {
                     }))
                 }
             }),
+            ("answer", None) => Ok(Val::Num(Range::point(
+                self.relay_spec(self.actor)
+                    .and_then(|sp| {
+                        let f = self.hand?;
+                        Some(crate::relay::answer(holding_of(f), &sp) as i32)
+                    })
+                    .unwrap_or(0),
+            ))),
+            ("ready", None) => Ok(Val::Bool(Tri::from_bool(
+                exact_lengths(&self.self_knowledge().len).is_some(),
+            ))),
+            (n @ ("counted" | "more" | "next" | "denial"), None) => Err(format!(
+                "`relay.{n}` is read of a seat: `partner.relay.{n}`"
+            )),
             (n, _) => Err(format!("unknown term `relay.{n}`")),
         }
+    }
+
+    /// The relay function's inputs for seat `d` as the next ask stands:
+    /// its shown exact pattern and the pending (or, with `next`, the next)
+    /// question. `None` when no relay is pending or the pattern is not exact.
+    fn relay_spec(&self, d: Direction) -> Option<crate::relay::Spec> {
+        let st = self.pos.side_state(d);
+        let r = st.relay.as_ref().filter(|r| !r.ended)?;
+        let ask = st.ask.as_ref()?;
+        if ask.kind != "relay" || ask.by != d.partner() {
+            return None;
+        }
+        Some(crate::relay::Spec {
+            stage: r.stage,
+            len: exact_lengths(&self.pos.knowledge(d).len)?,
+            arg: if r.stage == crate::relay::Stage::Ctl {
+                r.floor
+            } else {
+                r.asks
+            },
+            cap: crate::relay::cap_after(r.at.0, r.at.1),
+        })
+    }
+
+    /// `partner.relay.<x>`: the relay terms of another seat, read from its
+    /// public knowledge.
+    fn relay_seat_attr(&self, d: Direction, seg: &Segment) -> R<Val> {
+        use crate::relay::{Spec, Stage};
+        let k = self.pos.knowledge(d);
+        let lens = exact_lengths(&k.len);
+        match seg.name.as_str() {
+            "controls" => {
+                let (sure, _) = crate::honours::singles(&k.len);
+                Ok(Val::Num(k.honour_range(self.others_honours(d), |h| {
+                    crate::honours::relay_controls(h, sure)
+                })))
+            }
+            "ready" => Ok(Val::Bool(Tri::from_bool(lens.is_some()))),
+            "denial" => Ok(Val::Bool(Tri::from_bool(
+                self.pos
+                    .side_state(d)
+                    .relay
+                    .as_ref()
+                    .is_some_and(|r| !r.ended && r.stage != crate::relay::Stage::Ctl),
+            ))),
+            "counted" => {
+                let (sure, _) = crate::honours::singles(&k.len);
+                let r = untied_set(k).range_of(|h| crate::honours::relay_controls(h, sure));
+                Ok(Val::Bool(match r {
+                    Some(r) => Tri::from_bool(r.lo == r.hi || r.hi <= 2),
+                    None => Tri::Unknown,
+                }))
+            }
+            "more" | "next" => {
+                let Some(len) = lens else {
+                    return Ok(if seg.name == "more" {
+                        Val::Bool(Tri::Unknown)
+                    } else {
+                        Val::Num(Range::new(1, 40))
+                    });
+                };
+                let (sure, _) = crate::honours::singles(&k.len);
+                let set = k.honours(self.others_honours(d));
+                let ctl = untied_set(k).range_of(|h| crate::honours::relay_controls(h, sure));
+                let (counted, bucket, floor) = match ctl {
+                    Some(r) => (
+                        r.lo == r.hi || r.hi <= 2,
+                        r.hi <= 2 && r.lo != r.hi,
+                        if r.lo >= 3 { r.lo as u8 } else { 0 },
+                    ),
+                    None => (false, false, 0),
+                };
+                let st = self.pos.side_state(d);
+                let live = st
+                    .relay
+                    .as_ref()
+                    .filter(|r| !r.ended && r.stage != Stage::Ctl);
+                let asked = live.map_or(0, |r| r.asks);
+                let cap = self.last_bid().map_or(30, |(l, s)| {
+                    crate::relay::cap_after(l, s).saturating_sub(1).max(1)
+                });
+                if seg.name == "more" {
+                    if asked == 0 {
+                        return Ok(Val::Bool(Tri::True));
+                    }
+                    let sp = Spec {
+                        stage: live.map_or(Stage::Dcb, |r| r.stage),
+                        len,
+                        arg: asked,
+                        cap,
+                    };
+                    return Ok(Val::Bool(crate::relay::more_range(&set, &sp)));
+                }
+                let sp = if counted {
+                    Spec {
+                        stage: live
+                            .map_or(if bucket { Stage::Dcb02 } else { Stage::Dcb }, |r| r.stage),
+                        len,
+                        arg: asked + 1,
+                        cap,
+                    }
+                } else {
+                    Spec {
+                        stage: Stage::Ctl,
+                        len,
+                        arg: floor,
+                        cap,
+                    }
+                };
+                let t = crate::relay::table(&sp);
+                Ok(Val::Num(
+                    set.range_of(|h| t[h as usize] as i32)
+                        .unwrap_or(Range::new(1, cap as i32)),
+                ))
+            }
+            n => Err(format!("unknown term `relay.{n}`")),
+        }
+    }
+
+    /// The last bid of the auction as (level, strain rank C D H S N).
+    fn last_bid(&self) -> Option<(u8, u8)> {
+        self.pos.calls.iter().rev().find_map(|c| match c {
+            Call::Bid { level, strain } => Some((*level, strain_rank(*strain))),
+            _ => None,
+        })
+    }
+
+    /// `relay.answer` of the actor frozen for the honour set: the term
+    /// `relay_walk(...)` with every public input a literal, or `None` when
+    /// no relay ask is pending or the pattern is not exact.
+    fn relay_frozen(&self) -> Option<Expr> {
+        self.relay_spec(self.actor)
+            .map(|sp| crate::relay::frozen_term(&sp))
     }
 
     fn path(&self, path: &[Segment], b: &mut Bindings) -> R<Val> {
@@ -1337,7 +1538,7 @@ impl<'a> Ctx<'a> {
                 return self.eval(&e?, b);
             }
         }
-        let (mut val, rest) = match first.name.as_str() {
+        let (val, rest) = match first.name.as_str() {
             "partner" | "lho" | "rho" | "shown" | "me" | "we" | "they" if path.len() > 1 => {
                 let seat = match first.name.as_str() {
                     "partner" => Some(self.partner()),
@@ -1346,6 +1547,12 @@ impl<'a> Ctx<'a> {
                     _ => None,
                 };
                 let seg = &path[1];
+                if seg.name == "relay" && path.len() > 2 {
+                    if let Some(d) = seat {
+                        let v = self.relay_seat_attr(d, &path[2])?;
+                        return self.apply_rest(v, &path[3..]);
+                    }
+                }
                 let v = match (first.name.as_str(), seat) {
                     (_, Some(d)) => self.seat_attr(d, seg, b)?,
                     ("shown", _) => {
@@ -1364,6 +1571,11 @@ impl<'a> Ctx<'a> {
             "relay" if path.len() > 1 => (self.relay_attr(&path[1])?, &path[2..]),
             _ => (self.name(first, b)?, &path[1..]),
         };
+        self.apply_rest(val, rest)
+    }
+
+    /// `.min` and `.max` after a range.
+    fn apply_rest(&self, mut val: Val, rest: &[Segment]) -> R<Val> {
         for seg in rest {
             val = match (seg.name.as_str(), &val) {
                 ("min", Val::Num(r)) => Val::Num(Range::point(r.lo)),
@@ -2852,6 +3064,13 @@ impl<'a> Ctx<'a> {
         match e {
             Expr::Int { .. } => Some(e.clone()),
             Expr::Path { path } if crate::honours::is_relay_controls(path) => Some(e.clone()),
+            Expr::Path { path } if is_relay_answer(path) => {
+                if keep {
+                    self.relay_frozen()
+                } else {
+                    None
+                }
+            }
             Expr::Path { path } if path.len() == 1 => {
                 let seg = &path[0];
                 let n = seg.name.as_str();
@@ -3179,6 +3398,9 @@ fn mentions_self(e: &Expr, b: &Bindings, params: &Params) -> bool {
             let n = path[0].name.as_str();
             if path.len() == 1 && path[0].args.is_some() {
                 return named(SELF_FUNCS, n);
+            }
+            if is_relay_answer(path) {
+                return true;
             }
             path.len() == 1 && !params.contains_key(n) && !b.contains_key(n) && named(SELF_ATTRS, n)
         }
@@ -3823,10 +4045,36 @@ const WE_ATTRS: &[Term] = &[
     ),
 ];
 /// `relay.`: the KK relay's counts (docs/kk-relay-design.md).
-const RELAY_ATTRS: &[Term] = &[t(
-    "controls",
-    "my controls as the KK relay counts them: ace 2, king 1, a king alone in its suit (a singleton) not counted; `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled",
-)];
+const RELAY_ATTRS: &[Term] = &[
+    t(
+        "controls",
+        "my controls as the KK relay counts them: ace 2, king 1, a king alone in its suit (a singleton) not counted; `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled",
+    ),
+    t(
+        "answer",
+        "the step my hand gives to partner's pending relay ask (a control ask or a denial ask), capped at 7♣: a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n",
+    ),
+    t(
+        "ready",
+        "the seat's four lengths are publicly exact, so the relay function can run (`relay.ready`, `partner.relay.ready`)",
+    ),
+    t(
+        "counted",
+        "`partner.relay.counted`: partner's count of controls is settled for the denial asks, a single value or within 0-2 (the next relay is a denial ask, not a control ask)",
+    ),
+    t(
+        "denial",
+        "`partner.relay.denial`: a denial ask (or the queens shortcut) has been made in this relay, so the control ask is behind it",
+    ),
+    t(
+        "more",
+        "`partner.relay.more`: some holding partner may have can still say something to the next denial ask (true when all can, unknown when some can)",
+    ),
+    t(
+        "next",
+        "`partner.relay.next`: the range of steps partner may answer to the next relay ask over the holdings he may have (my cards removed), capped at 7♣ from the cheapest bid; `.max` is the worst answer",
+    ),
+];
 /// `they.`: the opponents.
 const THEY_ATTRS: &[Term] = &[
     t("bid", "the opponents have bid or doubled"),
@@ -3986,7 +4234,17 @@ fn check_path(path: &[Segment], params: &[&str], out: &mut Vec<String>) {
             first.name.as_str(),
             "partner" | "lho" | "rho" | "shown" | "me" | "we" | "they" | "relay"
         );
-    let (head, rest) = if prefixed {
+    let seat_relay = prefixed
+        && path.len() > 2
+        && path[1].name == "relay"
+        && matches!(first.name.as_str(), "partner" | "lho" | "rho" | "shown");
+    let (head, rest) = if seat_relay {
+        let seg = &path[2];
+        if !named(RELAY_ATTRS, &seg.name) {
+            out.push(format!("unknown term `{}.relay.{}`", first.name, seg.name));
+        }
+        (seg, &path[3..])
+    } else if prefixed {
         let seg = &path[1];
         let n = seg.name.as_str();
         let ok = match first.name.as_str() {
@@ -4136,6 +4394,7 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
                 }
             };
             match (n, path.get(1)) {
+                ("relay", Some(seg)) if seg.name == "answer" => out.push("`relay.answer`".into()),
                 ("me", Some(seg)) if self_term(&seg.name, seg.args.is_some()) => {
                     out.push(format!("`me.{}`", seg.name))
                 }
@@ -5838,7 +6097,11 @@ mod term_tests {
             exprs.push(format!("they.{}{}", n.name, arg(n.name)));
         }
         for n in RELAY_ATTRS {
-            exprs.push(format!("relay.{}", n.name));
+            if matches!(n.name, "counted" | "more" | "next" | "denial") {
+                exprs.push(format!("partner.relay.{}", n.name));
+            } else {
+                exprs.push(format!("relay.{}", n.name));
+            }
         }
         // `strength` is only compared with a band (tested with the bands).
         exprs.extend(["N", "NT"].map(String::from));

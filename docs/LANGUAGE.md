@@ -558,6 +558,13 @@ ladder starts when it starts higher than the previous bid:
 that seat's last call was a bid at least one level above the cheapest bid
 in the same strain: 1♦ (1♥) X (P) 2♠ is a jump, 1♦ (1♠) X (P) 2♥ is not.
 
+**Relay asks** (rule language 10). `sets relay=controls | denial | queens`
+marks a KK relay ask: the question it is, kept in the side's relay state with
+the pending ask (kind `relay`). The teller's rules write `shows relay.answer
+= n` (a hand term) under `step(n)`; `relay.ready`, `partner.relay.ready |
+counted | more | next` read the state. Any other call by the asker, or an
+opponent's bid, ends the relay. See CONTRACT.md "Relay answers".
+
 **Control-bid dialogue.** A ladder call says so with `sets ladder=control`;
 the engine then records, for the caller, the suits the call skipped
 (`partner.denied(x)`, `me.denied(x)`) and the suit it names

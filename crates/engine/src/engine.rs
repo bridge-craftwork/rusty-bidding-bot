@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, FastHash, PrivateCache, Val};
 use crate::facts::{Facts, Valuation};
-use crate::knowledge::{SeatKnowledge, Tri};
+use crate::knowledge::{Range, SeatKnowledge, Tri};
 use crate::lru::{base_cap, LruMap};
 use crate::macros::Alt;
 use crate::position::{side, Ask, Forcing, Position, SideState};
@@ -1501,9 +1501,18 @@ impl Engine {
             st.forcing == Forcing::Game
                 || (st.forcing == Forcing::Round && st.forcing_by == Some(caller.partner()))
         };
+        // The asker's call that does not ask again ends the relay.
+        let relay_asker = pos.sides[side(caller)]
+            .relay
+            .as_ref()
+            .is_some_and(|r| r.asker == caller && !r.ended);
         advance_state(&mut pos.sides[side(caller)], caller);
         if !call.is_pass() {
             pos.sides[1 - side(caller)].opponent_acted(caller);
+        }
+        // An opponent's bid ends our relay (a double changes nothing).
+        if matches!(call, Call::Bid { .. }) {
+            end_relay(&mut pos.sides[1 - side(caller)]);
         }
         if let Some(best) = best {
             let entry = &sys.rules[best.entry];
@@ -1519,7 +1528,12 @@ impl Engine {
                 (pos, call),
                 &mut warnings,
             );
+            if relay_asker && !entry.rule.sets.iter().any(|a| a.name == "relay") {
+                end_relay(&mut st);
+            }
             pos.sides[side(caller)] = st;
+        } else if relay_asker && !call.is_pass() {
+            end_relay(&mut pos.sides[side(caller)]);
         }
         // The auction's own game forces (`force game after ... when ...`),
         // whichever rule made or explains the call.
@@ -2385,6 +2399,21 @@ fn first_failing(ctx: &Ctx, e: &Expr, b: &mut Bindings) -> String {
     e.to_string()
 }
 
+/// The relay is over: the asker placed the contract, or they bid.
+fn end_relay(st: &mut SideState) {
+    if let Some(r) = st.relay.as_mut() {
+        if !r.ended {
+            r.ended = true;
+            if st.ask.as_ref().is_some_and(|a| a.kind == "relay") {
+                st.ask = None;
+            }
+            if st.answered.as_ref().is_some_and(|a| a.kind == "relay") {
+                st.answered = None;
+            }
+        }
+    }
+}
+
 /// Questions and forcing move on when a player calls.
 fn advance_state(st: &mut SideState, caller: Direction) {
     if st.answered.as_ref().is_some_and(|a| a.by == caller) {
@@ -2434,6 +2463,16 @@ pub const SET_KEYS: &[crate::eval::Term] = &[
                   weak two, a preempt, a weak jump overcall or shift; \
                   `splinter`: responder's splinter, a limited raise): partner \
                   is the captain (`we.captain`), unless one of us limited earlier",
+    },
+    crate::eval::Term {
+        name: "relay",
+        args: "=controls/denial/queens",
+        meaning: "a KK relay ask: `controls` the control ask, `denial` the next \
+                  denial cue-bid ask, `queens` the 4NT shortcut into the queen \
+                  scan; also sets the pending ask (kind `relay`). Partner's \
+                  answer is `shows relay.answer = n`; the call that follows \
+                  any other call of the asker, or an opponent's bid, ends the \
+                  relay (docs/kk-relay-design.md 10.3)",
     },
     crate::eval::Term {
         name: "ask",
@@ -2496,6 +2535,12 @@ fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
             _ => Some(format!(
                 "sets limit: `{v}` is not {}",
                 LIMIT_KINDS.join(" or ")
+            )),
+        },
+        "relay" => match bare_word(v) {
+            Some("controls" | "denial" | "queens") => None,
+            _ => Some(format!(
+                "sets relay: `{v}` is not controls, denial or queens"
             )),
         },
         "ask" => match v {
@@ -2813,9 +2858,74 @@ fn apply_sets(
                 }
                 other => warnings.push(format!("sets ask: `{other}` is not a question")),
             },
+            "relay" => {
+                let word = bare_word(&a.value).unwrap_or("");
+                relay_ask(st, word, caller, (pos, call), warnings);
+            }
             n => warnings.push(format!("sets: unknown state `{n}`")),
         }
     }
+}
+
+/// `sets relay=controls | denial | queens`: the asker's call puts the
+/// relay in its next stage (docs/kk-relay-design.md 10.3).
+fn relay_ask(
+    st: &mut SideState,
+    word: &str,
+    caller: Direction,
+    (pos, call): (&Position, &Call),
+    warnings: &mut Vec<String>,
+) {
+    use crate::relay::Stage;
+    let Call::Bid { level, strain } = call else {
+        warnings.push("sets relay: the call is not a bid".into());
+        return;
+    };
+    // What the teller's calls have shown of his controls, not tied to HCP.
+    let tk = pos.knowledge(caller.partner());
+    let (sure, _) = crate::honours::singles(&tk.len);
+    let range = match &tk.hon {
+        Some(h) => h.range_of(|h| crate::honours::relay_controls(h, sure)),
+        None => None,
+    }
+    .unwrap_or(Range::new(0, 11));
+    let prev = st
+        .relay
+        .clone()
+        .filter(|r| r.asker == caller && !r.ended && r.stage != Stage::Ctl);
+    let (stage, floor, asks) = match word {
+        "controls" => (
+            Stage::Ctl,
+            if range.lo >= 3 { range.lo as u8 } else { 0 },
+            0,
+        ),
+        "queens" => (Stage::Queens, 0, 1),
+        _ => match prev {
+            Some(r) => (r.stage, 0, r.asks.saturating_add(1)),
+            None => (
+                if range.hi <= 2 && range.lo != range.hi {
+                    Stage::Dcb02
+                } else {
+                    Stage::Dcb
+                },
+                0,
+                1,
+            ),
+        },
+    };
+    st.relay = Some(crate::position::RelayState {
+        asker: caller,
+        stage,
+        floor,
+        asks,
+        at: (*level, crate::eval::strain_rank(*strain)),
+        ended: false,
+    });
+    st.ask = Some(Ask {
+        kind: "relay".into(),
+        args: Vec::new(),
+        by: caller,
+    });
 }
 
 /// The generic reading of an unread natural suit bid at the three level
@@ -3221,6 +3331,76 @@ mod sets_tests {
         assert_eq!(st.limited, Some(Direction::South));
     }
 
+    /// The relay's public state (docs/kk-relay-design.md 10.3): the asks,
+    /// the bucket after a 0-2 answer, the end on another call or a bid.
+    #[test]
+    fn relay_state_transitions() {
+        use crate::relay::Stage;
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        let params = crate::eval::Params::default();
+        let ask = Call::Bid {
+            level: 4,
+            strain: Strain::Clubs,
+        };
+        let sets = |s: &str, pos: &Position, st: &mut SideState, call: &Call| {
+            let ctx = Ctx {
+                pos,
+                actor: Direction::North,
+                hand: None,
+                params: &params,
+                valuation: Valuation::default(),
+                private: None,
+            };
+            let mut w = Vec::new();
+            apply_sets(
+                st,
+                &rule_sets(s),
+                &ctx,
+                &mut Bindings::default(),
+                Direction::North,
+                (pos, call),
+                &mut w,
+            );
+            assert!(w.is_empty(), "{w:?}");
+        };
+        let mut st = SideState::default();
+        sets("relay=controls", &pos, &mut st, &ask);
+        let r = st.relay.clone().unwrap();
+        assert_eq!((r.stage, r.floor, r.asks, r.at), (Stage::Ctl, 0, 0, (4, 0)));
+        assert_eq!(st.ask.as_ref().map(|a| a.kind.as_str()), Some("relay"));
+        // A teller known to hold 0-2 controls: the denial walk is the bucket.
+        let shows = |s: &str| {
+            bidspec::parse(
+                &format!("module t \"t\"\n\nwhen opening\n  P \"x\" shows {s}\n"),
+                "t",
+            )
+            .unwrap()
+            .contexts[0]
+                .rules[0]
+                .shows
+                .clone()
+                .unwrap()
+        };
+        let k = &mut pos.knowledge[Direction::South.to_index()];
+        assert!(k.add(shows("S=4,H=4,D=4,C=1")));
+        k.add_honours(shows("relay.controls <= 2"));
+        sets("relay=denial", &pos, &mut st, &ask);
+        let r = st.relay.clone().unwrap();
+        assert_eq!((r.stage, r.asks), (Stage::Dcb02, 1));
+        sets("relay=denial", &pos, &mut st, &ask);
+        let r = st.relay.clone().unwrap();
+        assert_eq!((r.stage, r.asks), (Stage::Dcb02, 2));
+        sets("relay=queens", &pos, &mut st, &ask);
+        let r = st.relay.clone().unwrap();
+        assert_eq!((r.stage, r.asks), (Stage::Queens, 1));
+        end_relay(&mut st);
+        assert!(st.relay.as_ref().unwrap().ended && st.ask.is_none());
+    }
+
     #[test]
     fn sets_match_apply_sets() {
         let good = [
@@ -3241,6 +3421,9 @@ mod sets_tests {
             "ask=invite(x)",
             "ask=keycards(trump)",
             "ask=control(S), forcing=game",
+            "relay=controls",
+            "relay=denial",
+            "relay=queens",
         ];
         let mut keys = std::collections::BTreeSet::new();
         for s in good {

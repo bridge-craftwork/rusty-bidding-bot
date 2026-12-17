@@ -346,6 +346,10 @@ pub fn value(e: &Expr, h: u16, single: u8) -> Option<i64> {
         Expr::Path { path } if path.len() == 1 => {
             let seg = &path[0];
             match (seg.name.as_str(), seg.args.as_deref()) {
+                ("relay_walk", Some(args)) => {
+                    let sp = crate::relay::spec_of_args(args)?;
+                    Some(crate::relay::answer_cached(h, &sp) as i64)
+                }
                 ("controls", None) => Some(controls(h) as i64),
                 ("poor", None) => Some(0),
                 ("fair", None) => Some(1),
@@ -514,8 +518,10 @@ pub fn mentions_honours(e: &Expr) -> bool {
 pub fn names_honours(e: &Expr) -> bool {
     match e {
         Expr::Path { path } => path.iter().any(|s| {
-            matches!(s.name.as_str(), "has" | "quality" | "keycards" | "controls")
-                || s.args.iter().flatten().any(names_honours)
+            matches!(
+                s.name.as_str(),
+                "has" | "quality" | "keycards" | "controls" | "answer"
+            ) || s.args.iter().flatten().any(names_honours)
         }),
         Expr::Not { expr } | Expr::Neg { expr } | Expr::Maybe { expr } => names_honours(expr),
         Expr::And { all } => all.iter().any(names_honours),

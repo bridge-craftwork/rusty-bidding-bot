@@ -22,8 +22,10 @@ prints it (`rbb 0.27.0 (rule language 10)`), and so does the last line of
 `rbb bid check`. Language 8 added `we.captain`, language 9 `we.game`
 ("Tools for a conventions author" below has a section for each) and
 language 10 puts the jacks into the honour set (`has(J,x)` is known, see
-"Honours" below), the first step of the KK relay terms
-(docs/kk-relay-design.md); no earlier file loads differently, but a file
+"Honours" below), `relay.controls`, and the relay answer function
+(`relay.answer`, `sets relay=`, the `partner.relay.*` terms; "Relay
+answers" below), the KK relay terms (docs/kk-relay-design.md); no earlier
+file loads differently, but a file
 that reads a jack (`has(J,x)` in a `shows`) is read with the jack known.
 
 **Language 6 is language 5 plus the reading of forcing asks** (2026-12-13,
@@ -433,6 +435,33 @@ suit (the KK relay's count): `shows relay.controls >= 3` narrows the set
 with the lengths the same call showed, a suit that may be a singleton read
 both ways. The set's HCP tie keeps the allowance of four for jacks it had
 before, so no existing honour reading changes.
+
+### Relay answers (rule language 10)
+
+After the shape the teller's call to a relay ask is a function of his cards
+and the public state, so the engine owns it once (`rbb_engine::relay`) and
+the rules only name the steps (docs/kk-relay-design.md section 10,
+docs/PRIMITIVES.md "Relay answers"). The asker's call says which question
+it is with `sets relay=controls | denial | queens`: that sets the side's
+pending ask (kind `relay`, so `asked relay` and `answered relay` work) and
+the relay state: the stage, the floor the count starts from (0, or 3 and
+more after a zoom), the number of denial asks so far, and the ask's call
+(for the cap). An asker's call that does not say `relay=` ends the relay,
+and so does an opponent's bid; an opponent's double changes nothing.
+
+The teller's rules write `shows relay.answer = n` under `step(n)`; the
+answer is capped at 7C (never a bid above it). A partner reads the call by
+keeping the honour holdings (A, K, Q, J of every suit) whose walk gives n,
+with every public input frozen into the term, so a later reading replays it
+unchanged. A hand term: refused in a context's `when`. No pending relay ask,
+or a pattern that is not exact: no value (the condition is false).
+`relay.ready` and `partner.relay.ready` say the lengths are exact,
+`partner.relay.counted` that the count of controls is settled for the denial
+asks, `partner.relay.more` that some holding may still answer an item, and
+`partner.relay.next` is the range of steps he may answer next (`.max` the
+worst answer). The walk has five points the book leaves open, with the
+readings adopted in the pack's notes; `RBB_KK_VARIANT` (`q1=b,...`) switches
+them for an experiment.
 
 ### State: `sets` and questions
 
@@ -1131,6 +1160,12 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | Term | Meaning |
 |---|---|
 | `relay.controls` | my controls as the KK relay counts them: ace 2, king 1, a king alone in its suit (a singleton) not counted; `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled |
+| `relay.answer` | the step my hand gives to partner's pending relay ask (a control ask or a denial ask), capped at 7♣: a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n |
+| `relay.ready` | the seat's four lengths are publicly exact, so the relay function can run (`relay.ready`, `partner.relay.ready`) |
+| `relay.counted` | `partner.relay.counted`: partner's count of controls is settled for the denial asks, a single value or within 0-2 (the next relay is a denial ask, not a control ask) |
+| `relay.denial` | `partner.relay.denial`: a denial ask (or the queens shortcut) has been made in this relay, so the control ask is behind it |
+| `relay.more` | `partner.relay.more`: some holding partner may have can still say something to the next denial ask (true when all can, unknown when some can) |
+| `relay.next` | `partner.relay.next`: the range of steps partner may answer to the next relay ask over the holdings he may have (my cards removed), capped at 7♣ from the cheapest bid; `.max` is the worst answer |
 
 ### Other names
 
@@ -1189,6 +1224,7 @@ Not conditions: what a rule's `sets` clause may assign (`sets forcing=game, trum
 | `sets trump=x` | the agreed strain: a suit, `N`/`NT`, a suit variable or `trump` |
 | `sets ladder=control/stopper` | a ladder call (control or stopper bids, recorded alike): the suits it skipped, other than trump, become `denied(x)` for the caller, the suit it names `cued(x)` |
 | `sets limit=preempt/splinter` | the call limits its bidder whatever its range (`preempt`: a weak two, a preempt, a weak jump overcall or shift; `splinter`: responder's splinter, a limited raise): partner is the captain (`we.captain`), unless one of us limited earlier |
+| `sets relay=controls/denial/queens` | a KK relay ask: `controls` the control ask, `denial` the next denial cue-bid ask, `queens` the 4NT shortcut into the queen scan; also sets the pending ask (kind `relay`). Partner's answer is `shows relay.answer = n`; the call that follows any other call of the asker, or an opponent's bid, ends the relay (docs/kk-relay-design.md 10.3) |
 | `sets ask=kind(x, ...)` | a question to partner, read by `asked kind(...)` and `answered kind(...)`; the kind is a free name, the arguments (optional) each a suit, `N`/`NT`, a suit variable or `trump` |
 
 <!-- END GENERATED: rbb bid terms -->
