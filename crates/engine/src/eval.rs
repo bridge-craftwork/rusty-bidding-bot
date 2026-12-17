@@ -453,23 +453,34 @@ impl Layer1 {
     /// What the menu reads (docs/TRICK-COUNTER.md section 14): the counter's distributions
     /// and its layouts split by the keycards an ask finds missing; from the table, its p11,
     /// p12 and p13 as lumped distributions, split by its three keycard classes. Each part falls back on the table's where the counter has none.
-    fn menu_input(&self) -> crate::menu::WorthInput {
-        let lump = |o: &crate::slam::Odds| crate::menu::lumped(o.p11, o.p12, o.p13);
+    fn menu_input(&self, vul: bool, def_vul: bool) -> crate::menu::WorthInput {
+        let lump =
+            |o: &crate::slam::Odds| crate::menu::lays_of(&crate::menu::lumped(o.p11, o.p12, o.p13));
         let (now, answers) = match &self.counts {
-            Some(c) => (c.dist(), c.answers()),
+            Some(c) => (c.lays(), c.answers()),
             None => (
                 lump(&self.odds),
-                self.odds
-                    .by_missing
-                    .map(|m| (m.w.max(0.0), crate::menu::lumped(m.p11, m.p12, m.p13))),
+                self.odds.by_missing.map(|m| {
+                    (
+                        m.w.max(0.0),
+                        crate::menu::lays_of(&crate::menu::lumped(m.p11, m.p12, m.p13)),
+                    )
+                }),
             ),
         };
         let top = match (&self.top_counts, &self.top) {
-            (Some(c), _) => c.dist(),
+            (Some(c), _) => c.lays(),
             (None, Some(o)) => lump(o),
-            (None, None) => now,
+            (None, None) => now.clone(),
         };
-        crate::menu::WorthInput { now, answers, top }
+        crate::menu::WorthInput {
+            now,
+            answers,
+            top,
+            vul,
+            def_vul,
+            doubled: true,
+        }
     }
 }
 
@@ -2389,7 +2400,10 @@ impl<'a> Ctx<'a> {
         };
         Ok(Some(Layer1 {
             odds: main.odds(),
-            top: top.map(|c| c.odds()).or_else(|| table.and_then(|x| x.1)),
+            top: top
+                .as_ref()
+                .map(|c| c.odds())
+                .or_else(|| table.and_then(|x| x.1)),
             counts: Some(main),
             top_counts: top,
         }))
@@ -2459,7 +2473,10 @@ impl<'a> Ctx<'a> {
                 t,
                 crate::menu::scoring_of(self.pos.is_imps(), self.pos.is_vulnerable(self.actor)),
                 c,
-                &l1.menu_input(),
+                &l1.menu_input(
+                    self.pos.is_vulnerable(self.actor),
+                    self.pos.is_vulnerable(self.actor.next()),
+                ),
                 asked,
             )));
         }
