@@ -326,6 +326,21 @@ moved. A call limits its bidder (`position::limits_hand`) when it is:
 - a call whose rule says so by its own test, `sets limit=preempt` or
   `limit=splinter` (`LIMIT_KINDS`), for a preempt or responder's splinter.
 
+**By agreement** (language 10, KK relay E4). Where neither hand limits
+(a 1C opener of 16+ opposite an unbalanced teller of 9+ with no top), the
+system hands the role over by a call of its own: `sets captain=me` on the
+KK asker's first relay makes the caller the captain, which is to say the
+side's `limited` hand becomes his partner, as a limit would set it. It is
+sticky the same way: the first of us to limit, or to say so, keeps it,
+so a hand that had already limited stays limited and the key then changes
+nothing. The teller then makes no slam move of his own through
+`may_start_slam`; the overrides the system defines (the super-positive,
+balanced 15+, the keycard answer over a sign-off) are his own rules and do
+not read the gate. It is the explicit form of BIDDING-MODEL section 2's
+proposal that an ask and its answer hand the role over. Code: `engine.rs`
+`apply_sets` (`captain`), `SET_KEYS`, `check_assign`; test
+`captain_me_hands_the_captaincy_to_the_caller`.
+
 The older per-call term `captain` (partner's range at most
 `CAPTAIN_WIDTH = 3` wide and narrower than mine, or partner answered my
 question; read afresh at each call) is still in the term table, but no
@@ -341,7 +356,10 @@ hand never starts a control bid or keycard ask; it may ask keycards once
 the captain has started control bidding) and `captain_signed_off` (no
 slam move over the captain's sign-off in game, e.g. 1H-3S-4H).
 
-**Reading.** The gates restrict which calls we CHOOSE, never how we READ
+**Reading.** `sets captain=me` is no exception to this: it moves the
+side's captaincy, which gates only what a hand may start, and the KK pack
+carries it on the asker's relay with the same OR-ed `gate_reader` rule for
+any gate that reads it. The gates restrict which calls we CHOOSE, never how we READ
 partner (pack #326, v0.27.0): each gate is OR-ed with `gate_reader`, a
 condition on the caller's hand that no hand meets and that a reader cannot
 judge. A robot partner who asks 4NT or control-bids as the limited hand
@@ -905,7 +923,7 @@ sixteen honours. All but the holding are public (`SideState::relay`, set by
 
 **Outputs.** `relay.answer`, an int step (my hand); for the asker the
 honour set of the teller narrowed to the holdings giving that step; the
-control floor, `partner.relay.ready|counted|more|next`.
+control floor, `partner.relay.ready|counted|more|next`, `relay.room(call)`.
 
 **Code.** `rbb_engine::relay` (`walk`, `table`, `items`), `honours::value`
 (the frozen term `relay_walk(stage, S, H, D, C, arg, cap)`), `eval.rs`
@@ -916,6 +934,27 @@ scan order, then queens, jacks, then the singleton king. Five readings the
 book leaves open (design 10.9, q1-q5) are switchable
 (`relay::Variant`, `RBB_KK_VARIANT`); the pack notes record the one adopted
 and its basis. No distorted shapes in v1 (q6).
+
+**Room (`relay.room(<call>)`, E5).** After the worst answer partner can give
+to my next relay, is `call` still a call I can make that is not the relay?
+The next relay is the cheapest call above the last bid that is not a
+sign-off (`relay::relay_steps_over`: 3NT, and game and above in a suit the
+teller has shown six or more of; the same set `step(1 skip 3N long6)` skips,
+E6). The teller's answer n is the n-th cheapest bid above that ask, over
+every holding he may have less my cards (`relay_next_spec`, the same spec as
+`partner.relay.next`). An answer leaves room when it is the call or a
+cheaper bid in the call's strain (I pass: a cheaper sign-off in the same
+strain), or when the call lies above it and is not the relay after it. The
+other case is the Death Response (Ch. 13 p. 193, Ch. 14 pp. 226-227, Ch. 17
+p. 378): the answer one step under the planned sign-off turns the sign-off
+into a relay. The 4D puppet adds nothing to this: while it is on (the
+answer at 3NT or lower) the relay is at most 4C, so every sign-off from 4H
+up is already above it. False when some answer leaves no room, true when
+none does, unknown when I do not see the hand (a reader, who must never
+find the asker's rule impossible: the gate rule, choose never read), the
+pattern is not exact or no call is known. A hand term (refused in a
+context's `when`). Shape-phase room is the coding table's, not the engine's.
+Code: `eval.rs` `relay_room`; tests `tests/relay_room.rs`.
 
 **Tests.** `relay.rs` unit tests (worked holdings, items, the round trip
 through the honour set), the pack's `kk-relay-answers.test` (generated from

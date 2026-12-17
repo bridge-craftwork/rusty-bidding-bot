@@ -2465,6 +2465,15 @@ pub const SET_KEYS: &[crate::eval::Term] = &[
                   is the captain (`we.captain`), unless one of us limited earlier",
     },
     crate::eval::Term {
+        name: "captain",
+        args: "=me",
+        meaning: "captaincy by agreement: the caller is the captain (`we.captain`), \
+                  as if his partner had limited his hand; sticky like a limit \
+                  (the first of us to limit or to say so keeps it). The KK \
+                  asker's first relay; it changes who may start a slam move \
+                  (what a call may choose), never how any call is read",
+    },
+    crate::eval::Term {
         name: "relay",
         args: "=controls/denial/queens",
         meaning: "a KK relay ask: `controls` the control ask, `denial` the next \
@@ -2536,6 +2545,10 @@ fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
                 "sets limit: `{v}` is not {}",
                 LIMIT_KINDS.join(" or ")
             )),
+        },
+        "captain" => match bare_word(v) {
+            Some("me") => None,
+            _ => Some(format!("sets captain: `{v}` is not me")),
         },
         "relay" => match bare_word(v) {
             Some("controls" | "denial" | "queens") => None,
@@ -2811,6 +2824,16 @@ fn apply_sets(
             "limit" => {
                 if st.limited.is_none() {
                     st.limited = Some(caller);
+                }
+            }
+            // `sets captain=me`: the caller is the captain by agreement (the
+            // KK asker's first relay). The side's `limited` hand is his
+            // partner, as a limit would set it: first to say so keeps it.
+            "captain" => {
+                if bare_word(&a.value) != Some("me") {
+                    warnings.push(format!("sets captain: `{}` is not me", a.value));
+                } else if st.limited.is_none() {
+                    st.limited = Some(caller.partner());
                 }
             }
             "forcing" => {
@@ -3132,6 +3155,29 @@ fn expand(
                                 .map(|(c, _)| c),
                         );
                     }
+                    // `long6` (language 10): game and above in every suit the
+                    // seat's partner has shown six or more of.
+                    bidspec::ast::StepSkip::Strain {
+                        strain: StrainSpec::Interp(name),
+                    } if name == "long6" => {
+                        let k = ctx.pos.knowledge(ctx.actor.partner());
+                        let long = crate::relay::long6_of(&k.len);
+                        for level in 1..=7u8 {
+                            for (rank, strain) in [
+                                Strain::Clubs,
+                                Strain::Diamonds,
+                                Strain::Hearts,
+                                Strain::Spades,
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            {
+                                if crate::relay::relay_steps_over(level, rank as u8, &long) {
+                                    calls.push(Call::Bid { level, strain });
+                                }
+                            }
+                        }
+                    }
                     bidspec::ast::StepSkip::Strain { strain } => {
                         let st = match strain {
                             StrainSpec::Lit(x) => Some(crate::eval::strain_from_spec(*x)),
@@ -3331,6 +3377,59 @@ mod sets_tests {
         assert_eq!(st.limited, Some(Direction::South));
     }
 
+    /// `sets captain=me` makes the caller the captain by agreement (the KK
+    /// asker's first relay): his partner is the side's limited hand, as a
+    /// limit would set it, and the first to limit or to say so keeps it.
+    #[test]
+    fn captain_me_hands_the_captaincy_to_the_caller() {
+        let pos = Position::new(
+            Direction::South,
+            Vulnerability::None,
+            ScoringMethod::Matchpoints,
+        );
+        let params = crate::eval::Params::default();
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: None,
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let call = Call::Bid {
+            level: 3,
+            strain: Strain::Hearts,
+        };
+        let a = rule_sets("captain=me");
+        let mut st = SideState::default();
+        let mut w = Vec::new();
+        let mut put = |st: &mut SideState, who: Direction| {
+            apply_sets(
+                st,
+                &a,
+                &ctx,
+                &mut Bindings::default(),
+                who,
+                (&pos, &call),
+                &mut w,
+            )
+        };
+        put(&mut st, Direction::North);
+        // North is the captain: the limited hand is South.
+        assert_eq!(st.limited, Some(Direction::South));
+        // Sticky: the other hand saying so later changes nothing.
+        put(&mut st, Direction::South);
+        assert_eq!(st.limited, Some(Direction::South));
+        // An earlier limit stands.
+        let mut st = SideState {
+            limited: Some(Direction::North),
+            ..Default::default()
+        };
+        put(&mut st, Direction::North);
+        assert_eq!(st.limited, Some(Direction::North));
+        assert!(w.is_empty(), "{w:?}");
+    }
+
     /// The relay's public state (docs/kk-relay-design.md 10.3): the asks,
     /// the bucket after a 0-2 answer, the end on another call or a bid.
     #[test]
@@ -3424,6 +3523,7 @@ mod sets_tests {
             "relay=controls",
             "relay=denial",
             "relay=queens",
+            "captain=me",
         ];
         let mut keys = std::collections::BTreeSet::new();
         for s in good {
@@ -3445,6 +3545,8 @@ mod sets_tests {
             "ask=keycards(hcp)",
             "ask=partner.invite",
             "force=game",
+            "captain=partner",
+            "captain=x",
         ] {
             let a = &rule_sets(s)[0];
             assert!(check_assign(a).is_some(), "{s} passed the check");

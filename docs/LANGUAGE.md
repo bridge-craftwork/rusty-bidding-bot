@@ -426,8 +426,14 @@ after 1N (P)
   has bound, `6{trump}`), or a bare strain naming every bid in it at any
   level: `trump` (the agreed trump), `N`, `C D H S`, or a suit variable
   (bound suits only; an unbound variable or an unknown trump skips
-  nothing). The reserved list is written in the rule, so each answer shows
-  what it steps over:
+  nothing). *Rule language 10:* `long6` names the bids at game and above
+  (4 in a major, 5 in a minor, through 7) in every suit partner's calls have
+  shown six or more of: a game bid in the teller's long suit is to play, so
+  the KK asker's relay steps over it (`step(1 skip 3N long6)`; Ch. 14,
+  pp. 225-229). It is a strain form rather than a `define`: a skip list is
+  read as part of the call, not as a condition, and the level cut and a
+  6-6 teller's two suits do not fit a single strain. The reserved list is
+  written in the rule, so each answer shows what it steps over:
 
   ```
   after 1N (P) 4C (P)
@@ -567,7 +573,17 @@ marks a KK relay ask: the question it is, kept in the side's relay state with
 the pending ask (kind `relay`). The teller's rules write `shows relay.answer
 = n` (a hand term) under `step(n)`; `relay.ready`, `partner.relay.ready |
 counted | more | next` read the state. Any other call by the asker, or an
-opponent's bid, ends the relay. See CONTRACT.md "Relay answers".
+opponent's bid, ends the relay. `relay.room(4{trump})` says the worst answer
+partner can give to my next relay still leaves that call available and not
+itself the relay (the Death Response check); it is a hand term, and unknown to
+a reader. See CONTRACT.md "Relay answers".
+
+**Captaincy by agreement** (rule language 10). `sets captain=me` makes the
+caller the captain (`we.captain`), as if his partner had limited his hand: the
+KK asker says it on his first relay, so the teller, who limits nothing, makes
+no slam move of his own. It is sticky like a limit (the first of us to limit
+or to say so keeps it) and changes who may START a slam move, never how a
+call is read (PRIMITIVES.md 2.4).
 
 **Control-bid dialogue.** A ladder call says so with `sets ladder=control`;
 the engine then records, for the caller, the suits the call skipped

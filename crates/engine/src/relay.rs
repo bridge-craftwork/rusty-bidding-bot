@@ -340,6 +340,24 @@ pub fn table(sp: &Spec) -> Table {
     })
 }
 
+/// The suits (C D H S = 0..3) a seat has shown six or more of, from the
+/// least length its calls settled.
+pub fn long6_of(len: &[crate::knowledge::Range; 4]) -> [bool; 4] {
+    [0, 1, 2, 3].map(|s| len[s].lo >= 6)
+}
+
+/// Is the bid at `level` in strain rank `rank` (C D H S N = 0..4) a call
+/// the KK asker's relay steps over, because it places the contract: 3NT, or
+/// game and above in a suit the teller has shown six or more of (Ch. 14,
+/// pp. 225-229; Ch. 17, p. 379)? `long` is `long6_of` the teller.
+pub fn relay_steps_over(level: u8, rank: u8, long: &[bool; 4]) -> bool {
+    if rank == 4 {
+        return level == 3;
+    }
+    let game = if rank >= 2 { 4 } else { 5 };
+    long[rank as usize] && level >= game
+}
+
 /// The steps from a call up to 7♣: the answers are the bids above it.
 pub fn cap_after(level: u8, strain_rank: u8) -> u8 {
     // Bids are numbered level-major, C D H S N; 7♣ is number 30.

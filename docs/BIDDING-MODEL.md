@@ -59,6 +59,12 @@ only comments that describe the idea); no keycard ask or control bid does.
    have made opener captain (responder's support points 10-12), but
    `rkcb-1430.bid:69` asked from responder's seat anyway.
 
+**Built since (2026-12-16, KK relay E4):** a call may hand the role over
+by agreement, `sets captain=me` (rule language 10): the caller becomes the
+captain as if his partner had limited. The KK asker says it on his first
+relay; the teller describes and makes no slam move of his own beyond the
+overrides the system defines. See docs/PRIMITIVES.md 2.4.
+
 **Proposed:** captaincy as side state, set by the first call that
 limits a hand: a pass, a call whose range has a top within reach of the
 rest of the auction, or the answer to a question. The partner of that
