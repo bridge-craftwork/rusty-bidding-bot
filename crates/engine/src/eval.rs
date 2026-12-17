@@ -1350,8 +1350,15 @@ impl<'a> Ctx<'a> {
                 })),
                 _ => eq_only(a == b),
             },
-            (Val::Nothing, Val::Nothing) => eq_only(true),
-            (Val::Nothing, _) | (_, Val::Nothing) => eq_only(false),
+            // "No call yet" (`partner.last` before partner has called) is
+            // equal only to itself and orders against nothing: `partner.last
+            // <= 4S` is false then, not an error. `partner_bid` (`!(last =
+            // P)`, ...) is true of a seat that has not called, so a rule
+            // guarded by it still reaches the ordering.
+            (Val::Nothing, _) | (_, Val::Nothing) => match op {
+                CmpOp::Eq | CmpOp::Ne => eq_only(matches!((l, r), (Val::Nothing, Val::Nothing))),
+                _ => Ok(Tri::False),
+            },
             (Val::Call(_), _) | (_, Val::Call(_)) => eq_only(false),
             (Val::Sym(a), Val::Sym(b)) => eq_only(a == b),
             _ => {
@@ -5945,6 +5952,39 @@ mod term_tests {
         assert_eq!(holds(&east, "rho.last_artificial"), Ok(Tri::False));
         assert_eq!(holds(&east, "partner.last_artificial"), Ok(Tri::False));
         assert!(errors("rho.last_artificial, !lho.last_artificial").is_empty());
+    }
+
+    /// A seat that has not called has no `last`: it equals nothing but
+    /// itself, and an ordering against it is false, not an error (the
+    /// pack's `partner_bid` is `!(partner.last = P), ...`, true of a seat
+    /// that has not called, and `partner.last <= 4S` follows it).
+    #[test]
+    fn ordering_against_no_call_is_false() {
+        let bid = |s: &str| Call::from_pbn(s).unwrap();
+        let mut pos = Position::new(
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::from_pbn("IMP").unwrap(),
+        );
+        pos.calls.push(bid("1C"));
+        let params = Params::default();
+        // South's view: partner (North) has called, LHO (East) has not.
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::South,
+            hand: None,
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        let holds = |e: &str| ctx.cond(&when_of(e), &mut Bindings::default());
+        assert_eq!(holds("partner.last <= 4S"), Ok(Tri::True));
+        assert_eq!(holds("lho.last <= 4S"), Ok(Tri::False));
+        assert_eq!(holds("lho.last >= 1C"), Ok(Tri::False));
+        assert_eq!(holds("lho.last < 4S"), Ok(Tri::False));
+        assert_eq!(holds("lho.last = P"), Ok(Tri::False));
+        assert_eq!(holds("lho.last != P"), Ok(Tri::True));
+        assert_eq!(holds("!(lho.last = P), lho.last <= 4S"), Ok(Tri::False));
     }
 
     /// `hcp_in(x)`: my own HCP in a suit; `hcp - hcp_in(x)` leaves a short

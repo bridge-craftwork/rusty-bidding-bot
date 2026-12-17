@@ -538,7 +538,11 @@ board-a-match), `me.last` (my own last call). A last call compares with a
 call: `partner.last=3N`, `partner.last=3{t}`, and `partner.last=P`, `X` or
 `XX` for pass, double and redouble. Bids are also ordered, in the
 bidding order: `rho.last <= 2{M}` holds when RHO's last bid was no higher
-than two of M (a pass or double compares only with `=`). A text card
+than two of M (a pass or double compares only with `=`). A seat that has
+not called yet has no last call: it equals nothing, `!=` any call holds, and
+an ordering (`partner.last <= 4S`) is false, not an error. Note that
+`!(partner.last = P)` holds of such a seat too, so a guard like that does not
+mean "has bid" (`partner.has_bid` does). A text card
 field holding a bid (`"2♥"`, `"2H"`, `"3NT"`) compares as that bid, so a
 card's limit can be read with a `param`: `rho.last <= through`
 (support-doubles.bid, `doubles.support.through`). Text that is not a bid
