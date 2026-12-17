@@ -6,8 +6,9 @@ plan interface with a placeholder plan, the benchmark's counter arms), and **so 
 layer** (section 12: `DeclarerPlan`, with its measurements and what remains). Nothing in the
 rules changes. **The engine switch is built** (section 13: `tuning.slam.odds = counter`, off by
 default, measured neutral on real auctions: the counter is not adopted). **The menu in the
-worth gate is built** (section 14: `tuning.slam.worth = menu`, off by default, measured neutral
-with the counter and slightly negative with the table: not adopted).
+worth gate is built** (section 14: `tuning.slam.worth = menu`, off by default; v2 with Rick's
+rulings of 12-16 measured neutral with the counter, +76 IMPs on 12,000 boards, and identical to
+the break-even with the table: not adopted).
 
 **What it proposes.** A code primitive, `rbb_engine::tricks`, that counts
 declarer's tricks the way a declarer plans the play: losers suit by suit,
@@ -1478,3 +1479,82 @@ All under `slam.worth = menu`; the default and `break_even` are unchanged.
   `doubling::tests::slams_are_doubled_more_as_they_go_further_down`,
   `tricks::odds::tests::counts_split_by_answer_and_add_up` and
   `notrump_is_counted_on_the_same_layouts`.
+
+### 14.5 Measured, v2 (2026-12-16)
+
+Same method as 14.2: one binary (menu-ev2, 09f2d40), the pack with `slam.worth` (bridge-common-
+conventions #352 at d6a7283d), selections A, B and C of 13.3, North-South arms against
+`table + break_even`, East-West the baseline; the verdict is North-South's p-weighted contract
+errors. The design was frozen before any v2 run; all three selections were seen by v1 (14.2).
+
+**Identity.** Switch off, `compare --limit 50 --json` on all 345 scenarios (17,205 boards),
+release binaries of main (36238be) and of this branch, compiled-in rules: **byte-identical**.
+
+| selection, card, arm | changed | verdict (IMPs, +: fewer errors) | halves | z | distance from par | small slams base / arm, made-failed | grands | missed 12+ |
+|---|---|---|---|---|---|---|---|---|
+| A, DEFAULT, counter + menu | 31 | +14.0 (as doubled +16) | +16 / -2 differ | +0.3 | +4 | 338 / 336: 250-88 / 251-85 | 13 / 13 | 642 / 644 (of 932) |
+| B, DEFAULT, counter + menu | 21 | -0.0 (as doubled -3) | -9 / +9 differ | -0.0 | +7 | 376 / 376: 295-81 / 295-81 | 14 / 14 | 633 / 633 (of 971) |
+| C, DEFAULT, counter + menu | 27 | +24.0 (as doubled +23) | +35 / -11 differ | +0.5 | +24 | 389 / 383: 293-96 / 291-92 | 14 / 14 | 609 / 611 (of 936) |
+| A, GIB, counter + menu | 31 | +15.1 (as doubled +17) | +17 / -2 differ | +0.3 | +5 | 339 / 336: 248-91 / 249-87 | 13 / 13 | 642 / 644 (of 932) |
+| B, GIB, counter + menu | 22 | +10.0 (as doubled +7) | -6 / +16 differ | +0.2 | +17 | 374 / 375: 289-85 / 290-85 | 18 / 18 | 631 / 630 (of 971) |
+| C, GIB, counter + menu | 26 | +13.0 (as doubled +12) | +26 / -13 differ | +0.3 | +13 | 385 / 382: 289-96 / 288-94 | 17 / 17 | 607 / 608 (of 936) |
+| A, DEFAULT, table + menu | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 338 / 338: 250-88 / 250-88 | 13 / 13 | 642 / 642 (of 932) |
+| B, DEFAULT, table + menu | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 376 / 376: 295-81 / 295-81 | 14 / 14 | 633 / 633 (of 971) |
+| C, DEFAULT, table + menu | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 389 / 389: 293-96 / 293-96 | 14 / 14 | 609 / 609 (of 936) |
+| A, GIB, table + menu | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 339 / 339: 248-91 / 248-91 | 13 / 13 | 642 / 642 (of 932) |
+| B, GIB, table + menu | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 374 / 374: 289-85 / 289-85 | 18 / 18 | 631 / 631 (of 971) |
+| C, GIB, table + menu | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 385 / 385: 289-96 / 289-96 | 17 / 17 | 607 / 607 (of 936) |
+| A, DEFAULT, counter + break_even | 30 | +5.0 (as doubled +7) | +3 / +2 agree | +0.1 | -5 | 338 / 336: 250-88 / 251-85 | 13 / 13 | 642 / 644 (of 932) |
+| B, DEFAULT, counter + break_even | 21 | -10.0 (as doubled -14) | -18 / +8 differ | -0.2 | -3 | 376 / 374: 295-81 / 294-80 | 14 / 14 | 633 / 634 (of 971) |
+| C, DEFAULT, counter + break_even | 26 | +33.0 (as doubled +35) | +24 / +9 agree | +0.7 | +33 | 389 / 380: 293-96 / 290-90 | 14 / 14 | 609 / 612 (of 936) |
+| A, GIB, counter + break_even | 30 | +6.1 (as doubled +8) | +4 / +2 agree | +0.1 | -4 | 339 / 336: 248-91 / 249-87 | 13 / 13 | 642 / 644 (of 932) |
+| B, GIB, counter + break_even | 21 | -11.0 (as doubled -15) | -15 / +4 differ | -0.3 | -4 | 374 / 372: 289-85 / 288-84 | 18 / 18 | 631 / 632 (of 971) |
+| C, GIB, counter + break_even | 25 | +22.0 (as doubled +24) | +15 / +7 agree | +0.5 | +22 | 385 / 379: 289-96 / 287-92 | 17 / 17 | 607 / 609 (of 936) |
+| **pooled A+B+C, DEFAULT, counter + menu** | 79 | +38.0 (as doubled +36) | +42 / -4 differ | +0.5 | +35 | 1103 / 1095: 838-265 / 837-258 | 41 / 41 | 1884 / 1888 (of 2839) |
+| **pooled A+B+C, both, counter + menu** | 158 | +76.1 (as doubled +72) | +79 / -3 differ | +0.7 | +70 | 2201 / 2188: 1664-537 / 1664-524 | 89 / 89 | 3764 / 3770 (of 5678) |
+| **pooled A+B+C, GIB, counter + menu** | 79 | +38.0 (as doubled +36) | +37 / +1 agree | +0.5 | +35 | 1098 / 1093: 826-272 / 827-266 | 48 / 48 | 1880 / 1882 (of 2839) |
+| **pooled A+B+C, DEFAULT, table + menu** | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 1103 / 1103: 838-265 / 838-265 | 41 / 41 | 1884 / 1884 (of 2839) |
+| **pooled A+B+C, both, table + menu** | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 2201 / 2201: 1664-537 / 1664-537 | 89 / 89 | 3764 / 3764 (of 5678) |
+| **pooled A+B+C, GIB, table + menu** | 0 | +0.0 (as doubled +0) | +0 / +0 differ | +0.0 | +0 | 1098 / 1098: 826-272 / 826-272 | 48 / 48 | 1880 / 1880 (of 2839) |
+| **pooled A+B+C, DEFAULT, counter + break_even** | 77 | +28.0 (as doubled +28) | +9 / +19 agree | +0.4 | +25 | 1103 / 1090: 838-265 / 835-255 | 41 / 41 | 1884 / 1890 (of 2839) |
+| **pooled A+B+C, both, counter + break_even** | 153 | +45.1 (as doubled +45) | +13 / +32 agree | +0.4 | +39 | 2201 / 2177: 1664-537 / 1659-518 | 89 / 89 | 3764 / 3775 (of 5678) |
+| **pooled A+B+C, GIB, counter + break_even** | 76 | +17.1 (as doubled +17) | +4 / +13 agree | +0.2 | +14 | 1098 / 1087: 826-272 / 824-263 | 48 / 48 | 1880 / 1885 (of 2839) |
+
+**What it says.**
+
+- **`counter + menu`: +76 IMPs pooled** on 158 changed boards of 12,000 (z +0.7, halves +79 /
+  -3 differing): **neutral**, a little better than v1 (+61, z +0.5) and than the counter with the
+  break-even (+45, z +0.4). Positive or zero in every row (A +14 / +15, B 0 / +10, C +24 / +13):
+  v1's B-DEFAULT -42 is gone. Thirteen fewer failing small slams in 12,000 boards (524 failures
+  against 537, 2,188 bid against 2,201), grands unchanged, missed 12+ 3,770 against 3,764.
+- **`table + menu` changes no board** in the 12,000 nor in the 17,205 of `compare --limit 50`:
+  with the table's lumped counts, `ask_contract`'s classes (ruling 1) make the menu's ask the
+  break-even's `ask_ev`, "yes" over two outcomes is p* (14.1), a failing six on the lumped
+  counts is down one, where p-weighted doubling moves 500-550 points within one IMP band, and
+  the table has no notrump count. So the gate change is now neutral by construction under the
+  table, and everything the menu does comes from the counter's layouts.
+- **The minor position `P 3D P : 3N -> 4N`** (the first differing call, both cards, three
+  selections): v1 counter + menu 10 boards, -8 IMPs; v1 table + menu 16 boards, -117; v2 counter
+  + menu 2 boards, 0; v2 table + menu none (the counter + break_even arm: 4 boards, -14, both
+  rounds). With 3NT as the reference (ruling 2) and the rules' continuation (ruling 1) the menu
+  no longer asks over 3NT where 3NT was the spot.
+
+**Reading check** (switch off against on, one binary, the pack snapshot): `compare --limit 50`,
+17,205 boards: `counter + menu` changes our auction on 43 boards, `table + menu` on none; on
+every unchanged board (17,162 and 17,205) `knowledge` and `problems` are identical, and the
+problem counts by kind are the same (no_rule 627, contradiction 376, short_fit 246,
+artificial_contract 37, broken_force 10). `read_as` differs on 17 unchanged boards under
+`counter + menu` (our own unchanged call attributed to a fallback, as in 13.4).
+`explain-auction --json` on the 400 BBA auctions of 13.4, with and without `--deal`: no run
+differs, either arm.
+
+**Speed** (release, `worth_timing`, five fresh hands, spades): table + menu 0.12 ms a decision,
+counter + menu 43 ms, of which the menu itself 1.4 ms (the doubling model per layout, four
+score combinations per contract; v1's menu took 1.5 us). A minor decision under the menu counts
+notrump too: about twice the counter's cost (not timed apart).
+
+**Verdict.** Not adopted: neutral by the rule (a 3 IMP total with agreeing halves and |z| >= 2).
+The candidate is now no worse than the counter alone on every selection, and the menu's v1
+failure (the minor ask over 3NT) is fixed. What remains open: the auction features of the
+doubling model (uncontested assumed), the kings in the grand's ask, single dummy (ruling 1 of
+the counter), and the rules after the answer reading the menu (Rick's later step).

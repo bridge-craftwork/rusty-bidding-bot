@@ -666,7 +666,7 @@ defenders' holdings from each layout). *Yes*: the best of the menu is the level 
 `c` credits a stop with the level's score on the layouts where the level makes, with chance
 `c`, the break-even's own `c`. Off, bit-for-bit what it was (`compare --limit 50`
 byte-identical); the switch never reaches the reading of partner. Measured in TRICK-COUNTER
-14.2 (v1) and 14.5 (v2); not adopted.
+14.2 (v1) and 14.5 (v2: counter + menu +76 IMPs pooled, z +0.7; table + menu changes nothing); not adopted.
 
 **Code.** `slam::worth` `slam.rs:468`, `stakes` `slam.rs:329`, `p_star`
 `slam.rs:344`, `ask_ev` `slam.rs:442`, `ask_contract` `slam.rs:419`, `score`
