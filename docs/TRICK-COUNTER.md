@@ -5,7 +5,9 @@ section. **Stage 1 is built** (section 11: the suit solver and table, the layout
 plan interface with a placeholder plan, the benchmark's counter arms), and **so is the plan
 layer** (section 12: `DeclarerPlan`, with its measurements and what remains). Nothing in the
 rules changes. **The engine switch is built** (section 13: `tuning.slam.odds = counter`, off by
-default, measured neutral on real auctions: the counter is not adopted).
+default, measured neutral on real auctions: the counter is not adopted). **The menu in the
+worth gate is built** (section 14: `tuning.slam.worth = menu`, off by default, measured neutral
+with the counter and slightly negative with the table: not adopted).
 
 **What it proposes.** A code primitive, `rbb_engine::tricks`, that counts
 declarer's tricks the way a declarer plans the play: losers suit by suit,
@@ -1233,3 +1235,199 @@ binary, the pack at PR 344:
   partner draws (ruling 7).
 - The switch stays available (`--set tuning.slam.odds=counter`) for those; the default is the
   table.
+
+---
+
+## 14. The menu's expected value in the gate: `tuning.slam.worth = menu` (2026-12-16)
+
+Rick approved it on 2026-12-15 (section 3: "the break-even retires with this work"); 13.5 named
+it the first next step. Built behind a second switch, **off by default**: `slam.worth`,
+`break_even | menu`, declared in the pack's `tuning/common.toml` beside `slam.odds` and read by
+the engine by name (`tuning::SLAM_WORTH`, `Valuation::slam_worth`). The two switches are
+independent, so the A/B can tell the gate's effect from the source's.
+
+### 14.1 Design (frozen before any measurement)
+
+**One choke point.** `Ctx::worth_of` (eval.rs) is the only place `we.worth_yes / ask / try`
+are decided; it reads Layer 1 from `Ctx::slam_layer1` (the one place the odds source is
+chosen; `slam_odds` is its odds part) and hands it to `slam::worth` (break-even) or
+`menu::worth` (menu). `keycards_assume_high`'s p* (six on the higher of an ambiguous count)
+is not a `worth` decision and keeps its break-even.
+
+**What the menu reads** (`menu::WorthInput`): declarer's trick distribution now, the same split
+by what an ask would tell (each class's share and distribution), and at partner's top.
+
+- *Under `counter`*: the counter's layouts, kept as counts (`tricks::odds::Counts`, the
+  histogram of tricks by keycards missing, none / one / two or more, and by whether the pair
+  holds the trump queen). The odds `we.slam`, `we.grand` and the break-even read are computed
+  from the same counts, summed over the queen, so `counter + break_even` is bit-for-bit what it
+  was (no draw of the generator moves). The distribution now is all layouts; the answers are
+  the six (keycards, queen) classes; the top is the count at his top.
+- *Under `table`*: the table's p11, p12 and p13 as `menu::lumped` distributions (13 with p13,
+  12 with p12 - p13, 11 with p11 - p12, ten the rest), and the answers are its three keycard
+  classes (the queen is averaged inside each: the table has no queen split per class). So
+  `table + menu` changes the gate and not the source.
+- Where the counter has no answer (fewer than ten hands through the sampler) the table's
+  distributions stand, part by part, as the odds do.
+
+**The decision** (`menu::worth(target, strain, scoring, c, input, asked)`):
+
+- *yes*: the best level now is `target` or higher. For a small slam (`target` 6) the levels are
+  the menu's: game, five, six, seven (five is game in a minor). For a grand (7) they are six and
+  seven: the grand is decided over the small slam, as the break-even of seven over six was.
+- *ask* (only before partner has answered, as before): each answer class takes its best level
+  among those an ask leaves, and the classes' mean beats the best now. An ask passes the game
+  below five, so the levels after it are five, six and seven for a small slam (six and seven
+  for a grand): five going down where the game made is what the ask costs, as `ask_ev`
+  counted it. Seven stays on the menu after a small-slam ask (the rules go on to kings with
+  none missing). `ask_contract`'s fixed contract per class goes: each class plays its best.
+- *try*: the best level with partner at his top is `target` or higher.
+- The four answers stay exclusive (yes, then ask, then try, then no), as `slam::worth`'s.
+
+**The reference contract.** Each level is valued against the other table's contract in the same
+strain: the game for a small slam (as `menu::ev` and the benchmark do), six for a grand. At
+IMPs the reference matters, because the scale is not linear: valued against game, 7S vulnerable
+on 13 tricks over 6S is 17 - 13 = 4 IMPs and one down is -13 - 13 = -26, a break-even of 87%;
+against six it is +13 / -17, 57%, the break-even's own figure. Valued against the level below,
+a two-level choice on a lumped distribution is exactly the break-even (unit test
+`the_menu_agrees_with_the_break_even_on_a_lumped_major`); the menu differs where the
+distribution has more than two outcomes (down two, five down, overtricks) and where the ask's
+classes are split more finely.
+
+**Partner's correction `c`** (the rules' third argument, the chance he corrects a wrong stop):
+a stop below `target` is credited, on the layouts where `target` makes, with `target`'s score
+with chance `c` (`menu::ev_corrected`). This is the break-even's `c`: L / (L + (1 - c) G) is
+exactly where `target` and the corrected stop are equal on a two-outcome distribution. Every
+rule in the pack passes 0 today.
+
+**The fixed declarer.** The counter's (more trumps, then more HCP, then me, section 13.1): the
+distribution is that hand's tricks with `x` as trumps. No other strain is on this menu: `worth`
+asks about a suit; the choice among strains (6NT against 6S, two fits) stays the benchmark's
+X arm (ruling 3) and is not part of this gate.
+
+**Scoring.** IMPs at the bidder's vulnerability (`imp_nv` / `imp_vul`), or matchpoints as the
+sign of the difference against the reference (`menu::scoring_of`): at matchpoints the sign of
+the difference between two levels on the same layout does not depend on vulnerability.
+Undoubled throughout: a failing contract is not taken as doubled (the p-weighted doubled score
+of TOOLS 2.2 is the next thing the menu needs, below).
+
+**Determinism.** The menu is arithmetic over the counts; the counts are the counter's, seeded by
+the whole input and memoised, so a position gives the same answer every time (unit test
+`the_worth_switch_is_identity_off_and_deterministic_on`, which also checks that the default
+valuation answers `worth_*` exactly as `break_even` under the table).
+
+**What the menu lacks** (not built here, recorded for the next step):
+
+1. Doubled contracts: a failing slam is scored undoubled; the opponents' double (p-weighted,
+   TOOLS 2.2) would make the failing layouts dearer, mostly at seven.
+2. Notrump and other strains: 6NT at matchpoints, the second fit.
+3. The kings: the answer classes split by keycards and the queen only; the king ask after
+   them is not resolved, so the grand's ask is credited less than it could be.
+4. A minor's answer can pass five of the minor (4NT - 5S over clubs): the levels after an ask
+   are taken as available, as the break-even's `ask_contract` took them.
+5. Single dummy (ruling 1): the distributions are double dummy, so the menu sees declarer
+   making what only DD makes; the DD-to-SD ruler comes first.
+6. Partner's draws are uniform within his ranges (ruling 7); the grey weights come later.
+
+**Selections.** The design and its unit tests were frozen before any run with the switch.
+None of the three selections was looked at for this design; A and B shaped the counter's
+sampler (section 13.3), C did not.
+
+### 14.2 Measured (2026-12-16)
+
+**Identity.** `compare --limit 50 --json --pbs <PBS>`, all 345 scenarios (17,205 boards), release
+binaries of main (298b2e6) and of this branch, compiled-in rules (no key): **byte-identical**
+(`cmp`).
+
+**Real-auction A/B** (13.3's method: `self_ab.py --side ns`, one binary, the pack at
+bridge-common-conventions `menu-ev-pack`; selections A, B and C of 13.3, 2,000 boards each, both
+tables on 21GF-DEFAULT or 21GF-GIB). North-South play each arm against `table + break_even`;
+East-West play the baseline. Verdict: North-South's p-weighted contract errors
+(`errors_diff.py`), positive = fewer errors. The `counter + break_even` rows re-run 13.3's with
+this binary and agree with it to the IMP on all six rows (the counts refactor moved nothing).
+
+| selection, card, arm | changed | verdict (IMPs, +: fewer errors) | halves | z | distance from par | small slams base / arm, made-failed | grands | missed 12+ |
+|---|---|---|---|---|---|---|---|---|
+| A, DEFAULT, counter + menu | 32 | +29.0 (as doubled +31) | +16 / +13 agree | +0.6 | +16 | 338 / 337: 250-88 / 252-85 | 13 / 13 | 642 / 643 (of 932) |
+| B, DEFAULT, counter + menu | 25 | -42.1 (as doubled -45) | -26 / -16 agree | -0.9 | -32 | 376 / 380: 295-81 / 295-85 | 14 / 14 | 633 / 633 (of 971) |
+| C, DEFAULT, counter + menu | 30 | +15.9 (as doubled +13) | +43 / -27 differ | +0.3 | +16 | 389 / 387: 293-96 / 293-94 | 14 / 14 | 609 / 608 (of 936) |
+| A, GIB, counter + menu | 33 | +26.1 (as doubled +28) | +13 / +13 agree | +0.5 | +13 | 339 / 338: 248-91 / 250-88 | 13 / 13 | 642 / 642 (of 932) |
+| B, GIB, counter + menu | 23 | +3.0 (as doubled +4) | -10 / +13 differ | +0.1 | +13 | 374 / 377: 289-85 / 290-87 | 18 / 18 | 631 / 630 (of 971) |
+| C, GIB, counter + menu | 29 | +29.0 (as doubled +27) | +34 / -5 differ | +0.6 | +29 | 385 / 384: 289-96 / 290-94 | 17 / 17 | 607 / 605 (of 936) |
+| A, DEFAULT, table + menu | 3 | -0.0 (as doubled -2) | -0 / +0 differ | -0.0 | -3 | 338 / 341: 250-88 / 252-89 | 13 / 13 | 642 / 640 (of 932) |
+| B, DEFAULT, table + menu | 6 | -34.0 (as doubled -35) | +0 / -34 differ | -1.7 | -31 | 376 / 380: 295-81 / 295-85 | 14 / 14 | 633 / 633 (of 971) |
+| C, DEFAULT, table + menu | 7 | -14.1 (as doubled -17) | -3 / -11 agree | -0.6 | -14 | 389 / 394: 293-96 / 296-98 | 14 / 14 | 609 / 605 (of 936) |
+| A, GIB, table + menu | 2 | +13.0 (as doubled +13) | +13 / +0 differ | +3.7 | +10 | 339 / 341: 248-91 / 250-91 | 13 / 13 | 642 / 640 (of 932) |
+| B, GIB, table + menu | 6 | -6.0 (as doubled -5) | +3 / -9 differ | -0.3 | -3 | 374 / 379: 289-85 / 291-88 | 18 / 18 | 631 / 629 (of 971) |
+| C, GIB, table + menu | 7 | -12.0 (as doubled -14) | -12 / -0 agree | -0.5 | -12 | 385 / 390: 289-96 / 292-98 | 17 / 17 | 607 / 603 (of 936) |
+| A, DEFAULT, counter + break_even | 30 | +5.0 (as doubled +7) | +3 / +2 agree | +0.1 | -5 | 338 / 336: 250-88 / 251-85 | 13 / 13 | 642 / 644 (of 932) |
+| B, DEFAULT, counter + break_even | 21 | -10.0 (as doubled -14) | -18 / +8 differ | -0.2 | -3 | 376 / 374: 295-81 / 294-80 | 14 / 14 | 633 / 634 (of 971) |
+| C, DEFAULT, counter + break_even | 26 | +33.0 (as doubled +35) | +24 / +9 agree | +0.7 | +33 | 389 / 380: 293-96 / 290-90 | 14 / 14 | 609 / 612 (of 936) |
+| A, GIB, counter + break_even | 30 | +6.1 (as doubled +8) | +4 / +2 agree | +0.1 | -4 | 339 / 336: 248-91 / 249-87 | 13 / 13 | 642 / 644 (of 932) |
+| B, GIB, counter + break_even | 21 | -11.0 (as doubled -15) | -15 / +4 differ | -0.3 | -4 | 374 / 372: 289-85 / 288-84 | 18 / 18 | 631 / 632 (of 971) |
+| C, GIB, counter + break_even | 25 | +22.0 (as doubled +24) | +15 / +7 agree | +0.5 | +22 | 385 / 379: 289-96 / 287-92 | 17 / 17 | 607 / 609 (of 936) |
+| **pooled A+B+C, DEFAULT, counter + menu** | 87 | +2.9 (as doubled -1) | +33 / -30 differ | +0.0 | +0 | 1103 / 1104: 838-265 / 840-264 | 41 / 41 | 1884 / 1884 (of 2839) |
+| **pooled A+B+C, both, counter + menu** | 172 | +61.0 (as doubled +58) | +70 / -9 differ | +0.5 | +55 | 2201 / 2203: 1664-537 / 1670-533 | 89 / 89 | 3764 / 3761 (of 5678) |
+| **pooled A+B+C, GIB, counter + menu** | 85 | +58.1 (as doubled +59) | +37 / +21 agree | +0.7 | +55 | 1098 / 1099: 826-272 / 830-269 | 48 / 48 | 1880 / 1877 (of 2839) |
+| **pooled A+B+C, DEFAULT, table + menu** | 16 | -48.1 (as doubled -54) | -3 / -45 agree | -1.3 | -48 | 1103 / 1115: 838-265 / 843-272 | 41 / 41 | 1884 / 1878 (of 2839) |
+| **pooled A+B+C, both, table + menu** | 31 | -53.1 (as doubled -60) | +1 / -54 differ | -1.1 | -53 | 2201 / 2225: 1664-537 / 1676-549 | 89 / 89 | 3764 / 3750 (of 5678) |
+| **pooled A+B+C, GIB, table + menu** | 15 | -5.0 (as doubled -6) | +4 / -9 differ | -0.2 | -5 | 1098 / 1110: 826-272 / 833-277 | 48 / 48 | 1880 / 1872 (of 2839) |
+| **pooled A+B+C, DEFAULT, counter + break_even** | 77 | +28.0 (as doubled +28) | +9 / +19 agree | +0.4 | +25 | 1103 / 1090: 838-265 / 835-255 | 41 / 41 | 1884 / 1890 (of 2839) |
+| **pooled A+B+C, both, counter + break_even** | 153 | +45.1 (as doubled +45) | +13 / +32 agree | +0.4 | +39 | 2201 / 2177: 1664-537 / 1659-518 | 89 / 89 | 3764 / 3775 (of 5678) |
+| **pooled A+B+C, GIB, counter + break_even** | 76 | +17.1 (as doubled +17) | +4 / +13 agree | +0.2 | +14 | 1098 / 1087: 826-272 / 824-263 | 48 / 48 | 1880 / 1885 (of 2839) |
+
+**What it says.**
+
+- **The candidate, `counter + menu`, is neutral**: +61 IMPs pooled over both cards and 172
+  changed boards (12,000 board-tables), z +0.5, halves +70 / -9 differing. Its spread by
+  selection is the counter's (A +29 / +26, B -42 / +3, C +16 / +29): the fresh selection C is
+  positive on both cards, but B on DEFAULT is -42 with both halves agreeing. Against the
+  counter with the break-even (+45, 153 boards), the menu adds about +16 IMPs on 12,000
+  board-tables: nothing measurable. Slams: the same number bid (2,203 against 2,201 small slams,
+  failures 533 against 537), grands unchanged (89), missed 12+ 3,761 against 3,764.
+- **`table + menu` loses a little**: -53 pooled on 31 boards (z -1.1, halves +1 / -54); DEFAULT
+  -48, halves agreeing, z -1.3: neutral by the rule but the sign is clear where it moves. It
+  bids 24 more small slams, 12 of them failing. So the gate change alone, without the counter's
+  distribution, is not a gain; the counter's distribution is what keeps the candidate level.
+- **Where the menu arms move** (first differing calls): mostly `P 3D P : 3N -> 4N`, the
+  minor-suit verdict of `slam-entry.bid` (`minor_layer`: `worth_yes | worth_ask` in a minor).
+  Two things the design left out show up there, both in section 14.1's list of what the menu
+  lacks:
+  1. *3NT is not on a minor's menu.* For a minor the menu's floor is five of the minor, so the
+     ask is compared with 5m, not with the 3NT the auction actually offers; the menu asks where
+     3NT was the better spot (B-DEFAULT 239, 1489: 3NT made, the ask reached 6D one down).
+  2. *The continuation after the ask is the rules', not each class's best.* The menu credits
+     every answer class with its best level; the rules after the answer bid six with at most one
+     keycard missing (`ask_contract`'s model), so the classes where the menu would stop in five
+     still reach six. `ask_ev`'s fixed contract per class was the honest model of the rules
+     that follow; the menu's best-per-class is the model of rules that would also read the
+     menu after the answer.
+  The counter + menu arm also moves `P 4S P : P -> 4N` and `P 4H P : 4N -> P` (rkcb-1430's
+  `worth_yes`, the major-suit raises), in both directions about evenly.
+
+**Reading check** (13.4's method), switch off (`table + break_even`) against on, one binary, the
+pack worktree:
+
+- `compare --limit 50`, all 345 scenarios (17,205 boards): `counter + menu` changes our auction on
+  56 boards, `table + menu` on 5; on every board whose auction is unchanged (17,149 and 17,200)
+  `knowledge` and `problems` are identical, and the problem counts by kind are the same in both
+  arms (no_rule 627, contradiction 376, short_fit 246, artificial_contract 37, broken_force 10).
+  `read_as` differs on 17 unchanged boards under `counter + menu` (0 under `table + menu`): the
+  attribution of our own unchanged call to a fallback rather than a slam rule, as in 13.4.
+- `explain-auction --json` on the 400 BBA reference auctions of 13.4 (250 with a slam-level call,
+  150 other), with and without `--deal`: 800 runs an arm, **no run differs**, for either
+  `counter + menu` or `table + menu`.
+
+**Speed** (release, `tricks::odds::tests::worth_timing`, five fresh hands, partner 3-5 trumps and
+10-14): **table + menu 0.04 ms** a decision, **counter + menu 41 ms** (the counter's two counts;
+the menu itself is 1.5 us). The menu adds nothing measurable to either source; the cost is the
+counter's (13.1: 30-50 ms), memoised per position.
+
+### 14.3 What next
+
+The switch stays, off by default; nothing is adopted. Neither arm clears the bar (a 3 IMP total
+with agreeing halves and |z| >= 2). Before the menu can be judged as the gate it was designed to
+be, the two gaps above need closing: a minor's menu with 3NT on it (the reference and the levels
+per strain; ruling 3's strain arm), and an ask whose continuation is what the rules will bid
+(either `ask_contract`'s fixed classes under the menu's distributions, or the rules after the
+answer reading the menu too). Questions for Rick are in the report of this work.

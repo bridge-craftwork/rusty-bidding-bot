@@ -155,6 +155,150 @@ pub fn at_least(dist: &[f64; 14], tricks: usize) -> f64 {
     dist[tricks.min(13)..].iter().sum()
 }
 
+/// What Layer 2 reads under `tuning.slam.worth = menu` (docs/TRICK-COUNTER.md section 14):
+/// declarer's tricks in the trump strain over what partner may hold (`now`), the same split by
+/// what an ask would tell (each class's share and distribution, `answers`), and with partner at
+/// the top of his ranges (`top`). From the counter's layouts, or the table's p11, p12 and p13
+/// as `lumped` distributions.
+#[derive(Debug, Clone)]
+pub struct WorthInput {
+    pub now: [f64; 14],
+    pub answers: Vec<(f64, [f64; 14])>,
+    pub top: [f64; 14],
+}
+
+/// The expected value of `level` against the `reference` contract in the same strain (the
+/// other table's), when partner corrects a stop below `target` to `target` with chance `c` on
+/// the layouts where `target` makes (the break-even's `c`: he corrects a wrong stop, never a
+/// right one).
+pub fn ev_corrected(
+    dist: &[f64; 14],
+    strain: usize,
+    level: i32,
+    reference: i32,
+    target: i32,
+    c: f64,
+    scoring: Scoring,
+) -> f64 {
+    let vul = scoring.vul();
+    let v = |l: i32, t: i32| {
+        value(
+            scoring,
+            contract_score(l, strain, t, vul) - contract_score(reference, strain, t, vul),
+        )
+    };
+    dist.iter()
+        .enumerate()
+        .map(|(t, &p)| {
+            let t = t as i32;
+            if level < target && c > 0.0 && t >= 6 + target {
+                p * ((1.0 - c) * v(level, t) + c * v(target, t))
+            } else {
+                p * v(level, t)
+            }
+        })
+        .sum()
+}
+
+/// The best of `levels` (the lowest of equal values) with partner's correction, and its value,
+/// against the lowest of them.
+fn choose(
+    dist: &[f64; 14],
+    strain: usize,
+    levels: &[i32],
+    target: i32,
+    c: f64,
+    scoring: Scoring,
+) -> (i32, f64) {
+    choose_ref(dist, strain, levels, levels[0], target, c, scoring)
+}
+
+/// `choose` against a given reference contract.
+fn choose_ref(
+    dist: &[f64; 14],
+    strain: usize,
+    levels: &[i32],
+    reference: i32,
+    target: i32,
+    c: f64,
+    scoring: Scoring,
+) -> (i32, f64) {
+    let mut out = (levels[0], f64::NEG_INFINITY);
+    for &l in levels {
+        let v = ev_corrected(dist, strain, l, reference, target, c, scoring);
+        if v > out.1 + 1e-12 {
+            out = (l, v);
+        }
+    }
+    out
+}
+
+/// Layer 2 from the menu (`tuning.slam.worth = menu`): is `target` (6, a small slam; 7, a grand)
+/// in `strain` worth bidding now, worth asking for, worth it only at partner's top, or not.
+///
+/// - The choice now is among the menu's levels: game, five, six and seven for a small slam;
+///   six and seven for a grand (decided over the small slam, as the break-even of seven over
+///   six is). Each is valued against the lowest of them, the other table's contract (game for
+///   a small slam, six for a grand: at IMPs the reference matters, the scale is not linear).
+///   *Yes* when the best is `target` or higher.
+/// - *Ask* (before partner has answered): each class of answers takes its own best level among
+///   those an ask leaves (five and up: the ask passes the game below five), and the mean over
+///   the classes beats the best now.
+/// - *Try*: the best level at partner's top is `target` or higher.
+///
+/// `c` is the chance partner corrects a wrong stop (`ev_corrected`).
+pub fn worth(
+    target: i32,
+    strain: usize,
+    scoring: Scoring,
+    c: f64,
+    input: &WorthInput,
+    asked: bool,
+) -> crate::slam::Worth {
+    use crate::slam::Worth;
+    let now: Vec<i32> = if target >= 7 {
+        vec![6, 7]
+    } else {
+        menu(strain)
+    };
+    let reference = now[0];
+    let after: Vec<i32> = now.iter().copied().filter(|&l| l >= 5).collect();
+    let (best, best_v) = choose(&input.now, strain, &now, target, c, scoring);
+    if best >= target {
+        return Worth::Yes;
+    }
+    if !asked {
+        let wsum: f64 = input.answers.iter().map(|a| a.0).sum();
+        if wsum > 0.0 {
+            let asked_v: f64 = input
+                .answers
+                .iter()
+                .map(|(w, d)| w * choose_ref(d, strain, &after, reference, target, c, scoring).1)
+                .sum::<f64>()
+                / wsum;
+            if asked_v > best_v + 1e-9 {
+                return Worth::Ask;
+            }
+        }
+    }
+    if choose(&input.top, strain, &now, target, c, scoring).0 >= target {
+        Worth::Try
+    } else {
+        Worth::No
+    }
+}
+
+/// The scoring the menu values a decision by: IMPs at the bidder's vulnerability, or
+/// matchpoints (the sign of a difference between two levels on the same layout does not
+/// depend on vulnerability).
+pub fn scoring_of(imps: bool, vul: bool) -> Scoring {
+    match (imps, vul) {
+        (false, _) => Scoring::Mp,
+        (true, false) => Scoring::ImpNv,
+        (true, true) => Scoring::ImpVul,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +341,92 @@ mod tests {
         let l = lumped(0.9, 0.6, 0.1);
         assert!((l.iter().sum::<f64>() - 1.0).abs() < 1e-12);
         assert!((at_least(&l, 12) - 0.6).abs() < 1e-12);
+    }
+    fn input(now: [f64; 14], answers: Vec<(f64, [f64; 14])>, top: [f64; 14]) -> WorthInput {
+        WorthInput { now, answers, top }
+    }
+
+    #[test]
+    fn worth_from_the_menu() {
+        use crate::slam::Worth;
+        // Twelve tricks seven times in ten: six now.
+        let mut d = [0.0; 14];
+        d[12] = 0.7;
+        d[10] = 0.3;
+        let i = input(d, vec![(1.0, d)], d);
+        for s in Scoring::ALL {
+            assert_eq!(worth(6, 3, s, 0.0, &i, false), Worth::Yes, "{s:?}");
+        }
+        // Twelve 45 times in a hundred, eleven the rest: not now. An ask that sorts the
+        // layouts (twelve always in the first class, eleven in the second) pays; one that
+        // tells nothing does not.
+        let (mut make, mut fail) = ([0.0; 14], [0.0; 14]);
+        make[12] = 1.0;
+        fail[11] = 1.0;
+        let mut mix = [0.0; 14];
+        mix[12] = 0.45;
+        mix[11] = 0.55;
+        let sorts = input(mix, vec![(0.45, make), (0.55, fail)], mix);
+        // When the second class makes only ten, five goes down there and the ask loses.
+        let mut ten = [0.0; 14];
+        ten[10] = 1.0;
+        let mut mix10 = [0.0; 14];
+        mix10[12] = 0.45;
+        mix10[10] = 0.55;
+        let costly = input(mix10, vec![(0.45, make), (0.55, ten)], mix10);
+        assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &costly, false), Worth::No);
+        assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &sorts, false), Worth::Ask);
+        // Once asked, no second ask: at his top it is the same, so no.
+        assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &sorts, true), Worth::No);
+        let blind = input(mix, vec![(1.0, mix)], mix);
+        assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &blind, false), Worth::No);
+        // At his top twelve always: try.
+        let top = input(mix, vec![(1.0, mix)], make);
+        assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &top, false), Worth::Try);
+        // The grand is decided over six: thirteen three times in four (p* of seven over six is
+        // 17 / 30 vulnerable). Against game it would not be: 2210 - 710 is 17 IMPs, 1460 - 710
+        // is 13, and down one costs 26 from six's 13.
+        let mut g = [0.0; 14];
+        g[13] = 0.75;
+        g[12] = 0.25;
+        let gi = input(g, vec![(1.0, g)], g);
+        assert_eq!(worth(7, 3, Scoring::ImpVul, 0.0, &gi, false), Worth::Yes);
+        assert_eq!(worth(6, 3, Scoring::ImpVul, 0.0, &gi, false), Worth::Yes);
+    }
+
+    /// With the table's lumped distribution and two levels to choose from, the menu's "yes"
+    /// is the break-even's: six over game in a major at c = 0 is the same comparison as six
+    /// over five (game and five both score the eleventh trick the same).
+    #[test]
+    fn the_menu_agrees_with_the_break_even_on_a_lumped_major() {
+        use crate::slam::{p_star, stakes, Worth};
+        for vul in [false, true] {
+            let st = stakes(6, false, vul, true);
+            let ps = p_star(st, 0.0);
+            for p12 in [ps - 0.02, ps + 0.02] {
+                let d = lumped(1.0, p12, 0.0);
+                let i = input(d, vec![], d);
+                let w = worth(6, 3, scoring_of(true, vul), 0.0, &i, true);
+                assert_eq!(w == Worth::Yes, p12 >= ps, "vul {vul} p12 {p12} p* {ps}");
+            }
+        }
+    }
+
+    /// A partner who corrects a wrong stop makes stopping cheaper, as `c` does in p*.
+    #[test]
+    fn correction_favours_the_stop() {
+        use crate::slam::Worth;
+        let mut d = [0.0; 14];
+        d[12] = 0.6;
+        d[11] = 0.4;
+        let i = input(d, vec![], d);
+        assert_eq!(worth(6, 3, Scoring::ImpNv, 0.0, &i, true), Worth::Yes);
+        assert_eq!(worth(6, 3, Scoring::ImpNv, 0.9, &i, true), Worth::No);
+        // Always corrected, the stop is worth six's making layouts without its failing ones.
+        let e = ev_corrected(&d, 3, 4, 4, 6, 1.0, Scoring::ImpNv);
+        assert!((e - 0.6 * 11.0).abs() < 1e-12, "{e}");
+        // Without correction, the plain menu value.
+        let plain = ev_corrected(&d, 3, 6, 4, 6, 0.0, Scoring::ImpNv);
+        assert!((plain - ev(&d, 3, 6, Scoring::ImpNv)).abs() < 1e-12);
     }
 }

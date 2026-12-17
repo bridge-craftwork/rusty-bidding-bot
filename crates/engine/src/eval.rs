@@ -440,6 +440,43 @@ pub type PrivateCache = RefCell<HashMap<(usize, i32), Rc<SeatKnowledge>, FastHas
 
 type R<T> = Result<T, String>;
 
+/// Layer 1 and its source (`Ctx::slam_layer1`).
+struct Layer1 {
+    odds: crate::slam::Odds,
+    top: Option<crate::slam::Odds>,
+    /// The counter's layouts, main and at partner's top (`None` from the table).
+    counts: Option<crate::tricks::odds::Counts>,
+    top_counts: Option<crate::tricks::odds::Counts>,
+}
+
+impl Layer1 {
+    /// What the menu reads (docs/TRICK-COUNTER.md section 14): the counter's distributions
+    /// and its layouts split by what an ask tells (keycards missing, the trump queen); from
+    /// the table, its p11, p12 and p13 as lumped distributions, split by its three keycard
+    /// classes. Each part falls back on the table's where the counter has none.
+    fn menu_input(&self) -> crate::menu::WorthInput {
+        let lump = |o: &crate::slam::Odds| crate::menu::lumped(o.p11, o.p12, o.p13);
+        let (now, answers) = match &self.counts {
+            Some(c) => (c.dist(), c.answers()),
+            None => (
+                lump(&self.odds),
+                self.odds
+                    .by_missing
+                    .iter()
+                    .filter(|m| m.w > 0.0)
+                    .map(|m| (m.w, crate::menu::lumped(m.p11, m.p12, m.p13)))
+                    .collect(),
+            ),
+        };
+        let top = match (&self.top_counts, &self.top) {
+            (Some(c), _) => c.dist(),
+            (None, Some(o)) => lump(o),
+            (None, None) => now,
+        };
+        crate::menu::WorthInput { now, answers, top }
+    }
+}
+
 /// `Ctx::keycard_odds_inputs`.
 struct KcInputs {
     t: usize,
@@ -2323,6 +2360,13 @@ impl<'a> Ctx<'a> {
     /// keycard state (`slam::odds`), with the odds at his top beside. `None` without
     /// the hand or a table row.
     fn slam_odds(&self, t: usize) -> R<Option<(crate::slam::Odds, Option<crate::slam::Odds>)>> {
+        Ok(self.slam_layer1(t)?.map(|l| (l.odds, l.top)))
+    }
+
+    /// Layer 1 with what it was counted from: the odds (`slam_odds`), and under the counter its
+    /// layouts (`tricks::odds::Counts`, main and top), which the menu reads
+    /// (`tuning.slam.worth = menu`). The one place the source of the odds is chosen.
+    fn slam_layer1(&self, t: usize) -> R<Option<Layer1>> {
         let Some(hand) = self.hand else {
             return Ok(None);
         };
@@ -2330,18 +2374,29 @@ impl<'a> Ctx<'a> {
         // and the keycard weights.
         let ranges = self.slam_ranges(t)?;
         let table = crate::slam::odds_from(hand, t, &ranges);
+        let from_table = |x: (crate::slam::Odds, Option<crate::slam::Odds>)| Layer1 {
+            odds: x.0,
+            top: x.1,
+            counts: None,
+            top_counts: None,
+        };
         if self.valuation.slam_odds != crate::facts::SlamOdds::Counter {
-            return Ok(table);
+            return Ok(table.map(from_table));
         }
         // The counter (`tuning.slam.odds = counter`): the same ranges, the same output. Where
         // its sampler finds no hands, the table's answer stands. The table is read for the
         // top of the range (its `PartnerView::top` hcp) and as the fallback.
         let top_hcp = crate::slam::partner_view(hand, t, &ranges).top.hcp.0;
-        let (main, top) = crate::tricks::odds::counter_odds(hand, t, &ranges, top_hcp);
+        let (main, top) = crate::tricks::odds::counter_counts(hand, t, &ranges, top_hcp);
         let Some(main) = main else {
-            return Ok(table);
+            return Ok(table.map(from_table));
         };
-        Ok(Some((main, top.or_else(|| table.and_then(|x| x.1)))))
+        Ok(Some(Layer1 {
+            odds: main.odds(),
+            top: top.map(|c| c.odds()).or_else(|| table.and_then(|x| x.1)),
+            counts: Some(main),
+            top_counts: top,
+        }))
     }
 
     /// Partner's ranges for trump `t` as the knowledge holds them, as the actor reads
@@ -2375,9 +2430,11 @@ impl<'a> Ctx<'a> {
         })
     }
 
-    /// `we.worth_yes / worth_ask / worth_try(level, x, c)`: Layer 2 (`slam::worth`) for a
-    /// small slam (level 6) or a grand (7), with `c` the percent chance partner corrects a
-    /// wrong stop (0 when nobody does); unknown without a table row.
+    /// `we.worth_yes / worth_ask / worth_try(level, x, c)`: Layer 2 for a small slam (level 6)
+    /// or a grand (7), with `c` the percent chance partner corrects a wrong stop (0 when nobody
+    /// does); unknown without a table row. The break-even (`slam::worth`), or under
+    /// `tuning.slam.worth = menu` the menu's expected value (`menu::worth`): the one place the
+    /// gate is chosen.
     fn worth_of(&self, seg: &Segment, b: &mut Bindings) -> R<Option<crate::slam::Worth>> {
         let args = seg.args.as_deref().unwrap_or(&[]);
         let level = match self.eval(args.first().ok_or("worth(level, x[, c])")?, b)? {
@@ -2394,9 +2451,23 @@ impl<'a> Ctx<'a> {
             },
             None => 0.0,
         };
-        let Some((odds, top)) = self.slam_odds(t)? else {
+        let Some(l1) = self.slam_layer1(t)? else {
             return Ok(None);
         };
+        let asked = self.valuation_asked(t);
+        if self.valuation.slam_worth == crate::facts::SlamWorth::Menu {
+            // The menu's expected value (`tuning.slam.worth = menu`, docs/TRICK-COUNTER.md
+            // section 14) in place of the break-even.
+            return Ok(Some(crate::menu::worth(
+                level,
+                t,
+                crate::menu::scoring_of(self.pos.is_imps(), self.pos.is_vulnerable(self.actor)),
+                c,
+                &l1.menu_input(),
+                asked,
+            )));
+        }
+        let (odds, top) = (l1.odds, l1.top);
         let st = crate::slam::stakes(
             level,
             t < 2,
@@ -2404,7 +2475,6 @@ impl<'a> Ctx<'a> {
             self.pos.is_imps(),
         );
         let pick = |o: &crate::slam::Odds| if level >= 7 { o.p13 } else { o.p12 };
-        let asked = self.valuation_asked(t);
         Ok(Some(crate::slam::worth(
             level,
             st,
@@ -4093,12 +4163,12 @@ const WE_ATTRS: &[Term] = &[
     f(
         "worth_yes",
         "(level, x, c)",
-        "layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop",
+        "layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop (tuning `slam.worth = menu`: the menu's best level over the trick distribution is the level or higher)",
     ),
     f(
         "worth_ask",
         "(level, x, c)",
-        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it",
+        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: the best level for each answer, on average, beats the best now)",
     ),
     f(
         "worth_try",
@@ -5119,6 +5189,79 @@ mod term_tests {
             // The same input twice gives the same number.
             let again = at(SlamOdds::Counter, e).unwrap();
             assert_eq!(format!("{counter:?}"), format!("{again:?}"), "{e}");
+        }
+    }
+
+    /// `tuning.slam.worth` (docs/TRICK-COUNTER.md section 14): `break_even` is what the engine
+    /// gave before the switch, under either odds source; `menu` answers from the menu, and the
+    /// same input gives the same answer again under both sources.
+    #[test]
+    fn the_worth_switch_is_identity_off_and_deterministic_on() {
+        use crate::facts::{Facts, SlamOdds, SlamWorth};
+        use bridge_types::Hand;
+        let terms = [
+            "we.worth_yes(6, S, 0)",
+            "we.worth_ask(6, S, 0)",
+            "we.worth_try(6, S, 0)",
+            "we.worth_yes(6, S, 50)",
+            "we.worth_yes(7, S, 0)",
+            "we.worth_ask(7, S, 0)",
+            "we.worth_try(7, S, 0)",
+        ];
+        for (vul, scoring) in [
+            (Vulnerability::None, ScoringMethod::IMP),
+            (Vulnerability::Both, ScoringMethod::IMP),
+            (Vulnerability::None, ScoringMethod::Matchpoints),
+        ] {
+            let mut pos = Position::new(Direction::North, vul, scoring);
+            let south = Direction::South.to_index();
+            for e in ["S>=4, S<=5", "hcp>=14, hcp<=17"] {
+                assert!(pos.knowledge[south].add(when_of(e)));
+            }
+            for pbn in ["AKQ52.KQ5.A83.72", "AQ952.K5.A83.J72", "AKQJ52.KQ5.AK3.7"] {
+                let hand = Facts::new(&Hand::from_pbn(pbn).unwrap());
+                let params = Params::default();
+                let at = |valuation: Valuation, e: &str| {
+                    let ctx = Ctx {
+                        pos: &pos,
+                        actor: Direction::North,
+                        hand: Some(&hand),
+                        params: &params,
+                        valuation,
+                        private: None,
+                    };
+                    format!(
+                        "{:?}",
+                        ctx.eval(&when_of(e), &mut Bindings::default()).unwrap()
+                    )
+                };
+                let v = |odds, worth| Valuation {
+                    slam_odds: odds,
+                    slam_worth: worth,
+                    ..Valuation::default()
+                };
+                for e in terms {
+                    // Off: the default valuation is the break-even, under the table.
+                    assert_eq!(
+                        at(Valuation::default(), e),
+                        at(v(SlamOdds::Table, SlamWorth::BreakEven), e),
+                        "{pbn} {e}"
+                    );
+                    for odds in [SlamOdds::Table, SlamOdds::Counter] {
+                        let a = at(v(odds, SlamWorth::Menu), e);
+                        assert_eq!(a, at(v(odds, SlamWorth::Menu), e), "{pbn} {e} {odds:?}");
+                    }
+                }
+                // Exactly one of yes, ask, try holds or none: the four answers exclude
+                // each other under the menu too.
+                for odds in [SlamOdds::Table, SlamOdds::Counter] {
+                    let held = terms[..3]
+                        .iter()
+                        .filter(|e| at(v(odds, SlamWorth::Menu), e).contains("True"))
+                        .count();
+                    assert!(held <= 1, "{pbn} {odds:?}");
+                }
+            }
         }
     }
 

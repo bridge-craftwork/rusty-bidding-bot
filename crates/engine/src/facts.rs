@@ -51,6 +51,18 @@ pub struct Valuation {
     pub fitted: Option<&'static FittedTables>,
     /// Where the slam odds come from (`tuning::SLAM_ODDS`).
     pub slam_odds: SlamOdds,
+    /// How `we.worth_*` decides (`tuning::SLAM_WORTH`).
+    pub slam_worth: SlamWorth,
+}
+
+/// `tuning.slam.worth`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SlamWorth {
+    /// The break-even chance of the level over the one below (`slam::worth`).
+    #[default]
+    BreakEven,
+    /// The menu's expected value over the trick distribution (`menu::worth`).
+    Menu,
 }
 
 /// `tuning.slam.odds`.
@@ -173,6 +185,7 @@ impl Default for Valuation {
             compete: crate::compete::CompeteTuning::default(),
             fitted: None,
             slam_odds: SlamOdds::Table,
+            slam_worth: SlamWorth::BreakEven,
         }
     }
 }
@@ -268,6 +281,13 @@ impl Valuation {
                 SlamOdds::Counter
             } else {
                 SlamOdds::Table
+            };
+        }
+        if let Some(bridge_card::Value::Text(s)) = tuning.get(t::SLAM_WORTH) {
+            v.slam_worth = if s == "menu" {
+                SlamWorth::Menu
+            } else {
+                SlamWorth::BreakEven
             };
         }
         let fitted: std::collections::BTreeMap<String, FittedTable> = tuning

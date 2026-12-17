@@ -652,14 +652,35 @@ grand (level 7) in x worth bidding?
   (the chance recomputed with partner's range collapsed to its top: an
   invitation, a control bid).
 
+**The menu behind a switch (`tuning.slam.worth`).** `break_even` (default) is everything
+above. `menu` decides the same four answers from the menu's expected value
+(`menu::worth`, docs/TRICK-COUNTER.md section 14): the trick distribution in x (the counter's
+layouts under `slam.odds = counter`, the table's p11, p12 and p13 lumped under `table`) is
+valued level by level against the other table's contract (game for a small slam, six for a
+grand), undoubled, at the bidder's IMPs or matchpoints. *Yes*: the best of game, five, six and
+seven is the level or higher (for a grand, seven beats six). *Ask*: each class of answers
+(the counter: keycards missing by the trump queen, six classes; the table: its three keycard
+classes) takes its best of five, six and seven, and their mean beats the best now: the fixed
+`ask_contract` goes. *Try*: the same "yes" at partner's top. `c` credits a stop with the
+level's score on the layouts where the level makes, with chance `c`, which is the break-even's
+own `c`. Off, bit-for-bit what it was (`compare --limit 50` byte-identical); the switch never
+reaches the reading of partner. Measured in TRICK-COUNTER 14.2: neutral with the counter (+61 IMPs
+pooled over 12,000 board-tables, z +0.5), -53 with the table (z -1.1); not adopted.
+
 **Code.** `slam::worth` `slam.rs:468`, `stakes` `slam.rs:329`, `p_star`
 `slam.rs:344`, `ask_ev` `slam.rs:442`, `ask_contract` `slam.rs:419`, `score`
 `slam.rs:284` and `imps` `slam.rs:274`; the term `Ctx::worth_of`
-`eval.rs:1924`, `valuation_asked` `eval.rs:1968`, terms `eval.rs:2231`.
+`eval.rs:1924`, `valuation_asked` `eval.rs:1968`, terms `eval.rs:2231`; under the menu
+`menu::worth`, `menu::ev_corrected`, the input `menu::WorthInput` (built by
+`Layer1::menu_input` in eval.rs from `Ctx::slam_layer1`) and the counter's
+`tricks::odds::Counts`.
 
 **Tests.** Rust: `slam.rs:498` (`scoring_matches_the_table`), `slam.rs:554`
 (`an_ask_counts_the_five_that_goes_down`), `slam.rs:597`. Pack `.test`:
-`rules/slam/rkcb-1430.test`. Measured in the pack by slam-site A/B
+`rules/slam/rkcb-1430.test`. The menu: `menu::tests::worth_from_the_menu`,
+`the_menu_agrees_with_the_break_even_on_a_lumped_major`, `correction_favours_the_stop`,
+`eval::term_tests::the_worth_switch_is_identity_off_and_deterministic_on`,
+`tricks::odds::tests::counts_split_by_answer_and_add_up`. Measured in the pack by slam-site A/B
 (`rkcb-1430.notes.md`: `worth_ask` lost 366 IMPs on 57 boards on the `1x-1M-4M`
 sequence because its answers bid six missing a keycard, so the rule uses
 `worth_yes` only, `rkcb-1430.bid:99`).
