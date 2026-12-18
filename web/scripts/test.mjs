@@ -585,6 +585,98 @@ await test('report: sendReport maps 200, 400, 413, 503 and network errors to mes
   assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: async () => { throw new Error('offline') } })), /offline/)
 })
 
+await test('report: kind, the public flag and anonymity in the payload', async () => {
+  const board = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  const rep = await import(pathToFileURL(path.join(dist, 'lib', 'report.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const snap = board.buildBoardSnapshot(rbb, { engine: made.engine, state: { ...ex0.DEFAULTS, calls: ['1NT', 'Pass'], ewpass: false, nspass: false } })
+  const env = { route: '/explorer.html', browser: 'Chrome 140', viewport: { w: 1, h: 2, dpr: 1 } }
+  const pub = rep.reportBody(snap, { note: 'n', kind: 'feature', isPublic: true, page: 'explorer', env }).body
+  assert.equal(pub.kind, 'feature')
+  assert.deepEqual(pub.context.report, { public: true, kind: 'feature' })
+  assert.equal(pub.context.kind, 'feature')
+  const anon = rep.reportBody(snap, { note: 'n', page: 'explorer', env }).body
+  assert.equal(anon.kind, 'bug')
+  assert.deepEqual(anon.context.report, { public: false, kind: 'bug' })
+  assert.equal(anon.reporter_name, null)
+  assert.equal(anon.contact_email, null)
+  assert.equal(anon.context.identity, undefined)
+  // The fields the server reads, kept stable (docs/WEB.md): note, kind, env.app, report.public, board, table.bidder.cards, identity.name.
+  for (const k of ['note', 'kind', 'env', 'report', 'board', 'table']) assert.ok(k in pub.context, k)
+  assert.equal(pub.context.env.app, 'auction-explorer')
+  // What the dialog says it sends follows the choices.
+  const { manifestLines } = await import(pathToFileURL(path.join(dist, 'lib', 'report-dialog.js')).href)
+  const base = { hasShot: true, anonymous: true, name: '', email: '', isPublic: true, sink: 'issue' }
+  assert.match(manifestLines(base).join('\n'), /PUBLIC issue.*your note, the auction, deal and cards. Never your name, email or screenshot/)
+  assert.match(manifestLines(base).join('\n'), /filed anonymously/)
+  assert.match(manifestLines({ ...base, isPublic: false }).join('\n'), /No public issue/)
+  assert.match(manifestLines({ ...base, anonymous: false, name: 'Rick', email: 'a@b.c' }).join('\n'), /Your name: Rick[\s\S]*Contact email: a@b\.c \(the private issue only\)/)
+  assert.equal(manifestLines({ ...base, sink: 'local' }).length, 1)
+})
+
+await test('report local: ticket path, numbering, prompt, ticket.md and the file writes', async () => {
+  const loc = await import(pathToFileURL(path.join(dist, 'lib', 'report-local.js')).href)
+  assert.equal(loc.slugify('Why 2S?? after 1NT-2C'), 'why-2s-after-1nt-2c')
+  assert.equal(loc.slugify('   '), 'report')
+  assert.equal(loc.nextTicketName([], 'x'), '01.open.x')
+  assert.equal(loc.nextTicketName(['01.open.a', '03.resolved.b', 'junk'], 'x'), '04.open.x')
+  assert.equal(loc.dayPath(new Date(2026, 11, 17, 9)), 'tickets/2026/12/17')
+  assert.equal(loc.localReportsEnabled({ hostname: '127.0.0.1' }, { getItem: () => null }), true)
+  assert.equal(loc.localReportsEnabled({ hostname: 'localhost' }, { getItem: () => null }), true)
+  assert.equal(loc.localReportsEnabled({ hostname: 'bridge-craftwork.com' }, { getItem: () => null }), false)
+  assert.equal(loc.localReportsEnabled({ hostname: 'bridge-craftwork.com' }, { getItem: (k) => (k === 'rbbLocalReports' ? '1' : null) }), true)
+  assert.equal(loc.localReportsEnabled({ hostname: 'bridge-craftwork.com' }, { getItem: () => { throw new Error('blocked') } }), false)
+  const board = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  const rep = await import(pathToFileURL(path.join(dist, 'lib', 'report.js')).href)
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const snap = board.buildBoardSnapshot(rbb, { engine: made.engine, build: { pack_source_commit: 'd'.repeat(40), rules_number: 48 }, state: { ...ex0.DEFAULTS, calls: ['1NT', 'Pass', '2C'], ewpass: false, nspass: false } })
+  const context = rep.reportContext(snap, { note: 'Stayman 2C | looks wrong\nsecond line', page: 'explorer', env: { browser: 'Chrome 140', viewport: { w: 10, h: 20, dpr: 2 } }, kind: 'bug' })
+  // A fake directory tree.
+  const files = {}
+  const mkdir = (path0) => ({
+    name: path0.split('/').pop(),
+    dirs: {},
+    async getDirectoryHandle(n, { create } = {}) { const p = `${path0}/${n}`; if (!this.dirs[n]) { if (!create) throw new Error('missing'); this.dirs[n] = mkdir(p) } return this.dirs[n] },
+    async getFileHandle(n) { return { createWritable: async () => ({ write: async (c) => { files[`${path0}/${n}`] = c }, close: async () => {} }) } },
+    async *entries() { for (const k of Object.keys(this.dirs)) yield [k, this.dirs[k]] },
+  })
+  const root = mkdir('picked')
+  const now = new Date(2026, 11, 17, 9, 30, 0)
+  const clip = []
+  const r1 = await loc.saveLocal({ context, snap, screenshot: null }, { dirHandle: root, deps: { now, clipboard: async (t) => { clip.push(t); return true } } })
+  assert.equal(r1.path, 'tickets/2026/12/17/01.open.stayman-2c-looks-wrong-second-line/')
+  assert.equal(r1.copied, true)
+  assert.equal(clip[0], r1.ccPrompt)
+  const dir = 'picked/tickets/2026/12/17/01.open.stayman-2c-looks-wrong-second-line'
+  assert.deepEqual(Object.keys(files).sort().map((f) => f.slice(dir.length + 1)), ['board.json', 'context.json', 'ticket.md'])
+  const md = files[`${dir}/ticket.md`]
+  assert.match(md, /^---\nstatus: open\nkind: bug\ncreated: /)
+  assert.match(md, /\nissue: \nresolution: \nrefs: \[\]\n---\n/)
+  assert.match(md, /probes\/tools\/board_json\.py tickets\/2026\/12\/17\/01\.open\.[a-z0-9-]+\/board\.json --run/)
+  assert.match(md, /\| 1 \| N \| 1NT \|/)
+  assert.deepEqual(JSON.parse(files[`${dir}/board.json`]), snap)
+  assert.match(r1.ccPrompt, /ticket\.md/)
+  assert.match(r1.ccPrompt, /board_json\.py tickets\/2026\/12\/17\/01\.open/)
+  assert.match(r1.ccPrompt, /CLAUDE\.md "Tickets"/)
+  assert.match(r1.ccPrompt, /ticket\.py status/)
+  assert.match(r1.ccPrompt, /Diagnose before changing anything|diagnose before changing anything/)
+  assert.match(r1.ccPrompt, /pack dddddddd/)
+  // A second report the same day is 02; a picked `tickets` folder is used as it is.
+  const r2 = await loc.saveLocal({ context, snap, screenshot: null }, { dirHandle: root, deps: { now, clipboard: async () => false } })
+  assert.match(r2.path, /\/02\.open\./)
+  assert.equal(r2.copied, false)
+  const tix = mkdir('tickets')
+  const r3 = await loc.saveLocal({ context, snap, screenshot: null }, { dirHandle: tix, deps: { now, clipboard: async () => true } })
+  assert.match(r3.path, /^tickets\/2026\/12\/17\/01\.open\./)
+  assert.ok(Object.keys(files).some((f) => f.startsWith('tickets/2026/12/17/01.open.') && f.endsWith('board.json')))
+  // Without the File System Access API: one downloaded file.
+  let downloaded = null
+  const r4 = await loc.saveLocal({ context, snap, screenshot: null }, { dirHandle: null, deps: { now, clipboard: async () => true, download: (n, b) => { downloaded = { n, b } } } })
+  assert.equal(r4.singleFile, true)
+  assert.match(downloaded.n, /^stayman-2c-looks-wrong-second-line-20261217-093000\.bundle\.json$/)
+  assert.match(r4.ccPrompt, /single JSON file|one JSON file/)
+})
+
 await test('report: the screenshot library is not loaded until the form opens; no hidden gate', async () => {
   for (const f of ['explorer/explorer.js', 'app.js', 'lib/report-dialog.js', 'lib/report.js']) {
     const src = await readFile(path.join(dist, f), 'utf8')
@@ -594,7 +686,7 @@ await test('report: the screenshot library is not loaded until the form opens; n
   assert.match(await readFile(path.join(dist, 'lib', 'report-dialog.js'), 'utf8'), /await import\(SHOT\)/)
   const lib = await readFile(path.join(dist, 'vendor', 'modern-screenshot', 'modern-screenshot.mjs'), 'utf8')
   assert.match(lib, /export \{[^}]*domToBlob/)
-  for (const page of ['index.html', 'explorer.html']) assert.match(await readFile(path.join(dist, page), 'utf8'), /id="report-problem"/)
+  for (const f of ['explorer/explorer.js', 'app.js']) assert.match(await readFile(path.join(dist, f), 'utf8'), /installReport\(\{/, `${f} mounts the beetle`)
 })
 
 await test('explorer: ewpass in the link, auto-passes and the back step (dealer W)', async () => {

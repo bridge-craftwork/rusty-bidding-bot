@@ -762,7 +762,7 @@ $('save-board').addEventListener('click', async () => {
   }
 })
 
-installReport($('report-problem'), { getSnapshot: () => window[GLOBAL].boardSnapshot(), page: 'bid-a-deal' })
+installReport({ getSnapshot: () => window[GLOBAL].boardSnapshot(), page: 'bid-a-deal', deps: { version: session.info.version } })
 
 // ── Start ──────────────────────────────────────────────────────────────
 
