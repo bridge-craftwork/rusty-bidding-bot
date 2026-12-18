@@ -179,3 +179,12 @@ table.xt td.differs { color: var(--color-text-danger); font-weight: 600; }
 .diagnostics li.info { background: var(--color-background-info); color: var(--color-text-info); }
 .diagnostics .hint { display: block; font-size: .8rem; opacity: .85; }
 .busy { opacity: .6; pointer-events: none; }
+
+/* "Report a problem" (lib/report-dialog.js) */
+.top nav .nav-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+dialog.report { max-width: min(36rem, calc(100vw - 2rem)); border: 1px solid var(--color-border-tertiary); border-radius: 8px; background: var(--color-background-primary); color: var(--color-text-primary); }
+dialog.report::backdrop { background: rgba(0, 0, 0, 0.4); }
+dialog.report form { display: grid; gap: 0.6rem; }
+dialog.report textarea, dialog.report input:not([type=checkbox]) { width: 100%; box-sizing: border-box; font: inherit; }
+dialog.report .status.ok { color: #166534; }
+dialog.report .status.error { color: #b91c1c; }

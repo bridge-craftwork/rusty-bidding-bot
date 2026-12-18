@@ -49,6 +49,7 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
 | `brill.html`, `brill/` | the Brill dashboard (below): `brill.js` draws, `brill.css`, and `brill-dd.json`, its data (committed) |
 | `vendor/convention-card/` | the card importer bundle (PDF cards), vendored by `scripts/vendor-convention-card.sh` |
 | `explorer.html`, `explorer/`, `lib/explorer.js`, `lib/board.js`, `lib/board-download.js` | the auction explorer (below): `explorer.js` draws, `explorer.css`; `lib/explorer.js` is its DOM-free logic; `lib/board.js` builds the saved board and `lib/board-download.js` downloads it (below), for this page and the "Bid a deal" page |
+| `lib/report.js`, `lib/report-dialog.js`, `vendor/modern-screenshot/` | "Report a problem" (below): payload and sender; the `<dialog>`; the pinned screenshot library |
 | `build-info.js` (built) | `export default {pack_source_commit, rules_number}`, written by build.sh from `pack/pack.json`; read by the saved board |
 | `validate.html`, `validate/` | the rule checker (below): `validate.js`, `validate.css` |
 | `rules/` (built) | `pack.json`: the convention pack's snapshot the engine is built with (the rule files as text, and the names they are checked against), copied from `pack/pack.json` by build.sh |
@@ -336,9 +337,8 @@ now})` from a `Session`; `buildBoardSnapshot(rbb, {engine, state, uploads,
 board, build, url, now, set, bba})` for the explorer) and knows nothing of the
 DOM or the network: a plain JSON object (no functions, DOM nodes or engine
 references; tests check that `JSON.parse(JSON.stringify(s))` equals `s`). The
-download is separate code (`lib/board-download.js`). Intended later use (not
-built, no network code today): the same object as the `fixture.json` of an
-in-page bug report like Bridge-Classroom's.
+download is separate code (`lib/board-download.js`). The same object is the
+`fixture.json` of the bug report ("Report a problem", below).
 
 Format `"format": "rusty-board/1"`, every field:
 
@@ -370,6 +370,45 @@ matching `rbb explain-auction -a ... -d ... -v ... -s ... -c NS [--ew-card EW]
 [--set ...] [--deal ...]`; `--run` runs it (`--rbb PATH`, `--json`). A stock
 card goes by name; an uploaded card is written to a temp directory (its `.bbsa`
 text, or its card JSON) and named by path, removed again after `--run`.
+### Report a problem
+
+Both pages have a **Report a problem** button in the header nav (no flag
+hides it). It follows the design note of PR #227 (`docs/explorer-bug-reports.md`): it reuses
+Bridge-Classroom's report flow as it is. A plain `<dialog>`
+(`lib/report-dialog.js`, payload in the DOM-free `lib/report.js`) takes a note
+(required, 4,000 characters), an optional name and email, and an "include a
+screenshot" box (on). A consent line says what goes and that it is filed
+privately. On the button press the page captures the screenshot (the vendored
+`modern-screenshot` 4.7.0 in `vendor/modern-screenshot/`, MIT, loaded only
+then), then opens the form.
+
+**Sent**, as one `POST https://api.bridge-classroom.com/api/bug-report` with
+Classroom's public `x-api-key` (the key is in Classroom's public repo and
+bundle; it is not a secret) and these fields, as Classroom's `githubSink.js`
+sends them:
+
+| Field | Value |
+|---|---|
+| `note`, `kind` | the note; `"bug"` |
+| `reporter_name`, `contact_email` | the name and email boxes, or null; the email goes in the private issue body only, never in `context` or `fixture` |
+| `screenshot_base64` | a JPEG (at most 1,600 px wide, quality 0.8), no `data:` prefix, or null; `screenshot_boxes_base64` is null |
+| `fixture` | the page's board snapshot, `rusty-board/1`, unchanged (above) |
+| `context` | `note`; `env` (`app: "auction-explorer"`, `engine: "rusty"`, `page`: `explorer` or `bid-a-deal`, `route`, `version`, `commit` (the pack source commit), `rules`, `browser`, `viewport {w, h, dpr}`, `language`, `timestamp`); `board` (`auction` as a string, `deal` (null on the explorer), `dealer`, `vulnerable`, `scoring`, `source` (the scenario, else the page), `board`, `contract`, `declarer`, and `calls[]` of `{index, seat, call, by, meaning (at most 300 characters), rule ("module file:line", a string), alert, announce?}`); `table.bidder.cards` (`{ns, ew}` of `{name, kind}`); `identity {name}` when a name is given |
+
+The server (private repo `bridge-classroom-bug-artifacts`) commits
+`context.json`, `fixture.json` and `screenshot.jpg` and files the issue, labelled
+`app:auction-explorer`, `engine:rusty`. Over about 1.8 MB (the server's limit
+is 2 MB) the cards' JSON and uploaded card text leave the fixture first (their
+names stay), then the screenshot, and the dialog says what was left out. The
+dialog reports 413 (too large), 503 (reporting is off: use *Save board*), other
+server errors and a network failure. Needs the page's origin in the API's
+`ALLOWED_ORIGINS`.
+
+**Testing without the live API:** `?report_api=http://127.0.0.1:PORT/api` (also
+`localhost`, `[::1]`; any other host is ignored, so a link cannot redirect a
+report) sends the POST to a local mock. `web/scripts/test.mjs` covers the
+payload, the size fallback and the status messages with a stub `fetch`.
+
 
 ## Rule checker
 

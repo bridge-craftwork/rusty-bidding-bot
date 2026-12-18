@@ -8,6 +8,7 @@ import { fetchManifest } from './lib/pbs.js'
 import { readFragment, writeFragment } from './lib/fragment.js'
 import { buildSessionSnapshot } from './lib/board.js'
 import { buildInfo, downloadBoard } from './lib/board-download.js'
+import { installReport } from './lib/report-dialog.js'
 import { SEATS, SEAT_NAMES, SUITS, SUIT_SYMBOLS, hcp, partnership } from './lib/deal.js'
 
 const $ = (id) => document.getElementById(id)
@@ -760,6 +761,8 @@ $('save-board').addEventListener('click', async () => {
     session.addDiagnostics([{ severity: 'error', message: `Save board: ${e?.message ?? e}` }])
   }
 })
+
+installReport($('report-problem'), { getSnapshot: () => window[GLOBAL].boardSnapshot(), page: 'bid-a-deal' })
 
 // ── Start ──────────────────────────────────────────────────────────────
 

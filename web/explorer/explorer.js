@@ -17,6 +17,7 @@ import {
 } from '../lib/explorer.js'
 import { buildBoardSnapshot } from '../lib/board.js'
 import { buildInfo, downloadBoard } from '../lib/board-download.js'
+import { installReport } from '../lib/report-dialog.js'
 
 await init()
 
@@ -431,5 +432,7 @@ $('save-board').addEventListener('click', async () => {
     renderDiagnostics()
   }
 })
+
+installReport($('report-problem'), { getSnapshot: boardSnapshot, page: 'explorer' })
 
 window.rustyBiddingBotExplorer = { state: () => ({ ...state, calls: [...state.calls] }), ready: () => drawing, boardSnapshot }

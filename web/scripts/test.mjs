@@ -507,6 +507,96 @@ await test('Bid a deal: the saved board of a scenario board carries deal, BBA, d
   assert.equal(buildSessionSnapshot(rbb, t).auction.calls[1].by, 'user')
 })
 
+await test('report: the payload of Classroom\'s bug-report endpoint, from a saved board', async () => {
+  const board = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  const rep = await import(pathToFileURL(path.join(dist, 'lib', 'report.js')).href)
+  const pbn = ['% CC1 - 21GF-DEFAULT', '% CC2 - 21GF-GIB', '', '[Event "Fixture"]', '[Board "1"]', '[Dealer "N"]', '[Vulnerable "NS"]', `[Deal "${DEAL}"]`,
+    '[Contract "3NT"]', '[Declarer "N"]', '[Auction "N"]', '1NT Pass 3NT Pass', 'Pass Pass', ''].join('\n')
+  const s = new Session(rbb, { fetchImpl: async (u) => (u.endsWith('/bba/Fixture.pbn') ? { ok: true, status: 200, text: async () => pbn } : { ok: false, status: 404 }) })
+  await s.run({ scenario: 'Fixture', board: 1 }, {})
+  const snap = board.buildSessionSnapshot(rbb, s, { build: { pack_source_commit: 'c'.repeat(40), rules_number: 48 }, now: '2026-12-17T12:00:00.000Z' })
+  const env = { route: '/', browser: 'Chrome 140', viewport: { w: 1200, h: 800, dpr: 2 }, language: 'en-US', timestamp: '2026-12-17T12:01:00.000Z' }
+  const ctx = rep.reportContext(snap, { note: 'bad', name: 'Rick', page: 'bid-a-deal', env })
+  assert.deepEqual({ app: ctx.env.app, engine: ctx.env.engine, version: ctx.env.version, commit: ctx.env.commit, route: ctx.env.route, timestamp: ctx.env.timestamp },
+    { app: 'auction-explorer', engine: 'rusty', version: snap.rbb.version, commit: 'c'.repeat(40), route: '/', timestamp: env.timestamp })
+  assert.deepEqual(ctx.env.viewport, env.viewport)
+  assert.equal(ctx.note, 'bad')
+  assert.deepEqual(ctx.identity, { name: 'Rick' })
+  assert.equal(ctx.board.deal, snap.board.deal, 'filled on Bid a deal')
+  assert.equal(ctx.board.auction, snap.auction.calls.map((c) => c.call).join(' '))
+  assert.equal(ctx.board.vulnerable, snap.board.vul)
+  assert.equal(ctx.board.source, 'Fixture')
+  assert.equal(ctx.board.calls.length, snap.auction.calls.length)
+  assert.equal(typeof ctx.board.calls[0].rule, 'string')
+  assert.match(ctx.board.calls[0].rule, /^\S+ \S+\.bid:\d+$/, 'rule is "module file:line"')
+  assert.deepEqual(Object.keys(ctx.board.calls[0]).slice(0, 5), ['index', 'seat', 'call', 'by', 'meaning'])
+  assert.deepEqual(ctx.table.bidder.cards, { ns: { name: '21GF-DEFAULT', kind: 'stock' }, ew: { name: '21GF-GIB', kind: 'stock' } })
+  const long = JSON.parse(JSON.stringify(snap))
+  long.auction.calls[0].meaning = 'x'.repeat(900)
+  assert.equal(rep.reportContext(long, { note: 'n', page: 'bid-a-deal' }).board.calls[0].meaning.length, 300, 'meanings trimmed in the context')
+  assert.equal(long.auction.calls[0].meaning.length, 900, 'the fixture keeps the full text')
+  // The request: fixture is the snapshot unchanged; name and email as Classroom sends them.
+  const { body, left_out } = rep.reportBody(snap, { note: 'bad', name: 'Rick', email: 'a@example.org', page: 'bid-a-deal', env, screenshot: 'QUJD' })
+  assert.deepEqual(left_out, [])
+  assert.deepEqual(body.fixture, snap)
+  assert.deepEqual([body.kind, body.reporter_name, body.contact_email, body.screenshot_base64, body.screenshot_boxes_base64], ['bug', 'Rick', 'a@example.org', 'QUJD', null])
+  assert.equal(JSON.stringify(body.fixture).includes('a@example.org'), false, 'no email in the fixture')
+  assert.equal(JSON.stringify(body.context).includes('a@example.org'), false, 'no email in the context')
+  assert.equal(rep.reportBody(snap, { note: 'n', page: 'bid-a-deal' }).body.contact_email, null)
+  // Size: card JSON goes first, then the screenshot.
+  const sized = (max, shot) => rep.reportBody(snap, { note: 'n', page: 'bid-a-deal', screenshot: shot, max })
+  const full = JSON.stringify(sized(1e9, 'S'.repeat(1000)).body).length
+  const noCards = sized(full - 1, 'S'.repeat(1000))
+  assert.deepEqual(noCards.left_out, ['the cards\' JSON'])
+  assert.equal(noCards.body.fixture.cards.ns.card_json, null)
+  assert.equal(noCards.body.fixture.cards.ns.name, '21GF-DEFAULT', 'names stay')
+  assert.equal(noCards.body.screenshot_base64.length, 1000)
+  const none = sized(1000, 'S'.repeat(1000))
+  assert.deepEqual(none.left_out, ['the cards\' JSON', 'the screenshot'])
+  assert.equal(none.body.screenshot_base64, null)
+  // The explorer has no deal: null.
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const esnap = board.buildBoardSnapshot(rbb, { engine: made.engine, state: { ...ex0.DEFAULTS, calls: ['1NT', 'Pass'], ewpass: false, nspass: false } })
+  const ectx = rep.reportContext(esnap, { note: 'n', page: 'explorer', env })
+  assert.equal(ectx.board.deal, null)
+  assert.equal(ectx.board.source, 'auction-explorer')
+  assert.equal(ectx.board.auction, '1NT Pass')
+  // The API base: Classroom's, or this machine for tests; never another host.
+  assert.equal(rep.apiBaseFrom(''), rep.API_BASE)
+  assert.equal(rep.apiBaseFrom('?report_api=http://127.0.0.1:9999/api/'), 'http://127.0.0.1:9999/api')
+  assert.equal(rep.apiBaseFrom('?report_api=https://evil.example/api'), rep.API_BASE)
+  assert.equal(rep.apiBaseFrom('?report_api=http://127.0.0.1.evil.example/api'), rep.API_BASE)
+})
+
+await test('report: sendReport maps 200, 400, 413, 503 and network errors to messages', async () => {
+  const rep = await import(pathToFileURL(path.join(dist, 'lib', 'report.js')).href)
+  const calls = []
+  const resp = (status, text = '', json = {}) => async (url, init) => { calls.push({ url, init }); return { ok: status < 400, status, text: async () => text, json: async () => json } }
+  let r = await rep.sendReport({ note: 'n' }, { fetchImpl: resp(200, '', { issue_number: 7 }), apiBase: 'http://127.0.0.1:9/api' })
+  assert.equal(r.ok, true)
+  assert.equal(calls[0].url, 'http://127.0.0.1:9/api/bug-report')
+  assert.equal(calls[0].init.method, 'POST')
+  assert.equal(calls[0].init.headers['x-api-key'], rep.API_KEY)
+  assert.match(rep.reportMessage(r), /filed/i)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: resp(503) })), /off.*Save board/s)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: resp(413) })), /too large/)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: resp(400, 'note is empty') })), /note is empty/)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: resp(500) })), /500/)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: async () => { throw new Error('offline') } })), /offline/)
+})
+
+await test('report: the screenshot library is not loaded until the form opens; no hidden gate', async () => {
+  for (const f of ['explorer/explorer.js', 'app.js', 'lib/report-dialog.js', 'lib/report.js']) {
+    const src = await readFile(path.join(dist, f), 'utf8')
+    assert.doesNotMatch(src, /^\s*import[^(\n]*modern-screenshot/m, `${f} does not import the screenshot library statically`)
+    assert.doesNotMatch(src, /report=1/, `${f} has no report gate`)
+  }
+  assert.match(await readFile(path.join(dist, 'lib', 'report-dialog.js'), 'utf8'), /await import\(SHOT\)/)
+  const lib = await readFile(path.join(dist, 'vendor', 'modern-screenshot', 'modern-screenshot.mjs'), 'utf8')
+  assert.match(lib, /export \{[^}]*domToBlob/)
+  for (const page of ['index.html', 'explorer.html']) assert.match(await readFile(path.join(dist, page), 'utf8'), /id="report-problem"/)
+})
+
 await test('explorer: ewpass in the link, auto-passes and the back step (dealer W)', async () => {
   const ex = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
   const st = { ...ex.DEFAULTS, dealer: 'W', ewpass: true, nspass: false, calls: ['Pass', '1NT', 'Pass'] }

@@ -1,0 +1,9 @@
+{
+  "package": "modern-screenshot",
+  "version": "4.7.0",
+  "license": "MIT (see LICENSE)",
+  "source": "dist/index.mjs of the npm package, unchanged, as Bridge-Classroom uses it",
+  "file": "modern-screenshot.mjs",
+  "sha256": "d6ce0ad42851eb3c6a56b89ab15839f5eaee512df6b27845c42e58d3605dd945",
+  "use": "lib/report-dialog.js, imported only when the report form opens"
+}
