@@ -995,6 +995,43 @@ await test('picker: a scenario starts on a random board, a link\'s board still w
   assert.ok(app.indexOf('await fromHash()') < app.indexOf("setSource('random', { quiet: true })"), 'a link is read first')
 })
 
+await test('the shared table: a scene and panel from the output, in every layout', async () => {
+  const sc = await import(pathToFileURL(path.join(dist, 'lib', 'scene.js')).href)
+  const s = new Session(rbb, {})
+  const deal = 'N:J94.K9632.7.AJ105 1075.A107.Q10863.64 AKQ86.QJ8.AKJ2.K 32.54.954.Q98732'.replace(/10/g, 'T')
+  const head = { title: 'Your deal' }
+  let out = await s.run({ deal, dealer: 'S', vul: 'All' }, { stop: 5, dd: true })
+  assert.equal(out.ok, true, JSON.stringify(out.diagnostics))
+  const types = (o, p = {}) => sc.panelBlocks(o, p).map((b) => b.type)
+  assert.ok(types(out).includes('biddingbox') && !types(out).includes('dd'), 'a bidding box while bidding')
+  const grid = sc.gridBlock(out)
+  assert.deepEqual(grid.rows.flat().filter((c) => c.info != null).map((c) => c.info), [0, 1, 2, 3, 4], 'every call says which it is')
+  assert.equal(grid.rows.at(-1).at(-1).kind, 'next')
+  assert.equal(sc.readIndex(out), 4)
+  // Only South shown: the other hands' cards are in no plan.
+  for (const layout of ['wide', 'standard', 'tall', 'phone']) {
+    const plans = sc.plansOf(out, { layout, head, view: 'S' })
+    const items = plans.flatMap((p) => p.items)
+    assert.deepEqual(items.filter((i) => i.type === 'row' || i.type === 'side').map((i) => i.seat), ['S'], layout)
+    assert.ok(plans.some((p) => p.panel?.blocks.some((b) => b.type === 'auction')), layout)
+    assert.ok(items.some((i) => i.type === 'chrome'), layout)
+  }
+  s.bidTo('end')
+  out = s.getOutput()
+  assert.equal(out.complete, true)
+  assert.notEqual(out.calls[sc.readIndex(out)].call, 'Pass', 'at the end the last bid is read, not the last pass')
+  const dd = sc.panelBlocks(out).find((b) => b.type === 'dd')
+  assert.ok(dd && dd.par, 'double dummy with par')
+  const cell = dd.rows.flatMap((r) => r.cells).filter((c) => c.hit)
+  assert.deepEqual(cell.map((c) => c.v), [out.dd.result.tricks], 'the contract is marked')
+  const all = sc.plansOf(out, { layout: 'wide', head, view: 'S' }).flatMap((p) => p.items).filter((i) => i.type === 'row' || i.type === 'side')
+  assert.equal(all.flatMap((i) => i.cards).length, 52, 'all hands at the end')
+  // Par text the engine can write, and one the component cannot draw.
+  assert.deepEqual(sc.parOf({ score_ns: -200, contracts: ['EW 4SX-1', 'N 3N+1'] }).contracts.map((c) => [c.side, c.strain, c.doubled, c.result]), [['EW', 'S', true, -1], ['NS', 'NT', false, 1]])
+  assert.equal(sc.parOf({ score_ns: 0, contracts: ['something else'] }), null)
+  assert.deepEqual([sc.pickLayout(1400, 800), sc.pickLayout(1100, 800), sc.pickLayout(800, 1100), sc.pickLayout(390, 800)], ['wide', 'standard', 'tall', 'phone'])
+})
+
 await test('picker: the name filter narrows case-insensitively and the keyboard picks', async () => {
   const { filterScenarios, PickerModel } = await import(pathToFileURL(path.join(dist, 'lib', 'picker.js')).href)
   const sections = [
