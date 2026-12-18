@@ -5,6 +5,7 @@
 import init, * as rbb from './pkg/rbb_wasm.js'
 import { Session, PARAMS, GLOBAL, DEFAULT_CARDS } from './lib/tool.js'
 import { fetchManifest } from './lib/pbs.js'
+import { PickerModel, filterScenarios, randomBoard } from './lib/picker.js'
 import { readFragment, writeFragment } from './lib/fragment.js'
 import { buildSessionSnapshot } from './lib/board.js'
 import { buildInfo, downloadBoard } from './lib/board-download.js'
@@ -158,7 +159,13 @@ function dealRandom(seed) {
 $('deal-random').addEventListener('click', () => dealRandom())
 $('scenario').addEventListener('change', () => {
   const name = $('scenario').value
-  if (name) load({ scenario: name, board: 1 })
+  if (picker?.query) {  // picked from the filtered list with the mouse
+    $('scenario-filter').value = ''
+    picker.type('')
+    syncFilter()
+    $('scenario').value = name
+  }
+  if (name) load({ scenario: name, board: randomBoard() })
 })
 const loadBoard = (n) => {
   const name = $('scenario').value || session.base?.scenario
@@ -785,18 +792,57 @@ window.addEventListener('hashchange', () => {
   if (location.hash !== lastHash) fromHash()
 })
 
-fetchManifest().then((m) => {
-  manifest = m
+let picker = null
+const fillScenarios = (sections, keep) => {
   const sel = $('scenario')
   sel.textContent = ''
   sel.append(new Option('Choose a scenario…', ''))
-  for (const s of m.sections) {
+  for (const s of sections) {
     const g = document.createElement('optgroup')
     g.label = s.label
     for (const it of s.items) g.append(new Option(it.label, it.name))
     sel.append(g)
   }
-  if (session.base?.scenario) sel.value = session.base.scenario
+  if (keep) sel.value = keep
+}
+// The name filter: typing narrows the list (shown open while filtering),
+// arrows move through the matches, Enter picks, Escape clears.
+const syncFilter = () => {
+  const sel = $('scenario')
+  const shown = filterScenarios(picker.sections, picker.query)
+  fillScenarios(shown, '')
+  const names = picker.matches.map((m) => m.name)
+  if (picker.query) {
+    sel.size = Math.min(8, Math.max(2, names.length + 1))
+    const name = names[picker.active]
+    if (name) sel.value = name
+  } else {
+    sel.size = 1
+    sel.value = session.base?.scenario ?? ''
+  }
+}
+$('scenario-filter').addEventListener('input', (e) => {
+  if (!picker) return
+  picker.type(e.target.value)
+  syncFilter()
+})
+$('scenario-filter').addEventListener('keydown', (e) => {
+  if (!picker) return
+  const r = picker.key(e.key)
+  if (['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) e.preventDefault()
+  if (r?.clear) { e.target.value = ''; syncFilter() }
+  else if (r?.pick) {
+    e.target.value = ''
+    picker.type('')
+    syncFilter()
+    $('scenario').value = r.pick
+    $('scenario').dispatchEvent(new Event('change'))
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') syncFilter()
+})
+fetchManifest().then((m) => {
+  manifest = m
+  picker = new PickerModel(m.sections)
+  fillScenarios(m.sections, session.base?.scenario)
   render()
 }).catch((e) => {
   $('scenario').innerHTML = '<option value="">Scenarios did not load</option>'
