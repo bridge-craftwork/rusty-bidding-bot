@@ -3,6 +3,7 @@
 // person see and do the same things.
 
 import init, * as rbb from './pkg/rbb_wasm.js'
+import { sharedRules } from './lib/live-rules.js'
 import { Session, PARAMS, GLOBAL, DEFAULT_CARDS } from './lib/tool.js'
 import { fetchManifest } from './lib/pbs.js'
 import { PickerModel, filterScenarios, randomBoard } from './lib/picker.js'
@@ -31,7 +32,7 @@ try {
   if (r.ok) extraCards[BC_CARD] = { json: await r.json() }
 } catch { /* the card list simply lacks it */ }
 
-const session = new Session(rbb, { loadDealer3, extraCards })
+const session = new Session(rbb, { loadDealer3, extraCards, rules: await sharedRules(rbb) })
 const uploads = new Map() // select value -> card spec
 let manifest = null
 let source = 'scenario'
@@ -39,7 +40,9 @@ let selected = null // index of the call shown in detail
 let lastHash = null
 let loading = false
 
-$('rules-id').textContent = `${session.info.rules_id} (${session.info.modules} modules, ${session.info.rules} rules; engine ${session.info.version})`
+const showRules = () => { $('rules-id').textContent = session.info.rules_text }
+showRules()
+session.onChange(showRules)
 
 // ── Controls built from PARAMS ─────────────────────────────────────────
 

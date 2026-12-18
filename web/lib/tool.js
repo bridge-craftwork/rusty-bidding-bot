@@ -11,6 +11,7 @@ import {
   SEATS, auctionComplete, dealToPbn, normSeat, normVul, parseCalls, parseDeal,
   parsePbn, partnership, randomDeal, rotate, seeded, boardDealer, boardVul,
 } from './deal.js'
+import { Rules } from './live-rules.js'
 import { fetchBbsa, fetchCorpus, fetchManifest, fetchScript, scriptCards } from './pbs.js'
 
 export const TOOL = 'rusty-bidding-bot'
@@ -96,12 +97,20 @@ export function normalizeInput(input) {
  * async function returning the initialised dealer3 module (or throwing).
  */
 export class Session {
-  constructor(rbb, { loadDealer3 = null, fetchImpl = (...a) => fetch(...a), extraCards = {} } = {}) {
+  constructor(rbb, { loadDealer3 = null, fetchImpl = (...a) => fetch(...a), extraCards = {}, rules = null } = {}) {
     this.extraCards = extraCards // name -> card spec, e.g. a Bridge-Classroom card shipped with the page
     this.rbb = rbb
     this.loadDealer3 = loadDealer3
     this.fetch = fetchImpl
+    this.rules = rules ?? new Rules(rbb) // the rules the page bids with (lib/live-rules.js): built-in unless given
+    // The engine's info, with the rules in use: `rules_text` is what the page shows (always current).
     this.info = call(rbb, 'info', '')
+    const rules_ = this.rules
+    Object.defineProperties(this.info, {
+      rules_number: { get: () => rules_.describe().number, enumerable: true },
+      rules_source: { get: () => rules_.describe().source, enumerable: true },
+      rules_text: { get: () => `${rules_.describe().text}; engine ${this.info.version}`, enumerable: true },
+    })
     this.stock = new Set(this.info.stock_cards ?? [])
     this.params = this.defaultParams()
     this.base = null // the deal as its source gave it, before rotation
@@ -113,6 +122,8 @@ export class Session {
     this.dd = null
     this.diagnostics = []
     this.engine = null
+    this.engineKey = null
+    this.engineMade = null
     this.cardNames = { ns: null, ew: null }
     this.coverage = null
     this.listeners = new Set()
@@ -346,8 +357,16 @@ export class Session {
     const d = []
     const cards = await this.cardSpecs(this.params, d)
     this.cards = cards // the specs the engine plays, for the saved board (lib/board.js)
-    const r = call(this.rbb, 'createEngine', { cards })
-    d.push(...r.diagnostics)
+    const key = JSON.stringify(cards)
+    let r
+    if (this.engine != null && key === this.engineKey) {
+      r = this.engineMade // same cards, same rules: the engine is kept, the pack is not parsed again
+    } else {
+      r = await this.rules.createEngine({ cards })
+      this.engineKey = r.ok ? key : null
+      this.engineMade = r
+    }
+    d.push(...(r.diagnostics ?? []), ...this.rules.diagnostics())
     if (r.engine !== this.engine) this.xcache.clear()
     if (r.ok) {
       this.engine = r.engine
@@ -613,6 +632,7 @@ export class Session {
         now: this.position,
         bba: this.bbaXray(),
       } : null,
+      rules: this.rules.describe(),
       diagnostics: this.diagnostics,
     }
   }

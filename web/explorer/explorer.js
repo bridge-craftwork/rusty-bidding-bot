@@ -17,9 +17,11 @@ import {
 } from '../lib/explorer.js'
 import { buildBoardSnapshot } from '../lib/board.js'
 import { buildInfo, downloadBoard } from '../lib/board-download.js'
+import { sharedRules } from '../lib/live-rules.js'
 import { installReport } from '../lib/report-dialog.js'
 
 await init()
+const rules = await sharedRules(rbb) // one fetch per page load, at most ~5 s; built-in rules on any failure
 
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
@@ -77,14 +79,20 @@ async function cardSpec(name) {
   return null
 }
 
+/** Which rules are in use, in the page's footer. */
+function showRules() {
+  $('rules-id').textContent = `Rules ${rules.describe().text}.`
+}
+
 async function prepareEngine() {
   const key = `${state.ns}|${state.ew}`
   if (engine != null && key === engineKey) return
   diagnostics = []
   const ns = (await cardSpec(state.ns)) ?? DEFAULTS.ns
   const ew = (await cardSpec(state.ew)) ?? DEFAULTS.ew
-  const r = call('createEngine', { cards: { ns, ew } })
-  diagnostics.push(...(r.diagnostics ?? []).filter((d) => d.severity !== 'info'))
+  const r = await rules.createEngine({ cards: { ns, ew } })
+  diagnostics.push(...(r.diagnostics ?? []).filter((d) => d.severity !== 'info'), ...rules.diagnostics())
+  showRules()
   engine = r.ok ? r.engine : null
   engineKey = key
 }
@@ -420,7 +428,7 @@ draw(false, false)
 async function boardSnapshot() {
   await prepareEngine()
   if (engine == null) throw new Error('no engine')
-  return buildBoardSnapshot(rbb, { engine, state, uploads, build: await buildInfo(), url: location.href })
+  return buildBoardSnapshot(rbb, { engine, state, uploads, build: await buildInfo(), url: location.href, rules: rules.describe() })
 }
 
 $('save-board').addEventListener('click', async () => {

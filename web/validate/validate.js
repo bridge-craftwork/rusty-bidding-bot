@@ -5,22 +5,25 @@
 // Nothing is sent anywhere; the files live in this page.
 
 import init, * as rbb from '../pkg/rbb_wasm.js'
+import { sharedRules } from '../lib/live-rules.js'
 
 await init()
+const rules = await sharedRules(rbb) // the newest published rules, else the copy this engine is built with
 
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 const info = JSON.parse(rbb.info())
 $('language').textContent =
-  `Engine ${info.version}, rule language ${info.language}. Every term a condition may use: rbb bid terms (docs/CONTRACT.md).`
+  `Engine ${info.version}, rule language ${info.language}. Rules ${rules.describe().text}. Every term a condition may use: rbb bid terms (docs/CONTRACT.md).`
 
 // Rusty's rule set: { pack: the snapshot without its files, files: { path: text } }.
 // The pack brings the names a rule may read (conventions, treatments, settings).
 let ours = null
 async function oursRules() {
   if (ours) return ours
-  const { files, ...pack } = await (await fetch('rules/pack.json')).json()
+  const text = rules.pack ? rules.pack.text : await (await fetch('rules/pack.json')).text()
+  const { files, ...pack } = JSON.parse(text)
   ours = { pack, files: Object.fromEntries(Object.entries(files).filter(([p]) => p.endsWith('.bid'))) }
   return ours
 }
