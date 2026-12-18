@@ -498,3 +498,17 @@ recorded_id = 16
 rbb = "v0.27.0"
 seat = "v0.12.2"
 card = "Brill-GIB-BBO"
+
+[[deployment]]
+date = "2026-12-18"
+kind = "bidding"
+label = "seat v0.12.3 / rbb v0.28.0"
+what = "Recorded: pack_id 46-16d70fa03a63ca82 -> 48-ccf9ddad598366ed; rbb_tag v0.27.0 -> v0.28.0; git_describe v0.12.2 -> v0.12.3"
+evidence = "rusty-seat-service deployments row 17, started 2026-12-17T21:52:09Z: seat v0.12.3 (image :main), rbb v0.28.0 (43768a9), convention-card v0.65.0, pack 48-ccf9ddad598366ed, card Brill-GIB-BBO, BEN 0.9.0.8"
+confidence = "recorded"
+host = "droplet"
+started_at = "2026-12-17T21:52:09Z"
+recorded_id = 17
+rbb = "v0.28.0"
+seat = "v0.12.3"
+card = "Brill-GIB-BBO"
