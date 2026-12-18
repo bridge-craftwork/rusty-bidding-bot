@@ -129,7 +129,8 @@ fn a_control_answer_says_the_controls_it_made_known() {
     let (call, said, alert, read, read_alert) = north("A.KQ32.J5432.K42", "2D P 2H P");
     assert_eq!(call, "3C");
     assert_eq!(said, "KK: 4 controls");
-    assert_eq!(alert.as_deref(), Some("KK: 4 controls"));
+    // The rule's `alert` flag carries no text of its own; the explanation is the words.
+    assert_eq!(alert, None);
     // The reader's words are the chooser's.
     assert_eq!(read, said);
     assert_eq!(read_alert, alert);
@@ -200,9 +201,9 @@ fn rules_with_word(word: &str) -> (RuleSet, Card) {
 
 #[test]
 fn an_expression_placeholder_needs_language_11() {
-    let (rules, _) = rules(SRC, schemes());
-    assert!(rbb_engine::check_terms_for(&rules.modules, 11).is_empty());
-    let old = rbb_engine::check_terms_for(&rules.modules, 10);
+    let (rs, _) = rules(SRC, schemes());
+    assert!(rbb_engine::check_terms_for(&rs.modules, 11).is_empty());
+    let old = rbb_engine::check_terms_for(&rs.modules, 10);
     assert!(
         old.iter()
             .any(|d| d.message.contains("needs rule language 11")),
