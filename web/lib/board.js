@@ -34,8 +34,10 @@ function cardEntry(rbb, engine, name, spec, stock) {
 }
 
 function envelope(rbb, o, body) {
-  const { build = null, url = null, now } = o
+  const { build = null, url = null, now, rules = null } = o
   const info = parse(rbb.info())
+  // The rules the page bid with (lib/live-rules.js `describe()`), else what the build says.
+  const published = rules?.source === 'published'
   return plain({
     format: BOARD_FORMAT,
     saved_at: now ?? new Date().toISOString(),
@@ -43,9 +45,11 @@ function envelope(rbb, o, body) {
     rbb: {
       version: info.version ?? null,
       api: info.api ?? null,
-      rules_id: info.rules_id ?? null,
-      rules_number: build?.rules_number ?? null,
-      pack_source_commit: build?.pack_source_commit ?? null,
+      rules_id: rules?.rules_id ?? info.rules_id ?? null,
+      rules_number: published ? rules.number : (build?.rules_number ?? rules?.number ?? null),
+      pack_source_commit: published ? (rules.commit ?? null) : (build?.pack_source_commit ?? null),
+      rules_source: rules?.source ?? 'built-in', // 'published' (fetched live) or 'built-in'
+      rules_reason: rules?.reason ?? null, // why the built-in rules, when they are
     },
     ...body,
   })
@@ -87,7 +91,7 @@ export function buildSessionSnapshot(rbb, session, o = {}) {
   for (const side of ['ns', 'ew']) {
     cards[side] = cardEntry(rbb, engine, session.cardNames[side] ?? out.cards[side], specs[side] ?? null, session.stock.has(specs[side]))
   }
-  return envelope(rbb, o, {
+  return envelope(rbb, { ...o, rules: o.rules ?? session.rules?.describe() }, {
     board: {
       deal: out.deal,
       scenario: out.scenario,
@@ -123,6 +127,7 @@ export function buildSessionSnapshot(rbb, session, o = {}) {
  * @param {Map}    o.uploads `upload:<name>` -> card spec (`{bbsa|json, name}`)
  * @param {object} [o.board] `{scenario, board, deal}` when the page has a deal (the explorer has none: null fields)
  * @param {object} [o.build] `{pack_source_commit, rules_number}` from the build, or null
+ * @param {object} [o.rules] the rules in use (`Rules.describe()`): number, commit, source, reason
  * @param {string} [o.url]   the page URL
  * @param {string} [o.now]   ISO timestamp (default: now)
  * @param {Array}  [o.set]   `path=value` overrides in force (none on the explorer)

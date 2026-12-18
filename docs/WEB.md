@@ -50,11 +50,48 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
 | `vendor/convention-card/` | the card importer bundle (PDF cards), vendored by `scripts/vendor-convention-card.sh` |
 | `explorer.html`, `explorer/`, `lib/explorer.js`, `lib/board.js`, `lib/board-download.js` | the auction explorer (below): `explorer.js` draws, `explorer.css`; `lib/explorer.js` is its DOM-free logic; `lib/board.js` builds the saved board and `lib/board-download.js` downloads it (below), for this page and the "Bid a deal" page |
 | `lib/report.js`, `lib/report-dialog.js`, `vendor/modern-screenshot/` | "Report a problem" (below): payload and sender; the `<dialog>`; the pinned screenshot library |
+| `lib/live-rules.js` | the rules in use (below, "Live rules"): fetch, check, fall back |
 | `build-info.js` (built) | `export default {pack_source_commit, rules_number}`, written by build.sh from `pack/pack.json`; read by the saved board |
 | `validate.html`, `validate/` | the rule checker (below): `validate.js`, `validate.css` |
 | `rules/` (built) | `pack.json`: the convention pack's snapshot the engine is built with (the rule files as text, and the names they are checked against), copied from `pack/pack.json` by build.sh |
 | `_headers`, `404.html` | Pages headers; the real 404 |
 | `scripts/` | `emit-reference.mjs`, `check-reference.mjs` (drift), `test.mjs` |
+
+## Live rules
+
+The pages (Bid a deal, the explorer, the rule checker) bid and check with the
+newest PUBLISHED rules, as Bridge-Classroom does, so a rule change reaches
+the site without a new build. `lib/live-rules.js` fetches `manifest.json`
+then `pack.json?n=<rules number>` from
+`https://bridge-craftwork.github.io/bridge-common-conventions/` once per
+page load (shared by everything on the page), checks `pack_sha256` (one fresh
+retry), and hands the pack text to the WASM `createEngine` (`pack`; later
+calls use the engine handle, so the pack is parsed once per card change, not
+per call). It waits at most about 5 s. The built-in rules (those compiled into
+the engine, `rules/pack.json`) are used instead, and the page works as
+before, when: the fetch fails or times out, the hash does not match, the
+manifest's `rule_language_version` is newer than `info().language`, or
+`createEngine` refuses the pack (it is then retried once with the built-in
+rules). The page says which in its footer: `Rules 51, live (the newest
+published rules)` or `Rules 51, built-in (the published rules could not be
+reached)`. A fallback is a diagnostic of severity `info` (a failed check or a
+refused pack: `warning`), never `error`.
+
+`Session.info` carries `rules_number`, `rules_source` and `rules_text`, and
+every output has `rules` (`{source, number, commit, rules_id, reason, text}`),
+added compatibly. The saved board and the bug report name the rules used
+(`rbb.rules_*` below, `env.rules` and `env.commit` of the report). To replay
+a saved board that used published rules, use an `rbb` whose rules are those
+(`--rules` a checkout of the pack at `rbb.pack_source_commit`).
+
+`reference.txt` stays generated from the built-in rules at build time, so
+it may lag the live rules.
+
+Cost (node, this machine): fetching manifest and pack (5 MB) and checking
+the hash ~0.8 s cold, ~65 ms warm; the first `createEngine` with the pack
+~0.4 s against ~0.13 s built-in; the same pack again ~25 ms. The page makes
+the engine once per card change (`Session.prepareEngine` keeps it while the
+cards are the same).
 
 ## The contract (bridge-craftwork-site #3)
 
@@ -347,7 +384,8 @@ Format `"format": "rusty-board/1"`, every field:
 | `format` | `"rusty-board/1"` |
 | `saved_at`, `page_url` | ISO 8601 timestamp; the page's URL (it carries cards, board and auction) |
 | `rbb.version`, `rbb.api`, `rbb.rules_id` | WASM `info()`: the engine's version, API number, rule-set id |
-| `rbb.rules_number`, `rbb.pack_source_commit` | the pack's rules number and source commit, from `build-info.js` (null when served from source rather than a build) |
+| `rbb.rules_number`, `rbb.pack_source_commit` | the rules actually used: the published pack's number and source commit when `rules_source` is `published`; otherwise the build's (`build-info.js`; null when served from source rather than a build) |
+| `rbb.rules_source`, `rbb.rules_reason` | `"published"` (fetched live) or `"built-in"`; with the built-in rules, the plain reason (null when the page was not looking for published ones). Added to `rusty-board/1` compatibly; `rbb.rules_id` is `<number>-<hash>` of the rules used |
 | `board.deal` | the deal as a PBN string (as on screen, after any rotation), or null |
 | `board.scenario`, `board.board` | the scenario and board number, or null |
 | `board.dealer`, `board.vul`, `board.scoring` | `N/E/S/W`; `None/NS/EW/All`; `MP/IMP` |
@@ -449,7 +487,7 @@ payload, the size fallback and the status messages with a stub `fetch`.
 installing `rbb`: open files or a folder, pick one of ours as an example,
 or type; the engine's `validate` checks them as `rbb bid check` does
 (grammar, terms, card paths, skills, `kind`), on their own or added to
-Rusty's rule set from `rules/pack.json` (a file with the same path replaces ours,
+Rusty's rule set (the newest published, else `rules/pack.json`; a file with the same path replaces ours,
 so `needs`, `define`s and the named patterns resolve). With our rule set,
 only the diagnostics about the files on the page are listed, the rest
 counted. A diagnostic with a line jumps to it. Nothing is uploaded.

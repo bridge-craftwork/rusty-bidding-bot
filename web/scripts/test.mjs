@@ -1087,6 +1087,110 @@ await test('robot explanation standard: audience "standard", step.standard and i
   assert.equal(bad.ok, false)
 })
 
+
+// ── Live rules (lib/live-rules.js): no network, a fake fetch ──────────────
+await test('live rules: published pack used; every failure falls back to the built-in rules', async () => {
+  const { createHash } = await import('node:crypto')
+  const lr = await import(pathToFileURL(path.join(dist, 'lib', 'live-rules.js')).href)
+  const board = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  const rep = await import(pathToFileURL(path.join(dist, 'lib', 'report.js')).href)
+  const builtIn = JSON.parse(await readFile(path.join(dist, 'rules', 'pack.json'), 'utf8'))
+  const language = JSON.parse(rbb.info()).language
+  const live = { ...builtIn, rules_number: builtIn.rules_number + 1, source_commit: 'f'.repeat(40) }
+  const packText = JSON.stringify(live)
+  const manifestOf = (o = {}) => ({ rules_number: live.rules_number, source_commit: live.source_commit, rule_language_version: language, pack_sha256: createHash('sha256').update(packText).digest('hex'), ...o })
+  const fakeFetch = (o = {}) => {
+    const log = []
+    const f = async (url) => {
+      log.push(url)
+      if (o.hang) return new Promise(() => {})
+      if (o.fail) throw new Error('offline')
+      if (url.includes('manifest.json')) return o.manifestStatus ? { ok: false, status: o.manifestStatus } : { ok: true, status: 200, json: async () => manifestOf(o.manifest) }
+      return { ok: true, status: 200, text: async () => o.packText ?? packText }
+    }
+    f.log = log
+    return f
+  }
+  const subtle = globalThis.crypto.subtle
+  const rulesFor = (o, extra = {}) => new lr.Rules(rbb, { load: () => lr.fetchPublishedPack({ fetchFn: fakeFetch(o), subtle, timeoutMs: 200, ...extra }) })
+  const cards = { ns: { stock: '21GF-DEFAULT' }, ew: { stock: '21GF-DEFAULT' } }
+
+  // The published pack is used, and the engine is made with it.
+  const ok = rulesFor({})
+  await ok.ready()
+  assert.equal(ok.source, 'published')
+  const d = ok.describe()
+  assert.deepEqual([d.number, d.commit, d.source, d.reason], [live.rules_number, live.source_commit, 'published', null])
+  assert.match(d.text, /live/)
+  const made = await ok.createEngine({ cards })
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  assert.match(ok.describe().rules_id, new RegExp(`^${live.rules_number}-[0-9a-f]{16}$`))
+  assert.deepEqual(ok.diagnostics(), [])
+
+  // Each failure: built-in rules, a plain reason, never an error, and the engine still works.
+  const cases = [
+    ['hash mismatch', { packText: packText + ' ' }, 'hash', 'warning'],
+    ['HTTP failure', { manifestStatus: 503 }, 'unreachable', 'info'],
+    ['network failure', { fail: true }, 'unreachable', 'info'],
+    ['timeout', { hang: true }, 'timeout', 'info'],
+    ['newer rule language', { manifest: { rule_language_version: language + 1 } }, 'language', 'info'],
+  ]
+  for (const [name, o, kind, severity] of cases) {
+    const r = rulesFor(o)
+    const t0 = Date.now()
+    await r.ready()
+    assert.ok(Date.now() - t0 < 2000, `${name}: does not wait long`)
+    assert.equal(r.source, 'built-in', name)
+    assert.equal(r.describe().reason, lr.REASONS[kind], name)
+    assert.equal(r.describe().commit, null, name)
+    assert.deepEqual(r.diagnostics().map((x) => x.severity), [severity], name)
+    assert.equal((await r.createEngine({ cards })).ok, true, name)
+  }
+  // A hash mismatch is tried once more with a fresh fetch before giving up.
+  const f2 = fakeFetch({ packText: packText + ' ' })
+  await assert.rejects(lr.fetchPublishedPack({ fetchFn: f2, subtle, timeoutMs: 200 }), (e) => e.kind === 'hash')
+  assert.equal(f2.log.filter((u) => u.includes('pack.json')).length, 2)
+
+  // The engine rejects the published pack: one retry with the built-in rules.
+  const bad = new lr.Rules(rbb, { load: async () => ({ text: '{"schema":"nope"}', rules_number: 99, source_commit: 'e'.repeat(40), language }) })
+  const r2 = await bad.createEngine({ cards })
+  assert.equal(r2.ok, true)
+  assert.equal(bad.source, 'built-in')
+  assert.equal(bad.describe().reason, lr.REASONS.rejected)
+  assert.equal(bad.diagnostics()[0].severity, 'warning')
+  // A request that is bad on its own is not blamed on the rules.
+  const r3 = await ok.createEngine({ cards: { ns: { stock: 'No-Such-Card' }, ew: cards.ew } })
+  assert.equal(r3.ok, false)
+  assert.equal(ok.source, 'published')
+
+  // A Session on the published rules: the board and the report name them; the engine is made once per card change.
+  const pub = rulesFor({})
+  await pub.ready() // the pages await this before the Session is made (sharedRules)
+  const s = new Session(rbb, { fetchImpl, rules: pub })
+  assert.match(s.info.rules_text, /live/)
+  const out = await s.run({ deal: DEAL, dealer: 'N', vul: 'None' }, {})
+  assert.equal(out.ok, true, JSON.stringify(out.diagnostics))
+  assert.equal(out.rules.source, 'published')
+  const first = s.engine
+  await s.run({ deal: DEAL, dealer: 'E', vul: 'None' }, {})
+  assert.equal(s.engine, first, 'same cards: the engine, and the pack in it, is not made again')
+  const snap = board.buildSessionSnapshot(rbb, s, { build: { pack_source_commit: 'a'.repeat(40), rules_number: builtIn.rules_number } })
+  assert.equal(snap.format, 'rusty-board/1')
+  assert.deepEqual([snap.rbb.rules_number, snap.rbb.pack_source_commit, snap.rbb.rules_source, snap.rbb.rules_reason], [live.rules_number, live.source_commit, 'published', null])
+  const env = { route: '/', browser: 'Chrome', viewport: { w: 1, h: 1, dpr: 1 }, language: 'en', timestamp: '2026-12-18T00:00:00.000Z' }
+  const ctx = rep.reportContext(snap, { note: 'n', page: 'bid-a-deal', env })
+  assert.deepEqual([ctx.env.rules, ctx.env.commit], [live.rules_number, live.source_commit])
+  // And on the built-in rules (here after a failed fetch) the board says so, and names the build's commit.
+  const down = rulesFor({ fail: true })
+  await down.ready()
+  const s2 = new Session(rbb, { fetchImpl, rules: down })
+  await s2.run({ deal: DEAL, dealer: 'N', vul: 'None' }, {})
+  assert.ok(s2.getOutput().diagnostics.some((x) => x.severity === 'info' && /built-in rules/.test(x.message)))
+  const snap2 = board.buildSessionSnapshot(rbb, s2, { build: { pack_source_commit: 'a'.repeat(40), rules_number: builtIn.rules_number } })
+  assert.deepEqual([snap2.rbb.rules_number, snap2.rbb.pack_source_commit, snap2.rbb.rules_source, snap2.rbb.rules_reason], [builtIn.rules_number, 'a'.repeat(40), 'built-in', lr.REASONS.unreachable])
+  assert.equal(JSON.parse(JSON.stringify(snap2)).format, 'rusty-board/1')
+})
+
 if (failed) {
   console.log(`\n${failed} failed`)
   process.exit(1)
