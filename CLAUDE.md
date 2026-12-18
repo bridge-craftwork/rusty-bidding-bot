@@ -201,6 +201,7 @@ local checkouts").
   switches that field on in their card; otherwise an unread call shows
   what its text says (`meanings::parse`). Partner's are never read.
   `Engine::bid_with` / `interpret_with`; docs/CONTRACT.md.
+- `probes/tools/board_json.py FILE.json [--run]`: replays a board saved from the web explorer's "Save board (JSON)" (`rusty-board/1`, docs/WEB.md) as the matching `rbb explain-auction` command; uploaded cards go to temp files.
 - `./dev-build.sh run -q -p rbb-cli -- explain-auction -a "1NT Pass 2C Pass 2H" -d N -c <card> --deal "N:..."`:
   the auction call by call: what is known about every seat after each
   call (`*` marks what the call changed), the flags (F1, GF, inv, ask,

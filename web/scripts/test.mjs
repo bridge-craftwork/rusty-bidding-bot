@@ -51,6 +51,7 @@ async function test(name, f) {
   }
 }
 
+const ex0 = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
 const DEAL = 'N:AK52.KJ7.Q94.K83 QJ3.Q95.KJ3.QJ74 T64.AT832.A2.T62 987.64.T8765.A95'
 
 await test('run bids a deal to the end and solves it', async () => {
@@ -403,6 +404,64 @@ await test('explorer: 1NT lists the next calls, 2C is Stayman, the link round-tr
   assert.equal(ex.legalCalls('N', ['1NT', 'Pass']).includes('X'), false, 'no double of partner')
   const html = await readFile(path.join(dist, 'explorer.html'), 'utf8')
   assert.doesNotMatch(html + await readFile(path.join(dist, 'explorer', 'explorer.js'), 'utf8'), /fetchBbsa|fetch\(|href="https?:\/\/(?!github\.com)/, 'no external fetches')
+})
+
+await test('explorer: the saved board is a plain rusty-board/1 object, and the filename is safe', async () => {
+  const { buildBoardSnapshot, boardFilename, BOARD_FORMAT } = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  assert.equal(BOARD_FORMAT, 'rusty-board/1')
+  assert.equal(boardFilename({ scenario: 'Smolen / 2C?', board: 7 }), 'rusty-board-Smolen_2C-7.json')
+  assert.equal(boardFilename({ scenario: null, board: null }), 'rusty-board-custom.json')
+  assert.equal(boardFilename({ scenario: '../../x', board: 3 }), 'rusty-board-x-3.json')
+  const stock = JSON.parse(rbb.exportCard(JSON.stringify({ card: '21GF-DEFAULT' })))
+  const uploads = new Map([['upload:My card', { json: stock.json, name: 'My card' }]])
+  const state = { ...ex0.DEFAULTS, ns: 'upload:My card', dealer: 'N', vul: 'All', scoring: 'IMP', calls: ['1NT', 'Pass', '2C', 'Pass'], ewpass: true, nspass: false }
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: uploads.get('upload:My card'), ew: state.ew } })))
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  const snap = buildBoardSnapshot(rbb, {
+    engine: made.engine, state, uploads, now: '2026-12-17T12:00:00.000Z', url: 'http://127.0.0.1:8080/explorer.html?auction=1N-P-2C-P',
+    build: { pack_source_commit: 'a'.repeat(40), rules_number: 48 },
+    board: { scenario: 'Stayman', board: 4, deal: DEAL },
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(snap)), snap, 'serialises and reads back equal')
+  assert.equal(snap.format, 'rusty-board/1')
+  assert.equal(snap.saved_at, '2026-12-17T12:00:00.000Z')
+  assert.match(snap.rbb.version, /^\d+\.\d+/)
+  assert.ok(snap.rbb.rules_id)
+  assert.equal(snap.rbb.rules_number, 48)
+  assert.equal(snap.rbb.pack_source_commit, 'a'.repeat(40))
+  assert.deepEqual({ ...snap.board }, { deal: DEAL, scenario: 'Stayman', board: 4, dealer: 'N', vul: 'All', scoring: 'IMP' })
+  assert.equal(snap.cards.ns.kind, 'uploaded')
+  assert.equal(snap.cards.ns.name, 'My card')
+  assert.ok(snap.cards.ns.upload.json)
+  assert.ok(snap.cards.ns.card_json)
+  assert.equal(snap.cards.ew.kind, 'stock')
+  assert.equal(snap.cards.ew.upload, null)
+  assert.ok(snap.cards.ew.card_json)
+  assert.deepEqual(snap.set, [])
+  assert.equal(snap.auction.text, '1NT Pass 2C Pass')
+  assert.equal(snap.auction.calls.length, 4)
+  const [c0, c1, c2] = snap.auction.calls
+  assert.equal(c0.seat, 'N')
+  assert.equal(c0.by, 'user')
+  assert.equal(c1.by, 'auto-pass', 'E/W always pass: East\'s pass is automatic')
+  assert.match(c0.rule.text, /\.bid:\d+$/)
+  assert.ok(c0.rule.module)
+  assert.ok(c0.meaning)
+  assert.equal(c2.artificial, true)
+  assert.ok(c2.alert || c2.artificial)
+  assert.equal(snap.auction.complete, false)
+  assert.equal(snap.auction.next, 'N')
+  assert.equal(snap.dd.tricks.N.NT + snap.dd.tricks.E.NT, 13)
+  assert.ok(snap.dd.par)
+  assert.equal(snap.bba_auction, null)
+  assert.equal(snap.review.source, 'interpret')
+  assert.equal(snap.review.steps.length, 4)
+  // Without a deal (the explorer's case): the deal fields and the table are null.
+  const bare = buildBoardSnapshot(rbb, { engine: made.engine, state: { ...state, calls: [] } })
+  assert.equal(bare.board.deal, null)
+  assert.equal(bare.dd, null)
+  assert.equal(bare.rbb.pack_source_commit, null)
+  assert.deepEqual(JSON.parse(JSON.stringify(bare)), bare)
 })
 
 await test('explorer: ewpass in the link, auto-passes and the back step (dealer W)', async () => {

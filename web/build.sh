@@ -52,6 +52,14 @@ cp -R "$here"/lib "$here"/vendor "$here"/cards "$here"/status "$here"/brill "$he
 mkdir -p "$dist/rules"
 cp "$root/pack/pack.json" "$dist/rules/pack.json"
 
+# build-info.js: what the engine was built from, for the explorer's saved boards
+# (the WASM `info()` has the rules id, not the pack's source commit).
+python3 - "$root/pack/pack.json" "$dist/build-info.js" <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1]))
+open(sys.argv[2], "w").write("export default " + json.dumps({"pack_source_commit": p["source_commit"], "rules_number": p["rules_number"]}) + "\n")
+PY
+
 # The engine.
 RBB_WASM_OUT="$dist/pkg" "$root/crates/wasm/build.sh" $dev
 rm -f "$dist"/pkg/.gitignore "$dist"/pkg/package.json "$dist"/pkg/README.md "$dist"/pkg/*.d.ts
