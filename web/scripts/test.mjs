@@ -429,7 +429,7 @@ await test('explorer: the saved board is a plain rusty-board/1 object, and the f
   assert.ok(snap.rbb.rules_id)
   assert.equal(snap.rbb.rules_number, 48)
   assert.equal(snap.rbb.pack_source_commit, 'a'.repeat(40))
-  assert.deepEqual({ ...snap.board }, { deal: DEAL, scenario: 'Stayman', board: 4, dealer: 'N', vul: 'All', scoring: 'IMP' })
+  assert.deepEqual({ ...snap.board }, { deal: DEAL, scenario: 'Stayman', board: 4, dealer: 'N', vul: 'All', scoring: 'IMP', rotate: 0 })
   assert.equal(snap.cards.ns.kind, 'uploaded')
   assert.equal(snap.cards.ns.name, 'My card')
   assert.ok(snap.cards.ns.upload.json)
@@ -462,6 +462,49 @@ await test('explorer: the saved board is a plain rusty-board/1 object, and the f
   assert.equal(bare.dd, null)
   assert.equal(bare.rbb.pack_source_commit, null)
   assert.deepEqual(JSON.parse(JSON.stringify(bare)), bare)
+})
+
+await test('Bid a deal: the saved board of a scenario board carries deal, BBA, dd, sources of each call and set', async () => {
+  const { buildSessionSnapshot, boardFilename } = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  // A synthetic one-board scenario (not corpus data), served in place of Practice-Bidding-Scenarios.
+  const pbn = [
+    '% CC1 - 21GF-DEFAULT', '% CC2 - 21GF-GIB', '',
+    '[Event "Fixture"]', '[Board "1"]', '[Dealer "N"]', '[Vulnerable "None"]', `[Deal "${DEAL}"]`,
+    '[Contract "3NT"]', '[Declarer "N"]', '[Auction "N"]', '1NT Pass 3NT Pass', 'Pass Pass', '',
+  ].join('\n')
+  const fixture = async (url) => (url.endsWith('/bba/Fixture.pbn')
+    ? { ok: true, status: 200, text: async () => pbn }
+    : { ok: false, status: 404 })
+  const s = new Session(rbb, { fetchImpl: fixture })
+  const out = await s.run({ scenario: 'Fixture', board: 1, auction: '1NT' }, { set: ['general.style=bba'], rotate: 0 })
+  assert.equal(out.ok, true, JSON.stringify(out.diagnostics))
+  const snap = buildSessionSnapshot(rbb, s, { build: { pack_source_commit: 'b'.repeat(40), rules_number: 48 }, url: 'http://127.0.0.1:8080/', now: '2026-12-17T12:00:00.000Z' })
+  assert.deepEqual(JSON.parse(JSON.stringify(snap)), snap, 'serialises and reads back equal')
+  assert.equal(snap.format, 'rusty-board/1')
+  assert.deepEqual({ ...snap.board }, { deal: out.deal, scenario: 'Fixture', board: 1, dealer: 'N', vul: 'None', scoring: out.scoring, rotate: 0 })
+  assert.deepEqual(snap.input, { scenario: 'Fixture', board: 1, auction: '1NT' })
+  assert.deepEqual(snap.set, ['general.style=bba'])
+  assert.equal(snap.cards.ns.kind, 'stock')
+  assert.equal(snap.cards.ns.name, '21GF-DEFAULT')
+  assert.ok(snap.cards.ns.card_json)
+  assert.equal(snap.auction.complete, true)
+  assert.equal(snap.auction.text, out.calls.map((c) => c.call).join(' '))
+  assert.equal(snap.auction.calls[0].by, 'forced', 'a call given in the input')
+  assert.ok(snap.auction.calls.slice(1).every((c) => c.by === 'engine'))
+  assert.match(snap.auction.calls[0].rule.text, /\.bid:\d+$/)
+  assert.ok(snap.auction.calls.every((c) => typeof c.meaning === 'string' || c.meaning === null))
+  assert.equal(snap.auction.contract, out.contract)
+  assert.ok(snap.dd.par)
+  assert.equal(snap.dd.tricks.N.NT + snap.dd.tricks.E.NT, 13)
+  assert.equal(snap.bba_auction.contract, '3NT')
+  assert.deepEqual(snap.bba_auction.auction.map((c) => c.call), ['1NT', 'Pass', '3NT', 'Pass', 'Pass', 'Pass'])
+  assert.equal(snap.review.steps.length, out.calls.length)
+  assert.equal(boardFilename(snap.board), 'rusty-board-Fixture-1.json')
+  // The person's own call is "user".
+  const t = new Session(rbb, { fetchImpl: fixture })
+  await t.run({ scenario: 'Fixture', board: 1 }, { stop: 1 })
+  assert.equal(t.play('Pass').ok, true)
+  assert.equal(buildSessionSnapshot(rbb, t).auction.calls[1].by, 'user')
 })
 
 await test('explorer: ewpass in the link, auto-passes and the back step (dealer W)', async () => {

@@ -48,7 +48,7 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
 | `status.html`, `status/` | the status page (below): `status.js` draws, `legend.js` the status vocabulary, `status.css`, and `status.json`, its data (committed) |
 | `brill.html`, `brill/` | the Brill dashboard (below): `brill.js` draws, `brill.css`, and `brill-dd.json`, its data (committed) |
 | `vendor/convention-card/` | the card importer bundle (PDF cards), vendored by `scripts/vendor-convention-card.sh` |
-| `explorer.html`, `explorer/`, `lib/explorer.js`, `lib/board.js` | the auction explorer (below): `explorer.js` draws, `explorer.css`; `lib/explorer.js` is its DOM-free logic; `lib/board.js` builds the saved board (below) |
+| `explorer.html`, `explorer/`, `lib/explorer.js`, `lib/board.js`, `lib/board-download.js` | the auction explorer (below): `explorer.js` draws, `explorer.css`; `lib/explorer.js` is its DOM-free logic; `lib/board.js` builds the saved board and `lib/board-download.js` downloads it (below), for this page and the "Bid a deal" page |
 | `build-info.js` (built) | `export default {pack_source_commit, rules_number}`, written by build.sh from `pack/pack.json`; read by the saved board |
 | `validate.html`, `validate/` | the rule checker (below): `validate.js`, `validate.css` |
 | `rules/` (built) | `pack.json`: the convention pack's snapshot the engine is built with (the rule files as text, and the names they are checked against), copied from `pack/pack.json` by build.sh |
@@ -61,7 +61,7 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
 |---|---|
 | `/<tool>/reference.txt`, text/plain, no JS | written at build time by `lib/reference.js` from `INPUT`/`PARAMS` (the page's controls come from the same tables), the shipped engine's `info()` and its `reference()` (the conventions, module by module); `_headers` sets `text/plain; charset=utf-8` |
 | CI drift check | `.github/workflows/ci.yml`, job *Web site*: `check-reference.mjs` fails if the conventions section differs from native `rbb bid reference` (the rules compiled into the WASM are the tree's), if the file is not what the shipped engine writes, if it misses an input field, parameter, API method, card or module, or if the page has a `data-param` control that is not a `PARAMS` field |
-| `window.rustyBiddingBot = {run, validate, getInput, setInput, getOutput}` | `app.js`, over `Session`; shapes in `reference.txt` |
+| `window.rustyBiddingBot = {run, validate, getInput, setInput, getOutput}` (and `boardSnapshot()`, added compatibly: the saved board, below) | `app.js`, over `Session`; shapes in `reference.txt` |
 | structured diagnostics | `{severity, message, line?, col?, hint?}`, the WASM API's own, plus the page's (params, script); listed under the table and returned by `validate` and in every output |
 | fragment deep links | `#scenario=Stayman&board=12&stop=3&rotate=1&view=S&xray=1...`; the page rewrites its fragment as you go (`replaceState`), `hashchange` reloads; never a query string |
 | real 404s | `404.html` at the root: Pages answers unknown paths with it and status 404 (checked with `wrangler pages dev`) |
@@ -319,7 +319,8 @@ that reads oddly shows up first: 3NT over Jacoby 2NT "unbalanced" on
 
 ### Saved boards ("Save board (JSON)")
 
-The **Save board (JSON)** button in the explorer's Auction panel downloads
+Both the auction explorer (its Auction panel) and the "Bid a deal" page (the
+Auction panel's buttons) have a **Save board (JSON)** button that downloads
 everything on screen as one file, `rusty-board-<scenario>-<board>.json`
 (Blob download; nothing is sent anywhere), so a person can hand over a file
 instead of a screenshot. The scenario is made safe for a filename (letters,
@@ -327,14 +328,16 @@ digits, `.`, `_`, `-`); with none it is `custom`, and with no board number the
 `-<board>` part is left out (`rusty-board-custom.json`). Uploaded cards are in
 the file, so it is private to whoever you send it to.
 
-`window.rustyBiddingBotExplorer.boardSnapshot()` (async; the explorer's own
-object, next to `state()` and `ready()`; `window.rustyBiddingBot` is unchanged)
-returns the same object. `lib/board.js` `buildBoardSnapshot(rbb, {engine, state,
-uploads, board, build, url, now, set, bba})` builds it and knows nothing of the
-DOM or the network: it is a plain JSON object (no functions, DOM nodes or engine
-references; a test checks that `JSON.parse(JSON.stringify(s))` equals `s`), and
-the download is separate code in `explorer/explorer.js`. Intended later use
-(not built, no network code today): the same object as the `fixture.json` of an
+`window.rustyBiddingBot.boardSnapshot()` (async, a new method; the rest of that
+contract is unchanged, and `reference.txt` lists it) returns the "Bid a deal"
+page's object; `window.rustyBiddingBotExplorer.boardSnapshot()` the explorer's.
+`lib/board.js` builds them (`buildSessionSnapshot(rbb, session, {build, url,
+now})` from a `Session`; `buildBoardSnapshot(rbb, {engine, state, uploads,
+board, build, url, now, set, bba})` for the explorer) and knows nothing of the
+DOM or the network: a plain JSON object (no functions, DOM nodes or engine
+references; tests check that `JSON.parse(JSON.stringify(s))` equals `s`). The
+download is separate code (`lib/board-download.js`). Intended later use (not
+built, no network code today): the same object as the `fixture.json` of an
 in-page bug report like Bridge-Classroom's.
 
 Format `"format": "rusty-board/1"`, every field:
@@ -345,15 +348,17 @@ Format `"format": "rusty-board/1"`, every field:
 | `saved_at`, `page_url` | ISO 8601 timestamp; the page's URL (it carries cards, board and auction) |
 | `rbb.version`, `rbb.api`, `rbb.rules_id` | WASM `info()`: the engine's version, API number, rule-set id |
 | `rbb.rules_number`, `rbb.pack_source_commit` | the pack's rules number and source commit, from `build-info.js` (null when served from source rather than a build) |
-| `board.deal` | the deal as a PBN string, or null |
+| `board.deal` | the deal as a PBN string (as on screen, after any rotation), or null |
 | `board.scenario`, `board.board` | the scenario and board number, or null |
 | `board.dealer`, `board.vul`, `board.scoring` | `N/E/S/W`; `None/NS/EW/All`; `MP/IMP` |
-| `cards.ns`, `cards.ew` | `{name, kind: "stock"\|"uploaded", upload, card_json}`: the card's name; `upload` is the uploaded spec (`{bbsa, name}` or `{json, name}`) or null for a stock card; `card_json` is the card as Bridge-Classroom JSON (WASM `exportCard`), for stock and uploaded alike |
-| `set` | `path=value` overrides as `rbb --set` takes them (always `[]` on the explorer, which has none) |
+| `board.rotate` | seats the deal was turned (Bid a deal's *Rotate*; 0 on the explorer); deal, dealer, vul, cards and BBA's auction are already the turned ones |
+| `input` | the `getInput()` that reproduces the board on the Bid-a-deal page (scenario and board, or seed, or deal; calls given), null on the explorer |
+| `cards.ns`, `cards.ew` | `{name, kind: "stock"\|"uploaded" (text the page holds: an upload, a PBS card it fetched), upload, card_json}`: the card's name; `upload` is the uploaded spec (`{bbsa, name}` or `{json, name}`) or null for a stock card; `card_json` is the card as Bridge-Classroom JSON (WASM `exportCard`), for stock and uploaded alike |
+| `set` | `path=value` overrides as `rbb --set` takes them (the Session's `set` param; `[]` on the explorer, which has none) |
 | `auction.text`, `.complete`, `.next`, `.contract`, `.declarer` | the calls as `rbb -a` takes them; `interpret`'s `complete`, `next`, `contract`, `declarer` |
-| `auction.calls[]` | per call: `index`, `seat`, `call`, `by` (`"user"`: clicked in the explorer; `"auto-pass"`: inserted by *E/W* or *N/S always pass*; the engine never bids on this page), `known` (false: no rule gives the call a meaning), `rule` (`{module, file, line, text}` or null), `meaning` (the announcement, else the explanation), `explanation`, `alert` (`{kind, text?, delayed?}` or null), `artificial`, `forcing` (`round`, `game` or null), `forcing_flags`, `slam_try` |
-| `dd` | `{tricks, par, result}` from WASM `ddTable` when the board has a deal, else null |
-| `bba_auction` | BBA's corpus auction when the page shows it, else null |
+| `auction.calls[]` | per call: `index`, `seat`, `call`, `by`: on Bid a deal `"engine"`, `"user"` (a call you typed) or `"forced"` (given in the input's auction); on the explorer `"user"` (clicked) or `"auto-pass"` (inserted by *E/W* or *N/S always pass*; the engine never bids there), `known` (false: no rule gives the call a meaning), `rule` (`{module, file, line, text}` or null), `meaning` (the announcement, else the explanation), `explanation`, `alert` (`{kind, text?, delayed?}` or null), `artificial`, `forcing` (`round`, `game` or null), `forcing_flags`, `slam_try` |
+| `dd` | `{tricks, par, result}` (WASM `ddTable`) as the page shows it: on Bid a deal once the auction is over and *dd* is on, else null |
+| `bba_auction` | Bid a deal, for a scenario board: `{auction: [{seat, call, note}], contract, declarer}`, BBA's corpus auction; else null |
 | `review` | `{source: "interpret", steps, position}`: the engine's reading of the auction, each call's step with what the seat has shown, and the position (WASM `interpret`; the counterpart of `rbb explain-auction --json`, not the identical rows) |
 
 The explorer has no deal, scenario or BBA auction (the "Bid a deal" page has

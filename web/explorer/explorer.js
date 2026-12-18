@@ -15,7 +15,8 @@ import {
   autoSide, fillPasses, pushCall, truncateTo, humanIndexes, stepBack,
   browserStorage, loadView, saveView, ruleLine, meaningLines, loadCards, saveCard, removeCard, loadPrefs, savePrefs, uploadName, jsonCardSpec, GF_LABELS,
 } from '../lib/explorer.js'
-import { buildBoardSnapshot, boardFilename } from '../lib/board.js'
+import { buildBoardSnapshot } from '../lib/board.js'
+import { buildInfo, downloadBoard } from '../lib/board-download.js'
 
 await init()
 
@@ -414,11 +415,6 @@ draw(false, false)
 
 // ── Save board (JSON): everything on screen as one file (docs/WEB.md, "Saved boards") ──
 
-/** What the build was made from (`build-info.js`, written by web/build.sh), or null when served from source. */
-async function buildInfo() {
-  try { return (await import('../build-info.js')).default } catch { return null }
-}
-
 /** The board as a plain JSON object, `rusty-board/1`. The page has no deal, scenario or BBA auction: those fields are null. */
 async function boardSnapshot() {
   await prepareEngine()
@@ -429,14 +425,7 @@ async function boardSnapshot() {
 $('save-board').addEventListener('click', async () => {
   try {
     const snap = await boardSnapshot()
-    const blob = new Blob([`${JSON.stringify(snap, null, 2)}\n`], { type: 'application/json' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = boardFilename(snap.board)
-    document.body.append(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    downloadBoard(snap)
   } catch (e) {
     diagnostics.push({ severity: 'error', message: `Save board: ${e?.message ?? e}` })
     renderDiagnostics()

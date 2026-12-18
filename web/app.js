@@ -6,6 +6,8 @@ import init, * as rbb from './pkg/rbb_wasm.js'
 import { Session, PARAMS, GLOBAL, DEFAULT_CARDS } from './lib/tool.js'
 import { fetchManifest } from './lib/pbs.js'
 import { readFragment, writeFragment } from './lib/fragment.js'
+import { buildSessionSnapshot } from './lib/board.js'
+import { buildInfo, downloadBoard } from './lib/board-download.js'
 import { SEATS, SEAT_NAMES, SUITS, SUIT_SYMBOLS, hcp, partnership } from './lib/deal.js'
 
 const $ = (id) => document.getElementById(id)
@@ -715,6 +717,7 @@ function render() {
   $('bid-next').disabled = !has || out.complete
   $('bid-end').disabled = !has || out.complete
   $('undo').disabled = !has || !out.calls.length
+  $('save-board').disabled = !has
   $('restart').disabled = !has || !out.calls.some((c) => c.by !== 'forced')
   writeHash(out)
 }
@@ -744,9 +747,19 @@ window[GLOBAL] = {
     return session.getInput()
   },
   getOutput: () => session.getOutput(),
+  /** The board as one plain JSON object, "rusty-board/1" (docs/WEB.md, "Saved boards"). */
+  boardSnapshot: async () => buildSessionSnapshot(rbb, session, { build: await buildInfo(), url: location.href }),
   info: session.info,
   defaults: DEFAULT_CARDS,
 }
+
+$('save-board').addEventListener('click', async () => {
+  try {
+    downloadBoard(await window[GLOBAL].boardSnapshot())
+  } catch (e) {
+    session.addDiagnostics([{ severity: 'error', message: `Save board: ${e?.message ?? e}` }])
+  }
+})
 
 // ── Start ──────────────────────────────────────────────────────────────
 

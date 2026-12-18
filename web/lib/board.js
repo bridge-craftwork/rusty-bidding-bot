@@ -7,7 +7,7 @@
 // the page's business (`explorer/explorer.js`); the same object can later be
 // a bug report's fixture.json unchanged.
 
-import { callMeaning, sideOf, seatOf, autoSide, ruleText, uploadName } from './explorer.js'
+import { callMeaning, sideOf, seatOf, autoSide, ruleText, uploadName, flagsOf } from './explorer.js'
 
 export const BOARD_FORMAT = 'rusty-board/1'
 
@@ -22,7 +22,100 @@ export function boardFilename(board) {
 const parse = (text) => JSON.parse(text)
 const plain = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)))
 
+/** One side's card: its name, whether it is a stock card or text the page holds, that text, and the engine's export of it. */
+function cardEntry(rbb, engine, name, spec, stock) {
+  const held = spec != null && typeof spec !== 'string'
+  let exported = null
+  if (spec != null) {
+    const x = parse(rbb.exportCard(JSON.stringify({ card: spec, engine })))
+    if (x.ok) exported = x.bridge_classroom ?? x.json ?? null
+  }
+  return { name, kind: held || (spec != null && !stock) ? 'uploaded' : 'stock', upload: held ? plain(spec) : null, card_json: plain(exported) }
+}
+
+function envelope(rbb, o, body) {
+  const { build = null, url = null, now } = o
+  const info = parse(rbb.info())
+  return plain({
+    format: BOARD_FORMAT,
+    saved_at: now ?? new Date().toISOString(),
+    page_url: url,
+    rbb: {
+      version: info.version ?? null,
+      api: info.api ?? null,
+      rules_id: info.rules_id ?? null,
+      rules_number: build?.rules_number ?? null,
+      pack_source_commit: build?.pack_source_commit ?? null,
+    },
+    ...body,
+  })
+}
+
 /**
+ * The board of the "Bid a deal" page, from its Session (lib/tool.js): deal,
+ * scenario, board, the engine's and the person's calls, the double-dummy table
+ * and par, and BBA's corpus auction, as the page shows them.
+ * @param {object} session the Session (after run/load)
+ * @param {object} o       `{build, url, now}` as for buildBoardSnapshot
+ */
+export function buildSessionSnapshot(rbb, session, o = {}) {
+  const out = session.getOutput()
+  if (!out.hands) throw new Error('no board loaded')
+  const engine = session.engine
+  const calls = out.calls.map((c, i) => {
+    const step = session.steps[i] ?? null
+    const f = flagsOf(step)
+    const rule = c.rule ?? step?.rule ?? null
+    return {
+      index: i,
+      seat: c.seat,
+      call: c.call,
+      by: c.by === 'you' ? 'user' : c.by, // engine | user | forced (given in the input's auction)
+      known: !!step?.rule,
+      rule: rule ? { module: rule.module ?? null, file: rule.file ?? null, line: rule.line ?? null, text: ruleText({ rule }) } : null,
+      meaning: step?.announcement || step?.explanation || null,
+      explanation: step?.explanation ?? null,
+      alert: c.alert ?? step?.alert ?? null,
+      artificial: f.artificial,
+      forcing: f.forcing,
+      forcing_flags: f.forcingFlags,
+      slam_try: f.slamTry,
+    }
+  })
+  const specs = session.cards ?? {}
+  const cards = {}
+  for (const side of ['ns', 'ew']) {
+    cards[side] = cardEntry(rbb, engine, session.cardNames[side] ?? out.cards[side], specs[side] ?? null, session.stock.has(specs[side]))
+  }
+  return envelope(rbb, o, {
+    board: {
+      deal: out.deal,
+      scenario: out.scenario,
+      board: out.board,
+      dealer: out.dealer,
+      vul: out.vul,
+      scoring: out.scoring,
+      rotate: out.rotate ?? 0,
+    },
+    input: session.getInput(),
+    cards,
+    set: session.params.set ?? [],
+    auction: {
+      text: out.calls.map((c) => c.call).join(' '),
+      complete: !!out.complete,
+      next: out.next ?? null,
+      contract: out.contract ?? null,
+      declarer: out.declarer ?? null,
+      calls,
+    },
+    dd: out.dd ? { tricks: out.dd.tricks, par: out.dd.par, result: out.dd.result ?? null } : null,
+    bba_auction: out.bba ?? null,
+    review: { source: 'interpret', steps: session.steps ?? [], position: session.position ?? null },
+  })
+}
+
+/**
+ * The explorer's board.
  * @param {object} rbb       the WASM module
  * @param {object} o
  * @param {number} o.engine  engine handle for state.ns / state.ew
@@ -36,8 +129,7 @@ const plain = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)))
  * @param {object} [o.bba]   BBA's corpus auction when the page shows it
  */
 export function buildBoardSnapshot(rbb, o) {
-  const { engine, state, uploads = new Map(), board = {}, build = null, url = null, set = [], bba = null } = o
-  const info = parse(rbb.info())
+  const { engine, state, uploads = new Map(), board = {}, set = [], bba = null } = o
   const dealer = state.dealer
   const auto = autoSide(state)
   const cache = new Map()
@@ -68,13 +160,7 @@ export function buildBoardSnapshot(rbb, o) {
   for (const side of ['ns', 'ew']) {
     const name = state[side]
     const up = uploadName(name)
-    const spec = up != null ? uploads.get(name) ?? null : name
-    let exported = null
-    if (spec != null) {
-      const x = parse(rbb.exportCard(JSON.stringify({ card: spec, engine })))
-      if (x.ok) exported = x.bridge_classroom ?? x.json ?? null
-    }
-    cards[side] = { name: up ?? name, kind: up != null ? 'uploaded' : 'stock', upload: up != null ? plain(spec) : null, card_json: plain(exported) }
+    cards[side] = cardEntry(rbb, engine, up ?? name, up != null ? uploads.get(name) ?? null : name, up == null)
   }
 
   let dd = null
@@ -83,17 +169,7 @@ export function buildBoardSnapshot(rbb, o) {
     if (d.ok) dd = { tricks: d.tricks, par: d.par, result: d.result ?? null }
   }
 
-  return plain({
-    format: BOARD_FORMAT,
-    saved_at: o.now ?? new Date().toISOString(),
-    page_url: url,
-    rbb: {
-      version: info.version ?? null,
-      api: info.api ?? null,
-      rules_id: info.rules_id ?? null,
-      rules_number: build?.rules_number ?? null,
-      pack_source_commit: build?.pack_source_commit ?? null,
-    },
+  return envelope(rbb, o, {
     board: {
       deal: board.deal ?? null,
       scenario: board.scenario ?? null,
@@ -101,7 +177,9 @@ export function buildBoardSnapshot(rbb, o) {
       dealer,
       vul: state.vul,
       scoring: state.scoring,
+      rotate: 0,
     },
+    input: null,
     cards,
     set,
     auction: {
