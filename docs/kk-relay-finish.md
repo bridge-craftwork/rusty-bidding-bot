@@ -1,0 +1,413 @@
+# Finishing KK Relay: the end of the relay
+
+2026-12-18. Design; section 3.1 is built (PR 2: docs/TRICK-COUNTER.md section 15), the rest is not. Sections 8 and 9 (Rick's rulings) replace the limits in 3.3 and 3.4. Builds on
+`docs/kk-relay-design.md` (cited as "design n"). Book citations are chapter and
+page only.
+
+**Short version.** The relay itself works. What fails is the contract chosen when
+it stops: the asker bids six whenever no more than one keycard is missing, without
+asking whether twelve tricks are likely, and he almost never plays 3NT. Choosing the
+contract by expected score at the moment the control count is known is worth about
++1,500 IMPs on the 2,000 boards and halves the failing contracts. Everything
+else measured is small beside it.
+
+How each fact was established is marked: **[run]** measured or run for this note;
+**[read]** from the rules, engine source, design or book.
+
+## 0. Evidence and its limits
+
+- Boards [run]: the four SCS_1C files (2,000 boards), our auctions with
+  Standard-Modern-Precision-KK against 21GF-DEFAULT, rbb v0.30.0. The asker places a
+  contract on **873**; all figures below are for those unless marked. A fifth
+  file (SCS16, 500 boards, 311 positions) is the check set.
+- "Better contract" means: 40 deals for partner and the opponents, consistent with the
+  exact shape and the control count shown, solved double dummy; the contract with the best mean
+  IMPs was then scored on the **real** board. So the gains are real-board results
+  of a choice made without seeing partner's hand.
+- Limits: double dummy, undoubled, 3NT's lead advantage not modelled. The boards are scenario deals (a strong club
+  facing a positive), not random ones: they rank the work, they do not predict
+  IMPs per board in general. The deals ignore the denial answers, so they say nothing on
+  grands.
+
+## 1. Where the auctions finish badly [run]
+
+Total against par on the 873: **-5,504 IMPs** (BBA on the same boards: 531 better
+than us). Final contracts: six of a suit 297 made / 137 down, 6NT 28 / 72, seven 56 / 28,
+five of a minor 77 / 38, 3NT on **4** boards.
+
+| Cause | Boards | Against par | Better contract gains |
+|---|---|---|---|
+| **KK ending faults** | | | |
+| A. Slam bid with no 8-card fit (6NT), game was the better bet | 80 | -864 | **+524** |
+| B. Slam bid with a fit, game was the better bet | 115 | -932 | **+370** |
+| C. 3NT was best; played a suit or 4NT/5NT | 80 | -428 | **+259** |
+| D. Game bid, slam was the better bet | 30 | -304 | +192 |
+| E. Right strain, a level too high (5M for 4M) | 32 | -249 | +167 |
+| F. Right level, wrong strain (27 game, 61 slam) | 88 | -571 | +120 |
+| **Not ending faults** | | | |
+| G. Same contract as the simulation's, failed | 65 | -771 | +43 |
+| H. Same contract, made; par was higher (mostly a grand only double dummy finds) | 299 | -958 | -34 |
+| I. Grand bid: 56 made, 28 down | 84 | -427 | net **+357 ahead** of playing six |
+
+- **Root of A and B**: the rules that bid six test keycards only. 6NT with no fit asks for
+  three of the four aces and no strength; a suit six asks for four keycards.
+  `we.slam` is read only when the keycards are still open. [read]
+- **C and E have two halves.** On 44 of the 80 boards in C the answer to the control ask had already passed
+  3NT; those need a sign-off *before* the ask. On the 32 boards in E, 28 had no way
+  back; on 23 boards the right game was itself the next relay (4H 17, 4S 6), as with
+  spades after a 4H answer.
+- **Grands are not the problem.** Keep the 12-17 rules for going on.
+
+### What each remedy is worth [run]
+
+IMPs against today, real boards. SE is for the difference from the row above it.
+
+| Policy | 2,000 | SCS16 | Contracts failing | 4NT/5M/5NT | 3NT |
+|---|---|---|---|---|---|
+| Today | 0 | 0 | 305 | 42 | 4 |
+| 1. Best contract once the count is known (grands as today) | **+1,496** (SE 193) | **+445** (SE 122) | 157 | 68 | 96 |
+| 2. And sign off before the control ask when clearly better (1 IMP), teller may override | +1,607 (+103, SE 65) | +522 (+102, SE 45) | 143 | 35 | 152 |
+| 2b. The same without overrides | +1,468 | +477 | 136 | 32 | 171 |
+
+- Step 1 is the finish; it turns -531 against BBA into about +1,000.
+- Step 2 is a modest gain in IMPs (about 1.6 and 2.3 SE) but halves the
+  contracts step 1 leaves stranded above game (68 to 35), which is what a visitor notices.
+- **The override is part of step 2**: signing off freely without it loses 366 IMPs
+  against step 1 alone, because the teller may hold a maximum.
+- **The trick counter can make this choice.** I ran it on the same positions (20 partner
+  hands x 10 layouts): +1,354 on the 2,000 where the DD choice gets 1,496; +429 of
+  445 on SCS16. Its slam chance is close to double dummy on average (suits 0.573
+  against 0.549, notrump 0.303 against 0.294).
+
+## 2. Inventory
+
+Counts are of the 873; best-on counts for the sign-offs come from the simulation and run high (see the last section). "Finished" = in the definition recommended in section 2.1.
+
+| Item | State | What a user sees | How often | Finished? |
+|---|---|---|---|---|
+| Contract by expected score (strain, level, 3NT) | not built; keycard tests | hopeless slams, odd games | about 425 boards (A-F) | **yes** |
+| 3NT to play (p. 189) | only with two aces missing, after the count | a flat minimum relays past 3NT | best on 179 positions at the shape | **yes** |
+| 4D puppet to 4H (p. 189) | not built; 4D is read as a natural bid [run] | no 4M sign-off before the ask | best on 156 | **yes** |
+| Teller's override of a sign-off (pp. 200-205) | not built; he always passes [run] | a maximum passes 3NT | 173 tellers qualify; 84 of the sign-offs above | **yes**, with the two above |
+| The right game is the next relay | by design impossible | 5S where 4S was wanted | 23 | **yes**, by not asking |
+| 7-4-1-1 after the reserved 4C | **bug**: no control ask; falls to generic rules (5NT, or 4NT keycard) [run] | a nonsense tail | 0 here, 2 on SCS16 | **yes** |
+| A double during the relay | **bug**: ends the relay, except over the control ask [run] | passes or bids a fake suit; 4H doubled is passed out | 1 in all five files | **yes** (section 5) |
+| Responses over 1C doubled or 1D (p. 610) | SMP's are used, not KK's [run] | the system vanishes over a double | 0 here | **yes** |
+| Grey shown at the decision | engine only | the demo cannot show it | every board | **yes** |
+| Reading check (design 7.2) | not built | a wrong inference, unseen | unknown | **yes**, as a check |
+| Natural slam tries 4H-5D and acceptance (pp. 195-199) | not built | nothing missing | clearly best on about 12 of 1,043 positions | later |
+| Mulberry variant (pp. 196-198) | `mulberry` is **on** in the card and read by no rule | the card claims it | room on 549 | later; set the default **off** now |
+| Weak relay (pp. 318-323) | treatment read by no rule | nothing | room on 284; clearly best on about 2 of 1,043 | later (the book lets it wait) |
+| `super_positive` at the end of the shape | built for the immediate calls; off | nothing | 167 unbalanced tellers | later |
+| `room_check` | built; off | nothing | - | **retire**: section 3.3 replaces it |
+| `slide_over_1h`, `solid_suit`, `jack_scan` | read by no rule | nothing | - | later; `jack_scan` is already inherent |
+| Grammy, Two-to-Go | card switch only | switching it on does nothing | - | next project, same endings |
+
+### 2.1 Recommended definition of finished
+
+> On any board where a strong club meets a positive, the auction ends in a contract a
+> sensible player could defend from what the asker knew; every call has a correct
+> explanation; an opponent's double does not break it; and the page shows how close the final
+> decision was.
+
+In scope: every **yes** above. Acceptance: at least +1,200 IMPs against today on the 2,000,
+the same sign on SCS16, no rule outside the relay bidding during an uninterrupted relay,
+and no reading failure.
+
+## 3. Design of the endings
+
+### 3.1 The counter must see what the relay showed (engine, first)
+
+Today the counter receives partner's lengths, HCP, points and keycard count; the
+**placed honours are dropped** in `Ctx::slam_ranges`, and `sample_partner` rejects
+at most 400 tries [read]. After exact lengths and, say, five controls, that is too weak.
+
+- `SlamRanges` carries the whole `HandRanges` (with its honour set) instead of rebuilding it.
+- New sampler for **exact lengths**: list the honour holdings (A K Q J by suit) allowed by the
+  set, the HCP band, the keycards and the controls; weight each by the number of ways to
+  fill the remaining cards (product over suits of C(unseen spots, length - honours)); draw by weight; fill
+  the spots at random. No rejection, uniform over legal hands. With lengths not exact, today's path.
+- The count returns tricks for **every strain with a 7-card fit or better, and notrump, on the same
+  layouts**. Notrump is already counted this way for the menu.
+- Identity: no change while `tuning.slam.odds = table`. The relay uses the counter through
+  its own term, so the global default stays as ruled.
+
+### 3.2 One new term: `we.place(<call>)` (rule language 12)
+
+True when, of all contracts the caller can place **now**, the one this call leaves the side in
+has the best expected score.
+
+- **Inputs**: the caller's hand; partner's `HandRanges`; vulnerability and scoring; the auction;
+  the list of calls that are *not* available as a placement.
+- **Candidates**: 3NT, 4NT, 5NT, 6NT, 7NT; 4M-7M; 5m-7m, in strains with a 7-card fit or better.
+  `P` is the contract of partner's last call. A candidate is
+  available if it is above the last call and is not the next relay step (the `steps_over` logic
+  `relay.room` already has). An optional second argument adds a track's own sign-offs:
+  `we.place(4S, 4H 4S)`. That is design 11.4's E8, so Grammy needs nothing further.
+- **Score**: the existing menu value (`slam::menu`: actual score, failing contracts
+  doubled with the fitted chance), as mean IMPs against the cheapest available game on the same layouts.
+- **Grands**: seven is offered only where the 12-17 conditions (`kk_grand_keys`) hold; those stay in the rules.
+- **Ties**: within `tuning.slam.kk_relay.place_tie` (0.3 IMP): a major, then notrump, then a
+  minor; then the lower level. This keeps the ruling that equal fits prefer the major.
+- **Unknown**: if partner's lengths are not exact, or fewer than 10 hands fit, the term is
+  *unknown*. For a reader it is always unknown, so it never excludes a hand and changes no reading.
+- **Cost**: one count per decision, memoised on the position, shared by every rule. From the
+  counter's recorded 25-50 ms a strain, expect 0.1-0.2 s native once per relay auction and two to three times that in
+  the browser. Measure it in PR 2; if too slow, use 100 layouts.
+
+### 3.3 Whether to ask at all: `we.ask_gain`
+
+`we.ask_gain` (a number, IMPs) = value of making the next relay, minus value of the best placement now.
+
+- Split the same layouts by `relay.answer` (the engine already computes the answer for a
+  sampled hand). For each answer take the best placement still available after it; average by share.
+- It contains the Death Response check (pp. 193-194, 226), the case of the game that is the next
+  relay, and the book's advice not to ask when the answer cannot help (p. 379). It replaces `relay.room(game)`.
+- **Small groups flatter the best of many**: choose each group's contract on half the layouts and score it
+  on the other half, both ways round. Without exact lengths: unknown.
+- **Where it is used**: only *before the control ask*. The ask is made unless the best
+  placement beats it by `tuning.slam.kk_relay.signoff_margin` (1.0 IMP; measured above at 0 to 2,
+  all positive, best at 0.5-1).
+- **After the count the 12-17 ruling stands unchanged**: relay on while a grand is possible and there is room.
+  The data support it: placing at the count beat going on for lower targets.
+
+### 3.4 The asker's rules (`kk-relay-asker.bid`)
+
+About 50 placement rules, one per strain, level and reason, become one per call.
+
+`when me.opened, <not overcalled>, partner.relay.ready`, **before the count**
+(`!partner.relay.counted`, no ask outstanding):
+
+| Call | Condition | Partner reads | Priority |
+|---|---|---|---|
+| `3N` | `we.place(3N)`, `we.ask_gain <= -margin` | to play; he may override (3.5) | 8 |
+| `4D`, if his last call is 3NT or lower | `we.place(4H)` or `we.place(4S)` or `we.place(5m)`, same gain test | puppet to 4H; `sets relay=puppet` | 8 |
+| `4H 4S 5C 5D`, if his last call is above 3NT | `we.place(call)`, same gain test | to play (p. 189) | 8 |
+| `P` | `we.place(P)`, same gain test | - | 8 |
+| next step | otherwise | control ask, as now | 6 |
+
+After the puppet and 4H: pass, or bid 4S, 5C or 5D as `we.place` says; to play, priority 9. While
+the puppet is available the asker never bids 4H-5D directly: the book gives those calls to the slam tries.
+
+**After the count** (an answer, a zoom or an override), not relaying on:
+
+| Call | Condition | Partner reads | Priority |
+|---|---|---|---|
+| `P` | `we.place(P)`, `maybe !kk_relay_on` | - | 10 |
+| any contract from 3NT to 6NT | `we.place(call)`, `maybe !kk_relay_on` | to play, `sets ask=signoff` | 9 |
+| next step | `kk_relay_on` | denial ask, as now | 6 |
+| grands | the 12-17 rules | to play | 9, as now |
+
+- `kk_relay_on` keeps its grand conditions. Its no-fit branch goes on merely because
+  6NT has room; change it to need a possible grand too (`kk_nt_keys`). Question 1.
+- The 4D puppet is not used after the control ask, though the book allows it while the last answer is at the
+  three level (pp. 225-228): with no slam tries built, a direct 4H or 4S is unambiguous, and `we.place` chooses among what is left.
+- The priority-1 "last resort" rules stay, for when the term is unknown.
+- Alerts come from the rules, with the reason: *to play; slam is about 24%*. The engine
+  supplies the percentage only (section 4).
+- Sign-offs must not change how we **read** a foreign partner: check the BBA replay once before release.
+
+### 3.5 The teller over a sign-off (`kk-relay-eol.bid`, pp. 200-205)
+
+| Teller | Over 3NT | Over 4D |
+|---|---|---|
+| balanced, 9-14 | pass | 4H |
+| balanced, 15 or more | count from 4C = 4 controls | count from 4S = 4 controls |
+| unbalanced, 4 controls and 13+ HCP, or 5+ controls | the same | the same (the book leaves it to judgement; we always do it) |
+| all others | pass | 4H |
+
+- Priority 10, above the generic pass. `shows relay.controls = n` sets the count, so the asker lands in the
+  after-the-count table with no new rules.
+- No override over a sign-off at 4S or above, after the puppet has been completed, or after the control
+  ask (pp. 225-228: nearly absolute; the exception rests on inference and is left out).
+- On by default with the sign-offs; separate from the `super_positive` treatment for immediate calls.
+- **To confirm while building**: that a sign-off leaves `partner.relay.ready` set for the asker's next turn. I have not tested it.
+
+### 3.6 Test cases (our own hands)
+
+Spade teller 5-3-3-2 = `1C P 1H P 1S P 2S P 2N P 3D P`; the control ask is 3H. Chances: 200 deals, DD. [run]
+
+| # | Asker | Auction continues | Today | Chances | Expect |
+|---|---|---|---|---|---|
+| 1 | KQ4.KQ7.AQ52.K83 | (shape) | 3H ask | 3N 98%, 4S 97%, 6S 33% | sign-off: 3N or 4D |
+| 2 | same | 3H P 4C P (4 controls) | **6S** | 4S 96%, 6S **24%** | 4S |
+| 3 | same | 3H P 3N P (3 controls) | 4S | 3N 100%, 4S 93%, 6S 0% | P |
+| 4 | K5.AQJ6.KQJ4.A82 | 3H P 3N P | 4C relay | 3N 98%, 6N 29% | P (question 1) |
+| 5 | same | 3H P 4D P (5 controls) | 4H relay | 4N 100%, 6N 82%, 6S 74% | 6N |
+| 6 | K5.KQJ6.KQJ4.A82 | 3H P 4C P | 4D relay | 4N 81%, 4S 78%, 6N 10% | 4N or 4S, never six |
+| 7 | AQ4.AK7.AQ52.K83 | 3H P 4C P | 4D relay | 6N 98%, 6S 98% | still relays (grand possible) |
+| 8 | AQ75.KJ4.KQ5.K92 | `1C P 2C P 2D P 3H P` (3=3=6=1) | 3S ask | 3N 88%, 5D 90%, 6D 44% | near tie: whatever `ask_gain` says; do not pin |
+
+Teller cases: KQ852.A54.J63.82 over `... 3D P 3N P` passes and over `4D P` bids 4H (today **4S**);
+AKJ85.A54.A63.82 (7 controls) over 3N bids 4S (today **passes**), and over 4D bids 5D.
+7-4-1-1: after `1C P 1H P 1S P 1N P 2C P 2H P 2S P 3C P 3D P 4C P`, AQ5.A4.KQ53.KQ62 bids
+4D, control ask (today 4NT); AJ54.KQJ7653.2.4 then answers 4S, three controls.
+
+### 3.7 Grammy and Two-to-Go
+
+Both use 3.1-3.4 as they are: the asker is the responder, and the tables do not depend on the seat. Grammy
+passes its extra sign-offs as the second argument (p. 601). No 3.5: their opener is limited.
+
+## 4. Grey level at the end of the relay
+
+**Exists** [read; run on one file, 254 relay boards]: each seat's grey in shape and honours, and a
+grey for game, slam and grand decisions, in `explain-auction` and `bid-pbn --json --grey`. At the
+asker's last decision partner averages shape 0, honours 63, whole 35: shape fully known, honours
+half known. A good demo picture.
+
+**Missing**
+
+1. The *decision* grey is wrong for this moment. It asks whether combined points reach a threshold, not
+   whether slam makes; no strain; the grand version needs an agreed suit, which a
+   relay never has; and on 42 of the 254 boards no decision was listed at all.
+2. It is not in `call --json`, the WASM API or any page; the workbench passes `grey: false`.
+
+**Build**: `we.place` already holds the answer. Record with each placement, from the same layouts:
+
+- `best`, `next`, and `margin` in IMPs between them;
+- `p_make` for each, and `p_right`, the share of layouts where `best` beats `next`;
+- `grey` = the entropy of `p_right`, 0-100, the scale in use.
+
+The margin is an honest measure of difficulty [run]:
+
+| Counter's margin (IMPs) | Positions | Agrees with 40-deal DD | Mean cost |
+|---|---|---|---|
+| under 0.5 | 119 | 39% | 1.3 |
+| 0.5-1 | 117 | 57% | 0.9 |
+| 1-2 | 193 | 74% | 0.4 |
+| 2-4 | 301 | 81% | 0.35 |
+| over 4 | 436 | 97% | 0.05 |
+
+Shown on the page as, for example: *4S 96%, 6S 24%: clear*, or *close: 3NT by 0.4 IMP*. A margin under 1
+(a fifth of positions) is the natural trigger for a live simulation later. That needs `rbb sim`'s script
+to include the honour and control conditions it drops today; not part of finishing.
+
+## 5. Interference
+
+Design 4.4 and ruling 4 stand: a double is ignored, a bid ends the relay. The book covers only the 1C
+opening (p. 610). **The bid half works; the double half mostly does not** [run]:
+
+| Position | Today | Wanted |
+|---|---|---|
+| Control ask doubled | teller answers correctly | same |
+| Shape relay or shape answer doubled | natural bid | relay continues |
+| Last shape answer doubled | natural 4C | control ask |
+| Control answer doubled | **passes** 4H doubled | places the contract |
+| Opponents bid | natural; penalty double of their 4S | same |
+| 1C doubled, or 1D overcall | SMP responses | KK responses, 1H and up unchanged (p. 610) |
+
+- **Cause**: `they.bid` also counts a double, and the generated shape contexts spell out the opponents' passes.
+- **Fix, pack only.** In the asker file, `!(maybe they.level >= 1)` for `!they.bid`. I tried this on a scratch
+  copy: the control ask and the placement then come through the double, the undoubled auction is unchanged, and
+  4S over them is still doubled. In the generator, emit `(P)|(X)` for the opponents' calls. Not tried.
+- **Entry**: allow a double or 1D after 1C in the response rules. SMP uses double, 1D and pass over 1D in
+  its own way; KK's 1H and up replace only the positives.
+- Redouble by either of us stays undefined.
+
+Rare here (1 double during 1,184 relays, no overcall), but a visitor who doubles will see it at once.
+
+## 6. Build order
+
+Claude hours, wall clock including builds, tests and measurement, not CI queues or release. **Basis**: the recorded
+PR times of this week's comparable pairs: language 10 with jacks about 2 h, E1 (engine and pack) about
+3 h, E4-E6 about 2.5 h, language 11 with the scheme data about 3.5 h, pack-only fixes 0.3-2 h. Approximate.
+
+| PR | Contents | Where | Check | Hours |
+|---|---|---|---|---|
+| 1 | Doubles ignored; 1C-X and 1C-1D; 7-4-1-1 control ask; `mulberry` default off | pack | `bid test`; section 5 table as tests; generator `--check`; undoubled auctions identical on the 2,000 | 1-1.5 |
+| 2 | Honour set to the counter, exact sampler, all strains on one set of layouts; timing | engine | identity with the table; sampler against full enumeration on small cases | 2-2.5 |
+| 3 | `we.place`, `we.ask_gain`, rule language 12, the decision record of section 4 | engine | unit tests; unknown for readers; identity on all scenarios | 2.5-3.5 |
+| 4 | Placement after the count; retire the 50 rules and `room_check` | pack | cases 2-7; the 2,000 and SCS16: **at least +1,200** and positive; grands unchanged | 1.5-2 |
+| 5 | 3NT, 4D puppet, overrides | pack | case 1, teller cases; not worse than PR 4 on both sets; fewer stranded games | 1.5-2 |
+| 6 | Decision grey in `call --json`, WASM and the auction page | engine, web | contract test; one board by eye | 1.5-2 |
+| 7 | Reading check over the 2,000 (teller's real hand always admitted); BBA replay; notes | engine tool, notes | zero failures | 1-1.5 |
+| | **Total** | | | **11-15** |
+
+- PR 1 is independent: it can start now. PRs 2 to 5 are in sequence. 6 can run beside 4.
+- **PRs 1-4 are the point where it is fit to share** (7-9.5 h): about 95% of the measured gain.
+- The run time of the 2,000 boards will rise with the counter; run them through the gate.
+- Then Grammy and Two-to-Go. The design's 12-17 h predates the shared walker; I have not re-estimated it.
+- No cheap interim fix is proposed. A strength floor on 6NT would gain about 450-500 IMPs, but that was tested with
+  the *actual* combined HCP, which the asker does not know.
+
+## 7. Questions for Rick
+
+1. **Does "relay on while slam is possible" mean possible, or likely enough to matter?** Case 4: no fit,
+   three controls, partner's answer is 3NT. 3NT is 98%, 6NT 29%. Today he relays on; the book warns against an ask
+   that cannot help (p. 379) but gives no number. **Recommend**: after the count, go on only
+   for a possible grand, and otherwise place the best contract, so he passes 3NT. It narrows your
+   12-17 wording in the no-fit case, so it is yours to confirm.
+2. **Is this the right line for "finished"?** It leaves out the slam tries, Mulberry and the weak relay. You scheduled
+   the last two straight after the core (ruling 5, 12-16). **Recommend** leaving them out: together they were clearly best on
+   about 14 of 1,043 positions. They matter for following the book completely, not for sensible endings.
+
+Settled without asking:
+
+- Override over 4D by an unbalanced maximum: the book leaves it to judgement (pp. 200-205); we always do it, since going without overrides lost IMPs on both sets at margin 0.
+- Direct 4H-5D while the puppet is open: never bid until the slam tries exist (pp. 195-199).
+- Strain: expected score, the major on ties (12-17 ruling); the 6NT-or-suit proxy (`nt_over_suit`) then has no use.
+- Sign-off margin: 1 IMP, a tuning value.
+
+## Checked by running, or only read
+
+- **Run**: everything in section 1; the counter's choices; the margin table; today's calls in 3.6 and section 5; the asker half
+  of the double fix and the 7-4-1-1 fix, on a scratch copy of the pack.
+- **Estimated roughly**: the share of positions where the slam tries or weak relay are best (60 deals a position, so noisy; the same
+  method overstated the value of early sign-offs, 0.6 IMP a board simulated against about 0.1 on the real boards).
+- **Read only**: engine internals and cost, generator changes, the book. `we.place` and `we.ask_gain` are unbuilt: PR 4's +1,200
+  is a target from the offline counter run, not a result.
+
+## 8. Rick's ruling on question 1, 2026-12-18 (replaces the limits in 3.3 and 3.4)
+
+The asker keeps relaying until he knows the right strain and level, but never goes past the
+most likely contract looking for a less likely one (an 80% 3NT is not passed in search of a 20%
+6H). So:
+
+- The same test governs **every** ask after the shape, before and after the control count: make
+  the next relay only when its expected value beats the best placement available now. It is not
+  limited to a possible grand, and "room for six" alone is never a reason to go on.
+- The value of asking counts, for each answer, the best contract still available **after** that
+  answer, so losing 3NT or 4M on the way is charged to the ask.
+- The 12-17 grand conditions still decide when seven may be bid.
+- Build it as part of the existing family, not as a separate idea: `we.worth_ask`
+  (PRIMITIVES 5.4) already compares asking with placing, but knows only the keycard ask in one
+  trump suit. Extend it (or share its machinery) to any ask whose answers the engine can
+  compute, all strains and notrump together. `we.place` is its companion.
+- Measure against placing at the count with grands only (section 1, remedy 1) and report both.
+
+## 9. Answers as data for every ask (Rick, 2026-12-18)
+
+Slam tries, Mulberry and the weak relay wait until after "finished" (question 2: yes).
+
+**Ruling.** How high partner's answer can go, and whether that passes the contract we most likely
+want, is part of whether an ask is worth making. The meanings of the answers must not be coded into
+the algorithm: they are given to it as data, so one algorithm serves 4NT keycard, Minorwood,
+Redwood/Kickback, KK Relay and the keycard asks in the mini-roman treatment.
+
+**Today there are three copies of this knowledge.** KK's answers are data (`kk-relay.scheme.toml`).
+Keycard answers are written out in the rules of each ask. And the judgment has its own
+approximations: `slam::ask_contract` (six when at most one keycard is missing, else five) and the
+hand-written `kc_safe` define in `rkcb-1430.bid` (which minor-suit answers we can stand).
+
+**Design.**
+- An **answer scheme** is a pack file (the `*.scheme.toml` family): the ordered answers, each with
+  what it shows (a set of keycard counts, the queen, a control count, a denial item). No calls are
+  named, only steps, so the same 1430 scheme serves every start: the first step is the call above
+  the ask, less any calls the ask steps over.
+- The ask names its scheme, its trump and any calls that are not steps. Card settings (1430 or
+  0314) choose the scheme.
+- The algorithm, `we.worth_ask(<ask>)`: deal partner hands; find each hand's answer from the
+  scheme; find the call that answer is; for each answer take the best contract still available
+  above it; compare the mean with the best contract now. For clubs over 4NT, an answer above 5C
+  counts as 5C lost, and is acceptable only when 6C (or another contract) is good after it.
+- The scheme is the one source: the answering rules read it too (as KK's do, by step), so the
+  asker's arithmetic and the teller's answers cannot disagree. Interference schemes (DOPI/ROPI)
+  fit the same form later.
+- Unknown (no scheme, partner too vague, too few hands): no value, and the rule's own gate decides.
+
+**Order.** PR 3 builds the algorithm on the scheme interface, with KK as the first user, and proves
+the interface with a 1430 scheme in unit tests (4NT, Minorwood and Kickback starts) without any pack
+rule using it. After KK is finished: move 4NT, Minorwood, Kickback, then mini-roman to it, one PR
+each, answers identical first, then replace `kc_safe` and `ask_contract`, measured by slam-site A/B.
+An earlier `worth_ask` gate on the 1x-1M-4M sequence lost (rkcb-1430.notes.md) because the rules'
+answers and the judgment's assumption differed; one shared scheme removes that cause.

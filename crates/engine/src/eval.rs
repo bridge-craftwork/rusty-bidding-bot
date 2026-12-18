@@ -2436,7 +2436,7 @@ impl<'a> Ctx<'a> {
         // `slam::partner_view` turns the ranges into the table's view (`PartnerView`)
         // and the keycard weights.
         let ranges = self.slam_ranges(t)?;
-        let table = crate::slam::odds_from(hand, t, &ranges);
+        let table = crate::slam::odds_from(hand, t, &ranges.p);
         let from_table = |x: (crate::slam::Odds, Option<crate::slam::Odds>)| Layer1 {
             odds: x.0,
             top: x.1,
@@ -2449,7 +2449,7 @@ impl<'a> Ctx<'a> {
         // The counter (`tuning.slam.odds = counter`): the same ranges, the same output. Where
         // its sampler finds no hands, the table's answer stands. The table is read for the
         // top of the range (its `PartnerView::top` hcp) and as the fallback.
-        let top_hcp = crate::slam::partner_view(hand, t, &ranges).top.hcp.0;
+        let top_hcp = crate::slam::partner_view(hand, t, &ranges.p).top.hcp.0;
         // A minor under the menu counts notrump on the same layouts: 3NT is its reference
         // (docs/TRICK-COUNTER.md section 14, Rick 2026-12-16). The trump counts, and so the
         // odds, are the same either way.
@@ -2471,7 +2471,7 @@ impl<'a> Ctx<'a> {
 
     /// Partner's ranges for trump `t` as the knowledge holds them, as the actor reads
     /// them (`with_seat`): what `slam_odds` feeds `slam::odds_from`.
-    pub(crate) fn slam_ranges(&self, t: usize) -> R<crate::slam::PartnerRanges> {
+    pub(crate) fn slam_ranges(&self, t: usize) -> R<crate::slam::SlamRanges> {
         let others_p = self.others_honours(self.partner());
         self.with_seat(self.partner(), |k| {
             let q = match k.honours(others_p).card(crate::honours::card_bit(t, 2)) {
@@ -2483,7 +2483,7 @@ impl<'a> Ctx<'a> {
             for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != t)) {
                 *slot = (k.len[s].lo, k.len[s].hi);
             }
-            Ok(crate::slam::PartnerRanges {
+            let p = crate::slam::PartnerRanges {
                 len: (k.len[t].lo, k.len[t].hi),
                 side,
                 hcp: (k.hcp.lo, k.hcp.hi),
@@ -2496,7 +2496,14 @@ impl<'a> Ctx<'a> {
                 // The lengths go as ranges; reading them fully waits for its adoption
                 // (docs/PRIMITIVES.md, slam odds: identity until then).
                 read_lengths: false,
-            })
+            };
+            // The whole of what is known, for the counter's sampler: the honour set his calls
+            // allow (A K Q J, my cards out), which `PartnerRanges` cannot carry.
+            let mut hand = crate::tricks::odds::hand_ranges(t, &p);
+            if k.hon.is_some() {
+                hand.honours.full = Some(std::sync::Arc::new(k.honours(others_p)));
+            }
+            Ok(crate::slam::SlamRanges { p, hand })
         })
     }
 

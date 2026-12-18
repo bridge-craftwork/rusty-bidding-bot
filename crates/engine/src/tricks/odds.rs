@@ -19,7 +19,7 @@ use crate::doubling::Defenders;
 use crate::facts::Facts;
 use crate::grey::HandRanges;
 use crate::menu::Lay;
-use crate::slam::{Missing, Odds, PartnerRanges};
+use crate::slam::{Missing, Odds, PartnerRanges, SlamRanges};
 
 use super::deal::{self, Rng, Suits};
 use super::{frame, plan_on, DeclarerPlan, Mode, SuitOracle};
@@ -60,6 +60,8 @@ thread_local! {
     });
     static PLAN: DeclarerPlan = DeclarerPlan::default();
     static CACHE: RefCell<HashMap<String, Option<Counts>>> = RefCell::new(HashMap::new());
+    static CACHE_ALL: RefCell<HashMap<String, Option<std::rc::Rc<AllCounts>>>> =
+        RefCell::new(HashMap::new());
 }
 
 /// Partner's ranges for trump `t` as the suit-indexed ranges the sampler reads.
@@ -254,42 +256,106 @@ fn defenders(t: usize, lho: &Suits, rho: &Suits) -> Defenders {
     }
 }
 
+/// One dealt layout: partner's hand and the two defenders' (`east` is the hand that sits
+/// on declarer's left when I declare). My hand is the count's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    pub p: Suits,
+    pub east: Suits,
+    pub west: Suits,
+}
+
+/// How partner's hand is drawn: uniformly over the legal hands when his lengths are exact
+/// (`deal::Exact`, with the honours he has shown), else as the counter always did.
+enum Draw<'a> {
+    Exact(deal::Exact),
+    Wide(&'a Suits, &'a HandRanges),
+}
+
+impl Draw<'_> {
+    fn one(&self, rng: &mut Rng) -> Option<Suits> {
+        match self {
+            Draw::Exact(e) => e.draw(rng),
+            Draw::Wide(me, r) => draw_partner(me, r, rng),
+        }
+    }
+}
+
+/// `n` layouts of partner's hand (drawn from `r`) and the defenders', seeded by `key`: the
+/// same position always gives the same ones, and every strain is counted on them. Fewer when
+/// the ranges let no hand through.
+pub fn layouts(me: &Suits, r: &HandRanges, n: usize, key: &str) -> Vec<Layout> {
+    let mut rng = Rng(deal::fnv(key));
+    let draw = match deal::Exact::new(me, r) {
+        Some(e) => Draw::Exact(e),
+        None => Draw::Wide(me, r),
+    };
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let Some(p) = draw.one(&mut rng) else {
+            // An exact sampler with no legal hand has none to give; the wide one may fail
+            // one draw and succeed on the next.
+            if matches!(draw, Draw::Exact(_)) {
+                break;
+            }
+            continue;
+        };
+        let pool: Suits = std::array::from_fn(|i| !(me[i] | p[i]) & deal::FULL);
+        let (east, west) = deal::deal_two(&pool, &mut rng);
+        out.push(Layout { p, east, west });
+    }
+    out
+}
+
+/// The fixed declarer in trump `t`: more trumps, then more HCP, then me. True when I declare.
+fn i_declare(me: &Suits, my_hcp: i32, p: &Suits, t: usize) -> bool {
+    (deal::len_of(p)[t], hcp_of(p)) <= (deal::len_of(me)[t], my_hcp)
+}
+
+/// The hands in declarer's order (declarer, dummy, left, right) and the defenders as the
+/// doubling chance reads them.
+fn seated<'a>(
+    me: &'a Suits,
+    l: &'a Layout,
+    t: usize,
+    declare: bool,
+) -> ([&'a Suits; 4], Defenders) {
+    if declare {
+        ([me, &l.p, &l.east, &l.west], defenders(t, &l.east, &l.west))
+    } else {
+        ([&l.p, me, &l.west, &l.east], defenders(t, &l.west, &l.east))
+    }
+}
+
+fn missing_of(me: &Suits, p: &Suits, t: usize) -> u8 {
+    (5 - keycards_of(me, t) - keycards_of(p, t)).clamp(0, 2) as u8
+}
+
 /// The tricks counted on `n` layouts, or `None` when partner's ranges let fewer than 10 hands
 /// through the sampler. With `nt`, notrump is counted on the same layouts by the same declarer
 /// (the plan draws nothing from the generator, so the layouts are those of the count without).
 fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str, nt: bool) -> Option<Counts> {
     let me = deal::suits_of(mine);
-    let my_len = deal::len_of(&me)[t];
     let my_hcp = mine.hcp;
-    let my_kc = keycards_of(&me, t);
-    let mut rng = Rng(deal::fnv(key));
-    let mut recs = Vec::with_capacity(n);
+    let lays = layouts(&me, r, n, key);
+    if lays.len() < 10 {
+        return None;
+    }
+    let mut recs = Vec::with_capacity(lays.len());
     ORACLE.with(|o| {
         PLAN.with(|plan| {
             let mut o = o.borrow_mut();
-            for _ in 0..n {
-                let Some(p) = draw_partner(&me, r, &mut rng) else {
-                    continue;
-                };
-                let pool: Suits = std::array::from_fn(|i| !(me[i] | p[i]) & deal::FULL);
-                let (east, west) = deal::deal_two(&pool, &mut rng);
-                // The fixed declarer: more trumps, then more HCP, then me.
-                let p_len = deal::len_of(&p)[t];
-                let i_declare = (p_len, hcp_of(&p)) <= (my_len, my_hcp);
-                let (hands, def) = if i_declare {
-                    ((&me, &p, &east, &west), defenders(t, &east, &west))
-                } else {
-                    ((&p, &me, &west, &east), defenders(t, &west, &east))
-                };
-                let d = frame(t, hands.0, hands.1, hands.2, hands.3);
+            for l in &lays {
+                let declare = i_declare(&me, my_hcp, &l.p, t);
+                let (h, def) = seated(&me, l, t, declare);
+                let d = frame(t, h[0], h[1], h[2], h[3]);
                 let tricks = plan_on(plan, &mut o, &d, Mode::Dd).tricks;
                 let nt_tricks = nt.then(|| {
-                    let d = frame(crate::menu::NOTRUMP, hands.0, hands.1, hands.2, hands.3);
+                    let d = frame(crate::menu::NOTRUMP, h[0], h[1], h[2], h[3]);
                     plan_on(plan, &mut o, &d, Mode::Dd).tricks.min(13)
                 });
-                let missing = (5 - my_kc - keycards_of(&p, t)).clamp(0, 2) as u8;
                 recs.push(Rec {
-                    missing,
+                    missing: missing_of(&me, &l.p, t),
                     tricks: tricks.min(13),
                     nt: nt_tricks,
                     def,
@@ -297,10 +363,153 @@ fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str, nt: bool) 
             }
         })
     });
-    if recs.len() < 10 {
+    Some(Counts { recs })
+}
+
+/// Every strain counted on one set of layouts (docs/TRICK-COUNTER.md section 15): a suit where
+/// the pair has seven cards or more on the layout, and notrump. What a placement reads
+/// (every contract the caller could pick, scored on the same deals) and, by partner's hand
+/// (`Layout::p`), what an ask's answers split.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AllCounts {
+    pub me: Suits,
+    pub my_hcp: i32,
+    pub lays: Vec<Layout>,
+    /// Per layout, declarer's tricks in clubs, diamonds, hearts, spades and notrump (index
+    /// `menu::NOTRUMP`); `None` for a suit the pair holds fewer than seven of on that layout.
+    /// A suit's declarer is the fixed one for that trump; notrump's, the hand with more HCP
+    /// (then me).
+    pub tricks: Vec<[Option<u8>; 5]>,
+}
+
+impl AllCounts {
+    /// The layouts counted.
+    pub fn total(&self) -> u32 {
+        self.lays.len() as u32
+    }
+
+    /// The count in strain `t` (a suit or notrump) as `Counts`, from the layouts `keep` takes
+    /// that were counted in it (in a suit, the ones with a 7-card fit). For a suit the
+    /// records are those `counter_counts` makes on the same layouts; `t` is the trump for
+    /// the keycards missing and the defenders, and notrump (`nt`) is the all-strain
+    /// column's. For notrump itself the trump is taken as spades and `missing` counts aces
+    /// only.
+    pub fn counts_where(&self, t: usize, nt: bool, keep: impl Fn(&Layout) -> bool) -> Counts {
+        let trump = t.min(3);
+        let mut recs = Vec::new();
+        for (l, tr) in self.lays.iter().zip(&self.tricks) {
+            let Some(x) = tr[t] else { continue };
+            if !keep(l) {
+                continue;
+            }
+            let declare = if t == crate::menu::NOTRUMP {
+                (hcp_of(&l.p), 0) <= (self.my_hcp, 0)
+            } else {
+                i_declare(&self.me, self.my_hcp, &l.p, t)
+            };
+            let (_, def) = seated(&self.me, l, trump, declare);
+            recs.push(Rec {
+                missing: missing_of(&self.me, &l.p, trump),
+                tricks: x,
+                nt: if nt { tr[crate::menu::NOTRUMP] } else { None },
+                def,
+            });
+        }
+        Counts { recs }
+    }
+
+    /// `counts_where` over every layout.
+    pub fn counts(&self, t: usize, nt: bool) -> Counts {
+        self.counts_where(t, nt, |_| true)
+    }
+
+    /// The layouts' indexes grouped by what `key` reads of partner's hand (an ask's answer,
+    /// say), in order of first appearance: the split a later term scores each group on.
+    pub fn split_by<K: PartialEq>(&self, key: impl Fn(&Suits) -> K) -> Vec<(K, Vec<usize>)> {
+        let mut out: Vec<(K, Vec<usize>)> = Vec::new();
+        for (i, l) in self.lays.iter().enumerate() {
+            let k = key(&l.p);
+            match out.iter_mut().find(|(x, _)| *x == k) {
+                Some((_, v)) => v.push(i),
+                None => out.push((k, vec![i])),
+            }
+        }
+        out
+    }
+}
+
+/// Count every strain on `n` layouts of partner's hand drawn from `r`, seeded by `key`; `None`
+/// when fewer than 10 hands go through the sampler.
+fn count_all(mine: &Facts, r: &HandRanges, n: usize, key: &str) -> Option<AllCounts> {
+    let me = deal::suits_of(mine);
+    let my_len = deal::len_of(&me);
+    let lays = layouts(&me, r, n, key);
+    if lays.len() < 10 {
         return None;
     }
-    Some(Counts { recs })
+    let mut tricks = Vec::with_capacity(lays.len());
+    ORACLE.with(|o| {
+        PLAN.with(|plan| {
+            let mut o = o.borrow_mut();
+            for l in &lays {
+                let p_len = deal::len_of(&l.p);
+                let mut row = [None; 5];
+                for (t, slot) in row.iter_mut().enumerate() {
+                    let declare = if t == crate::menu::NOTRUMP {
+                        hcp_of(&l.p) <= mine.hcp
+                    } else if my_len[t] + p_len[t] >= 7 {
+                        i_declare(&me, mine.hcp, &l.p, t)
+                    } else {
+                        continue;
+                    };
+                    let (h, _) = seated(&me, l, t.min(3), declare);
+                    let d = frame(t, h[0], h[1], h[2], h[3]);
+                    *slot = Some(plan_on(plan, &mut o, &d, Mode::Dd).tricks.min(13) as u8);
+                }
+                tricks.push(row);
+            }
+        })
+    });
+    Some(AllCounts {
+        me,
+        my_hcp: mine.hcp,
+        lays,
+        tricks,
+    })
+}
+
+/// The counted layouts for every strain, as `count_all`, memoised on its whole input and
+/// seeded by it (the same position gives the same layouts as `counter_counts` would for
+/// the same ranges). Layouts: `RBB_COUNTER_SAMPLES`, else 200.
+pub fn counter_all(mine: &Facts, r: &HandRanges) -> Option<std::rc::Rc<AllCounts>> {
+    let n = samples();
+    let hand = format!("{:?}", deal::suits_of(mine));
+    let key = format!("{hand}|all|{}|{n}", ranges_key(r));
+    if let Some(v) = CACHE_ALL.with(|c| c.borrow().get(&key).cloned()) {
+        return v;
+    }
+    let v = count_all(mine, r, n, &key).map(std::rc::Rc::new);
+    CACHE_ALL.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= CACHE_CAP {
+            c.clear();
+        }
+        c.insert(key, v.clone());
+    });
+    v
+}
+
+/// The ranges as text for a seed or a memo: the `Debug` of the ranges (which shows an honour
+/// set by its size) and a fingerprint of each honour set's holdings.
+fn ranges_key(r: &HandRanges) -> String {
+    let fp = |s: &Option<std::sync::Arc<crate::honours::HonSet>>| {
+        s.as_ref().map_or(0, |s| {
+            s.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, x| {
+                (h ^ u64::from(x)).wrapping_mul(0x0000_0100_0000_01b3)
+            })
+        })
+    };
+    format!("{r:?}|{:x}|{:x}", fp(&r.honours.set), fp(&r.honours.full))
 }
 
 /// The counter's odds for trump `t`, over what partner may hold, with the odds at his top
@@ -309,7 +518,7 @@ fn count(mine: &Facts, t: usize, r: &HandRanges, n: usize, key: &str, nt: bool) 
 pub fn counter_odds(
     mine: &Facts,
     t: usize,
-    p: &PartnerRanges,
+    p: &SlamRanges,
     top_hcp: i32,
 ) -> (Option<Odds>, Option<Odds>) {
     let (main, top) = counter_counts(mine, t, p, top_hcp, false);
@@ -321,18 +530,24 @@ pub fn counter_odds(
 pub fn counter_counts(
     mine: &Facts,
     t: usize,
-    p: &PartnerRanges,
+    p: &SlamRanges,
     top_hcp: i32,
     nt: bool,
 ) -> (Option<Counts>, Option<Counts>) {
     let n = samples();
     let hand = format!("{:?}", deal::suits_of(mine));
-    // The seed is the position's; the memo tells the counts with notrump apart.
-    let key = format!("{hand}|{t}|{p:?}|{n}");
+    // The seed is the position's; the memo tells the counts with notrump apart. Ranges that
+    // carry honours (an honour set) seed differently from those that do not.
+    let honours = if p.hand.honours.full.is_some() {
+        format!("|{}", ranges_key(&p.hand))
+    } else {
+        String::new()
+    };
+    let key = format!("{hand}|{t}|{:?}{honours}|{n}", p.p);
     let memo = if nt { format!("{key}|nt") } else { key.clone() };
-    let main = cached(&memo, || count(mine, t, &hand_ranges(t, p), n, &key, nt));
-    let top = if p.hcp.1 > p.hcp.0 {
-        let mut hr = hand_ranges(t, p);
+    let main = cached(&memo, || count(mine, t, &p.hand, n, &key, nt));
+    let top = if p.p.hcp.1 > p.p.hcp.0 {
+        let mut hr = p.hand.clone();
         hr.hcp = (top_hcp, top_hcp);
         let tkey = format!("{key}|top{top_hcp}");
         let tmemo = if nt {
@@ -373,7 +588,19 @@ mod tests {
         Facts::new(&Hand::from_pbn(s).unwrap())
     }
 
-    fn ranges(len: (i32, i32), hcp: (i32, i32)) -> PartnerRanges {
+    /// Partner's ranges for trump `t`, with no honours shown.
+    fn sr(t: usize, p: PartnerRanges) -> SlamRanges {
+        SlamRanges {
+            hand: hand_ranges(t, &p),
+            p,
+        }
+    }
+
+    fn ranges(len: (i32, i32), hcp: (i32, i32)) -> SlamRanges {
+        sr(3, pr(len, hcp))
+    }
+
+    fn pr(len: (i32, i32), hcp: (i32, i32)) -> PartnerRanges {
         PartnerRanges {
             len,
             side: [(0, 13); 3],
@@ -447,7 +674,7 @@ mod tests {
     #[test]
     fn notrump_is_counted_on_the_same_layouts() {
         let me = f("A5.KQ5.AKQ852.72");
-        let p = ranges((3, 4), (10, 14));
+        let p = sr(1, pr((3, 4), (10, 14)));
         let (a, ta) = counter_counts(&me, 1, &p, 14, false);
         let (b, tb) = counter_counts(&me, 1, &p, 14, true);
         let (a, b) = (a.expect("counts"), b.expect("counts"));
@@ -457,6 +684,147 @@ mod tests {
             assert!(x.nt.is_none() && y.nt.is_some());
         }
         assert_eq!(ta.map(|c| c.odds().p12), tb.map(|c| c.odds().p12));
+    }
+
+    /// Partner's exact shape (3-4-3-3 over my spades) with honours shown: a keycard answer and
+    /// the set of holdings it allows.
+    fn exact_ranges() -> HandRanges {
+        let mut r = HandRanges::open();
+        r.hcp = (9, 13);
+        r.len = [(3, 3), (4, 4), (3, 3), (3, 3)];
+        r.honours.keycards = Some((3, 0b110));
+        r.honours.controls = Some((2, 4));
+        r.honours.full = Some(std::sync::Arc::new(crate::honours::HonSet::from_fn(|h| {
+            h & crate::honours::card_bit(3, 1) != 0 || h & crate::honours::card_bit(2, 0) != 0
+        })));
+        r
+    }
+
+    /// The layouts of an exact-shape count are legal hands, deal the rest of the cards, and are
+    /// the position's: the same key gives the same ones.
+    #[test]
+    fn exact_layouts_are_legal_and_seeded() {
+        let me = deal::suits_of(&f("AQ952.K5.A83.J72"));
+        let r = exact_ranges();
+        let a = layouts(&me, &r, 40, "case");
+        let b = layouts(&me, &r, 40, "case");
+        let c = layouts(&me, &r, 40, "other");
+        assert_eq!(a.len(), 40);
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        for l in &a {
+            assert!(deal::admits(&r, &l.p));
+            for s in 0..4 {
+                assert_eq!(l.p[s] | l.east[s] | l.west[s] | me[s], deal::FULL);
+                assert_eq!(
+                    l.p[s] & l.east[s] | l.p[s] & l.west[s] | l.east[s] & l.west[s],
+                    0
+                );
+            }
+            assert_eq!(deal::len_of(&l.east).iter().sum::<i32>(), 13);
+        }
+        // No legal hand: no layouts, so no count.
+        let mut none = exact_ranges();
+        none.hcp = (30, 37);
+        assert!(layouts(&me, &none, 40, "case").is_empty());
+        assert!(count(&f("AQ952.K5.A83.J72"), 3, &none, 40, "case", false).is_none());
+    }
+
+    /// Every strain on one set of layouts: a suit is counted where the pair has seven cards on
+    /// the layout, notrump always, and the suit's counts are those of a count of that suit alone.
+    #[test]
+    fn all_strains_are_counted_on_the_same_layouts() {
+        let mine = f("AQ952.K5.A83.J72");
+        let r = exact_ranges();
+        let all = count_all(&mine, &r, 30, "case").expect("counts");
+        assert_eq!(all.total(), 30);
+        for tr in &all.tricks {
+            // 5 spades + 3 = 8; hearts 2 + 3 = 5; diamonds 3 + 4 = 7; clubs 3 + 3 = 6.
+            assert!(tr[3].is_some() && tr[1].is_some() && tr[4].is_some());
+            assert!(tr[0].is_none() && tr[2].is_none());
+        }
+        for (t, nt) in [(3, false), (3, true), (1, false)] {
+            let one = count(&mine, t, &r, 30, "case", nt).expect("counts");
+            let from_all = all.counts(t, false);
+            assert_eq!(one.recs.len(), from_all.recs.len());
+            for (x, y) in one.recs.iter().zip(&from_all.recs) {
+                assert_eq!((x.missing, x.tricks, x.def), (y.missing, y.tricks, y.def));
+            }
+        }
+        // Splitting by partner's hand: the groups cover every layout once.
+        let by = all.split_by(|p| p[3] >> 12 & 1);
+        assert_eq!(by.iter().map(|(_, v)| v.len()).sum::<usize>(), 30);
+        let only: Vec<_> = all.counts_where(3, false, |l| l.p[3] >> 12 & 1 == 1).recs;
+        assert_eq!(
+            only.len(),
+            by.iter().find(|(k, _)| *k == 1).map_or(0, |(_, v)| v.len())
+        );
+    }
+
+    /// The honours reach the count: a partner shown with the spade king, facing my queen and
+    /// ace, takes more tricks than one known to lack it.
+    #[test]
+    fn shown_honours_change_the_count() {
+        let mine = f("AQ952.K5.A83.J72");
+        let mk = |has_k: bool| {
+            let mut r = HandRanges::open();
+            r.len = [(3, 3), (3, 3), (4, 4), (3, 3)];
+            let bit = crate::honours::card_bit(3, 1);
+            if has_k {
+                r.honours.held |= bit;
+            } else {
+                r.honours.denied |= bit;
+            }
+            count_all(&mine, &r, 60, "k")
+                .expect("counts")
+                .counts(3, false)
+        };
+        let mean = |c: Counts| {
+            c.recs.iter().map(|r| f64::from(r.tricks)).sum::<f64>() / f64::from(c.total())
+        };
+        let (with, without) = (mean(mk(true)), mean(mk(false)));
+        assert!(with > without + 0.3, "{with} vs {without}");
+    }
+
+    /// Timing of the all-strain count at exact lengths with honours shown (a relay's end), and
+    /// of the sampler alone. Run with
+    /// `cargo test --release -p rbb-engine --lib all_strains_timing -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn all_strains_timing() {
+        let hands = [
+            "AQ952.K5.A83.J72",
+            "AQ952.K5.A83.T72",
+            "AQ952.K5.A84.J72",
+            "AQ953.K5.A83.J72",
+            "AQ962.K5.A83.J72",
+        ];
+        let r = exact_ranges();
+        let (mut sample_ms, mut all_ms, mut one_ms) = (0.0, 0.0, 0.0);
+        for h in hands {
+            let mine = f(h);
+            let me = deal::suits_of(&mine);
+            let t0 = std::time::Instant::now();
+            let lays = layouts(&me, &r, samples(), h);
+            sample_ms += t0.elapsed().as_secs_f64() * 1e3;
+            let t1 = std::time::Instant::now();
+            let all = count_all(&mine, &r, samples(), h).expect("counts");
+            all_ms += t1.elapsed().as_secs_f64() * 1e3;
+            let t2 = std::time::Instant::now();
+            let _ = count(&mine, 3, &r, samples(), h, true).expect("counts");
+            one_ms += t2.elapsed().as_secs_f64() * 1e3;
+            let strains = all.tricks[0].iter().filter(|x| x.is_some()).count();
+            assert_eq!(lays.len(), all.lays.len());
+            println!("{h}: {} layouts, {strains} strains counted", lays.len());
+        }
+        let n = hands.len() as f64;
+        println!(
+            "per decision at {} layouts: sampling {:.2} ms, every strain {:.0} ms, one suit and notrump {:.0} ms",
+            samples(),
+            sample_ms / n,
+            all_ms / n,
+            one_ms / n
+        );
     }
 
     /// Timing of one `worth` decision under the menu, from each source: the table's odds and
@@ -478,7 +846,7 @@ mod tests {
         for h in hands {
             let me = f(h);
             let t0 = std::time::Instant::now();
-            let (o, top) = crate::slam::odds_from(&me, 3, &r).expect("table");
+            let (o, top) = crate::slam::odds_from(&me, 3, &r.p).expect("table");
             let lump = |o: &Odds| lays_of(&lumped(o.p11, o.p12, o.p13));
             let ti = WorthInput {
                 now: lump(&o),
@@ -526,9 +894,9 @@ mod tests {
         let me = f("AKQ52.KQ5.A83.72");
         let cases = [
             ("narrow: 4 spades, 12-14, side lengths 3-3-3", {
-                let mut r = ranges((4, 4), (12, 14));
+                let mut r = pr((4, 4), (12, 14));
                 r.side = [(3, 3), (3, 3), (3, 3)];
-                r
+                sr(3, r)
             }),
             ("typical: 3-5 spades, 10-14", ranges((3, 5), (10, 14))),
             ("open: 2-8 spades, 6-17", ranges((2, 8), (6, 17))),
@@ -538,7 +906,7 @@ mod tests {
                 // A different hand each time, so the memo of answers does not hit.
                 let hand = ["AKQ52.KQ5.A83.72", "AKQ52.KQ5.A83.J2", "AKQ52.KQ5.A83.T2"][round];
                 let t = std::time::Instant::now();
-                let (m, top) = counter_odds(&f(hand), 3, &r, r.hcp.1);
+                let (m, top) = counter_odds(&f(hand), 3, &r, r.p.hcp.1);
                 println!(
                     "{name}: round {round}: {:6.1} ms (n {} / top {})",
                     t.elapsed().as_secs_f64() * 1e3,
