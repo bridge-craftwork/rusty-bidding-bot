@@ -185,7 +185,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
             sources.push((name, text));
         }
     }
-    let (manifest, vocab, announced, alerts, tuning, known) = match &pack_dir {
+    let (manifest, vocab, announced, alerts, tuning, known, relay) = match &pack_dir {
         Some(tmp) => {
             let read = rbb_engine::read_manifest(tmp)
                 .map_err(|d| fail(d.to_string()))
@@ -198,7 +198,8 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
                     // The definitions' names for the convention modules (the
                     // robot explanation standard's first words).
                     let known = rbb_engine::rules_definitions(tmp).ok();
-                    Ok((m, v, names, alerts, tuning, known))
+                    let relay = rbb_engine::relay::Schemes::load_dir(tmp).map_err(fail)?;
+                    Ok((m, v, names, alerts, tuning, known, relay))
                 });
             let _ = std::fs::remove_dir_all(tmp);
             read?
@@ -226,6 +227,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
                 None,
                 tuning,
                 None,
+                Default::default(),
             )
         }
     };
@@ -250,6 +252,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
         alerts: Default::default(),
         tuning: std::sync::Arc::new(tuning),
         convention_names: std::sync::Arc::new(names),
+        relay: std::sync::Arc::new(relay),
     };
     Ok(match alerts {
         Some(a) => set.with_alerts(a),

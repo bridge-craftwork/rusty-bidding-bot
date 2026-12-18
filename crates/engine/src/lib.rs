@@ -86,7 +86,7 @@ pub use contract::{
     check_manifest, read_manifest, snapshot_manifest, splice_terms, LANGUAGE_VERSION,
     OLDEST_LANGUAGE_VERSION, TERMS_BEGIN, TERMS_END,
 };
-pub use eval::{check_openings, check_terms, terms_reference, Term};
+pub use eval::{check_openings, check_terms, check_terms_for, terms_reference, Term};
 pub use system::{check_card_refs, RuleRef, System};
 
 pub use bidspec::manifest::Manifest;
@@ -125,6 +125,10 @@ pub struct RuleSet {
     /// before the text (`Audience::Standard`). Empty for rules loaded
     /// without the pack's definitions.
     pub convention_names: std::sync::Arc<std::collections::HashMap<String, String>>,
+    /// The relay answer schemes the pack ships (`*.scheme.toml`; rule
+    /// language 11): one per convention, bound to the convention's
+    /// modules by its name. Empty for rules that bring none.
+    pub relay: std::sync::Arc<relay::Schemes>,
 }
 
 /// The convention name of each convention or defence module, from the
@@ -157,6 +161,12 @@ impl RuleSet {
     }
 
     /// This rule set reading the opponents' announced names with `names`.
+    /// The rule set with relay answer schemes (`Schemes::load_dir`).
+    pub fn with_relay(mut self, relay: relay::Schemes) -> RuleSet {
+        self.relay = std::sync::Arc::new(relay);
+        self
+    }
+
     pub fn with_announced_names(mut self, names: AnnouncedNames) -> RuleSet {
         self.announced = names;
         self
@@ -289,8 +299,21 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
         }]
     })?;
     let tuning = load_tuning(dir, &vocab)?;
+    let relay = relay::Schemes::load_dir(dir).map_err(|message| {
+        vec![bidspec::Diagnostic {
+            file: dir.display().to_string(),
+            line: 0,
+            col: 0,
+            message,
+        }]
+    })?;
     let language = manifest.as_ref().map_or(LANGUAGE_VERSION, |m| m.language);
-    compile_dir(dir, &vocab, &tuning, language).map(|modules| {
+    let modules = compile_dir(dir, &vocab, &tuning, language)?;
+    let problems = relay::check::check(&modules, &relay, language);
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    Ok(modules).map(|modules| {
         let names = rules_definitions(dir)
             .map(|known| convention_names(&modules, &known))
             .unwrap_or_default();
@@ -302,6 +325,7 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
             alerts: Default::default(),
             tuning: std::sync::Arc::new(tuning),
             convention_names: std::sync::Arc::new(names),
+            relay: std::sync::Arc::new(relay),
         };
         match alerts {
             Some(a) => set.with_alerts(a),
@@ -356,6 +380,7 @@ pub fn compile_rules_tuned<'a>(
         alerts: Default::default(),
         tuning: std::sync::Arc::new(tuning),
         convention_names: Default::default(),
+        relay: Default::default(),
     })
 }
 
@@ -516,8 +541,22 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
     // Optional too: the snapshot's `tuning` (the tuning/ files as JSON).
     let tuning = tuning::TuningSet::from_snapshot(&doc, name, vocab.registry())
         .and_then(|t| check_tuning_set(t, name))?;
+    // Optional too: the snapshot's `relay_schemes` (the *.scheme.toml files as JSON).
+    let relay = relay::Schemes::from_snapshot(&doc).map_err(|message| {
+        vec![bidspec::Diagnostic {
+            file: name.to_string(),
+            line: 0,
+            col: 0,
+            message,
+        }]
+    })?;
     let language = manifest.language;
-    compile_modules_with(&vocab, &tuning, language, snapshot_rule_files(&doc)).map(|modules| {
+    let modules = compile_modules_with(&vocab, &tuning, language, snapshot_rule_files(&doc))?;
+    let problems = relay::check::check(&modules, &relay, language);
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    Ok(modules).map(|modules| {
         let names = bridge_card::Skills::from_snapshot(text)
             .map(|known| convention_names(&modules, &known))
             .unwrap_or_default();
@@ -529,6 +568,7 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
             alerts: Default::default(),
             tuning: std::sync::Arc::new(tuning),
             convention_names: std::sync::Arc::new(names),
+            relay: std::sync::Arc::new(relay),
         };
         match alerts {
             Some(a) => set.with_alerts(a),
@@ -699,7 +739,7 @@ pub fn compile_modules_with<'a>(
     // A name the engine does not know would otherwise make its condition
     // false every time it is tried: refuse to load instead.
     if diags.is_empty() {
-        diags = check_terms(&modules);
+        diags = check_terms_for(&modules, language);
     }
     if diags.is_empty() {
         Ok(modules)

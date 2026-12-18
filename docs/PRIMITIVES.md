@@ -939,31 +939,36 @@ a few ms. Known vs suspected: only hard constraints lower it.
 
 ### 8.2 Relay answers (`relay.answer`, `sets relay=`, `partner.relay.*`)
 
-**Inputs.** The teller's shown exact pattern, the stage (control ask with
-its floor, or the m-th denial ask, entered normally, after a 0-2 answer or at
-the queens), the cap (steps from the ask up to 7C) and his holding of the
-sixteen honours. All but the holding are public (`SideState::relay`, set by
-`sets relay=`).
+**Inputs.** The teller's shown exact pattern, the stage (a count ask with
+its floor, or the m-th walk ask, entered normally, after a low count or by a
+shortcut: the scheme's stages), the cap (steps from the ask up to the
+scheme's last bid) and his holding of the sixteen honours. All but the
+holding are public (`SideState::relay`, set by `sets relay=`). Since rule
+language 11 the function is **data**: the code below is generic, and what it
+computes (the count's weights, the scan, the groups, the stages, the
+sign-off calls, the variants) is the convention's scheme file in the pack
+(`*.scheme.toml`, CONTRACT.md "Relay answers").
 
 **Outputs.** `relay.answer`, an int step (my hand); for the asker the
 honour set of the teller narrowed to the holdings giving that step; the
 control floor, `partner.relay.ready|counted|more|next`, `relay.room(call)`.
 
-**Code.** `rbb_engine::relay` (`walk`, `table`, `items`), `honours::value`
-(the frozen term `relay_walk(stage, S, H, D, C, arg, cap)`), `eval.rs`
+**Code.** `rbb_engine::relay` (`scheme.rs` the file and registry, `walk.rs`
+the walker, `table`, `Scheme::items`), `honours::value` (the frozen terms
+`relay_walk(stage, S, H, D, C, arg, cap, scheme)` and `relay_count(scheme)`), `eval.rs`
 (`relay_attr`, `relay_seat_attr`), `engine.rs` (`relay_ask`, `end_relay`).
 The walk is replayed from its start on each holding because the cursor is
 not public (design 10.1). Items: ace-king of every long suit but the last in
 scan order, then queens, jacks, then the singleton king. Five readings the
 book leaves open (design 10.9, q1-q5) are switchable
-(`relay::Variant`, `RBB_KK_VARIANT`); the pack notes record the one adopted
-and its basis. No distorted shapes in v1 (q6).
+(the scheme's `[variants]`, `RBB_RELAY_VARIANT`); the pack notes record the
+one adopted and its basis. No distorted shapes in v1 (q6).
 
 **Room (`relay.room(<call>)`, E5).** After the worst answer partner can give
 to my next relay, is `call` still a call I can make that is not the relay?
 The next relay is the cheapest call above the last bid that is not a
-sign-off (`relay::relay_steps_over`: 3NT, and game and above in a suit the
-teller has shown six or more of; the same set `step(1 skip 3N long6)` skips,
+sign-off (`Scheme::steps_over`, from the scheme's `[stepover]`: KK's 3NT, and
+game and above in a suit the teller has shown six or more of; the same set `step(1 skip 3N long6)` skips,
 E6). The teller's answer n is the n-th cheapest bid above that ask, over
 every holding he may have less my cards (`relay_next_spec`, the same spec as
 `partner.relay.next`). An answer leaves room when it is the call or a
@@ -980,8 +985,8 @@ pattern is not exact or no call is known. A hand term (refused in a
 context's `when`). Shape-phase room is the coding table's, not the engine's.
 Code: `eval.rs` `relay_room`; tests `tests/relay_room.rs`.
 
-**Tests.** `relay.rs` unit tests (worked holdings, items, the round trip
-through the honour set), the pack's `kk-relay-answers.test` (generated from
+**Tests.** `relay/` unit tests on the test scheme (worked holdings, items, the
+round trip through the honour set, the old walker against the new), the pack's `kk-relay-answers.test` (generated from
 an independent Python walk) and `kk_examples.py --only ch13,ch14,ch15`.
 
 **Rulings.** Rick 2026-12-16 (KK Relay built regardless; jacks in the

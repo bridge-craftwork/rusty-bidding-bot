@@ -953,6 +953,159 @@ impl Announced {
     }
 }
 
+// ---------------------------------------------------------------------
+// `{known(...)}`: what a call made known, for explanation texts (rule
+// language 11; docs/LANGUAGE.md "known()").
+
+/// A range of a number as a call made it known: `N` when one value,
+/// `lo+` when only the floor rose, else `lo-hi`. `before` is the range
+/// before the call.
+pub fn range_text(before: Range, after: Range) -> String {
+    if after.lo == after.hi {
+        after.lo.to_string()
+    } else if after.hi == before.hi && after.lo > before.lo {
+        format!("{}+", after.lo)
+    } else {
+        format!("{}-{}", after.lo, after.hi)
+    }
+}
+
+/// What the holdings of the sixteen honours say, per card and per pair of
+/// cards: in how many holdings a card is held, and in how many two cards
+/// agree.
+struct HonStats {
+    n: u32,
+    held: [u32; 16],
+    agree: [[u32; 16]; 16],
+}
+
+impl HonStats {
+    fn of(set: &crate::honours::HonSet) -> HonStats {
+        let mut st = HonStats {
+            n: 0,
+            held: [0; 16],
+            agree: [[0; 16]; 16],
+        };
+        for h in set.iter() {
+            st.n += 1;
+            for c in 0..16 {
+                let a = h >> c & 1;
+                st.held[c] += a as u32;
+                for d in c + 1..16 {
+                    st.agree[c][d] += (a == h >> d & 1) as u32;
+                }
+            }
+        }
+        st
+    }
+    fn always(&self, c: usize) -> bool {
+        self.held[c] == self.n
+    }
+    fn never(&self, c: usize) -> bool {
+        self.held[c] == 0
+    }
+    fn equal(&self, c: usize, d: usize) -> bool {
+        self.agree[c.min(d)][c.max(d)] == self.n
+    }
+    fn differ(&self, c: usize, d: usize) -> bool {
+        self.agree[c.min(d)][c.max(d)] == 0
+    }
+}
+
+/// The honour facts a call made known, in card notation (`♠Q`, `no ♥K`,
+/// `♠A/K` for exactly one of two cards, `♦K♣K or none` for both or
+/// neither), joined by ", "; `–` when it made none. `before` and `after`
+/// are the seat's holdings before and after the call (`None`: any). Only
+/// facts that hold for every holding of `after` are printed, and only
+/// facts that did not already hold for every holding of `before`;
+/// relations over three or more cards are never printed.
+pub fn honour_facts(
+    before: Option<&crate::honours::HonSet>,
+    after: Option<&crate::honours::HonSet>,
+) -> String {
+    let Some(after) = after else {
+        return "–".into();
+    };
+    let a = HonStats::of(after);
+    if a.n == 0 {
+        return "–".into();
+    }
+    let b = before.map(HonStats::of);
+    let held_before = |c: usize| b.as_ref().is_some_and(|b| b.always(c));
+    let maybe_before = |c: usize| b.as_ref().is_none_or(|b| !b.never(c));
+    let equal_before = |c: usize, d: usize| b.as_ref().is_some_and(|b| b.equal(c, d));
+    let differ_before = |c: usize, d: usize| b.as_ref().is_some_and(|b| b.differ(c, d));
+    // Cards in the order they are written: spades down to clubs, then
+    // ace down to jack. Card `4 * suit + rank`, as `card_bit`.
+    let order: Vec<usize> = [3usize, 2, 1, 0]
+        .iter()
+        .flat_map(|&s| (0..4).map(move |r| 4 * s + r))
+        .collect();
+    let name = |c: usize| {
+        let suit = ["♣", "♦", "♥", "♠"][c / 4];
+        let rank = crate::honours::RANKS[c % 4];
+        (suit, rank)
+    };
+    // Which relations are already implied by those written (a parity
+    // union-find over the cards).
+    let mut parent: Vec<usize> = (0..16).collect();
+    fn find(parent: &mut [usize], x: usize) -> usize {
+        let mut r = x;
+        while parent[r] != r {
+            r = parent[r];
+        }
+        let mut y = x;
+        while parent[y] != r {
+            let next = parent[y];
+            parent[y] = r;
+            y = next;
+        }
+        r
+    }
+    let mut facts: Vec<String> = Vec::new();
+    for (i, &c) in order.iter().enumerate() {
+        let (sc, rc) = name(c);
+        if a.always(c) {
+            if !held_before(c) {
+                facts.push(format!("{sc}{rc}"));
+            }
+            continue;
+        }
+        if a.never(c) {
+            if maybe_before(c) {
+                facts.push(format!("no {sc}{rc}"));
+            }
+            continue;
+        }
+        for &d in &order[i + 1..] {
+            if a.always(d) || a.never(d) {
+                continue;
+            }
+            let (sd, rd) = name(d);
+            let (differ, equal) = (a.differ(c, d), a.equal(c, d));
+            if !(differ && !differ_before(c, d) || equal && !equal_before(c, d)) {
+                continue;
+            }
+            let (rc_root, rd_root) = (find(&mut parent, c), find(&mut parent, d));
+            if rc_root == rd_root {
+                continue;
+            }
+            parent[rc_root] = rd_root;
+            facts.push(match (differ, sc == sd) {
+                (true, true) => format!("{sc}{rc}/{rd}"),
+                (true, false) => format!("{sc}{rc}/{sd}{rd}"),
+                (false, true) => format!("{sc}{rc}{rd} or none"),
+                (false, false) => format!("{sc}{rc}{sd}{rd} or none"),
+            });
+        }
+    }
+    if facts.is_empty() {
+        "–".into()
+    } else {
+        facts.join(", ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1654,5 +1807,95 @@ mod tests {
             j["line"],
             "S=0-4,H=5+,D=0-6,C=0-6,HCP=0+,Total=0+,ART,TRF,F1 :: Jacoby Transfers: 0-4 !S, 5+ !H"
         );
+    }
+
+    // `known()`: honour facts and ranges.
+
+    use crate::honours::{card_bit, HonSet};
+
+    /// The set of holdings where `f` holds.
+    fn set(f: impl Fn(u16) -> bool) -> HonSet {
+        HonSet::from_fn(f)
+    }
+    const SA: u16 = 1 << 12; // spade ace
+    const SK: u16 = 1 << 13;
+    const HQ: u16 = 1 << 10;
+    const DK: u16 = 1 << 5;
+    const CK: u16 = 1 << 1;
+
+    #[test]
+    fn card_bits_are_as_the_walk_reads_them() {
+        assert_eq!(card_bit(3, 0), SA);
+        assert_eq!(card_bit(3, 1), SK);
+        assert_eq!(card_bit(2, 2), HQ);
+        assert_eq!(card_bit(1, 1), DK);
+        assert_eq!(card_bit(0, 1), CK);
+    }
+
+    #[test]
+    fn single_facts() {
+        // The heart queen held, the spade ace not: both from "any".
+        let after = set(|h| h & HQ != 0 && h & SA == 0);
+        assert_eq!(honour_facts(None, Some(&after)), "no ♠A, ♥Q");
+        // Not repeated when the call before had made them known.
+        let before = set(|h| h & HQ != 0);
+        assert_eq!(honour_facts(Some(&before), Some(&after)), "no ♠A");
+        // A card that was already out is not news.
+        let before = set(|h| h & SA == 0);
+        assert_eq!(honour_facts(Some(&before), Some(&after)), "♥Q");
+    }
+
+    #[test]
+    fn exactly_one_of_two_cards() {
+        // Same suit: ace or king, not both.
+        let after = set(|h| (h & SA != 0) != (h & SK != 0));
+        assert_eq!(honour_facts(None, Some(&after)), "♠A/K");
+        // Different suits.
+        let after = set(|h| (h & DK != 0) != (h & CK != 0));
+        assert_eq!(honour_facts(None, Some(&after)), "♦K/♣K");
+    }
+
+    #[test]
+    fn both_or_neither() {
+        let after = set(|h| (h & SA != 0) == (h & SK != 0));
+        assert_eq!(honour_facts(None, Some(&after)), "♠AK or none");
+        let after = set(|h| (h & DK != 0) == (h & CK != 0));
+        assert_eq!(honour_facts(None, Some(&after)), "♦K♣K or none");
+    }
+
+    #[test]
+    fn a_relation_the_printed_ones_imply_is_left_out() {
+        // Exactly one of the spade ace and king, and one of the spade king
+        // and the diamond king: so the spade ace and the diamond king are
+        // both or neither, and the third pair (the spade king with the
+        // diamond king) follows from the two printed.
+        let after = set(|h| (h & SA != 0) != (h & SK != 0) && (h & SK != 0) != (h & DK != 0));
+        assert_eq!(honour_facts(None, Some(&after)), "♠A/K, ♠A♦K or none");
+    }
+
+    #[test]
+    fn nothing_made_known_prints_a_dash() {
+        assert_eq!(honour_facts(None, Some(&HonSet::full())), "–");
+        assert_eq!(honour_facts(None, None), "–");
+        // The same set before and after: nothing new.
+        let s = set(|h| h & HQ != 0);
+        assert_eq!(honour_facts(Some(&s), Some(&s)), "–");
+    }
+
+    #[test]
+    fn only_facts_true_of_every_holding_are_printed() {
+        // Either the ace or the king of spades (or both), nothing else
+        // fixed: a three-card relation is not printed, nor an "or".
+        let after = set(|h| h & (SA | SK | HQ) != 0);
+        assert_eq!(honour_facts(None, Some(&after)), "–");
+    }
+
+    #[test]
+    fn ranges_as_a_call_made_them_known() {
+        let r = Range::new;
+        assert_eq!(range_text(r(0, 11), r(4, 4)), "4");
+        assert_eq!(range_text(r(0, 11), r(0, 2)), "0-2");
+        assert_eq!(range_text(r(0, 11), r(9, 11)), "9+");
+        assert_eq!(range_text(r(3, 11), r(5, 9)), "5-9");
     }
 }

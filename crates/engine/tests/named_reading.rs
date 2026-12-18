@@ -37,6 +37,7 @@ fn engine() -> Engine {
         alerts: Default::default(),
         tuning: Default::default(),
         convention_names: Default::default(),
+        relay: Default::default(),
     };
     Engine::new(&card, &card, &rules)
 }

@@ -30,10 +30,12 @@ pub struct Ask {
 
 /// The KK relay's public state (docs/kk-relay-design.md 10.3): which
 /// question is pending or was last asked, and what the count started from.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RelayState {
     pub asker: Direction,
-    pub stage: crate::relay::Stage,
+    /// The relay scheme (`relay::registry`) and the stage in it.
+    pub scheme: u16,
+    pub stage: u8,
     /// The control ask's floor (0, or 3 and more after a zoom); the number
     /// of denial asks so far, the pending one included, in `asks`.
     pub floor: u8,
@@ -42,6 +44,24 @@ pub struct RelayState {
     pub at: (u8, u8),
     /// The asker placed the contract, or they bid: the relay is over.
     pub ended: bool,
+}
+
+impl Serialize for RelayState {
+    /// The stage is written as its word in the scheme.
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let word = crate::relay::get(self.scheme)
+            .map(|s| s.stage_word(self.stage).to_string())
+            .unwrap_or_default();
+        let mut st = ser.serialize_struct("RelayState", 6)?;
+        st.serialize_field("asker", &self.asker)?;
+        st.serialize_field("stage", &word)?;
+        st.serialize_field("floor", &self.floor)?;
+        st.serialize_field("asks", &self.asks)?;
+        st.serialize_field("at", &self.at)?;
+        st.serialize_field("ended", &self.ended)?;
+        st.end()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

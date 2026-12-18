@@ -34,6 +34,7 @@ fn rules() -> (RuleSet, Card) {
         alerts: Default::default(),
         tuning: Default::default(),
         convention_names: Default::default(),
+        relay: Default::default(),
     };
     (rules, card)
 }
@@ -179,6 +180,7 @@ fn long6_relay(auction: &str) -> String {
         alerts: Default::default(),
         tuning: Default::default(),
         convention_names: Default::default(),
+        relay: Default::default(),
     };
     let e = Engine::new(&card, &card, &rules);
     e.bid(

@@ -9,6 +9,15 @@ use bridge_card::Card;
 use bridge_types::{Call, Direction, Hand, ScoringMethod, Vulnerability};
 use rbb_engine::{Engine, RuleSet};
 
+/// The engine's test scheme, bound to a convention the card vocabulary
+/// knows (the module below plays it, on by default).
+fn schemes() -> rbb_engine::relay::Schemes {
+    let text = include_str!("fixtures/relay/walk.scheme.toml")
+        .replace("test/relay", "bidding_conventions/stayman");
+    let scheme = rbb_engine::relay::Scheme::from_toml(&text, "walk.scheme.toml").unwrap();
+    rbb_engine::relay::Schemes::new(vec![("walk.scheme.toml".into(), scheme)]).unwrap()
+}
+
 /// North opens 2D showing exactly 1=4=5=3. South, who holds no honour,
 /// would relay with the cheapest call above it (2H) if `relay.room(CALL)`.
 fn rules(src: &str) -> (RuleSet, Card) {
@@ -26,6 +35,7 @@ fn rules(src: &str) -> (RuleSet, Card) {
         alerts: Default::default(),
         tuning: Default::default(),
         convention_names: Default::default(),
+        relay: std::sync::Arc::new(schemes()),
     };
     (rules, card)
 }
@@ -38,6 +48,7 @@ fn module_shaped(call: &str, shape: &str) -> String {
     format!(
         r#"
 module room "relay room"
+  convention bidding_conventions/stayman default true
 
 when opening
   2D  "exact shape"  shows {shape}
@@ -99,6 +110,7 @@ fn after_3s(shape: &str, call_text: &str) -> String {
     let src = format!(
         r#"
 module room "relay room"
+  convention bidding_conventions/stayman default true
 
 when opening
   3S  "exact shape"  shows {shape}

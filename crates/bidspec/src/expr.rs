@@ -433,6 +433,16 @@ pub fn pattern_name(c: &mut Cursor) -> Option<String> {
     }
 }
 
+/// Parse a whole text as one expression (a `{...}` placeholder of an
+/// explanation, rule language 11).
+pub fn parse_str(text: &str) -> Result<Expr, String> {
+    let toks = crate::lexer::lex(text).map_err(|(_, m)| m)?;
+    let mut c = Cursor::new(&toks, text);
+    let e = expr(&mut c).map_err(|(_, m)| m)?;
+    c.expect_end("in the placeholder").map_err(|(_, m)| m)?;
+    Ok(e)
+}
+
 pub fn expr(c: &mut Cursor) -> Result<Expr, PError> {
     let mut all = vec![or(c)?];
     while c.eat(&Tok::Comma) {

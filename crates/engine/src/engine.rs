@@ -1,6 +1,5 @@
 //! Replaying an auction (interpretation) and choosing a call (selection).
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use bidspec::ast::{Alert, CallSpec, Expr, PatternCall, StrainSpec};
@@ -8,7 +7,7 @@ use bridge_card::Card;
 use bridge_types::{Call, Direction, Hand, ScoringMethod, Vulnerability};
 use serde::Serialize;
 
-use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, FastHash, PrivateCache, Val};
+use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, PrivateCache, Val};
 use crate::facts::{Facts, Valuation};
 use crate::knowledge::{Range, SeatKnowledge, Tri};
 use crate::lru::{base_cap, LruMap};
@@ -429,8 +428,18 @@ impl Engine {
         let (ew, ew_tuning) = side(ew, &choices[1], "East-West")?;
         Ok(Engine {
             systems: [
-                Arc::new(System::new_tuned(&ns, modules, &ns_tuning)),
-                Arc::new(System::new_tuned(&ew, modules, &ew_tuning)),
+                Arc::new(System::new_with_relay(
+                    &ns,
+                    modules,
+                    &ns_tuning,
+                    &rules.relay,
+                )),
+                Arc::new(System::new_with_relay(
+                    &ew,
+                    modules,
+                    &ew_tuning,
+                    &rules.relay,
+                )),
             ],
             valuation: [
                 Valuation::for_side(&ns, &ns_tuning),
@@ -562,7 +571,108 @@ impl Engine {
         let modules = same
             .iter()
             .map(|o| sys.rules[o.entry].source.module.as_str());
-        Some(self.table_alert(pos, call, entry, filled, &explanation, modules))
+        let (alert, decided) = self.table_alert(pos, call, entry, filled, &explanation, modules);
+        // As the call reads: `{known(...)}` filled.
+        let (_, alert) = self.known_as_read(pos, call, String::new(), alert);
+        Some((alert, decided))
+    }
+
+    /// The explanation and alert of `call` at `pos` where they still carry
+    /// a `{known(...)}`: those of the call interpreted at `pos`. Others
+    /// are returned as they are.
+    fn known_as_read(
+        &self,
+        pos: &Position,
+        call: &Call,
+        explanation: String,
+        alert: Option<Alert>,
+    ) -> (String, Option<Alert>) {
+        const OPEN: &str = "{known(";
+        let alert_text = |a: &Option<Alert>| match a {
+            Some(Alert::Alert { text: Some(t), .. }) | Some(Alert::Announce { text: t }) => {
+                Some(t.contains(OPEN))
+            }
+            _ => None,
+        };
+        let (e_known, a_known) = (explanation.contains(OPEN), alert_text(&alert) == Some(true));
+        if !e_known && !a_known {
+            return (explanation, alert);
+        }
+        let step = self.advance(&mut pos.clone(), call);
+        (
+            if e_known {
+                step.explanation.unwrap_or(explanation)
+            } else {
+                explanation
+            },
+            if a_known { step.alert.or(alert) } else { alert },
+        )
+    }
+
+    /// Fill the `{known(...)}` placeholders of `text`, the explanation or
+    /// alert of `caller`'s call made by `entry`'s rule: `known(honours)`
+    /// the honour facts the call made known (`explain::honour_facts`),
+    /// `known(<term>)` the range of the numeric seat term `partner.<term>`
+    /// after the call (`explain::range_text`). `before` is the position
+    /// before the call, `after` the caller's knowledge after it; `hand:
+    /// None` gives the table's view, no seat's cards removed. A
+    /// placeholder that cannot be read stays as written.
+    fn fill_known(
+        &self,
+        text: &str,
+        before: &Position,
+        caller: Direction,
+        entry: &RuleEntry,
+        after: &crate::knowledge::SeatKnowledge,
+    ) -> String {
+        const OPEN: &str = "{known(";
+        if !text.contains(OPEN) {
+            return text.to_string();
+        }
+        let mut after_pos: Option<Position> = None;
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(open) = rest.find(OPEN) {
+            out.push_str(&rest[..open]);
+            let Some(end) = rest[open..].find(")}") else {
+                break;
+            };
+            let inner = rest[open + OPEN.len()..open + end].trim();
+            let shown = if inner == "honours" {
+                Some(crate::explain::honour_facts(
+                    before.knowledge(caller).hon.as_deref(),
+                    after.hon.as_deref(),
+                ))
+            } else {
+                crate::eval::placeholder_expr(&format!("partner.{inner}")).and_then(|e| {
+                    let eval = |p: &Position| {
+                        let ctx = Ctx {
+                            pos: p,
+                            actor: caller.partner(),
+                            hand: None,
+                            params: &self.systems[side(caller)].params[entry.module],
+                            valuation: self.valuation[side(caller)],
+                            private: None,
+                        };
+                        match ctx.eval(&e, &mut Bindings::default()) {
+                            Ok(Val::Num(r)) => Some(r),
+                            _ => None,
+                        }
+                    };
+                    let b = eval(before)?;
+                    let ap = after_pos.get_or_insert_with(|| {
+                        let mut p = before.clone();
+                        p.knowledge[caller.to_index()] = after.clone();
+                        p
+                    });
+                    Some(crate::explain::range_text(b, eval(ap)?))
+                })
+            };
+            out.push_str(&shown.unwrap_or_else(|| rest[open..open + end + 2].to_string()));
+            rest = &rest[open + end + 2..];
+        }
+        out.push_str(rest);
+        out
     }
 
     /// Write `Step::announcement` for `audience` (`Audience::Human` by
@@ -1267,6 +1377,12 @@ impl Engine {
             .into_iter()
             .filter(|c| Some(c.priority) == top)
             .collect();
+        // A text with `{known(...)}` says what the call made known: the
+        // position before it is kept to compare with (`fill_known`).
+        let pos_before = matching
+            .iter()
+            .any(|c| rule_says_known(&sys.rules[c.entry].rule))
+            .then(|| pos.clone());
         let mut k = pos.knowledge(caller).clone();
         let mut step = Step {
             caller,
@@ -1572,6 +1688,20 @@ impl Engine {
         }
         step.knowledge = pos.knowledge(caller).clone();
         step.warnings = warnings;
+        // What the call made known, now that its knowledge is final.
+        if let (Some(before), Some(best)) = (&pos_before, best) {
+            let entry = &sys.rules[best.entry];
+            let fill = |t: &str| self.fill_known(t, before, caller, entry, &step.knowledge);
+            step.explanation = step.explanation.as_deref().map(fill);
+            told = fill(&told);
+            step.alert = step.alert.take().map(|a| match a {
+                Alert::Alert { text, delayed } => Alert::Alert {
+                    text: text.as_deref().map(fill),
+                    delayed,
+                },
+                Alert::Announce { text } => Alert::Announce { text: fill(&text) },
+            });
+        }
         pos.apply_deck_hcp();
         // Our notrump system comes on (`systems on when ...`) with a
         // natural notrump (the rule that explains it neither marks it
@@ -1813,6 +1943,10 @@ impl Engine {
             }
             None => (Call::Pass, "No rule applies".into(), None, None),
         };
+        // A text that says what the call makes known reads the same to
+        // the chooser as to every reader: the explanation of the call as
+        // interpreted at this position.
+        let (explanation, alert) = self.known_as_read(pos, &call, explanation, alert);
         if let Some(ct) = compete.as_mut() {
             ct.differs = crate::engine::compete_differs(ct, &call);
         }
@@ -2356,6 +2490,18 @@ pub struct DealAuction {
 /// An alert with `{name}`s in its text filled in, as explanations are
 /// (`{nt_min} to {nt_max}` is announced as `15 to 17`). Works on a copy of
 /// the bindings, so it cannot change anything else the caller resolves.
+/// Does a rule's explanation or alert text carry a `{known(...)}`?
+fn rule_says_known(r: &bidspec::ast::Rule) -> bool {
+    const OPEN: &str = "{known(";
+    r.explanation.contains(OPEN)
+        || match &r.alert {
+            Some(Alert::Alert { text: Some(t), .. }) | Some(Alert::Announce { text: t }) => {
+                t.contains(OPEN)
+            }
+            _ => false,
+        }
+}
+
 fn fill_alert(alert: &Option<Alert>, ctx: &Ctx, b: &Bindings) -> Option<Alert> {
     let fill = |t: &str| {
         if t.contains('{') {
@@ -2475,13 +2621,14 @@ pub const SET_KEYS: &[crate::eval::Term] = &[
     },
     crate::eval::Term {
         name: "relay",
-        args: "=controls/denial/queens",
-        meaning: "a KK relay ask: `controls` the control ask, `denial` the next \
-                  denial cue-bid ask, `queens` the 4NT shortcut into the queen \
-                  scan; also sets the pending ask (kind `relay`). Partner's \
-                  answer is `shows relay.answer = n`; the call that follows \
-                  any other call of the asker, or an opponent's bid, ends the \
-                  relay (docs/kk-relay-design.md 10.3)",
+        args: "=<word>",
+        meaning: "a relay ask: the word names the stage the ask puts the relay \
+                  in, one of the words of the convention's relay scheme (rule \
+                  language 11; the control ask, the next denial ask, ...); \
+                  also sets the pending ask (kind `relay`). Partner's answer \
+                  is `shows relay.answer = n`; the call that follows any other \
+                  call of the asker, or an opponent's bid, ends the relay \
+                  (docs/CONTRACT.md \"Relay answers\")",
     },
     crate::eval::Term {
         name: "ask",
@@ -2550,11 +2697,10 @@ fn check_assign(a: &bidspec::ast::Assign) -> Option<String> {
             Some("me") => None,
             _ => Some(format!("sets captain: `{v}` is not me")),
         },
+        // The words are the convention's relay scheme's (`check_terms`).
         "relay" => match bare_word(v) {
-            Some("controls" | "denial" | "queens") => None,
-            _ => Some(format!(
-                "sets relay: `{v}` is not controls, denial or queens"
-            )),
+            Some(_) => None,
+            _ => Some(format!("sets relay: `{v}` is not a relay word")),
         },
         "ask" => match v {
             Expr::Path { path } if path.len() == 1 => {
@@ -2883,61 +3029,56 @@ fn apply_sets(
             },
             "relay" => {
                 let word = bare_word(&a.value).unwrap_or("");
-                relay_ask(st, word, caller, (pos, call), warnings);
+                relay_ask(st, word, caller, ctx, (pos, call), warnings);
             }
             n => warnings.push(format!("sets: unknown state `{n}`")),
         }
     }
 }
 
-/// `sets relay=controls | denial | queens`: the asker's call puts the
-/// relay in its next stage (docs/kk-relay-design.md 10.3).
+/// `sets relay=<word>`: the asker's call puts the relay in its next stage,
+/// as the convention's relay scheme says (`relay::Scheme::enter`;
+/// docs/CONTRACT.md "Relay answers").
 fn relay_ask(
     st: &mut SideState,
     word: &str,
     caller: Direction,
+    ctx: &Ctx,
     (pos, call): (&Position, &Call),
     warnings: &mut Vec<String>,
 ) {
-    use crate::relay::Stage;
     let Call::Bid { level, strain } = call else {
         warnings.push("sets relay: the call is not a bid".into());
         return;
     };
-    // What the teller's calls have shown of his controls, not tied to HCP.
+    let Some((id, sch)) = ctx_relay_scheme(ctx) else {
+        warnings.push(format!(
+            "sets relay: the convention has no relay scheme, `{word}` is not read"
+        ));
+        return;
+    };
+    // What the teller's calls have shown of his count, not tied to HCP.
     let tk = pos.knowledge(caller.partner());
     let (sure, _) = crate::honours::singles(&tk.len);
     let range = match &tk.hon {
-        Some(h) => h.range_of(|h| crate::honours::relay_controls(h, sure)),
+        Some(h) => h.range_of(|h| sch.count(h, sure)),
         None => None,
     }
     .unwrap_or(Range::new(0, 11));
     let prev = st
         .relay
         .clone()
-        .filter(|r| r.asker == caller && !r.ended && r.stage != Stage::Ctl);
-    let (stage, floor, asks) = match word {
-        "controls" => (
-            Stage::Ctl,
-            if range.lo >= 3 { range.lo as u8 } else { 0 },
-            0,
-        ),
-        "queens" => (Stage::Queens, 0, 1),
-        _ => match prev {
-            Some(r) => (r.stage, 0, r.asks.saturating_add(1)),
-            None => (
-                if range.hi <= 2 && range.lo != range.hi {
-                    Stage::Dcb02
-                } else {
-                    Stage::Dcb
-                },
-                0,
-                1,
-            ),
-        },
+        .filter(|r| r.asker == caller && !r.ended && r.scheme == id && sch.is_walk(r.stage))
+        .map(|r| (r.stage, r.asks));
+    let Some((stage, floor, asks)) = sch.enter(word, prev, range) else {
+        warnings.push(format!(
+            "sets relay: `{word}` is no relay word of this convention"
+        ));
+        return;
     };
     st.relay = Some(crate::position::RelayState {
         asker: caller,
+        scheme: id,
         stage,
         floor,
         asks,
@@ -2949,6 +3090,14 @@ fn relay_ask(
         args: Vec::new(),
         by: caller,
     });
+}
+
+/// The relay scheme of the module of the rule whose `sets` are applied.
+fn ctx_relay_scheme(ctx: &Ctx) -> Option<(u16, Arc<crate::relay::Scheme>)> {
+    match ctx.params.get(crate::eval::RELAY_PARAM) {
+        Some(Val::Num(r)) => crate::relay::get(r.lo as u16).map(|s| (r.lo as u16, s)),
+        _ => None,
+    }
 }
 
 /// The generic reading of an unread natural suit bid at the three level
@@ -3172,7 +3321,7 @@ fn expand(
                             .into_iter()
                             .enumerate()
                             {
-                                if crate::relay::relay_steps_over(level, rank as u8, &long) {
+                                if crate::relay::long6_game(level, rank as u8, &long) {
                                     calls.push(Call::Bid { level, strain });
                                 }
                             }
@@ -3292,7 +3441,7 @@ mod sets_tests {
         for s in &mut pos.sides {
             s.trump = Some(Strain::Spades);
         }
-        let params = crate::eval::Params::default();
+        let params = crate::relay::testing::params();
         let ctx = Ctx {
             pos: &pos,
             actor: Direction::South,
@@ -3434,13 +3583,14 @@ mod sets_tests {
     /// the bucket after a 0-2 answer, the end on another call or a bid.
     #[test]
     fn relay_state_transitions() {
-        use crate::relay::Stage;
+        let sch = crate::relay::testing::scheme();
+        let word = |w: &str| sch.stage_by_word(w).unwrap();
         let mut pos = Position::new(
             Direction::North,
             Vulnerability::None,
             ScoringMethod::Matchpoints,
         );
-        let params = crate::eval::Params::default();
+        let params = crate::relay::testing::params();
         let ask = Call::Bid {
             level: 4,
             strain: Strain::Clubs,
@@ -3467,9 +3617,12 @@ mod sets_tests {
             assert!(w.is_empty(), "{w:?}");
         };
         let mut st = SideState::default();
-        sets("relay=controls", &pos, &mut st, &ask);
+        sets("relay=ask_count", &pos, &mut st, &ask);
         let r = st.relay.clone().unwrap();
-        assert_eq!((r.stage, r.floor, r.asks, r.at), (Stage::Ctl, 0, 0, (4, 0)));
+        assert_eq!(
+            (r.stage, r.floor, r.asks, r.at),
+            (word("count0"), 0, 0, (4, 0))
+        );
         assert_eq!(st.ask.as_ref().map(|a| a.kind.as_str()), Some("relay"));
         // A teller known to hold 0-2 controls: the denial walk is the bucket.
         let shows = |s: &str| {
@@ -3486,16 +3639,19 @@ mod sets_tests {
         };
         let k = &mut pos.knowledge[Direction::South.to_index()];
         assert!(k.add(shows("S=4,H=4,D=4,C=1")));
-        k.add_honours(shows("relay.controls <= 2"));
-        sets("relay=denial", &pos, &mut st, &ask);
+        k.add_honours(shows(&format!(
+            "relay_count({}) <= 2",
+            crate::relay::testing::id()
+        )));
+        sets("relay=ask_walk", &pos, &mut st, &ask);
         let r = st.relay.clone().unwrap();
-        assert_eq!((r.stage, r.asks), (Stage::Dcb02, 1));
-        sets("relay=denial", &pos, &mut st, &ask);
+        assert_eq!((r.stage, r.asks), (word("walk02"), 1));
+        sets("relay=ask_walk", &pos, &mut st, &ask);
         let r = st.relay.clone().unwrap();
-        assert_eq!((r.stage, r.asks), (Stage::Dcb02, 2));
-        sets("relay=queens", &pos, &mut st, &ask);
+        assert_eq!((r.stage, r.asks), (word("walk02"), 2));
+        sets("relay=ask_q", &pos, &mut st, &ask);
         let r = st.relay.clone().unwrap();
-        assert_eq!((r.stage, r.asks), (Stage::Queens, 1));
+        assert_eq!((r.stage, r.asks), (word("walk_q"), 1));
         end_relay(&mut st);
         assert!(st.relay.as_ref().unwrap().ended && st.ask.is_none());
     }
@@ -3520,9 +3676,9 @@ mod sets_tests {
             "ask=invite(x)",
             "ask=keycards(trump)",
             "ask=control(S), forcing=game",
-            "relay=controls",
-            "relay=denial",
-            "relay=queens",
+            "relay=ask_count",
+            "relay=ask_walk",
+            "relay=ask_q",
             "captain=me",
         ];
         let mut keys = std::collections::BTreeSet::new();

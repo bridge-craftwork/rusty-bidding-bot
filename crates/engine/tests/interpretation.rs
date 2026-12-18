@@ -191,6 +191,7 @@ when opening
         alerts: Default::default(),
         tuning: Default::default(),
         convention_names: Default::default(),
+        relay: Default::default(),
     };
     let engine = Engine::new(&card, &card, &rules);
     let i = engine.interpret(

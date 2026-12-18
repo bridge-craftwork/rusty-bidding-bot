@@ -83,6 +83,11 @@ pub type Bindings = HashMap<String, Val, FastHash>;
 /// A module's parameters by name (`System::params`).
 pub type Params = HashMap<String, Val, FastHash>;
 
+/// The module parameter that carries the id of the module's relay answer
+/// scheme (`relay::registry`): set when the system is built, for a module
+/// of a convention that has one. Not a name a rule can write.
+pub(crate) const RELAY_PARAM: &str = "$relay";
+
 pub fn strain_of_suit(s: usize) -> Strain {
     [
         Strain::Clubs,
@@ -1421,16 +1426,24 @@ impl<'a> Ctx<'a> {
             ("room", _) => {
                 Err("`relay.room(<call>)` takes one call, `relay.room(4{trump})`".into())
             }
-            ("controls", None) => Ok(match self.hand {
-                Some(f) => Val::Num(Range::point(f.relay_controls())),
-                None => {
-                    let k = self.self_knowledge();
-                    let (sure, _) = crate::honours::singles(&k.len);
-                    Val::Num(k.honour_range(self.others_honours(self.actor), |h| {
-                        crate::honours::relay_controls(h, sure)
-                    }))
-                }
-            }),
+            ("controls", None) => {
+                let Some((_, sch)) = self.relay_scheme() else {
+                    return Ok(Val::Nothing);
+                };
+                Ok(match self.hand {
+                    Some(f) => {
+                        let single = (0..4).fold(0u8, |m, s| m | ((f.len[s] == 1) as u8) << s);
+                        Val::Num(Range::point(sch.count(holding_of(f), single)))
+                    }
+                    None => {
+                        let k = self.self_knowledge();
+                        let (sure, _) = crate::honours::singles(&k.len);
+                        Val::Num(
+                            k.honour_range(self.others_honours(self.actor), |h| sch.count(h, sure)),
+                        )
+                    }
+                })
+            }
             ("answer", None) => Ok(Val::Num(Range::point(
                 self.relay_spec(self.actor)
                     .and_then(|sp| {
@@ -1449,6 +1462,16 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The relay scheme of the module whose rule is being read: its id and
+    /// the scheme. `None` for a module of a convention with no scheme.
+    fn relay_scheme(&self) -> Option<(u16, std::sync::Arc<crate::relay::Scheme>)> {
+        let id = match self.params.get(RELAY_PARAM) {
+            Some(Val::Num(r)) => r.lo as u16,
+            _ => return None,
+        };
+        crate::relay::get(id).map(|s| (id, s))
+    }
+
     /// The relay function's inputs for seat `d` as the next ask stands:
     /// its shown exact pattern and the pending (or, with `next`, the next)
     /// question. `None` when no relay is pending or the pattern is not exact.
@@ -1459,54 +1482,49 @@ impl<'a> Ctx<'a> {
         if ask.kind != "relay" || ask.by != d.partner() {
             return None;
         }
+        let sch = crate::relay::get(r.scheme)?;
         Some(crate::relay::Spec {
+            scheme: r.scheme,
             stage: r.stage,
             len: exact_lengths(&self.pos.knowledge(d).len)?,
-            arg: if r.stage == crate::relay::Stage::Ctl {
+            arg: if sch.is_count(r.stage) {
                 r.floor
             } else {
                 r.asks
             },
-            cap: crate::relay::cap_after(r.at.0, r.at.1),
+            cap: sch.cap_after(r.at.0, r.at.1),
         })
     }
 
-    /// The question partner `d` is asked next, with `cap` steps to 7C: the
-    /// control ask while his count is not settled, else the next denial ask
-    /// (the 0-2 bucket after a 0-2 answer), from what his calls have shown.
-    fn relay_next_spec(&self, d: Direction, len: [u8; 4], cap: u8) -> crate::relay::Spec {
-        use crate::relay::{Spec, Stage};
+    /// The question partner `d` is asked next, with `cap` steps to the
+    /// scheme's last bid: the count ask while his count is not settled,
+    /// else the next walk ask (`Scheme::next_ask`), from what his calls
+    /// have shown.
+    fn relay_next_spec(
+        &self,
+        id: u16,
+        sch: &crate::relay::Scheme,
+        d: Direction,
+        len: [u8; 4],
+        cap: u8,
+    ) -> crate::relay::Spec {
         let k = self.pos.knowledge(d);
         let (sure, _) = crate::honours::singles(&k.len);
-        let ctl = untied_set(k).range_of(|h| crate::honours::relay_controls(h, sure));
-        let (counted, bucket, floor) = match ctl {
-            Some(r) => (
-                r.lo == r.hi || r.hi <= 2,
-                r.hi <= 2 && r.lo != r.hi,
-                if r.lo >= 3 { r.lo as u8 } else { 0 },
-            ),
-            None => (false, false, 0),
-        };
+        let shown = untied_set(k).range_of(|h| sch.count(h, sure));
         let live = self
             .pos
             .side_state(d)
             .relay
             .as_ref()
-            .filter(|r| !r.ended && r.stage != Stage::Ctl);
-        if counted {
-            Spec {
-                stage: live.map_or(if bucket { Stage::Dcb02 } else { Stage::Dcb }, |r| r.stage),
-                len,
-                arg: live.map_or(0, |r| r.asks) + 1,
-                cap,
-            }
-        } else {
-            Spec {
-                stage: Stage::Ctl,
-                len,
-                arg: floor,
-                cap,
-            }
+            .filter(|r| !r.ended && r.scheme == id && sch.is_walk(r.stage))
+            .map(|r| (r.stage, r.asks));
+        let (stage, arg) = sch.next_ask(live, shown);
+        crate::relay::Spec {
+            scheme: id,
+            stage,
+            len,
+            arg,
+            cap,
         }
     }
 
@@ -1524,11 +1542,14 @@ impl<'a> Ctx<'a> {
     /// pattern is not exact or no call is named; false when some answer
     /// leaves no room.
     fn relay_room(&self, arg: &Expr, b: &mut Bindings) -> R<Val> {
-        use crate::relay::{long6_of, relay_steps_over};
+        use crate::relay::long6_of;
         let unknown = Ok(Val::Bool(Tri::Unknown));
         if self.hand.is_none() {
             return unknown;
         }
+        let Some((id, sch)) = self.relay_scheme() else {
+            return unknown;
+        };
         let want = match self.eval(arg, b)? {
             Val::Call(Call::Bid { level, strain }) => (level, strain_rank(strain)),
             Val::Nothing => return unknown,
@@ -1546,17 +1567,17 @@ impl<'a> Ctx<'a> {
         let relay_after = |n: i32| -> Option<i32> {
             ((n + 1)..35).find(|&m| {
                 let (l, r) = bid(m);
-                !relay_steps_over(l, r, &long)
+                !sch.steps_over(l, r, &long)
             })
         };
         let Some(ask) = relay_after(at(last)) else {
             return unknown;
         };
-        let cap = (30 - ask).clamp(0, 255) as u8;
+        let cap = (sch.cap_index() - ask).clamp(0, 255) as u8;
         if cap == 0 {
             return unknown;
         }
-        let sp = self.relay_next_spec(d, len, cap);
+        let sp = self.relay_next_spec(id, &sch, d, len, cap);
         let table = crate::relay::table(&sp);
         let mut seen = [false; 256];
         for h in k.honours(self.others_honours(d)).iter() {
@@ -1581,29 +1602,58 @@ impl<'a> Ctx<'a> {
     /// `partner.relay.<x>`: the relay terms of another seat, read from its
     /// public knowledge.
     fn relay_seat_attr(&self, d: Direction, seg: &Segment) -> R<Val> {
-        use crate::relay::{Spec, Stage};
         let k = self.pos.knowledge(d);
         let lens = exact_lengths(&k.len);
+        // The seat's scheme: its live relay's, else the reading module's.
+        let live_state = self.pos.side_state(d).relay.as_ref().filter(|r| !r.ended);
+        let scheme = live_state
+            .and_then(|r| crate::relay::get(r.scheme).map(|s| (r.scheme, s)))
+            .or_else(|| self.relay_scheme());
+        match seg.name.as_str() {
+            "ready" => Ok(Val::Bool(Tri::from_bool(lens.is_some()))),
+            "controls" | "counted" | "more" | "next" | "denial" => {
+                let Some((id, sch)) = scheme else {
+                    return Ok(if seg.name == "denial" {
+                        Val::Bool(Tri::False)
+                    } else {
+                        Val::Nothing
+                    });
+                };
+                self.relay_seat_scheme_attr(d, seg, id, &sch, lens)
+            }
+            n => Err(format!("unknown term `relay.{n}`")),
+        }
+    }
+
+    fn relay_seat_scheme_attr(
+        &self,
+        d: Direction,
+        seg: &Segment,
+        id: u16,
+        sch: &crate::relay::Scheme,
+        lens: Option<[u8; 4]>,
+    ) -> R<Val> {
+        use crate::relay::Spec;
+        let k = self.pos.knowledge(d);
         match seg.name.as_str() {
             "controls" => {
                 let (sure, _) = crate::honours::singles(&k.len);
                 Ok(Val::Num(k.honour_range(self.others_honours(d), |h| {
-                    crate::honours::relay_controls(h, sure)
+                    sch.count(h, sure)
                 })))
             }
-            "ready" => Ok(Val::Bool(Tri::from_bool(lens.is_some()))),
             "denial" => Ok(Val::Bool(Tri::from_bool(
                 self.pos
                     .side_state(d)
                     .relay
                     .as_ref()
-                    .is_some_and(|r| !r.ended && r.stage != crate::relay::Stage::Ctl),
+                    .is_some_and(|r| !r.ended && sch.is_walk(r.stage)),
             ))),
             "counted" => {
                 let (sure, _) = crate::honours::singles(&k.len);
-                let r = untied_set(k).range_of(|h| crate::honours::relay_controls(h, sure));
+                let r = untied_set(k).range_of(|h| sch.count(h, sure));
                 Ok(Val::Bool(match r {
-                    Some(r) => Tri::from_bool(r.lo == r.hi || r.hi <= 2),
+                    Some(r) => Tri::from_bool(r.lo == r.hi || r.hi <= sch.lump()),
                     None => Tri::Unknown,
                 }))
             }
@@ -1620,24 +1670,30 @@ impl<'a> Ctx<'a> {
                 let live = st
                     .relay
                     .as_ref()
-                    .filter(|r| !r.ended && r.stage != Stage::Ctl);
+                    .filter(|r| !r.ended && r.scheme == id && sch.is_walk(r.stage));
                 let asked = live.map_or(0, |r| r.asks);
-                let cap = self.last_bid().map_or(30, |(l, s)| {
-                    crate::relay::cap_after(l, s).saturating_sub(1).max(1)
-                });
+                let cap = self
+                    .last_bid()
+                    .map_or(sch.cap_index().clamp(1, 255) as u8, |(l, s)| {
+                        sch.cap_after(l, s).saturating_sub(1).max(1)
+                    });
                 if seg.name == "more" {
                     if asked == 0 {
                         return Ok(Val::Bool(Tri::True));
                     }
+                    let Some(stage) = live.map(|r| r.stage) else {
+                        return Ok(Val::Bool(Tri::Unknown));
+                    };
                     let sp = Spec {
-                        stage: live.map_or(Stage::Dcb, |r| r.stage),
+                        scheme: id,
+                        stage,
                         len,
                         arg: asked,
                         cap,
                     };
                     return Ok(Val::Bool(crate::relay::more_range(&set, &sp)));
                 }
-                let sp = self.relay_next_spec(d, len, cap);
+                let sp = self.relay_next_spec(id, sch, d, len, cap);
                 let t = crate::relay::table(&sp);
                 Ok(Val::Num(
                     set.range_of(|h| t[h as usize] as i32)
@@ -3004,7 +3060,20 @@ impl<'a> Ctx<'a> {
                 rest = &rest[open + close + 1..];
                 continue;
             }
-            let shown = match self.eval(&path_expr(name), b) {
+            // `known(...)` is filled once the call is made (`fill_known`).
+            if name.starts_with("known(") {
+                out.push_str(&rest[open..open + close + 1]);
+                rest = &rest[open + close + 1..];
+                continue;
+            }
+            // A single name reads as ever; anything else (rule language 11)
+            // is an expression.
+            let expr = if name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                Some(path_expr(name))
+            } else {
+                placeholder_expr(name)
+            };
+            let shown = match expr.map(|e| self.eval(&e, b)).unwrap_or(Err(String::new())) {
                 Ok(Val::Suit(s)) => strain_symbol(strain_of_suit(s)).to_string(),
                 Ok(Val::Strain(s)) => strain_symbol(s).to_string(),
                 Ok(Val::Num(r)) => r.to_string(),
@@ -3243,7 +3312,9 @@ impl<'a> Ctx<'a> {
     fn term(&self, e: &Expr, b: &mut Bindings, keep: bool) -> Option<Expr> {
         match e {
             Expr::Int { .. } => Some(e.clone()),
-            Expr::Path { path } if crate::honours::is_relay_controls(path) => Some(e.clone()),
+            Expr::Path { path } if crate::honours::is_raw_relay_controls(path) => self
+                .relay_scheme()
+                .map(|(id, _)| crate::honours::relay_count_term(id)),
             Expr::Path { path } if is_relay_answer(path) => {
                 if keep {
                     self.relay_frozen()
@@ -3738,6 +3809,26 @@ fn plain(name: &str) -> Segment {
     }
 }
 
+/// The expression of a `{...}` placeholder in an explanation (rule
+/// language 11), parsed once per text; `None` when it does not parse.
+pub(crate) fn placeholder_expr(text: &str) -> Option<Expr> {
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, Option<Expr>>> = RefCell::new(HashMap::new());
+    }
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some(e) = c.get(text) {
+            return e.clone();
+        }
+        let e = bidspec::expr::parse_str(text).ok();
+        if c.len() > 4096 {
+            c.clear();
+        }
+        c.insert(text.to_string(), e.clone());
+        e
+    })
+}
+
 pub fn path_expr(name: &str) -> Expr {
     Expr::Path {
         path: vec![plain(name)],
@@ -4228,16 +4319,16 @@ const WE_ATTRS: &[Term] = &[
 const RELAY_ATTRS: &[Term] = &[
     t(
         "controls",
-        "my controls as the KK relay counts them: ace 2, king 1, a king alone in its suit (a singleton) not counted; `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled",
+        "my count as the convention's relay scheme counts it (rule language 11: the scheme file of the module's convention; its `[count]` weights); `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled. No value in a module whose convention has no scheme",
     ),
     t(
         "answer",
-        "the step my hand gives to partner's pending relay ask (a control ask or a denial ask), capped at 7♣: a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n",
+        "the step my hand gives to partner's pending relay ask (a count ask or a walk ask of the convention's relay scheme), capped at the scheme's last bid (its `[flow]` last bid): a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n",
     ),
     f(
         "room",
         "(call)",
-        "`relay.room(4{trump})`: after any answer partner can give to my next relay (the cheapest call above the last bid that is not a sign-off, as `step(1 skip 3N long6)` reads it), `call` is still a call I can make that is not itself the relay: the answer is that call or a cheaper bid in its strain (I pass), or the call lies above the answer and is not the next relay (the Death Response, Ch. 14 pp. 226-227). False when some answer, over the holdings he may have less my cards, leaves no room; unknown when I do not see the hand (a reader never finds the rule impossible), his pattern is not exact or the call is unknown; a hand term",
+        "`relay.room(4{trump})`: after any answer partner can give to my next relay (the cheapest call above the last bid that is not a sign-off: the scheme's `[stepover]`, as `step(1 skip 3N long6)` reads it), `call` is still a call I can make that is not itself the relay: the answer is that call or a cheaper bid in its strain (I pass), or the call lies above the answer and is not the next relay (the Death Response, Ch. 14 pp. 226-227). False when some answer, over the holdings he may have less my cards, leaves no room; unknown when I do not see the hand (a reader never finds the rule impossible), his pattern is not exact or the call is unknown; a hand term",
     ),
     t(
         "ready",
@@ -4245,7 +4336,7 @@ const RELAY_ATTRS: &[Term] = &[
     ),
     t(
         "counted",
-        "`partner.relay.counted`: partner's count of controls is settled for the denial asks, a single value or within 0-2 (the next relay is a denial ask, not a control ask)",
+        "`partner.relay.counted`: partner's count is settled for the walk asks, a single value or within the scheme's lump (a lump: the next relay is a walk ask, not a count ask)",
     ),
     t(
         "denial",
@@ -4627,6 +4718,79 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
 /// every definition inlined (`macros`); the definitions themselves are
 /// checked too. Errors name the file and line.
 pub fn check_terms(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
+    check_terms_for(modules, crate::LANGUAGE_VERSION)
+}
+
+/// The `{...}` placeholders of an explanation text, as written between
+/// the braces.
+fn placeholders(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        let Some(close) = rest[open..].find('}') else {
+            break;
+        };
+        out.push(&rest[open + 1..open + close]);
+        rest = &rest[open + close + 1..];
+    }
+    out
+}
+
+/// A placeholder that is more than one name (an expression, `known(...)`):
+/// what rule language 11 added.
+fn is_expression_placeholder(p: &str) -> bool {
+    !p.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// What is wrong with the placeholder `p` of a rule's text, if anything:
+/// it parses and every name in it is a term (`known(x)` stands for
+/// `partner.x`, which must be a number, or `honours`).
+fn check_placeholder(p: &str, params: &[&str], defines: &crate::macros::Defines) -> Option<String> {
+    let (what, text) = match p.strip_prefix("known(").and_then(|r| r.strip_suffix(')')) {
+        Some(inner) if inner.trim() == "honours" => return None,
+        Some(inner) => ("known", format!("partner.{}", inner.trim())),
+        None => ("placeholder", p.to_string()),
+    };
+    let e = match placeholder_expr(&text) {
+        Some(e) => e,
+        None => return Some(format!("`{{{p}}}` is not an expression")),
+    };
+    let mut errors = Vec::new();
+    let e = defines.expand(&e, &mut errors);
+    let mut msgs = Vec::new();
+    check_expr(&e, params, &mut msgs);
+    errors.extend(msgs);
+    if let Some(first) = errors.first() {
+        return Some(format!("`{{{p}}}`: {first}"));
+    }
+    if what == "known" {
+        // It must read as a number: try it on an empty position.
+        let pos = Position::new(
+            Direction::North,
+            bridge_types::Vulnerability::None,
+            bridge_types::ScoringMethod::Matchpoints,
+        );
+        let params = Params::default();
+        let ctx = Ctx {
+            pos: &pos,
+            actor: Direction::North,
+            hand: None,
+            params: &params,
+            valuation: Valuation::default(),
+            private: None,
+        };
+        match ctx.eval(&e, &mut Bindings::default()) {
+            Ok(Val::Num(_)) | Ok(Val::Nothing) => {}
+            _ => return Some(format!("`{{{p}}}`: known() needs a number or `honours`")),
+        }
+    }
+    None
+}
+
+/// [`check_terms`] for a rule set in rule language `language`: from 11 a
+/// placeholder in an explanation or alert text may be an expression
+/// (`known(...)`), checked like a condition; before it may not.
+pub fn check_terms_for(modules: &[bidspec::Module], language: u32) -> Vec<bidspec::Diagnostic> {
     use crate::macros::{qualified, Auctions, Defines};
     let defines = Defines::new(modules);
     let auctions = Auctions::new(modules);
@@ -4641,6 +4805,7 @@ pub fn check_terms(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
         c: &bidspec::ast::Context,
         params: &[&str],
         (defines, auctions): (&Defines, &Auctions),
+        language: u32,
         out: &mut Vec<bidspec::Diagnostic>,
     ) {
         let diag = |line: usize, message: String| bidspec::Diagnostic {
@@ -4690,9 +4855,28 @@ pub fn check_terms(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
                 check_expr(&e, params, &mut msgs);
                 out.extend(msgs.into_iter().map(|msg| diag(r.line, msg)));
             }
+            // The texts: an expression placeholder is a language-11 form.
+            let texts = std::iter::once(r.explanation.as_str()).chain(match &r.alert {
+                Some(bidspec::ast::Alert::Alert { text: Some(t), .. })
+                | Some(bidspec::ast::Alert::Announce { text: t }) => Some(t.as_str()),
+                _ => None,
+            });
+            for p in texts
+                .flat_map(placeholders)
+                .filter(|p| is_expression_placeholder(p))
+            {
+                if language < 11 {
+                    out.push(diag(
+                        r.line,
+                        format!("`{{{p}}}` needs rule language 11; the manifest says {language}"),
+                    ));
+                } else if let Some(msg) = check_placeholder(p, params, defines) {
+                    out.push(diag(r.line, msg));
+                }
+            }
         }
         for inner in &c.contexts {
-            walk(m, inner, params, (defines, auctions), out);
+            walk(m, inner, params, (defines, auctions), language, out);
         }
     }
     let mut out = Vec::new();
@@ -4777,7 +4961,7 @@ pub fn check_terms(modules: &[bidspec::Module]) -> Vec<bidspec::Diagnostic> {
             }
         }
         for c in &m.contexts {
-            walk(m, c, &params, (&defines, &auctions), &mut out);
+            walk(m, c, &params, (&defines, &auctions), language, &mut out);
         }
         // A force is judged when a call is made, by anyone reading it: its
         // condition is public. `call` is the call being made.
