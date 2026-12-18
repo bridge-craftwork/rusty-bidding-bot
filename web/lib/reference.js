@@ -93,7 +93,7 @@ uploaded card cannot travel in a link.
 JAVASCRIPT API
 --------------
 
-window.${GLOBAL} = { run, validate, getInput, setInput, getOutput }
+window.${GLOBAL} = { run, validate, getInput, setInput, getOutput, boardSnapshot }
 
   run(input, params)       Promise of the output. Loads input (null keeps
                            the current deal), applies params, bids to
@@ -106,6 +106,10 @@ window.${GLOBAL} = { run, validate, getInput, setInput, getOutput }
   setInput(input)          Promise: load input into the page (the calls
                            in input.auction; the engine does not bid).
   getOutput()              The page's state as data (below).
+  boardSnapshot()          Promise of the board as one plain JSON object (format
+                           "rusty-board/1": deal, cards, every call with its rule
+                           and meaning, double-dummy table, BBA's auction): what
+                           the page's Save board (JSON) button downloads.
 
 input: an object with the fields below, or a string (a PBN deal
 "N:<N> <E> <S> <W>", or PBN text of one board).

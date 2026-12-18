@@ -345,6 +345,7 @@ export class Session {
   async prepareEngine() {
     const d = []
     const cards = await this.cardSpecs(this.params, d)
+    this.cards = cards // the specs the engine plays, for the saved board (lib/board.js)
     const r = call(this.rbb, 'createEngine', { cards })
     d.push(...r.diagnostics)
     if (r.engine !== this.engine) this.xcache.clear()

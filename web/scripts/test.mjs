@@ -51,6 +51,7 @@ async function test(name, f) {
   }
 }
 
+const ex0 = await import(pathToFileURL(path.join(dist, 'lib', 'explorer.js')).href)
 const DEAL = 'N:AK52.KJ7.Q94.K83 QJ3.Q95.KJ3.QJ74 T64.AT832.A2.T62 987.64.T8765.A95'
 
 await test('run bids a deal to the end and solves it', async () => {
@@ -403,6 +404,197 @@ await test('explorer: 1NT lists the next calls, 2C is Stayman, the link round-tr
   assert.equal(ex.legalCalls('N', ['1NT', 'Pass']).includes('X'), false, 'no double of partner')
   const html = await readFile(path.join(dist, 'explorer.html'), 'utf8')
   assert.doesNotMatch(html + await readFile(path.join(dist, 'explorer', 'explorer.js'), 'utf8'), /fetchBbsa|fetch\(|href="https?:\/\/(?!github\.com)/, 'no external fetches')
+})
+
+await test('explorer: the saved board is a plain rusty-board/1 object, and the filename is safe', async () => {
+  const { buildBoardSnapshot, boardFilename, BOARD_FORMAT } = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  assert.equal(BOARD_FORMAT, 'rusty-board/1')
+  assert.equal(boardFilename({ scenario: 'Smolen / 2C?', board: 7 }), 'rusty-board-Smolen_2C-7.json')
+  assert.equal(boardFilename({ scenario: null, board: null }), 'rusty-board-custom.json')
+  assert.equal(boardFilename({ scenario: '../../x', board: 3 }), 'rusty-board-x-3.json')
+  const stock = JSON.parse(rbb.exportCard(JSON.stringify({ card: '21GF-DEFAULT' })))
+  const uploads = new Map([['upload:My card', { json: stock.json, name: 'My card' }]])
+  const state = { ...ex0.DEFAULTS, ns: 'upload:My card', dealer: 'N', vul: 'All', scoring: 'IMP', calls: ['1NT', 'Pass', '2C', 'Pass'], ewpass: true, nspass: false }
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: uploads.get('upload:My card'), ew: state.ew } })))
+  assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+  const snap = buildBoardSnapshot(rbb, {
+    engine: made.engine, state, uploads, now: '2026-12-17T12:00:00.000Z', url: 'http://127.0.0.1:8080/explorer.html?auction=1N-P-2C-P',
+    build: { pack_source_commit: 'a'.repeat(40), rules_number: 48 },
+    board: { scenario: 'Stayman', board: 4, deal: DEAL },
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(snap)), snap, 'serialises and reads back equal')
+  assert.equal(snap.format, 'rusty-board/1')
+  assert.equal(snap.saved_at, '2026-12-17T12:00:00.000Z')
+  assert.match(snap.rbb.version, /^\d+\.\d+/)
+  assert.ok(snap.rbb.rules_id)
+  assert.equal(snap.rbb.rules_number, 48)
+  assert.equal(snap.rbb.pack_source_commit, 'a'.repeat(40))
+  assert.deepEqual({ ...snap.board }, { deal: DEAL, scenario: 'Stayman', board: 4, dealer: 'N', vul: 'All', scoring: 'IMP', rotate: 0 })
+  assert.equal(snap.cards.ns.kind, 'uploaded')
+  assert.equal(snap.cards.ns.name, 'My card')
+  assert.ok(snap.cards.ns.upload.json)
+  assert.ok(snap.cards.ns.card_json)
+  assert.equal(snap.cards.ew.kind, 'stock')
+  assert.equal(snap.cards.ew.upload, null)
+  assert.ok(snap.cards.ew.card_json)
+  assert.deepEqual(snap.set, [])
+  assert.equal(snap.auction.text, '1NT Pass 2C Pass')
+  assert.equal(snap.auction.calls.length, 4)
+  const [c0, c1, c2] = snap.auction.calls
+  assert.equal(c0.seat, 'N')
+  assert.equal(c0.by, 'user')
+  assert.equal(c1.by, 'auto-pass', 'E/W always pass: East\'s pass is automatic')
+  assert.match(c0.rule.text, /\.bid:\d+$/)
+  assert.ok(c0.rule.module)
+  assert.ok(c0.meaning)
+  assert.equal(c2.artificial, true)
+  assert.ok(c2.alert || c2.artificial)
+  assert.equal(snap.auction.complete, false)
+  assert.equal(snap.auction.next, 'N')
+  assert.equal(snap.dd.tricks.N.NT + snap.dd.tricks.E.NT, 13)
+  assert.ok(snap.dd.par)
+  assert.equal(snap.bba_auction, null)
+  assert.equal(snap.review.source, 'interpret')
+  assert.equal(snap.review.steps.length, 4)
+  // Without a deal (the explorer's case): the deal fields and the table are null.
+  const bare = buildBoardSnapshot(rbb, { engine: made.engine, state: { ...state, calls: [] } })
+  assert.equal(bare.board.deal, null)
+  assert.equal(bare.dd, null)
+  assert.equal(bare.rbb.pack_source_commit, null)
+  assert.deepEqual(JSON.parse(JSON.stringify(bare)), bare)
+})
+
+await test('Bid a deal: the saved board of a scenario board carries deal, BBA, dd, sources of each call and set', async () => {
+  const { buildSessionSnapshot, boardFilename } = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  // A synthetic one-board scenario (not corpus data), served in place of Practice-Bidding-Scenarios.
+  const pbn = [
+    '% CC1 - 21GF-DEFAULT', '% CC2 - 21GF-GIB', '',
+    '[Event "Fixture"]', '[Board "1"]', '[Dealer "N"]', '[Vulnerable "None"]', `[Deal "${DEAL}"]`,
+    '[Contract "3NT"]', '[Declarer "N"]', '[Auction "N"]', '1NT Pass 3NT Pass', 'Pass Pass', '',
+  ].join('\n')
+  const fixture = async (url) => (url.endsWith('/bba/Fixture.pbn')
+    ? { ok: true, status: 200, text: async () => pbn }
+    : { ok: false, status: 404 })
+  const s = new Session(rbb, { fetchImpl: fixture })
+  const out = await s.run({ scenario: 'Fixture', board: 1, auction: '1NT' }, { set: ['general.style=bba'], rotate: 0 })
+  assert.equal(out.ok, true, JSON.stringify(out.diagnostics))
+  const snap = buildSessionSnapshot(rbb, s, { build: { pack_source_commit: 'b'.repeat(40), rules_number: 48 }, url: 'http://127.0.0.1:8080/', now: '2026-12-17T12:00:00.000Z' })
+  assert.deepEqual(JSON.parse(JSON.stringify(snap)), snap, 'serialises and reads back equal')
+  assert.equal(snap.format, 'rusty-board/1')
+  assert.deepEqual({ ...snap.board }, { deal: out.deal, scenario: 'Fixture', board: 1, dealer: 'N', vul: 'None', scoring: out.scoring, rotate: 0 })
+  assert.deepEqual(snap.input, { scenario: 'Fixture', board: 1, auction: '1NT' })
+  assert.deepEqual(snap.set, ['general.style=bba'])
+  assert.equal(snap.cards.ns.kind, 'stock')
+  assert.equal(snap.cards.ns.name, '21GF-DEFAULT')
+  assert.ok(snap.cards.ns.card_json)
+  assert.equal(snap.auction.complete, true)
+  assert.equal(snap.auction.text, out.calls.map((c) => c.call).join(' '))
+  assert.equal(snap.auction.calls[0].by, 'forced', 'a call given in the input')
+  assert.ok(snap.auction.calls.slice(1).every((c) => c.by === 'engine'))
+  assert.match(snap.auction.calls[0].rule.text, /\.bid:\d+$/)
+  assert.ok(snap.auction.calls.every((c) => typeof c.meaning === 'string' || c.meaning === null))
+  assert.equal(snap.auction.contract, out.contract)
+  assert.ok(snap.dd.par)
+  assert.equal(snap.dd.tricks.N.NT + snap.dd.tricks.E.NT, 13)
+  assert.equal(snap.bba_auction.contract, '3NT')
+  assert.deepEqual(snap.bba_auction.auction.map((c) => c.call), ['1NT', 'Pass', '3NT', 'Pass', 'Pass', 'Pass'])
+  assert.equal(snap.review.steps.length, out.calls.length)
+  assert.equal(boardFilename(snap.board), 'rusty-board-Fixture-1.json')
+  // The person's own call is "user".
+  const t = new Session(rbb, { fetchImpl: fixture })
+  await t.run({ scenario: 'Fixture', board: 1 }, { stop: 1 })
+  assert.equal(t.play('Pass').ok, true)
+  assert.equal(buildSessionSnapshot(rbb, t).auction.calls[1].by, 'user')
+})
+
+await test('report: the payload of Classroom\'s bug-report endpoint, from a saved board', async () => {
+  const board = await import(pathToFileURL(path.join(dist, 'lib', 'board.js')).href)
+  const rep = await import(pathToFileURL(path.join(dist, 'lib', 'report.js')).href)
+  const pbn = ['% CC1 - 21GF-DEFAULT', '% CC2 - 21GF-GIB', '', '[Event "Fixture"]', '[Board "1"]', '[Dealer "N"]', '[Vulnerable "NS"]', `[Deal "${DEAL}"]`,
+    '[Contract "3NT"]', '[Declarer "N"]', '[Auction "N"]', '1NT Pass 3NT Pass', 'Pass Pass', ''].join('\n')
+  const s = new Session(rbb, { fetchImpl: async (u) => (u.endsWith('/bba/Fixture.pbn') ? { ok: true, status: 200, text: async () => pbn } : { ok: false, status: 404 }) })
+  await s.run({ scenario: 'Fixture', board: 1 }, {})
+  const snap = board.buildSessionSnapshot(rbb, s, { build: { pack_source_commit: 'c'.repeat(40), rules_number: 48 }, now: '2026-12-17T12:00:00.000Z' })
+  const env = { route: '/', browser: 'Chrome 140', viewport: { w: 1200, h: 800, dpr: 2 }, language: 'en-US', timestamp: '2026-12-17T12:01:00.000Z' }
+  const ctx = rep.reportContext(snap, { note: 'bad', name: 'Rick', page: 'bid-a-deal', env })
+  assert.deepEqual({ app: ctx.env.app, engine: ctx.env.engine, version: ctx.env.version, commit: ctx.env.commit, route: ctx.env.route, timestamp: ctx.env.timestamp },
+    { app: 'auction-explorer', engine: 'rusty', version: snap.rbb.version, commit: 'c'.repeat(40), route: '/', timestamp: env.timestamp })
+  assert.deepEqual(ctx.env.viewport, env.viewport)
+  assert.equal(ctx.note, 'bad')
+  assert.deepEqual(ctx.identity, { name: 'Rick' })
+  assert.equal(ctx.board.deal, snap.board.deal, 'filled on Bid a deal')
+  assert.equal(ctx.board.auction, snap.auction.calls.map((c) => c.call).join(' '))
+  assert.equal(ctx.board.vulnerable, snap.board.vul)
+  assert.equal(ctx.board.source, 'Fixture')
+  assert.equal(ctx.board.calls.length, snap.auction.calls.length)
+  assert.equal(typeof ctx.board.calls[0].rule, 'string')
+  assert.match(ctx.board.calls[0].rule, /^\S+ \S+\.bid:\d+$/, 'rule is "module file:line"')
+  assert.deepEqual(Object.keys(ctx.board.calls[0]).slice(0, 5), ['index', 'seat', 'call', 'by', 'meaning'])
+  assert.deepEqual(ctx.table.bidder.cards, { ns: { name: '21GF-DEFAULT', kind: 'stock' }, ew: { name: '21GF-GIB', kind: 'stock' } })
+  const long = JSON.parse(JSON.stringify(snap))
+  long.auction.calls[0].meaning = 'x'.repeat(900)
+  assert.equal(rep.reportContext(long, { note: 'n', page: 'bid-a-deal' }).board.calls[0].meaning.length, 300, 'meanings trimmed in the context')
+  assert.equal(long.auction.calls[0].meaning.length, 900, 'the fixture keeps the full text')
+  // The request: fixture is the snapshot unchanged; name and email as Classroom sends them.
+  const { body, left_out } = rep.reportBody(snap, { note: 'bad', name: 'Rick', email: 'a@example.org', page: 'bid-a-deal', env, screenshot: 'QUJD' })
+  assert.deepEqual(left_out, [])
+  assert.deepEqual(body.fixture, snap)
+  assert.deepEqual([body.kind, body.reporter_name, body.contact_email, body.screenshot_base64, body.screenshot_boxes_base64], ['bug', 'Rick', 'a@example.org', 'QUJD', null])
+  assert.equal(JSON.stringify(body.fixture).includes('a@example.org'), false, 'no email in the fixture')
+  assert.equal(JSON.stringify(body.context).includes('a@example.org'), false, 'no email in the context')
+  assert.equal(rep.reportBody(snap, { note: 'n', page: 'bid-a-deal' }).body.contact_email, null)
+  // Size: card JSON goes first, then the screenshot.
+  const sized = (max, shot) => rep.reportBody(snap, { note: 'n', page: 'bid-a-deal', screenshot: shot, max })
+  const full = JSON.stringify(sized(1e9, 'S'.repeat(1000)).body).length
+  const noCards = sized(full - 1, 'S'.repeat(1000))
+  assert.deepEqual(noCards.left_out, ['the cards\' JSON'])
+  assert.equal(noCards.body.fixture.cards.ns.card_json, null)
+  assert.equal(noCards.body.fixture.cards.ns.name, '21GF-DEFAULT', 'names stay')
+  assert.equal(noCards.body.screenshot_base64.length, 1000)
+  const none = sized(1000, 'S'.repeat(1000))
+  assert.deepEqual(none.left_out, ['the cards\' JSON', 'the screenshot'])
+  assert.equal(none.body.screenshot_base64, null)
+  // The explorer has no deal: null.
+  const made = JSON.parse(rbb.createEngine(JSON.stringify({ cards: { ns: '21GF-DEFAULT', ew: '21GF-GIB' } })))
+  const esnap = board.buildBoardSnapshot(rbb, { engine: made.engine, state: { ...ex0.DEFAULTS, calls: ['1NT', 'Pass'], ewpass: false, nspass: false } })
+  const ectx = rep.reportContext(esnap, { note: 'n', page: 'explorer', env })
+  assert.equal(ectx.board.deal, null)
+  assert.equal(ectx.board.source, 'auction-explorer')
+  assert.equal(ectx.board.auction, '1NT Pass')
+  // The API base: Classroom's, or this machine for tests; never another host.
+  assert.equal(rep.apiBaseFrom(''), rep.API_BASE)
+  assert.equal(rep.apiBaseFrom('?report_api=http://127.0.0.1:9999/api/'), 'http://127.0.0.1:9999/api')
+  assert.equal(rep.apiBaseFrom('?report_api=https://evil.example/api'), rep.API_BASE)
+  assert.equal(rep.apiBaseFrom('?report_api=http://127.0.0.1.evil.example/api'), rep.API_BASE)
+})
+
+await test('report: sendReport maps 200, 400, 413, 503 and network errors to messages', async () => {
+  const rep = await import(pathToFileURL(path.join(dist, 'lib', 'report.js')).href)
+  const calls = []
+  const resp = (status, text = '', json = {}) => async (url, init) => { calls.push({ url, init }); return { ok: status < 400, status, text: async () => text, json: async () => json } }
+  let r = await rep.sendReport({ note: 'n' }, { fetchImpl: resp(200, '', { issue_number: 7 }), apiBase: 'http://127.0.0.1:9/api' })
+  assert.equal(r.ok, true)
+  assert.equal(calls[0].url, 'http://127.0.0.1:9/api/bug-report')
+  assert.equal(calls[0].init.method, 'POST')
+  assert.equal(calls[0].init.headers['x-api-key'], rep.API_KEY)
+  assert.match(rep.reportMessage(r), /filed/i)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: resp(503) })), /off.*Save board/s)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: resp(413) })), /too large/)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: resp(400, 'note is empty') })), /note is empty/)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: resp(500) })), /500/)
+  assert.match(rep.reportMessage(await rep.sendReport({}, { fetchImpl: async () => { throw new Error('offline') } })), /offline/)
+})
+
+await test('report: the screenshot library is not loaded until the form opens; no hidden gate', async () => {
+  for (const f of ['explorer/explorer.js', 'app.js', 'lib/report-dialog.js', 'lib/report.js']) {
+    const src = await readFile(path.join(dist, f), 'utf8')
+    assert.doesNotMatch(src, /^\s*import[^(\n]*modern-screenshot/m, `${f} does not import the screenshot library statically`)
+    assert.doesNotMatch(src, /report=1/, `${f} has no report gate`)
+  }
+  assert.match(await readFile(path.join(dist, 'lib', 'report-dialog.js'), 'utf8'), /await import\(SHOT\)/)
+  const lib = await readFile(path.join(dist, 'vendor', 'modern-screenshot', 'modern-screenshot.mjs'), 'utf8')
+  assert.match(lib, /export \{[^}]*domToBlob/)
+  for (const page of ['index.html', 'explorer.html']) assert.match(await readFile(path.join(dist, page), 'utf8'), /id="report-problem"/)
 })
 
 await test('explorer: ewpass in the link, auto-passes and the back step (dealer W)', async () => {

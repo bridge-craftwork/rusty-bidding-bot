@@ -15,6 +15,9 @@ import {
   autoSide, fillPasses, pushCall, truncateTo, humanIndexes, stepBack,
   browserStorage, loadView, saveView, ruleLine, meaningLines, loadCards, saveCard, removeCard, loadPrefs, savePrefs, uploadName, jsonCardSpec, GF_LABELS,
 } from '../lib/explorer.js'
+import { buildBoardSnapshot } from '../lib/board.js'
+import { buildInfo, downloadBoard } from '../lib/board-download.js'
+import { installReport } from '../lib/report-dialog.js'
 
 await init()
 
@@ -411,4 +414,25 @@ loadStoredCards()
 readLink()
 draw(false, false)
 
-window.rustyBiddingBotExplorer = { state: () => ({ ...state, calls: [...state.calls] }), ready: () => drawing }
+// ── Save board (JSON): everything on screen as one file (docs/WEB.md, "Saved boards") ──
+
+/** The board as a plain JSON object, `rusty-board/1`. The page has no deal, scenario or BBA auction: those fields are null. */
+async function boardSnapshot() {
+  await prepareEngine()
+  if (engine == null) throw new Error('no engine')
+  return buildBoardSnapshot(rbb, { engine, state, uploads, build: await buildInfo(), url: location.href })
+}
+
+$('save-board').addEventListener('click', async () => {
+  try {
+    const snap = await boardSnapshot()
+    downloadBoard(snap)
+  } catch (e) {
+    diagnostics.push({ severity: 'error', message: `Save board: ${e?.message ?? e}` })
+    renderDiagnostics()
+  }
+})
+
+installReport($('report-problem'), { getSnapshot: boardSnapshot, page: 'explorer' })
+
+window.rustyBiddingBotExplorer = { state: () => ({ ...state, calls: [...state.calls] }), ready: () => drawing, boardSnapshot }
