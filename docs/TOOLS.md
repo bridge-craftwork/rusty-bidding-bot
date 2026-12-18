@@ -757,7 +757,7 @@ cpu-gate appends a line per job to a
 `com.rick.rusty-watchdog`, every 10 minutes. A job whose process tree
 uses no CPU for 15 minutes is a stall; a ledger end line with a non-zero
 exit status is a crash. Each problem sends one Pushover alert ("Rusty
-jobs") and a line to `alerts.log` in the Rusty Roadmap folder, and the
+jobs") and a line to `alerts.log` in the iCloud Claude Roadmaps/rusty folder, and the
 chart shows the latest. The original proposal follows.
 
 **A watchdog outside the sessions** (a launchd job like

@@ -1,7 +1,7 @@
 # Precision plan: Standard Modern Precision as Rusty's strong-club card
 
 *Plan written 2026-12-09, nothing built yet. The work is charted in
-`Rusty Roadmap/precision-tasks.toml` (rendered to `precision-roadmap.pdf`);
+`Claude Roadmaps/rusty/precision-tasks.toml` (rendered to `precision-roadmap.pdf`);
 the main chart carries one summary bar.*
 
 ## 1. Goal
