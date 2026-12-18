@@ -1,6 +1,5 @@
 //! Replaying an auction (interpretation) and choosing a call (selection).
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use bidspec::ast::{Alert, CallSpec, Expr, PatternCall, StrainSpec};
@@ -8,7 +7,7 @@ use bridge_card::Card;
 use bridge_types::{Call, Direction, Hand, ScoringMethod, Vulnerability};
 use serde::Serialize;
 
-use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, FastHash, PrivateCache, Val};
+use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, PrivateCache, Val};
 use crate::facts::{Facts, Valuation};
 use crate::knowledge::{Range, SeatKnowledge, Tri};
 use crate::lru::{base_cap, LruMap};

@@ -4319,11 +4319,11 @@ const WE_ATTRS: &[Term] = &[
 const RELAY_ATTRS: &[Term] = &[
     t(
         "controls",
-        "my count as the convention's relay scheme counts it (rule language 11: the scheme file of the module's convention; for KK, ace 2, king 1, a king alone in its suit (a singleton) not counted); `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled. No value in a module whose convention has no scheme",
+        "my count as the convention's relay scheme counts it (rule language 11: the scheme file of the module's convention; its `[count]` weights); `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled. No value in a module whose convention has no scheme",
     ),
     t(
         "answer",
-        "the step my hand gives to partner's pending relay ask (a count ask or a walk ask of the convention's relay scheme), capped at the scheme's last bid (7♣ for KK): a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n",
+        "the step my hand gives to partner's pending relay ask (a count ask or a walk ask of the convention's relay scheme), capped at the scheme's last bid (its `[flow]` last bid): a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n",
     ),
     f(
         "room",
@@ -4336,7 +4336,7 @@ const RELAY_ATTRS: &[Term] = &[
     ),
     t(
         "counted",
-        "`partner.relay.counted`: partner's count is settled for the walk asks, a single value or within the scheme's lump (for KK 0-2: the next relay is a denial ask, not a control ask)",
+        "`partner.relay.counted`: partner's count is settled for the walk asks, a single value or within the scheme's lump (a lump: the next relay is a walk ask, not a count ask)",
     ),
     t(
         "denial",

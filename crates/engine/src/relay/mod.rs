@@ -23,9 +23,6 @@ pub mod check;
 pub mod scheme;
 mod walk;
 
-#[cfg(test)]
-mod legacy;
-
 pub use scheme::{get, register, registry, Answer, Item, Scheme, Schemes};
 pub use walk::walk;
 
