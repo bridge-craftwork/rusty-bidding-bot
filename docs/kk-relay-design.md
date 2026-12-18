@@ -816,6 +816,15 @@ Design, 2026-12-16, for the engine PR that follows E3 (jacks) and E2
 put in our own words; the worked holdings below are ours, made for this
 note.
 
+**Since rule language 11 (2026-12-18) the function below is data, not
+engine code.** Its constants (the weights, the scan, the item groups, the
+stages and their `sets relay=` words, the sign-off calls, the five open
+readings q1-q5) are the pack's `kk-relay.scheme.toml`
+(`bidding_conventions/kk_relay`), read by a generic walker
+(`crates/engine/src/relay/`, CONTRACT.md "Relay answers"); this section is
+the design the scheme was written from, and the walk it describes is the
+walker's.
+
 ### 10.1 What this revises in section 3
 
 - **No public cursor.** Section 3 put a scan cursor in the side state.

@@ -22,6 +22,15 @@
 //!
 //! The seat must be the one to call after the auction. `expect` is a call,
 //! `!call` (anything but), or alternatives separated by `/`.
+//!
+//! `expect` may end with `~ "TEXT"` (a meaning check): the case then also
+//! needs the explanation of the chosen call, as interpreting it at that
+//! position gives it (what the table is told, `{known(...)}` filled in),
+//! to contain TEXT:
+//!
+//! ```text
+//! S AK5.KJ7.Q942.K83 | 1NT P 2D P | !P ~ "transfer" | the transfer is forcing
+//! ```
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -73,6 +82,8 @@ pub struct Case {
     pub hand: String,
     pub auction: Vec<Call>,
     pub expect: Expect,
+    /// Text the explanation of the chosen call must contain (`~ "TEXT"`).
+    pub means: Option<String>,
     pub why: String,
 }
 
@@ -122,6 +133,19 @@ fn parse_calls(s: &str) -> Result<Vec<Call>, String> {
     s.split_whitespace()
         .map(|c| Call::from_pbn(c).ok_or_else(|| format!("bad call {c:?}")))
         .collect()
+}
+
+/// The expect column: the calls, then optionally `~ "TEXT"`.
+fn parse_expect_means(s: &str) -> Result<(Expect, Option<String>), String> {
+    let Some((calls, text)) = s.split_once('~') else {
+        return Ok((parse_expect(s)?, None));
+    };
+    let text = text.trim();
+    let quoted = text
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .ok_or_else(|| format!("after ~ expected a quoted text, found {text:?}"))?;
+    Ok((parse_expect(calls)?, Some(quoted.to_string())))
 }
 
 fn parse_expect(s: &str) -> Result<Expect, String> {
@@ -225,7 +249,7 @@ pub fn parse(text: &str, file: &str) -> Result<Vec<Case>, Vec<String>> {
             ));
             continue;
         }
-        let expect = match parse_expect(expect) {
+        let (expect, means) = match parse_expect_means(expect) {
             Ok(e) => e,
             Err(e) => {
                 err(e);
@@ -244,6 +268,7 @@ pub fn parse(text: &str, file: &str) -> Result<Vec<Case>, Vec<String>> {
             hand: hand.to_string(),
             auction,
             expect,
+            means,
             why,
         });
     }
@@ -437,10 +462,32 @@ fn run_file(file: &Path, rules: &crate::RuleSet, cards_dir: &Path) -> (Vec<Outco
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let mut passed = case.expect.accepts(&d.call);
+        let mut explanation = d.explanation;
+        let mut trace = trace;
+        if let (Some(want), true) = (&case.means, passed) {
+            // What the table is told of the call: the explanation of the
+            // call as interpreted at this position.
+            let mut calls = case.auction.clone();
+            calls.push(d.call.clone());
+            let told = engine
+                .interpret(case.dealer, case.vul, case.scoring, &calls)
+                .steps
+                .last()
+                .and_then(|s| s.explanation.clone())
+                .unwrap_or_else(|| explanation.clone());
+            if !told.contains(want.as_str()) {
+                passed = false;
+                trace = format!(
+                    "    expected the explanation to contain {want:?}, got {told:?}\n{trace}"
+                );
+            }
+            explanation = told;
+        }
         outcomes.push(Outcome {
-            passed: case.expect.accepts(&d.call),
+            passed,
             got: d.call,
-            explanation: d.explanation,
+            explanation,
             trace,
             case,
         });
@@ -477,6 +524,19 @@ mod tests {
             (cases[2].card.as_str(), cases[2].ew_card.as_deref()),
             ("Z", None)
         );
+    }
+
+    #[test]
+    fn a_meaning_check_follows_the_call() {
+        let text = "N 82.QJ973.K94.J83 | 1NT P | 2D ~ \"weak transfer\" | t\nS AK5.KJ7.Q942.K83 | 1NT P 2D P | !P\n";
+        let cases = parse(text, "t.test").unwrap();
+        assert_eq!(cases[0].means.as_deref(), Some("weak transfer"));
+        assert_eq!(cases[1].means, None);
+        assert!(cases[0]
+            .expect
+            .accepts(&Call::bid(2, bridge_types::Strain::Diamonds)));
+        let e = parse("N 82.QJ973.K94.J83 | 1NT P | 2D ~ x\n", "t.test").unwrap_err();
+        assert!(e[0].contains("quoted text"), "{e:?}");
     }
 
     #[test]

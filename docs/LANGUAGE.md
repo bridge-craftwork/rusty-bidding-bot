@@ -311,6 +311,17 @@ means, `any 1x`. A name a pattern uses must be declared by some module
 for that opening, or the load is refused. Only the opening is concerned:
 a later call in a pattern has no meaning to name (`any` still binds it).
 
+**Relay answer schemes** (rule language 11). A convention whose teller
+answers a relay by a function of his cards (the KK Relay's control and
+denial answers) ships the function as data: a file
+`conventions/<category>/<name>/<anything>.scheme.toml` beside its rules,
+naming the convention it belongs to. The modules of that convention (their
+`convention` line) read it: `relay.controls`, `relay.answer`, `sets relay=`
+and the `partner.relay.*` terms mean what the scheme says. The file is
+not a rule file; the engine reads it with one generic walker (CONTRACT.md
+"Relay answers" has the schema). A module that uses a relay term where its
+convention has no scheme is refused at load.
+
 ## 4. Contexts
 
 A **context** says when a group of rules applies. Rules are indented under
@@ -447,6 +458,16 @@ after 1N (P)
 
 The explanation string interpolates the same way: `"Keycard ask in {trump}"`.
 
+From rule language 11 the `{...}` may be an expression, in an explanation or
+in `alert "..."` / `announce "..."` text, and a name the engine does not know
+refuses the load. `{known(...)}` says what the call made known:
+`{known(honours)}` the honour facts in card notation (`♠A`, `no ♥Q`, `♠A/K`
+for exactly one of the two, `♦K♣K or none` for both or neither, `–` for
+none), `{known(relay.controls)}` the range of a number the partner's
+knowledge holds after the call (`N`, `lo+`, `lo-hi`); only what holds for
+every holding the call allows is printed (CONTRACT.md "Explanations:
+`known()`"). A `.test` line may check it: `4H ~ "♥Q"`.
+
 ## 6. Conditions and expressions
 
 **My hand** (exact values, when I am the one choosing a call):
@@ -568,9 +589,10 @@ ladder starts when it starts higher than the previous bid:
 that seat's last call was a bid at least one level above the cheapest bid
 in the same strain: 1♦ (1♥) X (P) 2♠ is a jump, 1♦ (1♠) X (P) 2♥ is not.
 
-**Relay asks** (rule language 10). `sets relay=controls | denial | queens`
-marks a KK relay ask: the question it is, kept in the side's relay state with
-the pending ask (kind `relay`). The teller's rules write `shows relay.answer
+**Relay asks** (rule language 10; the words from the scheme in 11).
+`sets relay=<word>` marks a relay ask, a word of the convention's relay
+scheme (the KK Relay's are `controls`, `denial` and `queens`): the question it
+is, kept in the side's relay state with the pending ask (kind `relay`). The teller's rules write `shows relay.answer
 = n` (a hand term) under `step(n)`; `relay.ready`, `partner.relay.ready |
 counted | more | next` read the state. Any other call by the asker, or an
 opponent's bid, ends the relay. `relay.room(4{trump})` says the worst answer

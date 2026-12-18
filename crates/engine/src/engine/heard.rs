@@ -279,7 +279,12 @@ impl Engine {
             if changes[s].is_empty() {
                 self.systems[s].clone()
             } else {
-                Arc::new(System::new_tuned(&cards[s], modules, &self.tuning[s]))
+                Arc::new(System::new_with_relay(
+                    &cards[s],
+                    modules,
+                    &self.tuning[s],
+                    &self.rules.relay,
+                ))
             }
         };
         let v = Arc::new(Engine {

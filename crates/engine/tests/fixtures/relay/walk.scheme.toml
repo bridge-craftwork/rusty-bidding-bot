@@ -1,0 +1,78 @@
+# A relay answer scheme for the engine's own tests (schema 1; the same data
+# as a pack ships, under test words). Read by the generic walker.
+schema = 1
+convention = "test/relay"
+cap = "7C"
+
+[count]
+weight = { A = 2, K = 1 }
+not_in_singleton = ["K"]
+lump = 2
+
+[scan]
+order = "length_then_rank"
+long_min = 2
+
+[[group]]
+kind = "ak"
+suits = "long"
+leave_out = "last"
+test = { one_of = ["A", "K"] }
+tally = "count"
+when_tallied = "q"
+
+[[group]]
+kind = "q"
+suits = "long"
+test = { has = "Q" }
+
+[[group]]
+kind = "j"
+suits = "long"
+test = { has = "J" }
+
+[[group]]
+kind = "sk"
+suits = "singletons"
+one_item = true
+test = { any = "K" }
+own_ask = true
+
+[flow]
+count = "ask_count"
+walk = "ask_walk"
+
+[[stage]]
+word = "count0"
+on = "ask_count"
+answer = "count"
+floor_from = 3
+
+[[stage]]
+word = "walk02"
+on = "ask_walk"
+answer = "walk"
+enter_if = "count_open_within_lump"
+first_step = "lump_top"
+
+[[stage]]
+word = "walk"
+on = "ask_walk"
+answer = "walk"
+
+[[stage]]
+word = "walk_q"
+on = "ask_q"
+answer = "walk"
+start = "q"
+
+[stepover]
+calls = ["3N"]
+long_games = true
+
+[variants]
+q1 = { field = "group.sk.one_item", a = true, b = false }
+q2 = { field = "stage.walk02.zero_like_one", a = true, b = false }
+q3 = { field = "group.ak.leave_out", a = "last", b = "first_shortest" }
+q4 = { field = "group.ak.tally", a = "count", b = "count_unless_all" }
+q5 = { field = "group.sk.own_ask", a = false, b = true }

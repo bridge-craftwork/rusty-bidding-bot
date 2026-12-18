@@ -71,6 +71,7 @@ fn rules() -> (RuleSet, Card, Card) {
         alerts: Default::default(),
         tuning: Default::default(),
         convention_names: Default::default(),
+        relay: Default::default(),
     };
     (rules, natural, strong)
 }

@@ -190,14 +190,6 @@ pub fn keycards(h: u16, trump: Option<usize>) -> i32 {
 pub fn controls(h: u16) -> i32 {
     2 * aces(h) + kings(h)
 }
-/// Controls as the KK relay counts them: ace 2, king 1, but not a king
-/// in a suit in `single` (a bit a suit: the suit has exactly one card).
-pub fn relay_controls(h: u16, single: u8) -> i32 {
-    let bare = (0..4)
-        .filter(|&s| single >> s & 1 != 0 && h & card_bit(s, 1) != 0)
-        .count() as i32;
-    controls(h) - bare
-}
 /// How many of A, K, Q in the suit (the jack is not part of quality).
 pub fn quality(h: u16, suit: usize) -> i32 {
     ((h >> (4 * suit)) & 0b111).count_ones() as i32
@@ -322,13 +314,41 @@ fn rank_arg(e: &Expr) -> Option<Option<usize>> {
     }
 }
 
-/// `relay.controls`: controls without a king alone in its suit.
-pub fn is_relay_controls(path: &[bidspec::ast::Segment]) -> bool {
+/// `relay.controls` as a rule writes it: the count of the convention's
+/// relay scheme (`relay::Scheme::count`).
+pub fn is_raw_relay_controls(path: &[bidspec::ast::Segment]) -> bool {
     path.len() == 2
         && path[0].name == "relay"
         && path[0].args.is_none()
         && path[1].name == "controls"
         && path[1].args.is_none()
+}
+
+/// `relay.controls` frozen for the honour set: `relay_count(<scheme id>)`.
+pub fn relay_count_term(id: u16) -> Expr {
+    use bidspec::ast::Segment;
+    Expr::Path {
+        path: vec![Segment {
+            name: "relay_count".into(),
+            args: Some(vec![Expr::Int { value: id as i64 }]),
+        }],
+    }
+}
+
+/// The scheme of a frozen `relay_count(<id>)`.
+fn relay_count_id(path: &[bidspec::ast::Segment]) -> Option<u16> {
+    match path {
+        [seg] if seg.name == "relay_count" => match seg.args.as_deref() {
+            Some([Expr::Int { value }]) => u16::try_from(*value).ok(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Is `path` a frozen `relay_count(<id>)`?
+pub fn is_relay_controls(path: &[bidspec::ast::Segment]) -> bool {
+    relay_count_id(path).is_some()
 }
 
 /// The value of an honour term on holding `h`, or `None` when `e` is not
@@ -342,7 +362,10 @@ pub fn value(e: &Expr, h: u16, single: u8) -> Option<i64> {
             let (l, r) = (value(lhs, h, single)?, value(rhs, h, single)?);
             Some(if *arith == ArithOp::Add { l + r } else { l - r })
         }
-        Expr::Path { path } if is_relay_controls(path) => Some(relay_controls(h, single) as i64),
+        Expr::Path { path } if relay_count_id(path).is_some() => {
+            let sch = crate::relay::get(relay_count_id(path)?)?;
+            Some(sch.count(h, single) as i64)
+        }
         Expr::Path { path } if path.len() == 1 => {
             let seg = &path[0];
             match (seg.name.as_str(), seg.args.as_deref()) {
@@ -667,19 +690,25 @@ mod tests {
     #[test]
     fn relay_controls_skip_a_bare_king() {
         let h = card_bit(3, 0) | card_bit(0, 1) | card_bit(1, 1);
+        let id = crate::relay::testing::id();
+        let relay_controls = |h, single| crate::relay::get(id).unwrap().count(h, single);
+        let rc = format!("relay_count({id}) >= 3");
         assert_eq!(controls(h), 4);
         assert_eq!(relay_controls(h, 0), 4);
         assert_eq!(relay_controls(h, 0b0001), 3);
         assert_eq!(relay_controls(h, 0b0011), 2);
         // The ace of a singleton counts.
         assert_eq!(relay_controls(h, 0b1000), 4);
-        let s = condition_set(&expr("relay.controls >= 3"), 0b0001, 0).unwrap();
+        let s = condition_set(&expr(&rc), 0b0001, 0).unwrap();
         assert!(!s.contains(card_bit(3, 0) | card_bit(0, 1)));
         assert!(s.contains(card_bit(3, 0) | card_bit(1, 1)));
         // Open lengths: either reading may qualify.
-        let o = condition_set(&expr("relay.controls >= 3"), 0, 0b0001).unwrap();
+        let o = condition_set(&expr(&rc), 0, 0b0001).unwrap();
         assert!(o.contains(card_bit(3, 0) | card_bit(0, 1)));
-        assert!(is_honour_condition(&expr("relay.controls >= 3")));
+        assert!(is_honour_condition(&expr(&rc)));
+        // A bare `relay.controls` is no honour term until a rule's module
+        // gives it its scheme.
+        assert!(!is_honour_condition(&expr("relay.controls >= 3")));
     }
 
     #[test]

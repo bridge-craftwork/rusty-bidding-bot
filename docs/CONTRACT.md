@@ -17,8 +17,8 @@ second is what a good convention file does.
 ### The language, and its version
 
 The grammar and the model are in [LANGUAGE.md](LANGUAGE.md). This engine
-reads **rule language 10** and still reads 9 down to 1: `rbb --version`
-prints it (`rbb 0.27.0 (rule language 10)`), and so does the last line of
+reads **rule language 11** and still reads 10 down to 1: `rbb --version`
+prints it (`rbb 0.30.0 (rule language 11)`), and so does the last line of
 `rbb bid check`. Language 8 added `we.captain`, language 9 `we.game`
 ("Tools for a conventions author" below has a section for each) and
 language 10 puts the jacks into the honour set (`has(J,x)` is known, see
@@ -29,6 +29,23 @@ questions" below), `step(1 skip long6)` (the KK asker's relay steps over a game 
 teller's long suit, LANGUAGE.md 5), the KK relay terms (docs/kk-relay-design.md); no earlier
 file loads differently, but a file
 that reads a jack (`has(J,x)` in a `shows`) is read with the jack known.
+
+**Language 11 moves the relay answer scheme into the pack and adds
+expression placeholders** (2026-12-18). A convention that has a relay
+answers it with a scheme file the pack ships
+(`conventions/**/<name>.scheme.toml`, "Relay answers" below); the engine
+no longer carries one. From language 11 a module may use `relay.*` terms
+and `sets relay=` only where its convention has a scheme, and the load is
+refused otherwise, naming the file and line. **A pack in language 10 or
+earlier loses the relay on this engine, and that is accepted**: its
+`relay.*` terms give no value and `sets relay=` warns (it needs a scheme
+the old pack does not have). Also from 11 the `{...}` of an explanation
+or `alert`/`announce` text may be an expression, checked at load like a
+condition, so an unknown name refuses the load; `{known(...)}`
+([Explanations: `known()`](#explanations-known)) is one. A single name
+(`{trump}`, `{x}`, a band) reads as before in every language. A file
+whose manifest says 10 or less may not use an expression placeholder (the
+load is refused).
 
 **Language 6 is language 5 plus the reading of forcing asks** (2026-12-13,
 docs/JUDGMENT-LAYER.md §4, "Asks and top slices"): the engine tuning key
@@ -432,41 +449,95 @@ condition mixing honours and lengths settles (his "trump queen or ten
 trumps between us", `has(Q,t) | t >= 10 - my shown length`, facing my
 queen says ten trumps). Tens are not tracked (`has(T,x)` is
 unknown). `quality(x)` counts A, K and Q only; a jack is never part of it.
-`relay.controls` (language 10) is `controls` without a king alone in its
-suit (the KK relay's count): `shows relay.controls >= 3` narrows the set
-with the lengths the same call showed, a suit that may be a singleton read
-both ways. The set's HCP tie keeps the allowance of four for jacks it had
+`relay.controls` (language 10) is the count of the convention's relay scheme
+(for KK, `controls` without a king alone in its suit): `shows relay.controls >= 3`
+narrows the set with the lengths the same call showed, a suit that may be a
+singleton read both ways (language 11: the scheme is the module's convention's,
+"Relay answers" below). The set's HCP tie keeps the allowance of four for jacks it had
 before, so no existing honour reading changes.
 
-### Relay answers (rule language 10)
+### Relay answers (rule language 11)
 
 After the shape the teller's call to a relay ask is a function of his cards
 and the public state, so the engine owns it once (`rbb_engine::relay`) and
-the rules only name the steps (docs/kk-relay-design.md section 10,
-docs/PRIMITIVES.md "Relay answers"). The asker's call says which question
-it is with `sets relay=controls | denial | queens`: that sets the side's
-pending ask (kind `relay`, so `asked relay` and `answered relay` work) and
-the relay state: the stage, the floor the count starts from (0, or 3 and
-more after a zoom), the number of denial asks so far, and the ask's call
+the rules only name the steps (docs/PRIMITIVES.md "Relay answers"). What the
+function is comes from the pack: a **relay answer scheme**, a file
+`conventions/**/<name>.scheme.toml` (schema 1) that names its convention
+(`convention = "<category>/<name>"`); a module uses the scheme of its own
+`convention`. The file says how the control count is made (the weight of
+each rank, the ranks not counted in a singleton, the lump of low counts that
+share the first step), how the suits are scanned (longest first, the higher
+suit first among equals), the groups of the walk in order (which suits, the
+test each item makes, what it adds to a tally, where a complete tally jumps
+to, which group starts its own ask), which `sets relay=` word enters which
+stage, the sign-off calls the asker steps over, the last bid answers reach
+(`cap`), and `[variants]`: readings the book leaves open, switchable by name.
+The engine reads it with one generic walker; it names no convention, no stage
+and no group. Two schemes may not share a convention or a stage word. The
+pack's snapshot carries each as JSON under `relay_schemes`.
+
+The asker's call says which question it is with `sets relay=<word>`, a word
+of the scheme (the count ask, the walk's ask, or a stage entered directly):
+that sets the side's pending ask (kind `relay`, so `asked relay` and
+`answered relay` work) and the relay state: the scheme and stage, the floor
+the count starts from (0, or the shown count when it is at least the
+stage's `floor_from`), the number of walk asks so far, and the ask's call
 (for the cap). An asker's call that does not say `relay=` ends the relay,
 and so does an opponent's bid; an opponent's double changes nothing.
 
 The teller's rules write `shows relay.answer = n` under `step(n)`; the
-answer is capped at 7C (never a bid above it). A partner reads the call by
-keeping the honour holdings (A, K, Q, J of every suit) whose walk gives n,
-with every public input frozen into the term, so a later reading replays it
-unchanged. A hand term: refused in a context's `when`. No pending relay ask,
-or a pattern that is not exact: no value (the condition is false).
-`relay.ready` and `partner.relay.ready` say the lengths are exact,
-`partner.relay.counted` that the count of controls is settled for the denial
-asks, `partner.relay.more` that some holding may still answer an item, and
-`partner.relay.next` is the range of steps he may answer next (`.max` the
-worst answer). `relay.room(<call>)` (a hand term, unknown to a reader) is true when
-every answer he may give to the asker's next relay (the cheapest call that is
-not a sign-off, as `step(1 skip 3N long6)` reads it) leaves the call available
-and not itself the relay: the Death Response check. The walk has five points the book leaves open, with the
-readings adopted in the pack's notes; `RBB_KK_VARIANT` (`q1=b,q5=a,...`) switches
-them for an experiment.
+answer is capped at the scheme's `cap` (never a bid above it). A partner
+reads the call by keeping the honour holdings (A, K, Q, J of every suit)
+whose walk gives n, with every public input frozen into the term
+(`relay_walk(<stage word>, S, H, D, C, <arg>, <cap>, <scheme>)`), so a
+later reading replays it unchanged. A hand term: refused in a context's
+`when`. No pending relay ask, or a pattern that is not exact: no value (the
+condition is false). `relay.ready` and `partner.relay.ready` say the
+lengths are exact, `partner.relay.counted` that the count is settled for the
+walk (exact, or within the lump), `partner.relay.more` that some holding may
+still answer an item, and `partner.relay.next` is the range of steps he may
+answer next (`.max` the worst answer). `relay.room(<call>)` (a hand term,
+unknown to a reader) is true when every answer he may give to the asker's
+next relay (the cheapest call that is not a sign-off, as the scheme's
+`[stepover]` and `step(1 skip 3N long6)` read it) leaves the call available
+and not itself the relay: the Death Response check. A module of a convention
+with no scheme gets no value from `controls`, `more`, `next` and `counted`,
+and a language-11 load refuses the module.
+
+**Variants.** The readings the book leaves open are the scheme's
+`[variants]`: each entry names a field (`count.<key>`, `group.<kind>.<key>`
+or `stage.<word>.<key>`) and its two values `a` and `b`, the file's own
+values being the adopted reading. `RBB_RELAY_VARIANT=label=a|b[,label=a|b...]`
+(replacing the earlier `RBB_KK_VARIANT`) switches them for an experiment,
+read once per process: an environment and test switch, not a tuning value.
+
+### Explanations: `known()` (rule language 11)
+
+A rule's explanation, and its `alert` and `announce` text, may say what the
+call made known, whatever the convention: `{known(honours)}` the honour
+facts, `{known(<term>)}` the range of a number. It is not a term and is
+read only inside a `{...}` placeholder; the placeholder is filled when the
+call is made (chosen or read), once what the call showed is final, so the
+chooser and every reader print the same words. A listing, which has no
+call, leaves it as written.
+
+- `{known(<term>)}`: `<term>` is any term readable of another seat as
+  `partner.<term>` that gives a number (`relay.controls`, `hcp`,
+  `keycards(trump)`); anything else refuses the load ("known() needs a
+  number or `honours`"). It prints the term's range after the call as
+  `N` when one value, `lo+` when only the floor rose (`9+`), else `lo-hi`
+  (`0-2`). The table's view: no seat's cards are removed.
+- `{known(honours)}`: card notation, a card as its suit symbol and rank
+  (`♠A`, `♥Q`), only facts that hold for every holding the call allows and
+  were not already settled: a card held (`♠Q`), a card not held (`no ♠Q`),
+  exactly one of two (`♠A/K`, `♦K/♣K`), both or neither (`♠AK or none`,
+  `♦K♣K or none`), joined by `, ` and ordered by suit (♠ ♥ ♦ ♣) then rank;
+  a relation already implied by those printed is left out and relations over
+  three or more cards are never printed. With no fact it prints `–`.
+
+A `.test` case may check the text: `4H ~ "♥Q"` passes when the call is
+accepted and the explanation of the chosen call, as interpreted at that
+position, contains the text.
 
 ### State: `sets` and questions
 
@@ -475,7 +546,7 @@ read): `forcing=round|game|none`, `trump=<strain>`, `ladder=control|stopper`
 (records the suits a ladder call skipped and named), `captain=me` (language
 10: the caller is the captain by agreement, as if his partner had limited his
 hand; it changes who may start a slam move, never how a call is read, and
-the first to limit or to say so keeps it), `relay=controls|denial|queens`
+the first to limit or to say so keeps it), `relay=<word>`
 ("Relay answers" above), and `ask=<kind>(<args>)`. An
 `ask` is a question to partner: at partner's next turn `asked <kind>(...)`
 holds for partner, and binds its arguments; once partner has called,
@@ -758,6 +829,10 @@ of them needs a new language version (and a manifest that asks for it):
   negative inference, the forcing rules and pass when no rule applies;
 - module loading: file order by path, `card` / `needs` activation,
   `param` defaults;
+- the relay terms (`relay.*`, `sets relay=`) read the scheme of the module's
+  convention: an engine reads a pack's scheme files from language 11 on, and a
+  pack of language 10 or earlier, whose relay the engine used to carry, has
+  none on an engine of language 11 (accepted, 2026-12-18);
 - the load-time checks may be made stricter only for code that could never
   have worked (a condition that is always false, say); anything else
   stricter is a new version.
@@ -1167,11 +1242,11 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 
 | Term | Meaning |
 |---|---|
-| `relay.controls` | my controls as the KK relay counts them: ace 2, king 1, a king alone in its suit (a singleton) not counted; `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled |
-| `relay.answer` | the step my hand gives to partner's pending relay ask (a control ask or a denial ask), capped at 7♣: a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n |
-| `relay.room(call)` | `relay.room(4{trump})`: after any answer partner can give to my next relay (the cheapest call above the last bid that is not a sign-off, as `step(1 skip 3N long6)` reads it), `call` is still a call I can make that is not itself the relay: the answer is that call or a cheaper bid in its strain (I pass), or the call lies above the answer and is not the next relay (the Death Response, Ch. 14 pp. 226-227). False when some answer, over the holdings he may have less my cards, leaves no room; unknown when I do not see the hand (a reader never finds the rule impossible), his pattern is not exact or the call is unknown; a hand term |
+| `relay.controls` | my count as the convention's relay scheme counts it (rule language 11: the scheme file of the module's convention; for KK, ace 2, king 1, a king alone in its suit (a singleton) not counted); `controls` stays as it was. For a seat whose hand I do not see, what its honours allow, with the lengths its calls settled. No value in a module whose convention has no scheme |
+| `relay.answer` | the step my hand gives to partner's pending relay ask (a count ask or a walk ask of the convention's relay scheme), capped at the scheme's last bid (7♣ for KK): a function of my cards, my shown exact pattern and the public state (`sets relay=`); a hand term, and no value (the condition is false) when no relay ask is pending or my pattern is not exact. Partner reads `shows relay.answer = n` by keeping the honour holdings that give n |
+| `relay.room(call)` | `relay.room(4{trump})`: after any answer partner can give to my next relay (the cheapest call above the last bid that is not a sign-off: the scheme's `[stepover]`, as `step(1 skip 3N long6)` reads it), `call` is still a call I can make that is not itself the relay: the answer is that call or a cheaper bid in its strain (I pass), or the call lies above the answer and is not the next relay (the Death Response, Ch. 14 pp. 226-227). False when some answer, over the holdings he may have less my cards, leaves no room; unknown when I do not see the hand (a reader never finds the rule impossible), his pattern is not exact or the call is unknown; a hand term |
 | `relay.ready` | the seat's four lengths are publicly exact, so the relay function can run (`relay.ready`, `partner.relay.ready`) |
-| `relay.counted` | `partner.relay.counted`: partner's count of controls is settled for the denial asks, a single value or within 0-2 (the next relay is a denial ask, not a control ask) |
+| `relay.counted` | `partner.relay.counted`: partner's count is settled for the walk asks, a single value or within the scheme's lump (for KK 0-2: the next relay is a denial ask, not a control ask) |
 | `relay.denial` | `partner.relay.denial`: a denial ask (or the queens shortcut) has been made in this relay, so the control ask is behind it |
 | `relay.more` | `partner.relay.more`: some holding partner may have can still say something to the next denial ask (true when all can, unknown when some can) |
 | `relay.next` | `partner.relay.next`: the range of steps partner may answer to the next relay ask over the holdings he may have (my cards removed), capped at 7♣ from the cheapest bid; `.max` is the worst answer |
@@ -1234,7 +1309,7 @@ Not conditions: what a rule's `sets` clause may assign (`sets forcing=game, trum
 | `sets ladder=control/stopper` | a ladder call (control or stopper bids, recorded alike): the suits it skipped, other than trump, become `denied(x)` for the caller, the suit it names `cued(x)` |
 | `sets limit=preempt/splinter` | the call limits its bidder whatever its range (`preempt`: a weak two, a preempt, a weak jump overcall or shift; `splinter`: responder's splinter, a limited raise): partner is the captain (`we.captain`), unless one of us limited earlier |
 | `sets captain=me` | captaincy by agreement: the caller is the captain (`we.captain`), as if his partner had limited his hand; sticky like a limit (the first of us to limit or to say so keeps it). The KK asker's first relay; it changes who may start a slam move (what a call may choose), never how any call is read |
-| `sets relay=controls/denial/queens` | a KK relay ask: `controls` the control ask, `denial` the next denial cue-bid ask, `queens` the 4NT shortcut into the queen scan; also sets the pending ask (kind `relay`). Partner's answer is `shows relay.answer = n`; the call that follows any other call of the asker, or an opponent's bid, ends the relay (docs/kk-relay-design.md 10.3) |
+| `sets relay=<word>` | a relay ask: the word names the stage the ask puts the relay in, one of the words of the convention's relay scheme (rule language 11; the control ask, the next denial ask, ...); also sets the pending ask (kind `relay`). Partner's answer is `shows relay.answer = n`; the call that follows any other call of the asker, or an opponent's bid, ends the relay (docs/CONTRACT.md "Relay answers") |
 | `sets ask=kind(x, ...)` | a question to partner, read by `asked kind(...)` and `answered kind(...)`; the kind is a free name, the arguments (optional) each a suit, `N`/`NT`, a suit variable or `trump` |
 
 <!-- END GENERATED: rbb bid terms -->

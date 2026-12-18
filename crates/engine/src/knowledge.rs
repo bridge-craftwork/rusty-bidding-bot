@@ -2055,9 +2055,10 @@ mod tests {
         // 4=4=4=1 with a king-alone club suit allowed: exactly 3 relay
         // controls cannot be A+K+K with the club king bare.
         let shape = "S=4, H=4, D=4, C=1";
+        let rc = format!("relay_count({})", crate::relay::testing::id());
         let mut k = SeatKnowledge::default();
         assert!(k.add_meaning(expr(shape), 0));
-        k.add_honours(expr(&format!("{shape}, relay.controls = 0")));
+        k.add_honours(expr(&format!("{shape}, {rc} = 0")));
         // No ace, and no king outside the singleton: a bare club king is
         // allowed (it counts nothing), a king elsewhere is not.
         let h = k.honours(0);
@@ -2066,7 +2067,7 @@ mod tests {
         assert!(!h.contains(honours::card_bit(0, 0)));
         // With the lengths unsettled the club king counts as an upper bound.
         let mut open = SeatKnowledge::default();
-        open.add_honours(expr("relay.controls = 0"));
+        open.add_honours(expr(&format!("{rc} = 0")));
         assert!(open.honours(0).contains(honours::card_bit(0, 1)));
         // The plain `controls` counts it.
         let mut plain = SeatKnowledge::default();

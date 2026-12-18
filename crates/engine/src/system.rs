@@ -123,6 +123,17 @@ impl System {
         modules: &[Module],
         tuning: &crate::tuning::SideTuning,
     ) -> System {
+        System::new_with_relay(card, modules, tuning, &crate::relay::Schemes::default())
+    }
+
+    /// [`System::new_tuned`] with the relay answer schemes of the rule
+    /// set: a module of a convention that has one reads it.
+    pub fn new_with_relay(
+        card: &Card,
+        modules: &[Module],
+        tuning: &crate::tuning::SideTuning,
+        relay: &crate::relay::Schemes,
+    ) -> System {
         let mut sys = System::default();
         let mut active: HashSet<&str> = HashSet::new();
         for m in modules {
@@ -230,6 +241,16 @@ impl System {
                 if let Some(Value::Int(n)) = raw_value(p) {
                     ints.insert(p.name.as_str(), n);
                 }
+            }
+            if let Some(id) = m
+                .convention
+                .as_deref()
+                .and_then(|c| relay.for_convention(c))
+            {
+                params.insert(
+                    crate::eval::RELAY_PARAM.to_string(),
+                    Val::Num(Range::point(id as i32)),
+                );
             }
             sys.params.push(params);
             for s in &m.systems {

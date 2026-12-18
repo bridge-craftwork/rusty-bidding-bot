@@ -1,3 +1,7 @@
+//! TEST-ONLY copy of the engine's former KK relay walker, kept verbatim until
+//! the equivalence proof has run (deleted in the last commit): the generic
+//! walker must answer exactly as this did.
+//!
 //! The KK relay's answer function (docs/kk-relay-design.md, section 10).
 //!
 //! After the shape the teller's call is a function of his cards and the
@@ -15,7 +19,15 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::honours::{card_bit, relay_controls, HonSet, STATES};
+use crate::honours::{card_bit, controls, HonSet, STATES};
+
+/// `honours::relay_controls` as it was.
+pub fn relay_controls(h: u16, single: u8) -> i32 {
+    let bare = (0..4)
+        .filter(|&s| single >> s & 1 != 0 && h & card_bit(s, 1) != 0)
+        .count() as i32;
+    controls(h) - bare
+}
 
 /// Which question the answer is to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
@@ -202,12 +214,12 @@ fn test(h: u16, it: Item) -> bool {
 
 /// The result of a walk: the answers to each ask, and whether items
 /// remain after the last.
-struct Walk {
-    answer: u8,
-    more: bool,
+pub struct Walk {
+    pub answer: u8,
+    pub more: bool,
 }
 
-fn walk(h: u16, sp: &Spec, v: &Variant) -> Walk {
+pub fn walk(h: u16, sp: &Spec, v: &Variant) -> Walk {
     let single = singles_of(&sp.len);
     let total = relay_controls(h, single);
     if sp.stage == Stage::Ctl {
@@ -479,202 +491,54 @@ pub fn says(sp: &Spec, n: u8) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn hold(cards: &str) -> u16 {
-        // "SAK HQ DJ CK": suit letter then ranks.
-        let mut h = 0;
-        for part in cards.split_whitespace() {
-            let s = match &part[..1] {
-                "S" => 3,
-                "H" => 2,
-                "D" => 1,
-                _ => 0,
-            };
-            for ch in part[1..].chars() {
-                let r = match ch {
-                    'A' => 0,
-                    'K' => 1,
-                    'Q' => 2,
-                    _ => 3,
-                };
-                h |= card_bit(s, r);
-            }
-        }
-        h
+/// `engine.rs`'s `relay_ask` choice of stage, floor and asks, as it was:
+/// `word` is `controls`, `denial` or `queens`; `prev` is the asker's live
+/// denial stage and its asks; `range` the teller's shown controls.
+pub fn relay_ask(
+    word: &str,
+    prev: Option<(Stage, u8)>,
+    range: crate::knowledge::Range,
+) -> (Stage, u8, u8) {
+    match word {
+        "controls" => (
+            Stage::Ctl,
+            if range.lo >= 3 { range.lo as u8 } else { 0 },
+            0,
+        ),
+        "queens" => (Stage::Queens, 0, 1),
+        _ => match prev {
+            Some((stage, asks)) => (stage, 0, asks.saturating_add(1)),
+            None => (
+                if range.hi <= 2 && range.lo != range.hi {
+                    Stage::Dcb02
+                } else {
+                    Stage::Dcb
+                },
+                0,
+                1,
+            ),
+        },
     }
+}
 
-    fn spec(stage: Stage, s: u8, hh: u8, d: u8, c: u8, arg: u8) -> Spec {
-        Spec {
-            stage,
-            len: [c, d, hh, s],
-            arg,
-            cap: 17,
-        }
-    }
-
-    #[test]
-    fn worked_holdings() {
-        // 5=3=3=2, three controls shown.
-        let h = hold("SA HK DQ CJ");
-        let a = |m| answer_with(h, &spec(Stage::Dcb, 5, 3, 3, 2, m), &Variant::default());
-        assert_eq!(
-            (1..=7).map(a).collect::<Vec<_>>(),
-            vec![3, 1, 2, 1, 1, 1, 2]
-        );
-        // 1=5=4=3 after a 0-2 answer, two controls.
-        let h = hold("HK DK CQ");
-        assert_eq!(
-            answer_with(h, &spec(Stage::Dcb02, 1, 5, 4, 3, 1), &Variant::default()),
-            4
-        );
-        let h = hold("HK CQ");
-        let a = |m| answer_with(h, &spec(Stage::Dcb02, 1, 5, 4, 3, m), &Variant::default());
-        assert_eq!((a(1), a(2)), (1, 2));
-        // 2=6=3=2 with AK of hearts and the diamond queen.
-        let h = hold("HAK DQ CJ");
-        let a = |m| answer_with(h, &spec(Stage::Dcb, 2, 6, 3, 2, m), &Variant::default());
-        assert_eq!((a(1), a(2), a(3)), (1, 1, 2));
-        // 5=4=3=1, spade KQJ, heart A, club K (bare, not counted).
-        let h = hold("SKQJ HA CK");
-        let a = |m| answer_with(h, &spec(Stage::Dcb, 5, 4, 3, 1, m), &Variant::default());
-        assert_eq!((1..=5).map(a).collect::<Vec<_>>(), vec![4, 1, 2, 1, 2]);
-    }
-
-    #[test]
-    fn control_answers() {
-        let h = hold("SAK HA"); // 5 controls
-        let a = |floor| answer_with(h, &spec(Stage::Ctl, 4, 3, 3, 3, floor), &Variant::default());
-        assert_eq!(a(0), 4); // 0-2, 3, 4, 5
-        assert_eq!(a(3), 3); // 3, 4, 5
-        let h = hold("SK");
-        assert_eq!(
-            answer_with(h, &spec(Stage::Ctl, 4, 3, 3, 3, 0), &Variant::default()),
-            1
-        );
-    }
-
-    #[test]
-    fn items_of_patterns() {
-        let v = Variant::default();
-        // 4-3-3-3: two suits of ace-king, then all queens.
-        let it = items(&[3, 3, 3, 4], &v);
-        assert_eq!(it[..3], [Item::Ak(3), Item::Ak(2), Item::Ak(1)]);
-        assert_eq!(it.len(), 3 + 4 + 4);
-        // 5-4-2-2: the higher doubleton is scanned.
-        let it = items(&[2, 2, 4, 5], &v);
-        assert_eq!(it[..2], [Item::Ak(3), Item::Ak(2)]);
-        assert_eq!(it[2], Item::Ak(1));
-        let it = items(&[2, 2, 4, 5], &Variant::parse("q3=b"));
-        assert_eq!(it.iter().filter(|i| matches!(i, Item::Ak(_))).count(), 3);
-        assert!(!it.contains(&Item::Ak(1)));
-        // 5-4-3-1: two scanned, a singleton-king item.
-        let it = items(&[1, 3, 4, 5], &v);
-        assert_eq!(it.iter().filter(|i| matches!(i, Item::Ak(_))).count(), 2);
-        assert_eq!(*it.last().unwrap(), Item::Sk(1));
-        // 5-5-2-1 and two singletons: one or two sk items.
-        let it = items(&[1, 1, 5, 6], &v);
-        assert_eq!(it.iter().filter(|i| matches!(i, Item::Sk(_))).count(), 1);
-        let it = items(&[1, 1, 5, 6], &Variant::parse("q1=b"));
-        assert_eq!(it.iter().filter(|i| matches!(i, Item::Sk(_))).count(), 2);
-    }
-
-    #[test]
-    fn the_singleton_king_is_its_own_ask() {
-        // 5=4=3=1, all queens and jacks of the long suits, the club king: no
-        // controls, so the walk starts at the queens and runs to the jacks' end.
-        let h = hold("SQJ HQJ DQJ CK");
-        let sp = |m| spec(Stage::Dcb, 5, 4, 3, 1, m);
-        let own = Variant::default();
-        assert_eq!(answer_with(h, &sp(1), &own), 7);
-        assert_eq!(answer_with(h, &sp(2), &own), 2);
-        let zoom = Variant::parse("q5=a");
-        assert_eq!(answer_with(h, &sp(1), &zoom), 8);
-    }
-
-    #[test]
-    fn cap_counts_steps_to_7c() {
-        assert_eq!(cap_after(6, 3), 2); // 6S: 6NT, 7C
-        assert_eq!(cap_after(3, 3), 30 - 13);
-    }
-
-    /// Soundness and exactness of the filter: the table built from the
-    /// answers 1..m contains the holding.
-    #[test]
-    fn table_matches_walk() {
-        let sp = spec(Stage::Dcb, 5, 3, 3, 2, 2);
-        let t = table(&sp);
-        for h in (0..STATES).step_by(997) {
-            assert_eq!(t[h], answer(h as u16, &sp));
-        }
-    }
-
-    fn eq(sp: &Spec, n: u8) -> bidspec::ast::Expr {
-        use bidspec::ast::{CmpOp, Expr};
-        Expr::Cmp {
-            cmp: CmpOp::Eq,
-            lhs: Box::new(frozen_term(sp)),
-            rhs: Box::new(Expr::Int { value: n as i64 }),
-        }
-    }
-
-    /// The reading: the set narrowed by answers 1..m holds the holding
-    /// (soundness) and is exactly the holdings with the same answers.
-    #[test]
-    fn round_trip_through_the_honour_set() {
-        let patterns = [
-            [3, 3, 3, 4],
-            [3, 3, 2, 5],
-            [2, 2, 4, 5],
-            [1, 3, 4, 5],
-            [1, 1, 5, 6],
-            [0, 4, 4, 5],
-            [3, 3, 3, 4],
-        ];
-        for len in patterns {
-            for stage in [Stage::Dcb, Stage::Dcb02, Stage::Queens] {
-                let mk = |m| Spec {
-                    stage,
-                    len,
-                    arg: m,
-                    cap: 17,
-                };
-                for h in (0..STATES).step_by(613) {
-                    let h = h as u16;
-                    let mut set = HonSet::full();
-                    for m in 1..=4u8 {
-                        let a = answer(h, &mk(m));
-                        let c = crate::honours::condition_set(&eq(&mk(m), a), 0, 0).unwrap();
-                        set = set.and(&c);
-                        assert!(set.contains(h), "{len:?} {stage:?} m={m}");
-                    }
-                    // Exactness against brute force for the first holding of each pattern.
-                    if h == 0 {
-                        let want: u32 = (0..STATES)
-                            .filter(|&g| {
-                                (1..=4u8).all(|m| answer(g as u16, &mk(m)) == answer(h, &mk(m)))
-                            })
-                            .count() as u32;
-                        assert_eq!(set.count(), want);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn variants_differ_only_where_they_should() {
-        // Q4: a "no" with both ace and king counted or not changes when the queens start.
-        let h = hold("HAK DQ CJ");
-        let sp = spec(Stage::Dcb, 2, 6, 3, 2, 1);
-        let a = answer_with(h, &sp, &Variant::default());
-        let b = answer_with(h, &sp, &Variant::parse("q4=b"));
-        assert_eq!(a, 1);
-        assert_eq!(b, 1);
-        let sp2 = spec(Stage::Dcb, 2, 6, 3, 2, 3);
-        assert_eq!(answer_with(h, &sp2, &Variant::default()), 2);
-        assert_ne!(answer_with(h, &sp2, &Variant::parse("q4=b")), 0);
+/// `eval.rs`'s `relay_next_spec` choice of stage and argument, as it was:
+/// `ctl` the teller's shown control range, `live` his live denial stage
+/// and its asks.
+pub fn relay_next(ctl: Option<crate::knowledge::Range>, live: Option<(Stage, u8)>) -> (Stage, u8) {
+    let (counted, bucket, floor) = match ctl {
+        Some(r) => (
+            r.lo == r.hi || r.hi <= 2,
+            r.hi <= 2 && r.lo != r.hi,
+            if r.lo >= 3 { r.lo as u8 } else { 0 },
+        ),
+        None => (false, false, 0),
+    };
+    if counted {
+        (
+            live.map_or(if bucket { Stage::Dcb02 } else { Stage::Dcb }, |r| r.0),
+            live.map_or(0, |r| r.1) + 1,
+        )
+    } else {
+        (Stage::Ctl, floor)
     }
 }
