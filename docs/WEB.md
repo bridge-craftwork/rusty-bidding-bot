@@ -372,15 +372,45 @@ card goes by name; an uploaded card is written to a temp directory (its `.bbsa`
 text, or its card JSON) and named by path, removed again after `--run`.
 ### Report a problem
 
-Both pages have a **Report a problem** button in the header nav (no flag
-hides it). It follows the design note of PR #227 (`docs/explorer-bug-reports.md`): it reuses
-Bridge-Classroom's report flow as it is. A plain `<dialog>`
-(`lib/report-dialog.js`, payload in the DOM-free `lib/report.js`) takes a note
-(required, 4,000 characters), an optional name and email, and an "include a
-screenshot" box (on). A consent line says what goes and that it is filed
-privately. On the button press the page captures the screenshot (the vendored
-`modern-screenshot` 4.7.0 in `vendor/modern-screenshot/`, MIT, loaded only
-then), then opens the form.
+Both pages carry Bridge-Classroom's **beetle**: a floating 🐞 button, lower right
+(`lib/report-dialog.js`, a plain-JS port of Classroom's `BeetleButton.vue` and
+`ReportDialog.vue`; Classroom's long-press field kit is not ported). A press
+captures a screenshot (the vendored `modern-screenshot` 4.7.0 in
+`vendor/modern-screenshot/`, MIT, loaded only then) and opens a draggable dialog
+that leaves the page usable behind it: 🐞 Bug | 💡 Feature, **File issue** |
+**Local report**, the screenshot, the note (4,000 characters), *Report
+anonymously* (default on; otherwise a name and an optional email), *Also file a
+public issue* (default on), a "What gets sent" list, the env line, Cancel |
+Submit. Success shows a toast with the issue number. Payload and sender are
+the DOM-free `lib/report.js`; remembered choices (anonymous, name, public, sink)
+are in `localStorage`.
+
+**File issue** POSTs to Classroom as below. The private issue and bundle (the
+note, the board, the cards, the screenshot, and the name and email if given) go
+to `bridge-classroom-bug-artifacts`. With *Also file a public issue* ticked, the
+server also files a public issue in `bridge-craftwork/rusty-bidding-bot` with
+the note, the auction, the deal and the cards: never the name, the email, the
+screenshot or a link to the private issue (Classroom's server decides by
+`env.app`; see Bridge-Classroom's `BUG_PUBLIC_REPOS`).
+
+**Local report** (`lib/report-local.js`) is for testing on one's own machine. It
+shows on `localhost`, `127.0.0.1` and `[::1]`, and wherever `localStorage`
+`rbbLocalReports` is `1`; nothing is sent. As in Classroom's dev sink it uses the
+File System Access API (Chrome, Edge): pick the checkout's `tickets/` folder once
+(or the checkout, and `tickets/` is made; the handle is kept in IndexedDB), and a
+report becomes the workbench ticket `tickets/YYYY/MM/DD/NN.open.<slug>/` with
+`ticket.md` (frontmatter `status: open`, `kind`, `created`, `commit`, `scenario`,
+`board`, `issue`, `resolution`, `refs`, as `probes/tools/ticket.py` reads it, and
+the note, the board, the replay command), `context.json` (the report context;
+evidence), `board.json` (the `rusty-board/1` snapshot, which
+`probes/tools/board_json.py board.json --run` replays) and `screenshot.jpg`. NN
+counts from 01 within the day. A Claude Code prompt is copied to the clipboard
+first (if the browser refuses, the dialog shows it to copy): the note, the env
+line, the ticket dir, and the steps: read `ticket.md` and `context.json`, replay
+with `board_json.py`, ask `rbb bid rules` / `explain-auction`, follow CLAUDE.md
+"Tickets", diagnose before changing anything, and close with `ticket.py status`.
+Safari and Firefox lack the API and download one `<slug>-<stamp>.bundle.json`
+(`context`, `board`, `screenshot` as a data URL) instead.
 
 **Sent**, as one `POST https://api.bridge-classroom.com/api/bug-report` with
 Classroom's public `x-api-key` (the key is in Classroom's public repo and
@@ -393,7 +423,9 @@ sends them:
 | `reporter_name`, `contact_email` | the name and email boxes, or null; the email goes in the private issue body only, never in `context` or `fixture` |
 | `screenshot_base64` | a JPEG (at most 1,600 px wide, quality 0.8), no `data:` prefix, or null; `screenshot_boxes_base64` is null |
 | `fixture` | the page's board snapshot, `rusty-board/1`, unchanged (above) |
-| `context` | `note`; `env` (`app: "auction-explorer"`, `engine: "rusty"`, `page`: `explorer` or `bid-a-deal`, `route`, `version`, `commit` (the pack source commit), `rules`, `browser`, `viewport {w, h, dpr}`, `language`, `timestamp`); `board` (`auction` as a string, `deal` (null on the explorer), `dealer`, `vulnerable`, `scoring`, `source` (the scenario, else the page), `board`, `contract`, `declarer`, and `calls[]` of `{index, seat, call, by, meaning (at most 300 characters), rule ("module file:line", a string), alert, announce?}`); `table.bidder.cards` (`{ns, ew}` of `{name, kind}`); `identity {name}` when a name is given |
+| `context` | `note`; `kind` (`bug` or `feature`, also the request's `kind`); `report` (`{public, kind}`: `public` is the *Also file a public issue* box, which the server honours only where `env.app` maps to a public repo; a Local report never sends); `env` (`app: "auction-explorer"`, `engine: "rusty"`, `page`: `explorer` or `bid-a-deal`, `route`, `version`, `commit` (the pack source commit), `rules`, `browser`, `viewport {w, h, dpr}`, `language`, `timestamp`); `board` (`auction` as a string, `deal` (null on the explorer), `dealer`, `vulnerable`, `scoring`, `source` (the scenario, else the page), `board`, `contract`, `declarer`, and `calls[]` of `{index, seat, call, by, meaning (at most 300 characters), rule ("module file:line", a string), alert, announce?}`); `table.bidder.cards` (`{ns, ew}` of `{name, kind}`); `identity {name}` when a name is given (anonymous reports send neither name nor email) |
+
+The fields Classroom's server reads, kept stable: `note`, `kind`, `context.env.app`, `context.report.public`, `context.board` (`auction`, `deal`, `dealer`, `vulnerable`, `scoring`, `source`, `board`, `contract`, `declarer`, `calls[]`), `context.table.bidder.cards`, `context.identity.name`, `reporter_name`, `contact_email`, `screenshot_base64`, `fixture`.
 
 The server (private repo `bridge-classroom-bug-artifacts`) commits
 `context.json`, `fixture.json` and `screenshot.jpg` and files the issue, labelled

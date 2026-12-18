@@ -433,6 +433,6 @@ $('save-board').addEventListener('click', async () => {
   }
 })
 
-installReport($('report-problem'), { getSnapshot: boardSnapshot, page: 'explorer' })
+installReport({ getSnapshot: boardSnapshot, page: 'explorer', deps: { version: info.version } })
 
 window.rustyBiddingBotExplorer = { state: () => ({ ...state, calls: [...state.calls] }), ready: () => drawing, boardSnapshot }

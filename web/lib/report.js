@@ -60,11 +60,14 @@ export const ruleString = (r) => (r ? `${r.module ? `${r.module} ` : ''}${String
  * browser says (`route`, `browser`, `viewport`, `language`, `timestamp`). The
  * email is never in it.
  */
-export function reportContext(snap, { note, name = null, page, env = {} }) {
+export function reportContext(snap, { note, name = null, page, env = {}, kind = 'bug', isPublic = false }) {
   const calls = snap.auction.calls
   const b = snap.board
   const context = {
     note,
+    kind,
+    // What the server reads to honour the checkbox: `public` asks for the public issue (only where the server maps env.app to a repo).
+    report: { public: !!isPublic, kind },
     env: {
       app: 'auction-explorer',
       engine: 'rusty',
@@ -112,13 +115,13 @@ const bytes = (o) => new TextEncoder().encode(JSON.stringify(o)).length
  * text leave the fixture first (their names stay), then the screenshot.
  * Returns `{body, left_out}`; `left_out` says what went, for the dialog.
  */
-export function reportBody(snap, { note, name = null, email = null, page, env, screenshot = null, max = MAX_BYTES }) {
+export function reportBody(snap, { note, name = null, email = null, page, env, screenshot = null, max = MAX_BYTES, kind = 'bug', isPublic = false }) {
   const left_out = []
   let fixture = snap
   const body = () => ({
     note,
-    kind: 'bug',
-    context: reportContext(snap, { note, name, page, env }),
+    kind,
+    context: reportContext(snap, { note, name, page, env, kind, isPublic }),
     fixture,
     screenshot_base64: screenshot,
     screenshot_boxes_base64: null,
@@ -160,7 +163,7 @@ export async function sendReport(body, { fetchImpl = (...a) => fetch(...a), apiB
     if (resp.status === 503) return { ok: false, status: 503, reason: 'not_configured' }
     if (!resp.ok) return { ok: false, status: resp.status, text: (await resp.text().catch(() => '')).slice(0, 200) }
     const j = await resp.json().catch(() => ({}))
-    return { ok: true, status: resp.status, issue_number: j.issue_number ?? null }
+    return { ok: true, status: resp.status, issue_number: j.issue_number ?? null, public_issue_url: j.public_issue_url ?? null, public_issue_number: j.public_issue_number ?? null }
   } catch (e) {
     return { ok: false, reason: e?.message || 'network error' }
   }

@@ -534,6 +534,7 @@ commands instead of running them).
   `ticket.py list [--status open]` lists them. Close the GitHub issue,
   if `issue:` names one, with the same words.
 - `context.json` is evidence: never edit it.
+- **The web site's beetle** (docs/WEB.md, "Report a problem"): on localhost its *Local report* writes the same layout from a browser (Chrome: pick `tickets/` once) as `NN.open.<slug>/{ticket.md, context.json, board.json, screenshot.jpg}`, and copies a prompt for you. `probes/tools/board_json.py <dir>/board.json --run` replays it.
 
 ## Card fields
 
