@@ -977,6 +977,52 @@ await test('explorer: the Meaning setting (new information / whole hand / both) 
   assert.match(ex.meaningLines(old, 'hand').text, /Stayman/i)
 })
 
+await test('picker: a scenario starts on a random board, a link\'s board still wins', async () => {
+  const { randomBoard } = await import(pathToFileURL(path.join(dist, 'lib', 'picker.js')).href)
+  assert.equal(randomBoard(500, () => 0), 1)
+  assert.equal(randomBoard(500, () => 0.5), 251)
+  assert.equal(randomBoard(500, () => 0.999999), 500)
+  assert.equal(randomBoard(12, () => 0.999999), 12)
+  // Not always board 1: a seeded stream gives several distinct boards.
+  const { seeded } = await import(pathToFileURL(path.join(dist, 'lib', 'deal.js')).href)
+  const rnd = seeded(7)
+  assert.ok(new Set(Array.from({ length: 20 }, () => randomBoard(500, rnd))).size > 5)
+  // The fragment is read before any pick, and carries its own board.
+  const { readFragment } = await import(pathToFileURL(path.join(dist, 'lib', 'fragment.js')).href)
+  assert.deepEqual(readFragment('#scenario=Stayman&board=42').input, { scenario: 'Stayman', board: '42' })
+  const app = await readFile(path.join(dist, 'app.js'), 'utf8')
+  assert.match(app, /board: randomBoard\(\)/)
+  assert.ok(app.indexOf('await fromHash()') < app.indexOf("setSource('random', { quiet: true })"), 'a link is read first')
+})
+
+await test('picker: the name filter narrows case-insensitively and the keyboard picks', async () => {
+  const { filterScenarios, PickerModel } = await import(pathToFileURL(path.join(dist, 'lib', 'picker.js')).href)
+  const sections = [
+    { label: 'Notrump', items: [{ name: 'Stayman', label: 'Stayman' }, { name: 'Jacoby_Transfers', label: 'Jacoby transfers' }] },
+    { label: 'Majors', items: [{ name: 'Bergen_Raises', label: 'Bergen raises' }, { name: 'Smolen', label: 'Smolen' }] },
+    { label: 'Slam', items: [{ name: 'Blackwood', label: 'Blackwood' }] },
+  ]
+  assert.equal(filterScenarios(sections, ''), sections)
+  assert.deepEqual(filterScenarios(sections, 'STAY').map((s) => s.items.map((i) => i.name)), [['Stayman']])
+  assert.deepEqual(filterScenarios(sections, 'ra').map((s) => s.label), ['Notrump', 'Majors'], 'sections with no match drop out')
+  assert.deepEqual(filterScenarios(sections, 'zzz'), [])
+  const m = new PickerModel(sections)
+  m.type('R')
+  assert.deepEqual(m.matches.map((i) => i.name), ['Stayman', 'Jacoby_Transfers', 'Bergen_Raises'].filter((n) => n.toLowerCase().includes('r')))
+  m.type('en')
+  assert.deepEqual(m.matches.map((i) => i.name), ['Bergen_Raises', 'Smolen'])
+  assert.equal(m.key('ArrowDown'), null)
+  assert.equal(m.active, 1)
+  assert.equal(m.key('ArrowDown'), null)
+  assert.equal(m.active, 0, 'wraps')
+  m.key('ArrowUp')
+  assert.deepEqual(m.key('Enter'), { pick: 'Smolen' })
+  assert.deepEqual(m.key('Escape'), { clear: true })
+  assert.equal(m.query, '')
+  m.type('nothing')
+  assert.equal(m.key('Enter'), null)
+})
+
 if (pbsDir) {
   await test('a PBS scenario from the corpus, with its cards and BBA\'s auction', async () => {
     const s = new Session(rbb, { fetchImpl })
