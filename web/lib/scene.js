@@ -124,9 +124,13 @@ export function readIndex(out, selected = null) {
   return bid < 0 ? last : bid
 }
 
+// Passes that mean something though the rules do not alert them, by how their texts begin.
+const SPECIAL_PASS = /^(forcing pass|penalty|trap pass|waiting)\b/i
+
 /**
  * The calls worth reading, for the panel's table of meanings: every bid, and
- * the passes that say more than "No further bid".
+ * the passes with a special meaning (an alerted one, such as a forcing pass or
+ * a DOPI answer; a penalty, trap or waiting pass), not the ordinary ones.
  */
 export function meaningRows(out) {
   return out.calls.map((c, index) => {
@@ -138,7 +142,7 @@ export function meaningRows(out) {
       index, seat: c.seat, side: sideOf(c.seat) === 'ns' ? 'us' : 'them', call: f.kind === 'pass' ? 'Pass' : f.lines.join(''), red: !!f.red,
       alert: c.alert ? (c.alert.kind === 'announce' ? 'A' : '!') : '', text, gap: c.noRule && c.call !== 'Pass',
     }
-  }).filter((r) => r.call !== 'Pass' || (r.text && !/^no further bid\.?$/i.test(r.text)))
+  }).filter((r) => r.call !== 'Pass' || r.alert || SPECIAL_PASS.test(r.text))
 }
 
 /** The double dummy and par, for the middle of the table once the auction is over; null before. */

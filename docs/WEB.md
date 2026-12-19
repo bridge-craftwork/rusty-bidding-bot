@@ -118,8 +118,8 @@ tall, whichever is drawn larger in the window. `lib/scene.js` turns
 the clicks to the session. The table's geometry is the shared `buildPlan`'s;
 the panel's blocks are chosen here, because this page shows the auction grid
 while the auction is going on. Under the grid is this page's own table of
-meanings: every bid, and the passes that say more than "No further bid", in
-type as large as fits, so a screenshot of a finished auction has them all. At
+meanings: every bid, and the passes with a special meaning (alerted, or a
+penalty, trap or waiting pass), in type as large as fits, so a screenshot of a finished auction has them all. At
 the end the shared double dummy and par take the middle of the table. The gallery has no phone
 design yet, so under 700 px the toolbar, the table and the panel stack, each
 at its own scale.

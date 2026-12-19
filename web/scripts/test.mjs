@@ -1022,12 +1022,14 @@ await test('the shared table: a scene and panel from the output, in every layout
   assert.equal(out.complete, true)
   assert.notEqual(out.calls[sc.readIndex(out)].call, 'Pass', 'at the end the last bid is read, not the last pass')
   assert.deepEqual(types(out), ['buttons', 'auction', 'meanings'])
-  // The meanings: every bid, no "No further bid", a pass that says something kept.
+  // The meanings: every bid, and only the passes with a special meaning.
   const rows = sc.meaningRows(out)
   assert.deepEqual(rows.filter((r) => r.call !== 'Pass').map((r) => r.index), out.calls.flatMap((c, i) => c.call === 'Pass' ? [] : [i]))
-  assert.ok(rows.every((r) => !/no further bid/i.test(r.text)))
   const pass = { seat: 'N', call: 'Pass', by: 'engine', alert: null }
-  assert.deepEqual(sc.meaningRows({ calls: [{ ...pass, meaning: 'No further bid' }, { ...pass, meaning: 'forcing pass' }] }).map((r) => r.text), ['forcing pass'])
+  const kept = (meaning, alert = null) => sc.meaningRows({ calls: [{ ...pass, meaning, alert }] }).length === 1
+  for (const m of ['No further bid', 'No overcall', 'declines, minimum', 'Plays 3NT', 'game forcing or invitation, nothing more', '']) assert.ok(!kept(m), m)
+  for (const m of ['penalty, five or more hearts', 'trap pass, five or more good cards in their suit', 'waiting, game forcing, 8+ HCP']) assert.ok(kept(m), m)
+  assert.ok(kept('DOPI: 1 or 4 keycards', { kind: 'alert' }), 'an alerted pass')
   for (const layout of ['wide', 'standard', 'tall', 'phone']) {
     const plans = sc.plansOf(out, { layout, head })
     assert.ok(plans.some((p) => p.centre?.block.type === 'dd'), `${layout}: double dummy on the table`)
