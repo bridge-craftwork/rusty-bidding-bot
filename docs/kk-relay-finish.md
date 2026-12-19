@@ -477,7 +477,8 @@ queen = true
    on the other half, both ways round, the choice leaning on the rest of the sample (weight of four layouts).
 
 **Grands.** Seven is a candidate only when every honour holding partner may have (after the
-answer, for a group) gives us all five keycards and the queen, or in notrump every ace and king; that is the
+answer, for a group) gives us all five keycards and the queen (not the ace of a side suit one of us is known
+void in), or in notrump every ace and king; that is the
 12-17 key condition, read from the honour set and not from the sample. Where only seven-level contracts are left it
 does not apply. The rules still decide when seven is bid.
 
