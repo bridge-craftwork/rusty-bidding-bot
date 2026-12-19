@@ -159,19 +159,27 @@ impl Priced {
     }
 }
 
-/// The strains partner's holding may leave us a grand in: all five keycards and the trump queen
-/// ours, or in notrump every ace and king. `out[s]` is true when it is so on every holding of `set`.
-fn grand_strains(mine: u16, set: impl Iterator<Item = u16>) -> [bool; 5] {
+/// The strains partner's holding may leave us a grand in: the trump ace, king and queen and the
+/// side aces ours, or in notrump every ace and king. The ace of a side suit in `voids` (one of
+/// us certainly has none of it) is not needed: the first round is ruffed. Whether the rest of
+/// the suit can be dealt with is the trick count's to say. `out[s]` is true when it is so on
+/// every holding of `set`.
+fn grand_strains(mine: u16, voids: [bool; 4], set: impl Iterator<Item = u16>) -> [bool; 5] {
     const TOPS: u16 = 0x3333; // the aces and kings
+    let need: [u16; 5] = std::array::from_fn(|s| {
+        if s == NOTRUMP {
+            return TOPS;
+        }
+        let aces = (0..4).filter(|&x| x == s || !voids[x]);
+        aces.fold(honours::card_bit(s, 1) | honours::card_bit(s, 2), |m, x| {
+            m | honours::card_bit(x, 0)
+        })
+    });
     let mut out = [true; 5];
     for h in set {
         let all = h | mine;
-        for (s, ok) in out.iter_mut().enumerate() {
-            *ok &= if s == NOTRUMP {
-                all & TOPS == TOPS
-            } else {
-                honours::keycards(all, Some(s)) == 5 && all & honours::card_bit(s, 2) != 0
-            };
+        for (ok, n) in out.iter_mut().zip(need) {
+            *ok &= all & n == n;
         }
         if out == [false; 5] {
             break;
@@ -347,6 +355,8 @@ pub struct Turn {
     counts: Rc<AllCounts>,
     priced: Priced,
     mine: u16,
+    /// The suits one of us certainly has none of: mine, or partner's as his calls show it.
+    voids: [bool; 4],
     known: Known,
     pub now: Choice,
     gains: RefCell<HashMap<AskKey, Option<f64>>>,
@@ -390,13 +400,15 @@ impl Turn {
             spot.def_vul,
         );
         let held = holding(&counts.me);
-        let grands = grand_strains(held, known.set.iter());
+        let voids = std::array::from_fn(|s| counts.me[s] == 0 || known.hand.len[s].1 <= 0);
+        let grands = grand_strains(held, voids, known.set.iter());
         let cands = open(&priced, spot.last, spot.ours, &spot.taken, grands);
         let now = choose(&priced, &cands, threshold(spot.tie, spot.imps))?;
         Some(Turn {
             counts,
             priced,
             mine: held,
+            voids,
             known,
             now,
             gains: RefCell::default(),
@@ -421,7 +433,7 @@ impl Turn {
         ];
         let mut grands: HashMap<i32, [bool; 5]> = HashMap::new();
         for h in self.known.set.iter() {
-            let g = grand_strains(self.mine, std::iter::once(h));
+            let g = grand_strains(self.mine, self.voids, std::iter::once(h));
             for a in ends.iter().filter_map(|l| answer(h, l)) {
                 let e = grands.entry(a).or_insert([true; 5]);
                 for (x, y) in e.iter_mut().zip(g) {
@@ -825,6 +837,50 @@ mod tests {
         assert_eq!(best(&[keys, off], "4D"), bid("6H"));
         // Past every small slam there is nothing else to play.
         assert_eq!(best(&[off], "7C"), bid("7H"));
+    }
+
+    /// An ace missing in a suit one of us has none of is ruffed: it does not bar seven in a suit.
+    /// With a singleton there, in notrump, or with a trump honour missing it does.
+    #[test]
+    fn a_void_does_without_the_ace_in_a_suit_contract() {
+        let him = ("QJ2.AK76532.2.KQ", 20, [0, 11, 13, 0, 11]);
+        let best = |me: &str, last| turn_on(me, &[him], &spot(last, &[])).now.best;
+        assert_eq!(best("AK5.Q94.AKQT973.", "5C"), bid("7H"));
+        assert_eq!(best("AK5.Q94.AKQT97.2", "5C"), bid("6H"));
+        // The queen of trumps missing, the void as before.
+        assert_eq!(best("AK5.J94.AKQT973.", "5C"), bid("6H"));
+        // Thirteen tricks in notrump too: the ace is needed there.
+        let him = ("QJ2.AK76532.2.KQ", 20, [0, 0, 12, 0, 13]);
+        let t = turn_on("AK5.Q94.AKQT973.", &[him], &spot("6S", &[]));
+        assert_eq!(t.now.best, bid("6N"));
+        // The trump ace is never spared: a void cannot be the trump suit.
+        let no_club_ace = 0xFFFE;
+        let out = grand_strains(0, [true; 4], std::iter::once(no_club_ace));
+        assert_eq!(out, [false, true, true, true, false]);
+    }
+
+    /// Partner's void counts when his calls show it, not when he may have it.
+    #[test]
+    fn partners_void_must_be_known() {
+        let mine = "AK5.AK7653.A3.32";
+        let him = "QJ42.Q942.KQ974.";
+        let t = |len| {
+            let s = spot("5C", &[]);
+            let t = turn_on(mine, &[(him, 20, [0, 0, 13, 0, 11])], &s);
+            let mut known = t.known.clone();
+            known.hand.len[0] = len;
+            Turn::from_counts(t.counts.clone(), known, &s).unwrap()
+        };
+        assert_eq!(t((0, 0)).now.best, bid("7H"));
+        assert_eq!(t((0, 1)).now.best, bid("6H"));
+        // The same after an answer.
+        let open = |len| {
+            let g = t(len)
+                .groups(&|_, _| Some(bid("5D")), &|_| Vec::new())
+                .unwrap();
+            g[0].open.contains(&bid("7H"))
+        };
+        assert!(open((0, 0)) && !open((0, 1)));
     }
 
     /// Rick's example: 3NT is 80%, 6H is 20%. A question whose answers pass 3NT is not worth it;

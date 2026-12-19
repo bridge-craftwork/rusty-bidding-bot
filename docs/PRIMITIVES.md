@@ -748,8 +748,10 @@ contracts plainly worse). Opponents' doubles are not read.
 5. A group's contract is chosen on half its layouts (leaning on the rest of the sample) and valued on
    the other, both ways round, since the best of many on its own deals flatters.
 
-Seven is open only when every holding partner may have gives us the five keycards and the trump
-queen (notrump: every ace and king), or when only sevens are left.
+Seven is open only when every holding partner may have gives us the trump ace, king and queen and the
+three side aces (notrump: every ace and king), or when only sevens are left. The ace of a side suit one of
+us certainly has none of (my void, or partner's when his calls show length 0) is not needed in a
+suit contract: it is ruffed, and the trick count says whether the rest comes to thirteen.
 
 **Unknown** to a reader, so it never changes what a call shows: a reader takes the call for the
 highest rule that may have made it. **Keep the ask above the placements in priority**, or
