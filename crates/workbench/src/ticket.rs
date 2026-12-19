@@ -1849,7 +1849,7 @@ mod tests {
             card_changes: vec![],
             rules: rules.into(),
             pbs: pbs.into(),
-            cards: "cards/bbsa".into(),
+            cards: String::new(),
             auto_rerun: true,
         }
     }

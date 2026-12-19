@@ -150,6 +150,26 @@ export class Rules {
 
   get source() { return this.pack ? 'published' : 'built-in' }
 
+  /**
+   * The stock card names of the rules in use: the published pack's own
+   * (`stock_cards` of its snapshot, played ahead of the engine's built-in
+   * copies), then the built-in ones it lacks; the built-in names when no
+   * pack is in use. An engine from before the pack carried cards ignores
+   * the request and answers with its own list, which is then right.
+   */
+  stockCards() {
+    const builtIn = this.engineInfo.stock_cards ?? []
+    if (!this.pack) return builtIn
+    if (this._packStock?.text !== this.pack.text) {
+      let names = null
+      try {
+        names = JSON.parse(this.rbb.info(JSON.stringify({ pack: this.pack.text }))).stock_cards ?? null
+      } catch { /* the built-in names */ }
+      this._packStock = { text: this.pack.text, names: names ?? builtIn }
+    }
+    return this._packStock.names
+  }
+
   /** What is in use now, for the page, saved boards and bug reports. */
   describe() {
     const live = !!this.pack

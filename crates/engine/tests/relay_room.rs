@@ -36,6 +36,7 @@ fn rules(src: &str) -> (RuleSet, Card) {
         tuning: Default::default(),
         convention_names: Default::default(),
         relay: std::sync::Arc::new(schemes()),
+        stock_cards: Default::default(),
     };
     (rules, card)
 }

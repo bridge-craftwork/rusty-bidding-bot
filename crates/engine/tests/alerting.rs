@@ -35,7 +35,7 @@ fn plain_card() -> Card {
 
 /// SAYC in `rules`' vocabulary (a rule set made for a test has its own).
 fn sayc_in(rules: &RuleSet) -> Card {
-    let text = std::fs::read_to_string(root().join("cards/json/SAYC.json")).unwrap();
+    let text = rules.stock_cards.get("SAYC").unwrap().json.clone().unwrap();
     Card::from_json(&rules.vocab, &text).unwrap().0
 }
 

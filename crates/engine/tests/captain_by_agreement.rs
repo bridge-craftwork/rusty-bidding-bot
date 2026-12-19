@@ -64,6 +64,7 @@ fn engine_for(src: &str) -> (RuleSet, Card) {
         tuning: Default::default(),
         convention_names: Default::default(),
         relay: Default::default(),
+        stock_cards: Default::default(),
     };
     (rules, card)
 }

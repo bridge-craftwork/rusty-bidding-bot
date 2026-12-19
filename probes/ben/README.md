@@ -50,7 +50,7 @@ so it is not used.
   for GIB-BBO).
 - `--cc1/--cc2`: the card Rusty plays in compare (default by config:
   GIB-BBO 21GF-GIB, BEN-21GF 21GF-DEFAULT, BEN-Sayc SAYC). It is copied from
-  `cards/bbsa/` to `DIR/bbsa/` and named in `% CC1`/`% CC2`.
+  the stock cards (the pack's `cards/bbsa/`) to `DIR/bbsa/` and named in `% CC1`/`% CC2`.
 - `--resume` keeps the boards the output already has. `--stats FILE` writes
   the timing JSON.
 - The input can be a corpus PBN or a `rbb deal run` output. For dealt deals

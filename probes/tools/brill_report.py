@@ -87,6 +87,8 @@ import tempfile
 from collections import Counter, defaultdict
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stock_cards  # noqa: E402
 RBB = os.path.join(ROOT, "target", "release", "rbb")
 FIXTURE = os.path.join(ROOT, "probes", "fixtures", "brill", "field.pbn")
 
@@ -513,11 +515,7 @@ def call_name(c):
 
 def card_path(card):
     """A stock card name as a file; card JSON first, as the seat loads it."""
-    for p in (os.path.join(ROOT, "cards", "json", card + ".json"),
-              os.path.join(ROOT, "cards", "bbsa", card + ".bbsa")):
-        if os.path.exists(p):
-            return p
-    return card
+    return stock_cards.card_file(card) or card
 
 
 def hand_shape(hand):

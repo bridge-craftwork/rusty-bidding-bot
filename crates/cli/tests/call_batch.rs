@@ -47,10 +47,7 @@ fn batch_answers_each_line_in_order() {
         r#"{"hand": "KT7.KQ6.AK764.T2", "auction": "1H X XX", "dealer": "S", "vul": "All"}"#,
     ]
     .join("\n");
-    let out = rbb(
-        &["call", "--batch", "-c", "cards/bbsa/21GF-GIB.bbsa"],
-        &input,
-    );
+    let out = rbb(&["call", "--batch", "-c", "21GF-GIB"], &input);
     let rows: Vec<serde_json::Value> = out
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
@@ -74,7 +71,7 @@ fn batch_answers_each_line_in_order() {
         &[
             "call",
             "-c",
-            "cards/bbsa/21GF-GIB.bbsa",
+            "21GF-GIB",
             "-a",
             "1H X XX",
             "-d",

@@ -36,8 +36,8 @@ pub fn bid_rules(a: &BidRulesArgs) -> Result<()> {
     }
     let rules = crate::rule_set(a.rules, a.rules_at)?;
     let cards = [
-        crate::card_or_stock(&rules.vocab, a.cards[0])?,
-        crate::card_or_stock(&rules.vocab, a.cards[1])?,
+        crate::card_or_stock(&rules, a.cards[0])?,
+        crate::card_or_stock(&rules, a.cards[1])?,
     ];
     let selected = select(&rules.modules, a.rule_specs)?;
     let engine = crate::tuned_engine(cards, a.card_changes, &rules)?;
@@ -217,8 +217,8 @@ fn bid_rules_batch(a: &BidRulesArgs) -> Result<()> {
                     let key = (card.clone(), ew.clone());
                     if !engines.contains_key(&key) {
                         let cards = [
-                            crate::card_or_stock(&rules.vocab, &card)?,
-                            crate::card_or_stock(&rules.vocab, &ew)?,
+                            crate::card_or_stock(&rules, &card)?,
+                            crate::card_or_stock(&rules, &ew)?,
                         ];
                         let e = crate::tuned_engine(cards, a.card_changes, &rules)?;
                         engines.insert(key.clone(), e);

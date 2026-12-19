@@ -1736,7 +1736,7 @@ only the 2♦ relay, leaving the invitational hands without a call).
 - Pack: bridge-common-conventions `origin/main` fbb2c7b
   (`kk_relay`, `grammy`, `two_to_go` convention definitions;
   `precision_1c` notes and rules). Engine checks: `rbb bid rules -a "1C
-  P"` and `-a "1C P 1H P"` on `cards/bbsa/Standard-Modern-Precision.bbsa`,
+  P"` and `-a "1C P 1H P"` on the stock card `Standard-Modern-Precision`,
   `--rules ../bridge-common-conventions --rules-at origin/main`, rbb
   0.27.0, with each KK field set on: no rule reads them.
 - Section 10 (E1 detail): Ch. 12 pp. 162-164; Ch. 13 pp. 189-191;

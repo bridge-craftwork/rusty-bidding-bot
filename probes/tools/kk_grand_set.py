@@ -41,7 +41,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 MAIN = "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot"
 RBB = os.path.join(MAIN, "target/release/rbb")
-BASE_CARD = os.path.join(REPO, "cards/json/Standard-Modern-Precision.json")
+sys.path.insert(0, HERE)
+import stock_cards  # noqa: E402
+
+BASE_CARD = stock_cards.card_file("Standard-Modern-Precision", ("json",))
 SEATS = "NESW"
 STRAINS = [("C", "clubs"), ("D", "diamonds"), ("H", "hearts"), ("S", "spades"), ("NT", "notrumps")]
 WHERE = ("hcp(north) >= 15 && hcp(south) >= 9 && ("

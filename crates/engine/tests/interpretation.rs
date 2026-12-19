@@ -14,8 +14,14 @@ fn engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let text = std::fs::read_to_string(root.join("cards/bbsa/21GF-DEFAULT.bbsa")).unwrap();
         let rules = rbb_engine::load_rules(&root.join("pack/pack.json")).unwrap();
+        let text = rules
+            .stock_cards
+            .get("21GF-DEFAULT")
+            .unwrap()
+            .bbsa
+            .clone()
+            .unwrap();
         let (card, _) = bbsa::import(&rules.vocab, &text, None).unwrap();
         Engine::new(&card, &card, &rules)
     })
@@ -192,6 +198,7 @@ when opening
         tuning: Default::default(),
         convention_names: Default::default(),
         relay: Default::default(),
+        stock_cards: Default::default(),
     };
     let engine = Engine::new(&card, &card, &rules);
     let i = engine.interpret(
@@ -429,8 +436,14 @@ fn announcements_by_audience() {
     }
     // An engine for Brill writes `announcement` for it.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let text = std::fs::read_to_string(root.join("cards/bbsa/21GF-DEFAULT.bbsa")).unwrap();
     let rules = rbb_engine::load_rules(&root.join("pack/pack.json")).unwrap();
+    let text = rules
+        .stock_cards
+        .get("21GF-DEFAULT")
+        .unwrap()
+        .bbsa
+        .clone()
+        .unwrap();
     let (card, _) = bbsa::import(&rules.vocab, &text, None).unwrap();
     let robots = Engine::new(&card, &card, &rules).with_audience(Audience::Brill);
     assert_eq!(robots.audience(), Audience::Brill);

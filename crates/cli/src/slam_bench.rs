@@ -413,7 +413,7 @@ fn silent(dealer: Direction, east: &Hand, west: &Hand) -> bool {
             // One engine a thread, on the rules built into rbb.
             let r = crate::embedded_rules().expect("the embedded rules compile");
             let name = EW_CARD.get().map(String::as_str).unwrap_or("21GF-DEFAULT");
-            let card = crate::card_or_stock(&r.vocab, name).expect("the E/W card loads");
+            let card = crate::card_or_stock(&r, name).expect("the E/W card loads");
             rbb_engine::Engine::new(&card, &card, &r)
         });
         let mut calls: Vec<Call> = Vec::new();
@@ -910,7 +910,7 @@ fn from_auction(a: FromAuctionArgs) -> Result<()> {
         .filter_map(|c| Some((c["id"].as_str()?, c)))
         .collect();
     let rules = crate::embedded_rules().map_err(|d| format!("the embedded rules: {d:?}"))?;
-    let card = crate::card_or_stock(&rules.vocab, &a.card).map_err(|e| e.to_string())?;
+    let card = crate::card_or_stock(&rules, &a.card).map_err(|e| e.to_string())?;
     let engine = rbb_engine::Engine::new(&card, &card, &rules);
     let mut out = fs::File::create(&a.out)?;
     let mut calls_out = match &a.calls_out {
@@ -2331,7 +2331,7 @@ mod tests {
     #[test]
     fn from_auction_rows_follow_the_knowledge() {
         let rules = crate::embedded_rules().expect("rules");
-        let card = crate::card_or_stock(&rules.vocab, "21GF-GIB").expect("card");
+        let card = crate::card_or_stock(&rules, "21GF-GIB").expect("card");
         let engine = rbb_engine::Engine::new(&card, &card, &rules);
         let n = Hand::from_pbn("AKT6543.A7.6.KQ5").unwrap();
         let s = Hand::from_pbn("Q98.K93.KQT94.94").unwrap();

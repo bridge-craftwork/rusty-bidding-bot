@@ -91,7 +91,7 @@ Option B below.
     prints a card param today.
 - **Choosing a profile.** A card names its profile in
   `metadata.tuning`. Card metadata is not vocabulary, and the editor
-  keeps it on a round trip. For example, `cards/json/Brill.json` sets
+  keeps it on a round trip. For example, the stock card JSON `Brill` (the pack's `cards/json/`) sets
   `"tuning": "brill"`. A `.bbsa` card has no such place, so the CLI and
   WASM take `--tuning PROFILE` per side.
 - **Precedence**, lowest first: `common.toml`, then the profile's

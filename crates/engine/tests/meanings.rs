@@ -55,7 +55,7 @@ fn rules() -> &'static RuleSet {
 }
 
 fn card(name: &str) -> Card {
-    let text = std::fs::read_to_string(root().join(format!("cards/json/{name}.json"))).unwrap();
+    let text = rules().stock_cards.get(name).unwrap().json.clone().unwrap();
     Card::from_json(&rules().vocab, &text).unwrap().0
 }
 

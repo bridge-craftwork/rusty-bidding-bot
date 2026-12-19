@@ -15,9 +15,8 @@ Status: early design. Start with [docs/DESIGN.md](docs/DESIGN.md).
 ## Layout
 
 - `bridge-card` (from the convention-card repo, pinned by tag): the convention card schema and vocabulary, `.bbsa` import
-- `cards/bbsa/`: the stock `.bbsa` cards
 - `crates/bidspec`: the rule language
-- `pack/pack.json`: the copy of bridge-common-conventions' snapshot that is compiled in: the rule files (`.bid`) and the card names they read. Refreshed by `scripts/sync_pack.py`
+- `pack/pack.json`: the copy of bridge-common-conventions' snapshot that is compiled in: the rule files (`.bid`) and the card names they read. and the stock convention cards (`stock_cards`: the pack's `cards/`). Refreshed by `scripts/sync_pack.py`
 - `crates/engine`: the bidding engine
 - `crates/compare`: comparison with reference auctions (BBA)
 - `crates/cli`: the `rbb` command-line tool

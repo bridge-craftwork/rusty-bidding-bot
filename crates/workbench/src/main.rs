@@ -22,9 +22,10 @@ struct Args {
     /// Directory of .bid modules (watched for changes).
     #[arg(long, default_value = "pack/pack.json")]
     rules: PathBuf,
-    /// Where `.test` files look up card names.
-    #[arg(long, default_value = "cards/bbsa")]
-    cards: PathBuf,
+    /// A folder of .bbsa cards (with `json/` beside it) where `.test` files
+    /// look up card names first; without it, the rules' own stock cards.
+    #[arg(long)]
+    cards: Option<PathBuf>,
     /// At most this many boards per scenario.
     #[arg(short, long)]
     limit: Option<usize>,

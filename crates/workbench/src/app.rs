@@ -49,7 +49,7 @@ fn case_file_hash(file: &Path) -> u64 {
 /// took 16 s on one thread. A change in one module can still break
 /// another module's cases, which this misses until that file is touched
 /// (`rbb bid test` and `cargo test` run them all).
-fn run_cases(rules: &Path, cards: &Path, cache: &CaseCache) -> CaseResults {
+fn run_cases(rules: &Path, cards: Option<&Path>, cache: &CaseCache) -> CaseResults {
     let files = rbb_engine::cases::find(rules);
     let hashes: Vec<u64> = files.iter().map(|f| case_file_hash(f)).collect();
     let stale: Vec<PathBuf> = {
@@ -65,7 +65,7 @@ fn run_cases(rules: &Path, cards: &Path, cache: &CaseCache) -> CaseResults {
             .collect()
     };
     // `cases::run` spreads the files over the cores itself (`cpu_budget`).
-    let results: Vec<CaseResults> = vec![rbb_engine::cases::run(&stale, rules, cards)];
+    let results: Vec<CaseResults> = vec![rbb_engine::cases::run(&stale, rules, cards, &|_| None)];
     let mut errors = Vec::new();
     let mut fresh: HashMap<PathBuf, Vec<rbb_engine::cases::Outcome>> =
         stale.iter().map(|f| (f.clone(), Vec::new())).collect();
@@ -209,7 +209,7 @@ struct DivRow {
 pub struct App {
     opts: Options,
     /// Where `.test` files look up card names.
-    cards: PathBuf,
+    cards: Option<PathBuf>,
     editor: String,
     running: Option<Running>,
     loaded: Option<Loaded>,
@@ -268,7 +268,12 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(opts: Options, cards: PathBuf, editor: String, ticket_opts: TicketOptions) -> App {
+    pub fn new(
+        opts: Options,
+        cards: Option<PathBuf>,
+        editor: String,
+        ticket_opts: TicketOptions,
+    ) -> App {
         let limit_text = opts.limit.map(|n| n.to_string()).unwrap_or_default();
         let scenarios_text = opts.scenarios.join(" ");
         let (par_tx, par_rx) = mpsc::channel();
@@ -361,7 +366,7 @@ impl App {
         std::thread::spawn(move || {
             // The cases alongside the comparison, not ahead of it.
             let (outcome, cases) = std::thread::scope(|scope| {
-                let cases = scope.spawn(|| run_cases(&opts.rules, &cards, &cache));
+                let cases = scope.spawn(|| run_cases(&opts.rules, cards.as_deref(), &cache));
                 let outcome = Engines::for_options(&opts).and_then(|engines| {
                     let engines = Arc::new(engines);
                     rbb_compare::run_with(&opts, &engines, &|n, of| {
@@ -1714,7 +1719,10 @@ impl App {
             card_changes: self.opts.card_changes.clone(),
             rules: self.opts.rules.display().to_string(),
             pbs: self.opts.pbs.display().to_string(),
-            cards: self.cards.display().to_string(),
+            cards: self
+                .cards
+                .as_ref()
+                .map_or_else(String::new, |c| c.display().to_string()),
             auto_rerun: self.auto,
         };
         let view = ticket::View {
@@ -2032,12 +2040,11 @@ mod tests {
             return;
         };
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let cards = here.join("../../cards/bbsa");
         let cache = CaseCache::default();
-        let first = run_cases(&rules, &cards, &cache).expect("the cases run");
+        let first = run_cases(&rules, None, &cache).expect("the cases run");
         assert!(first.len() > 100);
         let started = Instant::now();
-        let second = run_cases(&rules, &cards, &cache).expect("the cases run");
+        let second = run_cases(&rules, None, &cache).expect("the cases run");
         let failing = first.iter().filter(|o| !o.passed).count();
         assert_eq!(second.len(), first.len());
         if failing == 0 {
@@ -2074,7 +2081,7 @@ mod tests {
             .expect("a divergent fixture board");
         let mut app = App::new(
             opts,
-            here.join("../../cards/bbsa"),
+            None,
             String::new(),
             TicketOptions {
                 repo: Some("o/r".into()),

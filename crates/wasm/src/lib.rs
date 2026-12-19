@@ -17,10 +17,12 @@ pub fn start() {
     console_error_panic_hook::set_once();
 }
 
-/// `{ok, api, version, rules_id, rule_files, modules, rules, language, stock_cards, diagnostics}`
+/// `{ok, api, version, rules_id, rule_files, modules, rules, language, stock_cards, diagnostics}`.
+/// The request is optional (`info()` is the built-in rules): `{"pack": ...}`
+/// (or the other rule fields) describes that rule set and its stock cards.
 #[wasm_bindgen]
-pub fn info() -> String {
-    api::info()
+pub fn info(request: Option<String>) -> String {
+    api::info(request.as_deref().unwrap_or(""))
 }
 
 /// `{"cards": {...}, "rules"?, "fields"?, "bbsa_map"?, "manifest"?, "pack"?}` → `{ok, engine, rules_id, ns, ew, diagnostics}`

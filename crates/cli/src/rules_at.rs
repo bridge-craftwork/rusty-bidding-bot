@@ -20,6 +20,17 @@ use rbb_engine::RuleSet;
 
 use crate::Result;
 
+/// `bbsa` or `json` for a path `cards/bbsa/X.bbsa` or `cards/json/X.json`.
+fn stock_card_kind(rel: &Path) -> Option<&'static str> {
+    let mut parts = rel
+        .components()
+        .map(|c| c.as_os_str().to_str().unwrap_or(""));
+    let (a, b, c) = (parts.next()?, parts.next()?, parts.next()?);
+    let ext = Path::new(c).extension()?.to_str()?;
+    (a == "cards" && parts.next().is_none() && b == ext && (ext == "bbsa" || ext == "json"))
+        .then_some(if ext == "bbsa" { "bbsa" } else { "json" })
+}
+
 fn git(args: &[&str]) -> Result<String> {
     let out = Command::new("git")
         .args(args)
@@ -128,6 +139,7 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
     let wanted = |rel: &Path| {
         rel.extension().is_some_and(|x| x == "bid")
             || (is_pack && rel.extension().is_some_and(|x| x == "toml"))
+            || (is_pack && stock_card_kind(rel).is_some())
             || (rel.starts_with(bidspec::tuning::DIR)
                 && rel.extension().is_some_and(|x| x == "toml"))
             || rel == Path::new(bidspec::manifest::FILE)
@@ -150,6 +162,9 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
     let mut sources: Vec<(String, String)> = Vec::new();
     let (mut manifest, mut fields, mut bbsa_map) = (None, None, None);
     let mut tuning_texts: Vec<(String, String)> = Vec::new();
+    // The pack's stock cards at that commit (`cards/bbsa`, `cards/json`).
+    let (mut stock_bbsa, mut stock_json): (Vec<(String, String)>, Vec<(String, String)>) =
+        (Vec::new(), Vec::new());
     // A pack's definitions, settings and pack file at that commit, written
     // out to be read as `load_rules` reads a pack folder.
     let pack_dir = is_pack.then(|| {
@@ -160,6 +175,17 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
         ))
     });
     for ((_, rel), bytes) in files.iter().zip(texts) {
+        if let (true, Some(kind)) = (is_pack, stock_card_kind(rel)) {
+            let name = rel.file_stem().unwrap().to_string_lossy().into_owned();
+            let text = String::from_utf8(bytes)
+                .map_err(|_| fail(format!("{}: not UTF-8", rel.display())))?;
+            if kind == "bbsa" {
+                stock_bbsa.push((name, text));
+            } else {
+                stock_json.push((name, text));
+            }
+            continue;
+        }
         if let (Some(tmp), true) = (&pack_dir, rel.extension().is_some_and(|x| x == "toml")) {
             let to = tmp.join(rel);
             std::fs::create_dir_all(to.parent().unwrap())
@@ -253,6 +279,9 @@ pub fn load(git_ref: &str, dir: &Path) -> Result<RuleSet> {
         tuning: std::sync::Arc::new(tuning),
         convention_names: std::sync::Arc::new(names),
         relay: std::sync::Arc::new(relay),
+        stock_cards: std::sync::Arc::new(rbb_engine::stock::StockCards::from_texts(
+            stock_bbsa, stock_json,
+        )),
     };
     Ok(match alerts {
         Some(a) => set.with_alerts(a),

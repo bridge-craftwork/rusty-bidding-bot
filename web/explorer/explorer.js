@@ -35,7 +35,7 @@ function call(fn, req) {
 }
 
 const info = JSON.parse(rbb.info())
-const STOCK = info.stock_cards ?? []
+const STOCK = rules.stockCards() // the published pack's stock cards when it is in use
 const uploads = new Map()
 const store = browserStorage()
 const meanings = new Map()

@@ -8,7 +8,10 @@ of the rules compiled into rbb (crates/assets).
 The snapshot comes from bridge-common-conventions: its `published` branch, or
 `python3 scripts/build_snapshot.py --out DIR` in a checkout. The copy leaves
 out the test and notes files, which the engine does not bid with, and records
-the commit and rules number the snapshot was built from.
+the commit and rules number the snapshot was built from. It keeps the stock
+cards (`stock_cards`: the pack's `cards/`), which crates/assets compiles in
+as the built-in cards (`rbb_assets::card`); a snapshot without them is
+refused.
 
 The compiled-in copy is the fallback and the default for `rbb` with no
 `--rules`; a host hands the engine a newer snapshot when it has one. Refresh
@@ -36,6 +39,9 @@ def main():
     manifest = read(source, "manifest.json")
     if manifest.get("uncommitted_changes"):
         print("warning: this snapshot was built from uncommitted changes", file=sys.stderr)
+    if not pack.get("stock_cards"):
+        sys.exit("this snapshot has no stock_cards (bridge-common-conventions cards/); "
+                 "the engine's built-in cards come from it")
     files = {n: t for n, t in pack.pop("files").items() if n.endswith(KEPT)}
     out = {
         "generated_from": "bridge-common-conventions pack.json (do not edit: python3 scripts/sync_pack.py)",
@@ -47,7 +53,8 @@ def main():
     target = pathlib.Path(__file__).resolve().parent.parent / "pack" / "pack.json"
     target.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
     rules = sum(1 for n in files if n.endswith(".bid"))
-    print(f"pack/pack.json: rules number {out['rules_number']}, {rules} rule files, from {out['source_commit']}")
+    print(f"pack/pack.json: rules number {out['rules_number']}, {rules} rule files, "
+          f"{len(out['stock_cards'])} stock cards, from {out['source_commit']}")
 
 
 if __name__ == "__main__":

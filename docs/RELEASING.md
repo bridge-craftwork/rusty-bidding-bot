@@ -22,7 +22,7 @@ so a script that calls `bba-cli -i in.pbn -o out.pbn --ns-conventions X.bbsa
 |---|---|
 | `-i`, `--input` | the PBN file (deals; any auctions in it are replaced) |
 | `-o`, `--output` | where to write; `-` for stdout |
-| `--ns-card`, `--ew-card` | a `.bbsa` file, card JSON, or a stock card's name (`21GF-DEFAULT`; the list is in `cards/bbsa`). `--ew-card` defaults to the North-South card |
+| `--ns-card`, `--ew-card` | a `.bbsa` file, card JSON, or a stock card's name (`21GF-DEFAULT`; the list is the rule set's stock cards: `rbb card` tools and `info().stock_cards`). `--ew-card` defaults to the North-South card |
 | `--set path=value` | a card change for both sides (repeatable), e.g. `general.style=bba` |
 | `--scoring MP\|IMP` | for every board, also written as `[Scoring]`; default each board's `[Scoring]`, else MP |
 | `--all-meanings` | a note for every call a rule explains, with what it showed (`15-17 HCP, balanced \| 15-17 HCP, 2-5 S, ...`), not only for alerted and announced calls |
@@ -107,7 +107,7 @@ and commit the re-resolved `Cargo.lock` (`./dev-build.sh --ci update -p
 - `.github/workflows/ci.yml`, Linux only. The rules are
   bridge-common-conventions': they are checked and their `.test` files run
   in that repo's CI, with this engine. Here, a pull request that changes
-  the engine (`crates/`, `Cargo.*`, `cards/`, `pack/`, `web/`, `scripts/`,
+  the engine (`crates/`, `Cargo.*`, `pack/`, `web/`, `scripts/`,
   the workflows) gets an optimised build, `cargo test --workspace
   --release` (the workbench's tests only when it changes) and the WASM
   package (artifact `rbb-wasm-pkg`); the web site job only when `web/`,
@@ -128,7 +128,8 @@ To release:
 
 1. Refresh the compiled-in snapshot: `python3 scripts/sync_pack.py` (the
    pack's `published` branch; or give it a directory holding `pack.json`
-   and `manifest.json`). Commit `pack/pack.json`; the tests read it. It is
+   and `manifest.json`). Commit `pack/pack.json`; the tests read it. It carries
+   the stock cards too (`stock_cards`): the only copy in this repository. It is
    the rules `rbb` bids with when given no `--rules`, and the WASM build's
    when a host hands it no `pack`.
 2. Before tagging, the release check of docs/WORKFLOW.md 5b: the
