@@ -36,8 +36,8 @@ private image instead (test use only; `scripts/brill-local.sh start`):
 no rate limit, answers cached apart under
 `.rbb-cache/brill-local/<image digest>/bid/` (brill_local.py).
 
-`--card` is a stock name (`cards/json/<name>.json` where there is one, as
-`rbb` plays it, else `cards/bbsa/<name>.bbsa`) or a file; a card that does
+`--card` is a stock name (the pack's `cards/json/<name>.json` where there is
+one, as `rbb` plays it, else `cards/bbsa/<name>.bbsa`: stock_cards.py) or a file; a card that does
 not exist is reported and the run skipped. It is North-South's (our engine
 gives a side one card, so South and partner share it); `--ew-card` reads
 the opponents with another (default: the same). The plan for the dailies is
@@ -182,9 +182,7 @@ class Brill:
 # ----------------------------------------------------------------- engine
 
 def find_card(card):
-    for p in (os.path.join(ROOT, "cards", "json", card + ".json"),
-              os.path.join(ROOT, "cards", "bbsa", card + ".bbsa"),
-              os.path.join(ROOT, "cards", card + ".json"), card):
+    for p in (br.stock_cards.card_file(card) or "", card):
         if os.path.isfile(p):
             return os.path.abspath(p)
     return None
@@ -333,7 +331,7 @@ def load_tables(paths, us):
 def run(args):
     card = find_card(args.card)
     if card is None:
-        print(f"card {args.card!r} not found (cards/bbsa, cards/json, or a path): skipped",
+        print(f"card {args.card!r} not found (a stock card or a path): skipped",
               file=sys.stderr)
         return 2
     paths = args.pbn or sorted(glob.glob(os.path.join(CACHE, "brill", "*", "daily-*-field.pbn")))
@@ -345,7 +343,7 @@ def run(args):
     if args.ew_card:
         ew_card = find_card(args.ew_card)
         if ew_card is None:
-            print(f"card {args.ew_card!r} not found (cards/json, cards/bbsa, or a path): skipped",
+            print(f"card {args.ew_card!r} not found (a stock card or a path): skipped",
                   file=sys.stderr)
             return 2
     eng = Engine(args, card, ew_card)

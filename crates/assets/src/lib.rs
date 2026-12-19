@@ -4,7 +4,9 @@
 //! of bridge-common-conventions' `pack.json` without its test and notes
 //! files): `rbb_engine::compile_snapshot(PACK.1, PACK.0)` gives the rule set
 //! and the card vocabulary. `PACK_RULES_NUMBER` and `PACK_ID` say which rules
-//! they are. `CARDS` holds the stock `.bbsa` cards (`cards/bbsa`). Nothing
+//! they are. `CARDS` holds the stock `.bbsa` cards and `CARD_JSON` the stock
+//! card JSON, both read from the snapshot's `stock_cards` (the pack's
+//! `cards/`): there is no other copy. Nothing
 //! here needs a filesystem at run time: this is what the release `rbb` and
 //! the WASM build bid with when they are given no other rules.
 
@@ -16,7 +18,7 @@ pub fn card(name: &str) -> Option<&'static str> {
 }
 
 /// The stock card called `name` as card JSON, where it has one
-/// (`cards/json/`). Prefer it to [`card`]: it carries settings a `.bbsa`
+/// (the pack's `cards/json/`). Prefer it to [`card`]: it carries settings a `.bbsa`
 /// cannot, such as Natural without Jacoby transfers.
 pub fn card_json(name: &str) -> Option<&'static str> {
     CARD_JSON.iter().find(|(n, _)| *n == name).map(|(_, t)| *t)

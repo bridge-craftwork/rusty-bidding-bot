@@ -4,7 +4,7 @@ regret summed by the rule that bid it, and a senseless-call detector that
 works for every entrant.
 
     probes/tools/brill_regret.py [FIELD.pbn...] [--json OUT] [--md OUT]
-        [--all-decisions] [--rbb target/release/rbb] [--card cards/json/Brill.json]
+        [--all-decisions] [--rbb target/release/rbb] [--card PATH/Brill.json]
         [--no-engine] [--jobs N]
 
 Run it through `./cpu-gate.sh` (it runs `rbb dd`, `rbb call --batch` and
@@ -48,7 +48,7 @@ board). A call is *supported* when at least `--min-support` tables (3) or
   senseless when it also cost `--sl-own-imps` (3) IMPs against consensus.
 
 **Rusty by rule.** Each Rusty decision is asked of today's engine (`rbb
-call --batch`, card `cards/json/Brill.json`: the card the seat service
+call --batch`, the stock card `Brill` (JSON): the card the seat service
 plays), giving the rule today and whether today's call equals the one
 played; the played call's reading comes from `explain-auction`. Regret is
 summed by rule (file:line and meaning), today's rule where the call is
@@ -597,7 +597,7 @@ def render_md(rep, args):
     o.append(f"{rep['n_boards']} boards ({rep['first']} .. {rep['last']}, 4 events a day), "
              f"{rep['n_tables']} tables, {rep['n_decisions']} South decisions of which "
              f"{rep['n_split']} had more than one call at the table's auction. "
-             f"Engine for the rule map: {rep['engine']}, card `cards/json/Brill.json`, compiled-in "
+             f"Engine for the rule map: {rep['engine']}, the stock card `Brill` (JSON), compiled-in "
              "rules. Produced by `probes/tools/brill_regret.py`; rules and engine untouched.")
     o.append("")
     o.append("## Method")
@@ -714,7 +714,7 @@ def main():
     ap.add_argument("pbn", nargs="*", help="field PBN files (default .rbb-cache/brill/*/*-field.pbn)")
     ap.add_argument("--us", default="Rusty")
     ap.add_argument("--rbb", default=br.RBB)
-    ap.add_argument("--card", default=os.path.join(ROOT, "cards", "json", "Brill.json"))
+    ap.add_argument("--card", default=br.stock_cards.card_file("Brill", ("json",)))
     ap.add_argument("--dd-cache", default=os.path.join(ROOT, ".rbb-cache", "dd.jsonl"))
     ap.add_argument("--cache-dir", default=os.path.join(ROOT, ".rbb-cache", "brill-regret"))
     ap.add_argument("--no-cache", action="store_true")

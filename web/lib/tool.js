@@ -110,8 +110,9 @@ export class Session {
       rules_number: { get: () => rules_.describe().number, enumerable: true },
       rules_source: { get: () => rules_.describe().source, enumerable: true },
       rules_text: { get: () => `${rules_.describe().text}; engine ${this.info.version}`, enumerable: true },
+      // The stock cards of the rules in use: a published pack brings its own.
+      stock_cards: { get: () => rules_.stockCards(), enumerable: true },
     })
-    this.stock = new Set(this.info.stock_cards ?? [])
     this.params = this.defaultParams()
     this.base = null // the deal as its source gave it, before rotation
     this.input = {}
@@ -129,6 +130,9 @@ export class Session {
     this.listeners = new Set()
     this.busy = false
   }
+
+  /** The names of the stock cards, as the rules in use have them. */
+  get stock() { return new Set(this.rules.stockCards()) }
 
   defaultParams() {
     return { ns: 'scenario', ew: 'scenario', set: [], scoring: null, rotate: 0, stop: 'end', dd: true, view: 'all', meanings: false, xray: 0 }

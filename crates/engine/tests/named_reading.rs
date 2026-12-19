@@ -38,6 +38,7 @@ fn engine() -> Engine {
         tuning: Default::default(),
         convention_names: Default::default(),
         relay: Default::default(),
+        stock_cards: Default::default(),
     };
     Engine::new(&card, &card, &rules)
 }

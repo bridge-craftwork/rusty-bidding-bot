@@ -33,6 +33,7 @@ mod review_grey;
 mod sample;
 pub mod slam;
 mod slam_table;
+pub mod stock;
 mod system;
 pub mod tricks;
 pub mod tuning;
@@ -130,6 +131,11 @@ pub struct RuleSet {
     /// language 11): one per convention, bound to the convention's
     /// modules by its name. Empty for rules that bring none.
     pub relay: std::sync::Arc<relay::Schemes>,
+    /// The pack's stock convention cards (`cards/`, published in the
+    /// snapshot as `stock_cards`): what a host plays for a stock card's name
+    /// ahead of any copy built into the binary. Empty for rules that bring
+    /// none (an older snapshot, a plain rules directory).
+    pub stock_cards: std::sync::Arc<stock::StockCards>,
 }
 
 /// The convention name of each convention or defence module, from the
@@ -165,6 +171,12 @@ impl RuleSet {
     /// The rule set with relay answer schemes (`Schemes::load_dir`).
     pub fn with_relay(mut self, relay: relay::Schemes) -> RuleSet {
         self.relay = std::sync::Arc::new(relay);
+        self
+    }
+
+    /// This rule set bringing the stock cards `cards`.
+    pub fn with_stock_cards(mut self, cards: stock::StockCards) -> RuleSet {
+        self.stock_cards = std::sync::Arc::new(cards);
         self
     }
 
@@ -308,6 +320,15 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
             message,
         }]
     })?;
+    // Optional: a pack checkout's `cards/` folder.
+    let stock_cards = stock::StockCards::from_dir(dir).map_err(|message| {
+        vec![bidspec::Diagnostic {
+            file: dir.join("cards").display().to_string(),
+            line: 0,
+            col: 0,
+            message,
+        }]
+    })?;
     let language = manifest.as_ref().map_or(LANGUAGE_VERSION, |m| m.language);
     let modules = compile_dir(dir, &vocab, &tuning, language)?;
     let problems = relay::check::check(&modules, &relay, language);
@@ -327,6 +348,7 @@ pub fn load_rules(dir: &Path) -> Result<RuleSet, Vec<bidspec::Diagnostic>> {
             tuning: std::sync::Arc::new(tuning),
             convention_names: std::sync::Arc::new(names),
             relay: std::sync::Arc::new(relay),
+            stock_cards: std::sync::Arc::new(stock_cards),
         };
         match alerts {
             Some(a) => set.with_alerts(a),
@@ -382,6 +404,7 @@ pub fn compile_rules_tuned<'a>(
         tuning: std::sync::Arc::new(tuning),
         convention_names: Default::default(),
         relay: Default::default(),
+        stock_cards: Default::default(),
     })
 }
 
@@ -551,6 +574,15 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
             message,
         }]
     })?;
+    // Optional too: the snapshot's `stock_cards` (the pack's cards/ folder).
+    let stock_cards = stock::StockCards::from_snapshot(&doc).map_err(|message| {
+        vec![bidspec::Diagnostic {
+            file: name.to_string(),
+            line: 0,
+            col: 0,
+            message,
+        }]
+    })?;
     let language = manifest.language;
     let modules = compile_modules_with(&vocab, &tuning, language, snapshot_rule_files(&doc))?;
     let problems = relay::check::check(&modules, &relay, language);
@@ -570,6 +602,7 @@ pub fn compile_snapshot(text: &str, name: &str) -> Result<RuleSet, Vec<bidspec::
             tuning: std::sync::Arc::new(tuning),
             convention_names: std::sync::Arc::new(names),
             relay: std::sync::Arc::new(relay),
+            stock_cards: std::sync::Arc::new(stock_cards),
         };
         match alerts {
             Some(a) => set.with_alerts(a),

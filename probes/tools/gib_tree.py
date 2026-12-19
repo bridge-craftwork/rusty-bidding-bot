@@ -114,6 +114,8 @@ from pathlib import Path
 URL = "https://gibrest.bridgebase.com/u_bm/u_bm.php?s={}&t=g&v3b=web&v3v=6.19.3&v3u=BBO1"
 UA = "rusty-bidding-bot gib_tree (personal research; one request a second, archived)"
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stock_cards  # noqa: E402
 SEATS = "NESW"
 SUITS = "CDHS"  # our `len` and `tp` order
 SYM = {"C": "♣", "D": "♦", "H": "♥", "S": "♠"}
@@ -279,9 +281,9 @@ def parse_meaning(m):
 
 def resolve_card(card):
     if "/" not in card and not card.endswith((".json", ".bbsa")):
-        for c in (ROOT / "cards/json" / f"{card}.json", ROOT / "cards/bbsa" / f"{card}.bbsa"):
-            if c.exists():
-                return str(c)
+        found = stock_cards.card_file(card)
+        if found:
+            return found
         return card  # a stock card the binary knows by name
     return str(Path(card).resolve())
 

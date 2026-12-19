@@ -35,10 +35,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use bridge_card::{bbsa, Card, Vocabulary};
+use bridge_card::{bbsa, Card};
 use bridge_types::{Call, Direction, Hand, ScoringMethod, Vulnerability};
 use serde::Serialize;
 
+use crate::stock::StockCard;
 use crate::Engine;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -303,63 +304,110 @@ pub fn find(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// The stock cards a host brings with it, for a name neither the cases'
+/// folder, `--cards` nor the rules' own `cards/` has (rbb's built-in copy).
+pub type BuiltinCards<'a> = dyn Fn(&str) -> Option<StockCard> + Sync + 'a;
+
+/// Where a `card` line finds its card.
+struct CardSources<'a> {
+    /// `--cards`: a folder of `.bbsa` cards, with `json/` beside it.
+    cards_dir: Option<&'a Path>,
+    rules: &'a crate::RuleSet,
+    builtin: &'a BuiltinCards<'a>,
+}
+
 /// A `card` line: the card, then `path=value` changes to it; `tuning=P`
 /// and `tuning.<key>=v` choose the tuning both sides play.
 fn load_card(
-    vocab: &Vocabulary,
     line: &str,
     test_dir: &Path,
-    cards_dir: &Path,
+    from: &CardSources,
 ) -> Result<(Card, crate::tuning::TuningChoice), String> {
     let mut words = line.split_whitespace();
     let spec = words.next().ok_or("card: expected a card name or path")?;
-    let mut card = load_card_file(vocab, spec, test_dir, cards_dir)?;
+    let mut card = load_card_file(spec, test_dir, from)?;
     let mut choice = crate::tuning::TuningChoice::default();
     let words: Vec<&str> = words.collect();
     crate::tuning::apply_changes(&mut card, &mut choice, &words)?;
     Ok((card, choice))
 }
 
-fn load_card_file(
-    vocab: &Vocabulary,
-    spec: &str,
-    test_dir: &Path,
-    cards_dir: &Path,
-) -> Result<Card, String> {
-    // A stock card that also comes as card JSON (`cards/json/`, beside
-    // `cards/bbsa/`) plays the JSON, as rbb_assets::card_json does.
-    let json_dir = cards_dir.parent().map(|p| p.join("json"));
-    let candidates = [
-        test_dir.join(spec),
-        PathBuf::from(spec),
-        json_dir
-            .map(|d| d.join(format!("{spec}.json")))
-            .unwrap_or_default(),
-        cards_dir.join(format!("{spec}.bbsa")),
-    ];
-    let path = candidates.iter().find(|p| p.is_file()).ok_or_else(|| {
-        format!(
-            "card {spec:?} not found (looked in {} and next to the test)",
-            cards_dir.display()
-        )
-    })?;
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if path.extension().is_some_and(|e| e == "bbsa") {
-        bbsa::import(vocab, &text, Some(spec))
+fn load_card_file(spec: &str, test_dir: &Path, from: &CardSources) -> Result<Card, String> {
+    let vocab = &from.rules.vocab;
+    // A file: next to the test, or as the path is written.
+    let file = [test_dir.join(spec), PathBuf::from(spec)]
+        .into_iter()
+        .find(|p| p.is_file());
+    // A stock card that also comes as card JSON plays the JSON, as
+    // rbb_assets::card_json does. `--cards` first (a folder of cards under
+    // test, `json/` beside its `bbsa/`), then the rules' own stock cards
+    // (the pack's `cards/`), then the ones built into the binary.
+    let from_dir = from.cards_dir.and_then(|cards_dir| {
+        let json = cards_dir
+            .parent()
+            .map(|p| p.join("json").join(format!("{spec}.json")))
+            .unwrap_or_default();
+        [json, cards_dir.join(format!("{spec}.bbsa"))]
+            .into_iter()
+            .find(|p| p.is_file())
+    });
+    if let Some(path) = file.or(from_dir) {
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        return if path.extension().is_some_and(|e| e == "bbsa") {
+            bbsa::import(vocab, &text, Some(spec))
+                .map(|(c, _)| c)
+                .map_err(|e| e.to_string())
+        } else {
+            Card::from_json(vocab, &text)
+                .map(|(c, _)| c)
+                .map_err(|e| e.to_string())
+        };
+    }
+    let stock = from
+        .rules
+        .stock_cards
+        .get(spec)
+        .cloned()
+        .or_else(|| (from.builtin)(spec))
+        .ok_or_else(|| {
+            format!(
+                "card {spec:?} not found (looked next to the test{}, in the rules' stock cards and the built-in ones)",
+                from.cards_dir
+                    .map(|d| format!(", in {}", d.display()))
+                    .unwrap_or_default()
+            )
+        })?;
+    match stock {
+        StockCard {
+            json: Some(text), ..
+        } => Card::from_json(vocab, &text)
             .map(|(c, _)| c)
-            .map_err(|e| e.to_string())
-    } else {
-        Card::from_json(vocab, &text)
+            .map_err(|e| e.to_string()),
+        StockCard {
+            bbsa: Some(text), ..
+        } => bbsa::import(vocab, &text, Some(spec))
             .map(|(c, _)| c)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string()),
+        _ => Err(format!("stock card {spec:?} has neither .bbsa nor JSON")),
     }
 }
 
 /// Run the cases in `files` against the rules in `rules`. Both sides play
 /// each case's card.
-pub fn run(files: &[PathBuf], rules: &Path, cards_dir: &Path) -> Result<Vec<Outcome>, Vec<String>> {
+pub fn run(
+    files: &[PathBuf],
+    rules: &Path,
+    cards_dir: Option<&Path>,
+    builtin: &BuiltinCards<'_>,
+) -> Result<Vec<Outcome>, Vec<String>> {
     let rules = crate::load_rules(rules)
         .map_err(|d| d.iter().map(|d| d.to_string()).collect::<Vec<_>>())?;
+    let sources = CardSources {
+        cards_dir,
+        rules: &rules,
+        builtin,
+    };
     // The files are independent: run them on the cores we may use
     // (`cpu_budget`), each thread with its own engines, and put the
     // results back in file order.
@@ -369,12 +417,13 @@ pub fn run(files: &[PathBuf], rules: &Path, cards_dir: &Path) -> Result<Vec<Outc
         let handles: Vec<_> = (0..threads)
             .map(|t| {
                 let rules = &rules;
+                let sources = &sources;
                 scope.spawn(move || {
                     files
                         .iter()
                         .enumerate()
                         .filter(|(i, _)| i % threads == t)
-                        .map(|(i, f)| (i, run_file(f, rules, cards_dir)))
+                        .map(|(i, f)| (i, run_file(f, rules, sources)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -407,7 +456,11 @@ pub fn run(files: &[PathBuf], rules: &Path, cards_dir: &Path) -> Result<Vec<Outc
 /// file plays a card line of its own: kept for the whole run, one per
 /// card line and directory, they held over 14 GB on the pack's 106 files.
 /// The caches never change a call, only how soon it is found.
-fn run_file(file: &Path, rules: &crate::RuleSet, cards_dir: &Path) -> (Vec<Outcome>, Vec<String>) {
+fn run_file(
+    file: &Path,
+    rules: &crate::RuleSet,
+    from: &CardSources,
+) -> (Vec<Outcome>, Vec<String>) {
     let mut engines: HashMap<String, Engine> = HashMap::new();
     let mut outcomes = Vec::new();
     let mut errors = Vec::new();
@@ -433,8 +486,8 @@ fn run_file(file: &Path, rules: &crate::RuleSet, cards_dir: &Path) -> (Vec<Outco
         };
         if !engines.contains_key(&key) {
             let ew_spec = case.ew_card.as_deref().unwrap_or(&case.card);
-            match load_card(&rules.vocab, &case.card, &dir, cards_dir)
-                .and_then(|ns| load_card(&rules.vocab, ew_spec, &dir, cards_dir).map(|ew| (ns, ew)))
+            match load_card(&case.card, &dir, from)
+                .and_then(|ns| load_card(ew_spec, &dir, from).map(|ew| (ns, ew)))
                 .and_then(|((ns, tn), (ew, te))| Engine::new_tuned(&ns, &ew, rules, &[tn, te]))
             {
                 Ok(engine) => {

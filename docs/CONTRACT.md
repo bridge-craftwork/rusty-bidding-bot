@@ -178,6 +178,18 @@ compiled into it:
   (`bidspec::tuning`), and a rule set without it has none: then no rule
   may read `tuning.*`. An older snapshot has no key and loads as before.
 
+- **Stock cards** (optional, 2026-12-18): the pack's `cards/` folder
+  (`bbsa/NAME.bbsa`, `json/NAME.json`), or the `stock_cards` key of a
+  snapshot (`{name: {"bbsa": text, "json": text?}}`), in
+  `RuleSet::stock_cards`. A stock card's name (`--ns-card 21GF-DEFAULT`, a
+  `.test` `card` line, WASM `{"stock": ...}`) is looked up in the rule set
+  in use first and in the cards compiled into the binary second: a card fix
+  published with the rules reaches a host that loads the snapshot, and a
+  snapshot without the key (or without the name) plays the built-in card.
+  A card plays its JSON where it has one, else its `.bbsa`. Which cards
+  there are (`info().stock_cards`, `--help` errors) is the rule set's names
+  and then the built-in names it lacks.
+
 - **Announced names** (optional): a pack's `announced-names.toml`
   (`announced_names` in `pack.json`) maps the convention names an opponent
   announces to card fields, with the call and auction where one name means

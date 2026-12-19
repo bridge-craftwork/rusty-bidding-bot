@@ -549,4 +549,10 @@ A plain rules directory may still bring its own `card/fields.toml` and
 `card/bbsa-map.toml`, and a card is always read in its rule set's vocabulary
 (`rbb_engine::RuleSet`). Do not guess the
 meaning of an unmapped `.bbsa` key: leave it in passthrough and ask. The stock
-`.bbsa` cards are in `cards/bbsa/`.
+`.bbsa` cards are in the pack, not here (`cards/` there; moved 2026-12-18,
+published in the snapshot as `stock_cards`): the engine plays a stock card
+from the pack it is given (`--rules`, WASM `pack`) first and the copy in
+`pack/pack.json` second (`rbb_assets::card`, `card_json`, `CARDS`,
+`CARD_JSON`). A card is changed by pull request there, and moves the pack's
+rules number. Tools that need one as a file: `probes/tools/stock_cards.py`
+(or the name, for `rbb -c NAME`).

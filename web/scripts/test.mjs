@@ -1191,6 +1191,53 @@ await test('live rules: published pack used; every failure falls back to the bui
   assert.equal(JSON.parse(JSON.stringify(snap2)).format, 'rusty-board/1')
 })
 
+// A card fix published with the rules reaches the page without an engine release (lib/live-rules.js,
+// docs/WASM.md): the published pack's stock cards are played ahead of the built-in ones, and listed.
+await test('live rules: the published pack\'s stock cards are played and listed', async () => {
+  const { createHash } = await import('node:crypto')
+  const lr = await import(pathToFileURL(path.join(dist, 'lib', 'live-rules.js')).href)
+  const builtIn = JSON.parse(await readFile(path.join(dist, 'rules', 'pack.json'), 'utf8'))
+  assert.ok(Object.keys(builtIn.stock_cards ?? {}).includes('21GF-DEFAULT'), 'the built-in pack carries the stock cards')
+  const bbsa = builtIn.stock_cards['21GF-DEFAULT'].bbsa
+  const edited = bbsa.replace('1NT opening range 15-17 = 1', '1NT opening range 15-17 = 0').replace('1NT opening range 12-14 = 0', '1NT opening range 12-14 = 1')
+  assert.notEqual(edited, bbsa)
+  const withCards = (cards) => ({ ...builtIn, rules_number: builtIn.rules_number + 1, source_commit: 'e'.repeat(40), stock_cards: cards })
+  const rulesFor = async (live) => {
+    const text = JSON.stringify(live)
+    const fetchFn = async (url) => (url.includes('manifest.json')
+      ? { ok: true, status: 200, json: async () => ({ rules_number: live.rules_number, source_commit: live.source_commit, rule_language_version: JSON.parse(rbb.info()).language, pack_sha256: createHash('sha256').update(text).digest('hex') }) }
+      : { ok: true, status: 200, text: async () => text })
+    const r = new lr.Rules(rbb, { load: () => lr.fetchPublishedPack({ fetchFn, subtle: globalThis.crypto.subtle, timeoutMs: 200 }) })
+    await r.ready()
+    return r
+  }
+  const opening = async (rules) => {
+    const made = await rules.createEngine({ cards: { ns: '21GF-DEFAULT', ew: '21GF-DEFAULT' } })
+    assert.equal(made.ok, true, JSON.stringify(made.diagnostics))
+    const b = JSON.parse(rbb.bid(JSON.stringify({ engine: made.engine, hand: 'AK52.KJ7.Q94.K83', dealer: 'N', vul: 'None', auction: '' })))
+    return b.call
+  }
+  const builtInNames = JSON.parse(rbb.info()).stock_cards
+  // The unchanged published cards: as the built-in ones.
+  const same = await rulesFor(withCards(builtIn.stock_cards))
+  assert.equal(same.source, 'published')
+  assert.equal(await opening(same), '1NT')
+  assert.deepEqual(same.stockCards(), builtInNames)
+  // 21GF-DEFAULT edited in the published pack, and a card only it has.
+  const live = await rulesFor(withCards({ ...builtIn.stock_cards, '21GF-DEFAULT': { bbsa: edited }, 'Pack-Only': { bbsa: edited } }))
+  assert.notEqual(await opening(live), '1NT', 'the published card is the one played')
+  assert.ok(live.stockCards().includes('Pack-Only'), 'the published pack\'s new card is listed')
+  assert.ok(builtInNames.every((n) => live.stockCards().includes(n)))
+  const s = new Session(rbb, { fetchImpl, rules: live })
+  assert.ok(s.info.stock_cards.includes('Pack-Only') && s.stock.has('Pack-Only'))
+  assert.ok(!builtInNames.includes('Pack-Only'))
+  // An older published snapshot without the key: the built-in cards.
+  const { stock_cards: _gone, ...old } = builtIn
+  const older = await rulesFor({ ...old, rules_number: builtIn.rules_number + 1, source_commit: 'd'.repeat(40) })
+  assert.equal(await opening(older), '1NT')
+  assert.deepEqual(older.stockCards(), builtInNames)
+})
+
 if (failed) {
   console.log(`\n${failed} failed`)
   process.exit(1)

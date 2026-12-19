@@ -44,7 +44,6 @@ jobs:
               - 'crates/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
-              - 'cards/**'
               - 'pack/**'
               - 'web/**'
               - 'scripts/**'

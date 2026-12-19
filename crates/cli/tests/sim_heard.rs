@@ -17,7 +17,7 @@ fn sim(mode: &str) -> serde_json::Value {
             "sim",
             "--batch",
             "-c",
-            "cards/bbsa/21GF-GIB.bbsa",
+            "21GF-GIB",
             "--referee",
             "dd",
             "--their-explanations",

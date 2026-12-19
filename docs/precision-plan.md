@@ -40,7 +40,7 @@ session scratchpad (`precision-src/`) and are read as data.
 | Paul F. Dubois, *Imprecise Precision*, Release 10.3 (2022) | Strength-first 1♣ responses (1♥ 8-11 any non-three-suiter), transfer positives 12+, Beta control steps, heart relay, TAB/CAB/ETA | **No licence stated**: all rights reserved by default | Second source and the strength-first variant; cite section numbers |
 | Andrew Rowberg's lessons, `../Bridge-Lessons-by-Andrew-Rowberg/Original Material/Precision 1C Auctions and System.txt` | Transfer positives (1♥=♠, 1NT=♣, 2♣=♦, 2♦=♥), 1♠ balanced, 4441 by the singleton, waiting relays after them; 40 sample auctions | **Public domain** (the repo's Unlicense) | May be adapted freely, still credited. Basis of the relay-response option (P5) and of practice deals (P6) |
 | Karen McCallum and Kit Woolsey, *KK Relay* (Bridge Winners Press 2021), Rick's copy | Symmetric-style shape relays over 1♣ positives, Control Ask, Denial Cue-Bidding; ch. 20 adds Two-to-Go (2♣ opener relay) and Grammy (1M–2♣ GF relay) | © 2021 the authors, all rights reserved | Contents and ch. 20 read for scope only (2026-12-09). A later optional layer (P5); rules in our own words, citing chapter |
-| BBA's `Precision.bbsa` and `Precision-14-16.bbsa` (`cards/bbsa/`, identical to `../Practice-Bidding-Scenarios/bbsa/`) and the PBS corpus | The yardstick | Black box only (clean room) | `compare` against BBA's auctions; never model BBA's code |
+| BBA's `Precision.bbsa` and `Precision-14-16.bbsa` (the pack's `cards/bbsa/`, identical to `../Practice-Bidding-Scenarios/bbsa/`) and the PBS corpus | The yardstick | Black box only (clean room) | `compare` against BBA's auctions; never model BBA's code |
 | Bridge Bum pages (Precision 2♦, impossible negative, Mathe, CRASH) | Short public descriptions | Copyrighted web text | Already cited by `precision-2d.notes.md`; cite, don't copy |
 
 The SMP book's Appendix D (cheat sheet) and Appendix C (ACBL card) will be
@@ -478,6 +478,6 @@ give the field list in one place.
   Relays" (pp. 593-605 of the book) for Two-to-Go and Grammy.
 - BBA corpus: `../Practice-Bidding-Scenarios/bba/SCS*.pbn`, read
   2026-12-09 (response tallies in §3.3); `rbb card coverage` and
-  `rbb call` on `cards/bbsa/Precision*.bbsa`, binary 0.20.0, pack cd2b2fd.
+  `rbb call` on the stock `Precision*` cards, binary 0.20.0, pack cd2b2fd.
 - Baseline compare: `rbb compare 'SCS*' Mathe 'Weak_NT_*' --limit 100`,
   2026-12-09.

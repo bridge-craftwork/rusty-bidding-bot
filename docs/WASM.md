@@ -156,7 +156,7 @@ A **card spec** is one of:
 
 | Spec | Meaning |
 |---|---|
-| `"21GF-DEFAULT"` | a stock card built in: the names are `info().stock_cards` |
+| `"21GF-DEFAULT"` | a stock card: the rule set's own (a supplied `pack` brings its `stock_cards`), else one built in; the names are `info().stock_cards` (`info({"pack": ...})` for a pack) |
 | `{"stock": "21GF-DEFAULT"}` | the same |
 | `{"bbsa": "<the text of a .bbsa file>", "name": "My card"}` | a BBA card file (`name` optional) |
 | `{"json": {...}}` or `{"json": "<string>"}` | Bridge-Classroom card JSON: bare `card_data`, or the editor's export (`{"schema": "bridge-classroom/card_data@v1", "name", "description", "exportedAt", "card_data"}`, whose `name` becomes the card's) |
@@ -173,9 +173,12 @@ card at all, or an export `schema` other than `@v1` (`error`).
 Exported names are camelCase in JS; the Rust names in `crates/wasm/src/api.rs`
 are snake_case.
 
-### `info()` → JSON
+### `info(request?)` → JSON
 
-No argument.
+No argument describes the built-in rules. With a request that supplies a rule
+set (`{"pack": ...}`, or `rules` and the rest), the rules and the stock cards
+of that rule set (added after 0.30.0; calling `info()` as before is
+unchanged).
 
 ```json
 {"ok": true, "api": 1, "version": "0.1.0", "rules_id": "d737c980a4bbdb8c",
@@ -187,6 +190,11 @@ No argument.
 
 `audiences` (added after 0.25.0) lists the values `audience` accepts; a
 host that needs `"standard"` checks for it, as older builds refuse it.
+
+`stock_cards` lists the rule set's stock cards: a pack's own
+(`stock_cards` of its snapshot; the pack's cards are played ahead of the
+built-in ones of the same name), then the built-in names it lacks. A pack
+without the key lists the built-in ones.
 
 `tuning_profiles` (with rule language 3) names the embedded rules' tuning
 profiles (empty for rules without `tuning/`).
@@ -287,7 +295,7 @@ rules"`); a `bbsa_map` left out is the embedded one and must fit the given
 fields: an error in it names it
 (`"bbsa_map: the embedded convention-card/spec/formats/bbsa-map.toml (not given): ..."`).
 
-Cards are read in the supplied vocabulary (stock cards too). A compiled
+Cards are read in the supplied vocabulary (stock cards too: those of a supplied `pack` first, so a card fix published with the rules reaches the host without an engine release). A compiled
 rule set is identified by a hash of all its texts (`rules_id`); the last
 few are kept, so repeating one costs nothing. The engine reads one card
 field itself, `general.style` (how it counts points; `bba` is BBA's

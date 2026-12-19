@@ -12,6 +12,7 @@ use bridge_card::{bbsa, Card, Vocabulary};
 use bridge_types::{
     Auction, Call, Contract, Deal, Direction, Doubled, Hand, ScoringMethod, Strain, Vulnerability,
 };
+use rbb_engine::stock::StockCard;
 use rbb_engine::tuning::TuningChoice;
 use rbb_engine::{
     Ask, Audience, CandidateTrace, DealCall, Engine, Forcing, OnNoRule, Position, Regulator,
@@ -565,8 +566,30 @@ thread_local! {
     static ENGINES: RefCell<(u32, Vec<Entry>)> = const { RefCell::new((0, Vec::new())) };
 }
 
-fn stock_names() -> Vec<&'static str> {
-    rbb_assets::CARDS.iter().map(|(n, _)| *n).collect()
+/// The stock card names of a rule set: the pack's own (`stock_cards` of its
+/// snapshot), then the built-in ones it lacks.
+fn stock_names(rules: &RuleSet) -> Vec<String> {
+    let mut names: Vec<String> = rules.stock_cards.names().map(String::from).collect();
+    for (n, _) in rbb_assets::CARDS {
+        if !names.iter().any(|x| x == n) {
+            names.push(n.to_string());
+        }
+    }
+    names
+}
+
+/// A stock card by name: the rule set's (the pack's `cards/`), else the one
+/// built into this build. A pack without cards (an older snapshot) or
+/// without this name falls back on the built-in cards.
+fn stock_card(rules: &RuleSet, name: &str) -> Option<StockCard> {
+    if let Some(c) = rules.stock_cards.get(name) {
+        return Some(c.clone());
+    }
+    let (bbsa, json) = (rbb_assets::card(name), rbb_assets::card_json(name));
+    (bbsa.is_some() || json.is_some()).then(|| StockCard {
+        bbsa: bbsa.map(String::from),
+        json: json.map(String::from),
+    })
 }
 
 /// Line of `key = ...` in `.bbsa` text, 1-based.
@@ -583,25 +606,34 @@ type Loaded = (Card, String, Vec<String>);
 /// One card from its spec: a stock card's name, `{"stock": name}`,
 /// `{"bbsa": text, "name"?: ..}` or `{"json": card_data}` (bare, or in
 /// Bridge-Classroom's export wrapper `{schema, name, card_data, ...}`).
-fn load_card(spec: &Json, field: &str, vocab: &Vocabulary, d: &mut Diags) -> Option<Loaded> {
-    let stock = |name: &str, d: &mut Diags| match rbb_assets::card(name) {
+fn load_card(spec: &Json, field: &str, rules: &RuleSet, d: &mut Diags) -> Option<Loaded> {
+    let vocab = &rules.vocab;
+    let stock = |name: &str, d: &mut Diags| match stock_card(rules, name) {
         // A stock card that also comes as card JSON plays the JSON: it
         // carries settings its .bbsa cannot (Natural without transfers).
-        Some(_) if rbb_assets::card_json(name).is_some() => {
-            match Card::from_json(vocab, rbb_assets::card_json(name).unwrap()) {
-                Ok((card, _)) => Some((card, name.to_string(), Vec::new())),
-                Err(e) => {
-                    d.error(format!("{field}: stock card {name}: {e}"));
-                    None
-                }
+        Some(StockCard {
+            json: Some(text), ..
+        }) => match Card::from_json(vocab, &text) {
+            Ok((card, _)) => Some((card, name.to_string(), Vec::new())),
+            Err(e) => {
+                d.error(format!("{field}: stock card {name}: {e}"));
+                None
             }
+        },
+        Some(StockCard {
+            bbsa: Some(text), ..
+        }) => {
+            import_bbsa(vocab, &text, Some(name), field, d).map(|(c, u)| (c, name.to_string(), u))
         }
-        Some(text) => {
-            import_bbsa(vocab, text, Some(name), field, d).map(|(c, u)| (c, name.to_string(), u))
+        Some(_) => {
+            d.error(format!(
+                "{field}: stock card {name} has neither .bbsa nor JSON"
+            ));
+            None
         }
         None => {
             d.error(format!("{field}: no stock card called {name:?}"))
-                .hint(format!("stock cards: {}", stock_names().join(", ")));
+                .hint(format!("stock cards: {}", stock_names(rules).join(", ")));
             None
         }
     };
@@ -658,7 +690,7 @@ fn load_card(spec: &Json, field: &str, vocab: &Vocabulary, d: &mut Diags) -> Opt
         }
         _ => {
             d.error(format!("{field}: expected a stock card name or an object"))
-                .hint(format!("stock cards: {}", stock_names().join(", ")));
+                .hint(format!("stock cards: {}", stock_names(rules).join(", ")));
             None
         }
     }
@@ -733,15 +765,15 @@ fn string_list(v: Option<&Json>, field: &str, d: &mut Diags) -> Vec<String> {
 /// "tuning"?}`, with each side's tuning choice.
 fn load_cards(
     cards: &Json,
-    vocab: &Vocabulary,
+    rules: &RuleSet,
     d: &mut Diags,
 ) -> Option<([Card; 2], [String; 2], [TuningChoice; 2])> {
-    load_cards_tuned(cards, vocab, d).map(|([ns, ew], t)| ([ns.0, ew.0], [ns.1, ew.1], t))
+    load_cards_tuned(cards, rules, d).map(|([ns, ew], t)| ([ns.0, ew.0], [ns.1, ew.1], t))
 }
 
 /// Both cards, with the changes applied and each side's unmapped keys.
-fn load_cards_full(cards: &Json, vocab: &Vocabulary, d: &mut Diags) -> Option<[Loaded; 2]> {
-    load_cards_tuned(cards, vocab, d).map(|(l, _)| l)
+fn load_cards_full(cards: &Json, rules: &RuleSet, d: &mut Diags) -> Option<[Loaded; 2]> {
+    load_cards_tuned(cards, rules, d).map(|(l, _)| l)
 }
 
 /// Both cards, with the card changes applied and each side's unmapped
@@ -750,7 +782,7 @@ fn load_cards_full(cards: &Json, vocab: &Vocabulary, d: &mut Diags) -> Option<[L
 /// words of `set`, `ns_set` and `ew_set`.
 fn load_cards_tuned(
     cards: &Json,
-    vocab: &Vocabulary,
+    rules: &RuleSet,
     d: &mut Diags,
 ) -> Option<([Loaded; 2], [TuningChoice; 2])> {
     let Json::Object(m) = cards else {
@@ -762,9 +794,9 @@ fn load_cards_tuned(
             .hint("the North-South card, e.g. \"21GF-DEFAULT\"");
         return None;
     };
-    let ns = load_card(ns_spec, "cards.ns", vocab, d);
+    let ns = load_card(ns_spec, "cards.ns", rules, d);
     let ew = match m.get("ew") {
-        Some(spec) => load_card(spec, "cards.ew", vocab, d),
+        Some(spec) => load_card(spec, "cards.ew", rules, d),
         None => ns.clone(),
     };
     let both = string_list(m.get("set"), "cards.set", d);
@@ -835,7 +867,7 @@ fn engine_for_cards(
     if let Some(found) = ENGINES.with(|r| r.borrow().1.iter().find(|e| e.key == key).cloned()) {
         return Some(found);
     }
-    let (cards, names, choices) = load_cards(cards, &rules.set.vocab, d)?;
+    let (cards, names, choices) = load_cards(cards, &rules.set, d)?;
     let engine = match Engine::new_tuned(&cards[0], &cards[1], &rules.set, &choices) {
         Ok(e) => Arc::new(e.with_regulator(regulator)),
         Err(e) => {
@@ -1352,9 +1384,22 @@ fn contract_json(dealer: Direction, calls: &[Call]) -> (Json, Json) {
 // ── The API ────────────────────────────────────────────────────────────────
 
 /// What this build is: API and crate versions, the rules, the stock cards.
-pub fn info() -> String {
+/// With a request that supplies rules (`pack`, ...), the rules and stock
+/// cards of that rule set instead of the built-in ones (`rules_id` is then
+/// the supplied set's).
+pub fn info(request: &str) -> String {
     let mut d = Diags::default();
-    let (files, modules, rules, tuning_profiles) = match embedded_or_report(&mut d) {
+    let req = if request.trim().is_empty() {
+        json!({})
+    } else {
+        parse_request(request, &mut d)
+    };
+    let rules = if d.has_errors() {
+        None
+    } else {
+        rules_for(&req, &mut d)
+    };
+    let (files, modules, rule_total, tuning_profiles, stock, rules_id) = match &rules {
         Some(r) => (
             r.files,
             r.set.modules.len(),
@@ -1365,19 +1410,31 @@ pub fn info() -> String {
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
+            stock_names(&r.set),
+            r.id.clone(),
         ),
-        None => (0, 0, 0, Vec::<String>::new()),
+        None => (
+            0,
+            0,
+            0,
+            Vec::<String>::new(),
+            rbb_assets::CARDS
+                .iter()
+                .map(|(n, _)| n.to_string())
+                .collect(),
+            rbb_assets::PACK_ID.to_string(),
+        ),
     };
     respond(
         json!({
             "api": API_VERSION,
             "version": env!("CARGO_PKG_VERSION"),
-            "rules_id": rbb_assets::PACK_ID,
+            "rules_id": rules_id,
             "rule_files": files,
             "modules": modules,
-            "rules": rules,
+            "rules": rule_total,
             "language": rbb_engine::LANGUAGE_VERSION,
-            "stock_cards": stock_names(),
+            "stock_cards": stock,
             "tuning_profiles": tuning_profiles,
             "audiences": Audience::ALL.map(|a| a.as_str()),
         }),
@@ -1489,7 +1546,7 @@ pub fn validate(request: &str) -> String {
             body["rule_set"] = rule_set_json(rules);
         }
         if let Some(cards) = req.get("cards") {
-            if let Some((cards, _, choices)) = load_cards(cards, &rules.set.vocab, &mut d) {
+            if let Some((cards, _, choices)) = load_cards(cards, &rules.set, &mut d) {
                 for ((card, choice), side) in cards.iter().zip(&choices).zip(["ns", "ew"]) {
                     if let Err(e) = rbb_engine::tuning::resolve(&rules.set.tuning, card, choice) {
                         d.error(format!("cards.{side}: {e}"));
@@ -2090,7 +2147,7 @@ pub fn coverage(request: &str) -> String {
             .hint("{\"cards\": {\"ns\": \"21GF-DEFAULT\", \"ew\": \"21GF-GIB\"}}");
         return respond(empty, d);
     };
-    let Some([ns, ew]) = load_cards_full(cards, &rules.set.vocab, &mut d) else {
+    let Some([ns, ew]) = load_cards_full(cards, &rules.set, &mut d) else {
         return respond(empty, d);
     };
     let read = bidspec::coverage::fields_read(&rules.set.modules, &rules.set.vocab);
@@ -2123,7 +2180,7 @@ pub fn export_card(request: &str) -> String {
     let Some(rules) = rules_of(&req, &mut d) else {
         return respond(empty, d);
     };
-    let Some((mut card, name, unmapped)) = load_card(spec, "card", &rules.set.vocab, &mut d) else {
+    let Some((mut card, name, unmapped)) = load_card(spec, "card", &rules.set, &mut d) else {
         return respond(empty, d);
     };
     for change in string_list(req.get("set"), "set", &mut d) {
@@ -2297,7 +2354,7 @@ mod tests {
 
     #[test]
     fn info_lists_rules_and_cards() {
-        let r = parse(&info());
+        let r = parse(&info(""));
         assert_eq!(r["ok"], true, "{r}");
         assert!(r["modules"].as_u64().unwrap() > 10);
         assert!(r["stock_cards"]
@@ -2675,7 +2732,7 @@ mod tests {
             r#"{"cards": {"ns": "21GF-DEFAULT"}, "dealer": "N", "auction": "1NT Pass 4H", "index": 2}"#,
         ));
         assert_eq!(m["step"]["standard"], std["steps"][2]["standard"], "{m}");
-        let i = parse(&info());
+        let i = parse(&info(""));
         assert_eq!(i["audiences"], json!(["human", "brill", "standard"]), "{i}");
         assert_eq!(i["api"], 1);
     }
@@ -3082,7 +3139,7 @@ mod tests {
         let v = parse(&validate(&val.to_string()));
         assert_eq!(v["ok"], false, "{v}");
         // info names the embedded rules' profiles (none in today's pack).
-        let i = parse(&info());
+        let i = parse(&info(""));
         assert!(i["tuning_profiles"].is_array(), "{i}");
     }
 
@@ -3218,6 +3275,105 @@ mod tests {
             .to_string(),
         ));
         assert_eq!(r["call"], "1NT", "{r}");
+    }
+
+    /// The cards built in are the snapshot's own `stock_cards`: no other copy.
+    #[test]
+    fn the_built_in_cards_are_the_snapshots() {
+        let doc: Json = serde_json::from_str(rbb_assets::PACK.1).unwrap();
+        let cards = doc["stock_cards"].as_object().unwrap();
+        assert_eq!(rbb_assets::CARDS.len(), cards.len());
+        for (name, text) in rbb_assets::CARDS {
+            assert_eq!(cards[*name]["bbsa"].as_str(), Some(*text), "{name}");
+        }
+        for (name, text) in rbb_assets::CARD_JSON {
+            assert_eq!(cards[*name]["json"].as_str(), Some(*text), "{name}");
+        }
+        assert!(rbb_assets::CARDS.len() > 20);
+    }
+
+    /// A stock card is read from the pack a request supplies first, the
+    /// built-in copy second: a card edited in the pack is the card played,
+    /// a pack's own new card is listed, a pack without cards (an older
+    /// snapshot) falls back on the built-in ones.
+    #[test]
+    fn a_supplied_pack_brings_its_own_stock_cards() {
+        let hand = "AK52.KJ7.Q94.K83"; // 16 HCP, balanced
+        let opens = |pack: &Json| {
+            let e = parse(&create_engine(
+                &json!({"pack": pack, "cards": {"ns": "21GF-DEFAULT"}}).to_string(),
+            ));
+            assert_eq!(e["ok"], true, "{e}");
+            let r = parse(&bid(
+                &json!({"engine": e["engine"], "hand": hand, "dealer": "N", "auction": ""})
+                    .to_string(),
+            ));
+            r["call"].as_str().unwrap().to_string()
+        };
+        let built_in: Json = serde_json::from_str(rbb_assets::PACK.1).unwrap();
+        assert_eq!(opens(&built_in), "1NT");
+
+        // 21GF-DEFAULT edited in the pack: 12-14 instead of 15-17.
+        let mut edited = built_in.clone();
+        let bbsa = edited["stock_cards"]["21GF-DEFAULT"]["bbsa"]
+            .as_str()
+            .unwrap();
+        let bbsa = bbsa
+            .replace("1NT opening range 15-17 = 1", "1NT opening range 15-17 = 0")
+            .replace("1NT opening range 12-14 = 0", "1NT opening range 12-14 = 1");
+        assert_ne!(
+            bbsa,
+            built_in["stock_cards"]["21GF-DEFAULT"]["bbsa"]
+                .as_str()
+                .unwrap()
+        );
+        edited["stock_cards"]["21GF-DEFAULT"]["bbsa"] = json!(bbsa);
+        edited["stock_cards"]["Pack-Only"] = json!({"bbsa": bbsa});
+        assert_ne!(
+            opens(&edited),
+            "1NT",
+            "the pack's edited card is the one played"
+        );
+        // The built-in card is untouched.
+        assert_eq!(opens(&built_in), "1NT");
+
+        // info() for that pack lists its cards (its own new one included),
+        // for the built-in rules the built-in ones.
+        let i = parse(&info(&json!({"pack": edited}).to_string()));
+        let names = |v: &Json| -> Vec<String> {
+            v["stock_cards"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_str().unwrap().to_string())
+                .collect()
+        };
+        assert!(names(&i).contains(&"Pack-Only".to_string()), "{i}");
+        assert!(names(&i).contains(&"SAYC".to_string()), "{i}");
+        let plain = parse(&info(""));
+        assert!(!names(&plain).contains(&"Pack-Only".to_string()));
+        assert_eq!(names(&plain).len(), rbb_assets::CARDS.len());
+        // The new card plays by name from that pack, and not without it.
+        let ok = parse(&validate(
+            &json!({"pack": edited, "cards": {"ns": "Pack-Only"}}).to_string(),
+        ));
+        assert_eq!(ok["ok"], true, "{ok}");
+        let no = parse(&validate(r#"{"cards": {"ns": "Pack-Only"}}"#));
+        assert_eq!(no["ok"], false, "{no}");
+
+        // An older snapshot has no stock_cards: the built-in cards play.
+        let mut old = built_in.clone();
+        old.as_object_mut().unwrap().remove("stock_cards");
+        assert_eq!(opens(&old), "1NT");
+        let i = parse(&info(&json!({"pack": old}).to_string()));
+        assert_eq!(names(&i).len(), rbb_assets::CARDS.len(), "{i}");
+        // A pack that has some cards but not this one falls back for it.
+        let mut some = built_in.clone();
+        some["stock_cards"] = json!({"Pack-Only": {"bbsa": bbsa}});
+        assert_eq!(opens(&some), "1NT");
+        let i = parse(&info(&json!({"pack": some}).to_string()));
+        assert_eq!(names(&i)[0], "Pack-Only");
+        assert_eq!(names(&i).len(), rbb_assets::CARDS.len() + 1);
     }
 
     /// What the rule checker page sends: the compiled-in pack with its

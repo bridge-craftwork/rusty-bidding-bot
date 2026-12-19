@@ -22,13 +22,7 @@ fn rbb(args: &[&str]) -> String {
 }
 
 fn rules_json(args: &[&str]) -> Value {
-    let mut all = vec![
-        "bid",
-        "rules",
-        "--json",
-        "-c",
-        "cards/bbsa/21GF-DEFAULT.bbsa",
-    ];
+    let mut all = vec!["bid", "rules", "--json", "-c", "21GF-DEFAULT"];
     all.extend_from_slice(args);
     serde_json::from_str(&rbb(&all)).unwrap()
 }
@@ -126,7 +120,7 @@ fn read_as_is_the_rule_the_engine_reads_the_call_by() {
         "explain-auction",
         "--json",
         "-c",
-        "cards/bbsa/21GF-DEFAULT.bbsa",
+        "21GF-DEFAULT",
         "-a",
         "1N P 2C",
     ]))
@@ -273,7 +267,7 @@ fn text_form_prints_the_review_and_the_rules() {
         "bid",
         "rules",
         "-c",
-        "cards/bbsa/21GF-DEFAULT.bbsa",
+        "21GF-DEFAULT",
         "-a",
         "1N P",
         "--call",
@@ -398,7 +392,7 @@ fn rule_rejected_by_when_names_the_conjunct() {
         "bid",
         "rules",
         "-c",
-        "cards/bbsa/21GF-DEFAULT.bbsa",
+        "21GF-DEFAULT",
         "-a",
         "1N P",
         "--set",
@@ -463,19 +457,13 @@ fn batch_answers_each_line_as_one_call_would() {
         r#"{"auction": "1NT P", "id": 1}"#,
         "",
         "not json",
-        r#"{"auction": "1NT P 2C P", "card": "cards/bbsa/21GF-GIB.bbsa", "knowledge": false, "id": "gib"}"#,
+        r#"{"auction": "1NT P 2C P", "card": "21GF-GIB", "knowledge": false, "id": "gib"}"#,
         r#"{"auction": "1NT P P P", "id": 4}"#,
         r#"{"auction": "1H P 2NT P", "call": "3S"}"#,
     ]
     .join("\n");
     let mut child = Command::new(env!("CARGO_BIN_EXE_rbb"))
-        .args([
-            "bid",
-            "rules",
-            "--batch",
-            "-c",
-            "cards/bbsa/21GF-DEFAULT.bbsa",
-        ])
+        .args(["bid", "rules", "--batch", "-c", "21GF-DEFAULT"])
         .current_dir(ROOT)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -508,7 +496,7 @@ fn batch_answers_each_line_as_one_call_would() {
         "rules",
         "--json",
         "-c",
-        "cards/bbsa/21GF-GIB.bbsa",
+        "21GF-GIB",
         "-a",
         "1NT P 2C P",
     ]))
