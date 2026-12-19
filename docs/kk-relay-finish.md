@@ -520,3 +520,14 @@ total. Tie and margin at their defaults; neither was tuned.
   known grand; partner, who cannot see the judgment, then passed relay asks as contracts (arm (a) scored
   -459). The order that reads right: known grands, the queen shortcut, the asks, then the placements.
   With it no auction ends on an ask. The pack PR must keep that order and test it.
+
+**Time a call** (300 of the asker's decisions, one thread, the whole call with its reading of the auction; the machine was
+busy, so the worst figures are upper bounds):
+
+| | Native mean / p95 / worst | WASM (node) mean / p95 / worst |
+|---|---|---|
+| Today's rules | 122 / 301 / 499 ms | 215 / 523 / 848 ms |
+| (a) | 139 / 328 / 524 ms | |
+| (b) | 170 / 342 / 516 ms | 261 / 500 / 829 ms |
+
+WASM makes the native trial's call on all 300.
