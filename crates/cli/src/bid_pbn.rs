@@ -41,6 +41,9 @@ pub struct Options {
     /// With `--json`: log the grey level after each call (`grey` on every
     /// call; docs/CONTRACT.md "Grey in the review"). Off by default.
     pub grey: bool,
+    /// With `--json`: `reading` on every call partner reads otherwise than it was meant: by
+    /// another rule than chose it, or as a hand the caller does not hold.
+    pub check_readings: bool,
 }
 
 #[derive(Debug, Default)]
@@ -299,6 +302,11 @@ pub fn bid_json(
                         if let Some(g) = grey.as_ref().and_then(|g| g.get(n)) {
                             row["grey"] = serde_json::to_value(g).unwrap_or_default();
                         }
+                        if opts.check_readings {
+                            if let Some(r) = misreading(c, board.deal.hand(s.caller)) {
+                                row["reading"] = r;
+                            }
+                        }
                         // How close a contract decision was (absent unless the rule read
                         // `we.place` / `we.worth_ask`).
                         if let Some(k) = c.choice.as_ref().and_then(|x| x.closeness.as_ref()) {
@@ -345,6 +353,23 @@ pub fn bid_json(
         out.push('\n');
     }
     Ok((out, stats))
+}
+
+/// The reading check (docs/PRIMITIVES.md 8.3): how the call is read against the rule that chose
+/// it and the hand that made it. `None` when both agree.
+fn misreading(c: &rbb_engine::DealCall, hand: &Hand) -> Option<serde_json::Value> {
+    let mut out = serde_json::Map::new();
+    if let Some(chosen) = c.choice.as_ref().filter(|x| x.rule != c.step.rule) {
+        let at = |r: &rbb_engine::RuleRef| format!("{}:{}", r.file, r.line);
+        out.insert("chosen".into(), chosen.rule.as_ref().map(at).into());
+        out.insert("chosen_meaning".into(), chosen.explanation.clone().into());
+        out.insert("read_meaning".into(), c.step.explanation.clone().into());
+    }
+    let misses = c.step.knowledge.misses(&rbb_engine::Facts::new(hand));
+    if !misses.is_empty() {
+        out.insert("misses".into(), misses.into());
+    }
+    (!out.is_empty()).then(|| out.into())
 }
 
 fn scoring_tag(s: ScoringMethod) -> &'static str {
@@ -522,6 +547,7 @@ mod tests {
             audience: None,
             oracle: None,
             grey: false,
+            check_readings: false,
         }
     }
 
@@ -610,6 +636,39 @@ mod tests {
         a[0].as_object_mut().unwrap().remove("calls");
         b[0].as_object_mut().unwrap().remove("calls");
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn a_misread_call_says_so_when_asked() {
+        let e = engine();
+        let hands: [Hand; 4] = [
+            "AKJ52.KJ7.Q94.83",
+            "Q3.Q95.KJ3.KQJ74",
+            "T64.AT832.A2.T62",
+            "987.64.T8765.A95",
+        ]
+        .map(|h| Hand::from_pbn(h).unwrap());
+        let a = e
+            .bid_deal(
+                &hands,
+                Direction::North,
+                bridge_types::Vulnerability::None,
+                ScoringMethod::Matchpoints,
+                &[],
+                60,
+            )
+            .unwrap();
+        let first = &a.calls[0];
+        assert_eq!(misreading(first, &hands[0]), None);
+        // The same call from a hand it does not show.
+        let r = misreading(first, &hands[3]).unwrap();
+        assert!(r.get("chosen").is_none());
+        assert!(r["misses"][0].as_str().unwrap().starts_with("HCP 4"));
+        // Chosen by another rule than it is read by.
+        let mut other = first.clone();
+        other.step.rule = None;
+        let r = misreading(&other, &hands[0]).unwrap();
+        assert!(r["chosen"].is_string() && r.get("misses").is_none());
     }
 
     #[test]

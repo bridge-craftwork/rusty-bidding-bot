@@ -386,6 +386,11 @@ enum Command {
         /// costs time. Not used by any rule.
         #[arg(long, requires = "json")]
         grey: bool,
+        /// With --json, check that each call is read as it was meant:
+        /// `reading` on the calls that are not (another rule than chose
+        /// the call, or a hand the caller does not hold; docs/PRIMITIVES.md 8.3).
+        #[arg(long, requires = "json")]
+        check_readings: bool,
         /// Double-dummy cache file (shared with compare).
         #[arg(long, default_value = ".rbb-cache/dd.jsonl")]
         dd_cache: PathBuf,
@@ -1783,6 +1788,7 @@ fn run(cli: Cli) -> Result<()> {
             json,
             par,
             grey,
+            check_readings,
             dd_cache,
         } => {
             use bridge_types::{Call, ScoringMethod};
@@ -1819,6 +1825,7 @@ fn run(cli: Cli) -> Result<()> {
                 audience,
                 oracle: rbb_engine::oracle(),
                 grey,
+                check_readings,
             };
             let started = std::time::Instant::now();
             let cache = par.then(|| rbb_compare::par::DdCache::open(dd_cache));

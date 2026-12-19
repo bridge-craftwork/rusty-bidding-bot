@@ -148,17 +148,31 @@ def decision_summary(d):
     return f"{call_text(dec.get('call'))} {dec.get('explanation') or ''} [{where}]"
 
 
-def readings(d):
-    """index -> (call, rule key or None, explanation) of a --knowledge answer."""
+def rules_dir(args):
+    """The arm's `--rules` directory: rule files are compared relative to it."""
+    for i, x in enumerate(args):
+        if x == "--rules" and i + 1 < len(args):
+            return args[i + 1].rstrip("/") + "/"
+        if x.startswith("--rules="):
+            return x[len("--rules="):].rstrip("/") + "/"
+    return ""
+
+
+def readings(d, root=""):
+    """index -> (call, rule key or None, explanation, file:line, HCP and lengths shown)
+    of a --knowledge answer; rule files relative to `root`, the arm's rules directory."""
     out = {}
     if d is None or "error" in d:
         return out
     for row in d.get("knowledge", []):
         step = row["step"]
         rule = step.get("rule")
-        key = f"{rule['module']}:{rule['file']}" if isinstance(rule, dict) else None
+        file = rule["file"].removeprefix(root) if isinstance(rule, dict) else None
+        key = f"{rule['module']}:{file}" if file else None
+        shown = step.get("knowledge") or {}
         out[row["index"]] = (call_text(step["call"]), key, step.get("explanation"),
-                             f"{rule['file']}:{rule['line']}" if isinstance(rule, dict) else None)
+                             f"{file}:{rule['line']}" if file else None,
+                             {k: shown.get(k) for k in ("hcp", "len")})
     return out
 
 
@@ -213,20 +227,24 @@ def main():
         rgroups[(b["ns_card"], b["ew_card"])].append(position(b, n - 1, "|".join(k)))
     read = {name: ask(arm, rgroups, True, a.workers) for name, arm in arms.items()}
 
-    unread, newly_read, changed_reading, calls = [], 0, 0, 0
+    unread, newly_read, changed, calls = [], 0, collections.defaultdict(list), 0
+    roots = {name: rules_dir(arm[1]) for name, arm in arms.items()}
     for ident in read["new"]:
-        rb, rn = readings(read["base"].get(ident)), readings(read["new"].get(ident))
-        for idx, (c, key, expl, loc) in rn.items():
+        rb, rn = (readings(read[n].get(ident), roots[n]) for n in ("base", "new"))
+        for idx, (c, key, expl, loc, shown) in rn.items():
             if idx not in rb:
                 continue
             calls += 1
-            bc, bkey, bexpl, bloc = rb[idx]
+            bc, bkey, bexpl, bloc, bshown = rb[idx]
             if bkey and not key:
                 unread.append((ident, idx, c, bexpl, bloc))
             elif key and not bkey:
                 newly_read += 1
             elif (bkey, bexpl) != (key, expl):
-                changed_reading += 1
+                changed[(c, f"'{bexpl}' [{bloc}]", f"'{expl}' [{loc}]")].append((ident, idx))
+            elif bshown != shown:
+                changed[(c, f"[{bloc}]", "the same rule, other HCP or lengths")].append((ident, idx))
+    changed_reading = sum(map(len, changed.values()))
 
     print(f"boards compared: {len(keys)}")
     print(f"1. self-play: {len(selfplay)} boards whose own auction changed")
@@ -241,6 +259,9 @@ def main():
           f" {len(unread)} newly unread, {newly_read} newly read, {changed_reading} read differently")
     for ident, idx, c, bexpl, bloc in unread:
         print(f"   NEWLY UNREAD {ident} call {idx + 1} {c}: was '{bexpl}' [{bloc}]")
+
+    for (c, was, now), where in sorted(changed.items(), key=lambda x: -len(x[1]))[:30]:
+        print(f"   {len(where):5} {c}: {was} -> {now}, as {where[0][0]} call {where[0][1] + 1}")
 
     if a.json_out:
         with open(a.json_out, "w") as f:

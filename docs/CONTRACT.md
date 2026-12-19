@@ -672,6 +672,11 @@ when the board carries a double-dummy table or `--par` solved one, `dd`:
 score for the contract at that result), `par_ns`, `par`, `source` (`file`
 or `solved`). A board that cannot be bid is `{"board", "error"}`. With
 `--grey`, each of `calls` also carries `grey` (see "Grey in the review").
+With `--check-readings`, a call partner reads otherwise than it was meant
+carries `reading`: `chosen`, `chosen_meaning` and `read_meaning` when another
+rule than the one that chose the call reads it (the same meaning twice is
+two rules for one thing, and harmless), and `misses`, what the caller's hand
+holds that the reading says it cannot (PRIMITIVES.md 8.3).
 A call chosen through `we.place` / `we.worth_ask` also carries `closeness`
 (below, absent otherwise).
 

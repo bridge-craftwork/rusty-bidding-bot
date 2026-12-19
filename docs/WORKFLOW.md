@@ -138,6 +138,13 @@ by pack #326: captaincy gates which calls we choose, never how we read
 partner). Our own robot never bids what our reading cannot read, so
 self-play cannot see a reading hole; a foreign partner can.
 
+**Check that the convention was on.** A `.bbsa` file holds only BBA's fields, so
+Standard-Modern-Precision-KK read as a `.bbsa` is plain Precision and every KK
+check on it passes. Switch the field on in `compare` (`--ns-set
+bidding_conventions/kk_relay=true`), give the positions check a `--cards` folder
+with the pack's JSON card, and count the convention's rules in the compare JSON.
+Our own partner is checked by `bid-pbn --json --check-readings` (PRIMITIVES.md 8.3).
+
 The **Brill replay** (`probes/tools/brill_replay.py`) is a development
 tool, not a release gate: a few dozen to a hundred changed boards can't
 resolve anything the adoption rule hasn't. Use it after a bad daily
