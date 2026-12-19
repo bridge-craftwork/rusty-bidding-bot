@@ -727,8 +727,10 @@ from a relay scheme or an answer list (CONTRACT.md, "Answer lists").
 
 **Inputs.** The actor's cards, what partner has shown (lengths, HCP, the honour set), the last
 bid and whose it is, the vulnerability, the scoring, `tuning.slam.place.tie` (30) and
-`tuning.slam.place.ask_margin` (0), both in hundredths of an IMP (matchpoints: of the same
-unit). Opponents' doubles are not read.
+`tuning.slam.place.ask_margin` (0), both in hundredths of an IMP. At matchpoints a layout is a board won, lost or
+tied, and `place::threshold` takes ten IMPs for a board: the tie of 30 is 0.30 IMP, or 3 boards in a
+hundred (until 2026-12-19 it was read as 30 in a hundred, and the major-first order chose
+contracts plainly worse). Opponents' doubles are not read.
 
 **How.**
 1. `tricks::odds::counter_all` deals 200 layouts, seeded by the position, every strain counted on

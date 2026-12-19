@@ -25,6 +25,23 @@ pub const LAST_BID: i32 = 34;
 /// two or three would otherwise pick whatever happened to make.
 const LEAN: f64 = 4.0;
 
+/// The IMPs a matchpoint board is worth where a threshold is given in IMPs: about what the two
+/// tables differ by when one is in the wrong contract, which is what winning the board is at
+/// matchpoints. (`web/lib/closeness.js` reads matchpoint margins by the same figure.)
+const IMPS_PER_BOARD: f64 = 10.0;
+
+/// A tuning value in hundredths of an IMP, in the units `menu::value` scores by: IMPs, or at
+/// matchpoints the net share of boards won. Every threshold a mean value is held to goes through
+/// here: as it stands, 0.30 IMP would be three boards in ten.
+pub fn threshold(hundredths: i32, imps: bool) -> f64 {
+    let t = f64::from(hundredths) / 100.0;
+    if imps {
+        t
+    } else {
+        t / IMPS_PER_BOARD
+    }
+}
+
 pub fn bid_number(level: u8, rank: u8) -> i32 {
     (i32::from(level) - 1) * 5 + i32::from(rank)
 }
@@ -312,7 +329,7 @@ pub struct Spot {
     pub imps: bool,
     pub vul: bool,
     pub def_vul: bool,
-    /// `tuning.slam.place.tie`, in hundredths.
+    /// `tuning.slam.place.tie`, in hundredths of an IMP at either scoring (`threshold`).
     pub tie: i32,
 }
 
@@ -375,7 +392,7 @@ impl Turn {
         let held = holding(&counts.me);
         let grands = grand_strains(held, known.set.iter());
         let cands = open(&priced, spot.last, spot.ours, &spot.taken, grands);
-        let now = choose(&priced, &cands, f64::from(spot.tie) / 100.0)?;
+        let now = choose(&priced, &cands, threshold(spot.tie, spot.imps))?;
         Some(Turn {
             counts,
             priced,
@@ -509,7 +526,7 @@ pub struct Closeness {
     /// The layouts counted.
     pub layouts: usize,
     /// For an ask: what asking was judged worth over placing the contract now (`unit`s a deal;
-    /// above `tuning.slam.place.ask_margin` it was asked).
+    /// above `tuning.slam.place.ask_margin`, in the same unit, it was asked).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask_worth: Option<f64>,
 }
@@ -721,6 +738,65 @@ mod tests {
         assert_eq!(t([0, 0, 12, 0, 11]), bid("6H"));
         // Five of a minor only when nothing else plays.
         assert_eq!(t([11, 0, 0, 0, 8]), bid("5C"));
+    }
+
+    /// Matchpoints count boards, so the tie is a share of boards there: 0.30 IMP is three boards
+    /// in a hundred, not thirty.
+    #[test]
+    fn at_matchpoints_the_tie_is_a_few_boards_in_a_hundred() {
+        // 3NT beats 4S by a trick on `notrump` layouts of 100 (460 to 420), and loses to it on the
+        // rest (430 to 450).
+        let hands = |notrump: usize| {
+            [
+                ("KQ2.K543.Q52.K52", notrump, [0, 0, 0, 10, 11]),
+                ("KQ2.K543.Q52.K42", 100 - notrump, [0, 0, 0, 11, 10]),
+            ]
+        };
+        let at = |imps: bool, h: &[(&str, usize, [u8; 5])]| {
+            let s = Spot {
+                imps,
+                ..spot("3S", &[])
+            };
+            let t = turn_on(ME, h, &s);
+            (t.now.best, t.now.top())
+        };
+        // Level: 3NT wins 51 boards and loses 49, and the major is taken at either scoring.
+        for imps in [true, false] {
+            let (best, top) = at(imps, &hands(51));
+            assert_eq!(best, bid("4S"), "imps {imps}");
+            assert!(top <= threshold(30, imps) + 1e-9);
+        }
+        // 3NT wins 60 and loses 40, a fifth of a board better: a tie when 30 hundredths of
+        // an IMP were read as 30 boards in a hundred. At IMPs it is 0.2, still a tie.
+        let h = hands(60);
+        assert_eq!(at(false, &h), (bid("3N"), 0.0));
+        assert_eq!(at(true, &h).0, bid("4S"));
+    }
+
+    /// Two majors, the slam making in 75 layouts of 100 in one and 57 in the other: the spades,
+    /// first in the order of equals, are not equal.
+    #[test]
+    fn at_matchpoints_the_worse_major_is_not_a_tie() {
+        let both = ("KQ2.K543.Q52.K52", 57, [0, 0, 12, 12, 9]);
+        let hearts = |n| ("KQ2.K543.Q52.K42", n, [0, 0, 12, 11, 9]);
+        let neither = ("KQ2.K543.Q52.K32", 25, [0, 0, 11, 11, 9]);
+        let s = Spot {
+            imps: false,
+            ..spot("5S", &[])
+        };
+        let t = turn_on(ME, &[both, hearts(18), neither], &s);
+        assert_eq!(t.now.best, bid("6H"));
+        // Truly level, the higher of the two.
+        let t = turn_on(ME, &[both, neither], &s);
+        assert_eq!(t.now.best, bid("6S"));
+    }
+
+    #[test]
+    fn thresholds_are_in_the_units_of_the_scoring() {
+        assert!((threshold(30, true) - 0.30).abs() < 1e-12);
+        assert!((threshold(30, false) - 0.03).abs() < 1e-12);
+        assert!((threshold(-50, false) + 0.05).abs() < 1e-12);
+        assert_eq!(threshold(0, false), 0.0);
     }
 
     #[test]

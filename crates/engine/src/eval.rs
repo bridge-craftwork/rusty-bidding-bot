@@ -1760,7 +1760,8 @@ impl<'a> Ctx<'a> {
         let worth = |t: &Rc<crate::place::Turn>, ask: i32, g: Option<f64>| match g {
             Some(g) => {
                 crate::place::seen_note(t, Some((ask, g)));
-                Tri::from_bool(g > f64::from(self.valuation.place_ask_margin) / 100.0 + 1e-9)
+                let margin = self.valuation.place_ask_margin;
+                Tri::from_bool(g > crate::place::threshold(margin, self.pos.is_imps()) + 1e-9)
             }
             None => Tri::Unknown,
         };

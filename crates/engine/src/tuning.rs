@@ -93,7 +93,8 @@ pub const SLAM_WORTH: &str = "slam.worth";
 /// `slam.place.tie` and `slam.place.ask_margin` (hundredths of an IMP; docs/PRIMITIVES.md 5.6):
 /// the contracts `we.place` counts as equal to the best, and what an ask must gain over the
 /// best contract now for `we.worth_ask(<word>)`. Below zero a relay goes on at a small loss.
-/// Without the keys, 30 and 0.
+/// At matchpoints ten IMPs are one board (`place::threshold`): 30 is 0.30 IMP, or 3 boards in
+/// a hundred. Without the keys, 30 and 0.
 pub const PLACE_TIE: &str = "slam.place.tie";
 pub const PLACE_ASK_MARGIN: &str = "slam.place.ask_margin";
 
