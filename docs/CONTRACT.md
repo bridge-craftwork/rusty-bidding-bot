@@ -30,6 +30,14 @@ teller's long suit, LANGUAGE.md 5), the KK relay terms (docs/kk-relay-design.md)
 file loads differently, but a file
 that reads a jack (`has(J,x)` in a `shows`) is read with the jack known.
 
+**Language 12 is language 11 plus the choice of contract and the worth of
+any ask** (2026-12-18, docs/PRIMITIVES.md 5.6): `we.place(<call>)`,
+`we.worth_ask(<word>, ...)` with a word first (with the level first it is
+the keycard form it was), and answer lists (schema 2 of
+`*.scheme.toml`, "Answer lists" below). No earlier file loads or reads
+differently; a pack whose manifest says 11 or less may use none of them
+(the load is refused, naming the file and line).
+
 **Language 11 moves the relay answer scheme into the pack and adds
 expression placeholders** (2026-12-18). A convention that has a relay
 answers it with a scheme file the pack ships
@@ -510,6 +518,45 @@ or `stage.<word>.<key>`) and its two values `a` and `b`, the file's own
 values being the adopted reading. `RBB_RELAY_VARIANT=label=a|b[,label=a|b...]`
 (replacing the earlier `RBB_KK_VARIANT`) switches them for an experiment,
 read once per process: an environment and test switch, not a tuning value.
+
+### Answer lists (rule language 12)
+
+What the answers to an ask show, as data: a `*.scheme.toml` file with
+`schema = 2`. It serves `we.worth_ask`, which needs to know how high partner's
+answer can go and what each tells.
+
+```toml
+schema = 2
+ask = "rkc_1430"            # the word rules name it by
+queen_from_length = 10      # optional: this many trumps between us are the queen
+[[answer]]                  # step 1
+keycards = [1, 4]
+[[answer]]                  # step 2
+keycards = [0, 3]
+[[answer]]
+keycards = [2, 5]
+queen = false
+[[answer]]
+keycards = [2, 5]
+queen = true
+```
+
+An answer names any of `keycards` (the aces and the trump king; with trump `N`
+the aces), `queen` and `controls` (ace 2, king 1) and says nothing of what it
+does not name. The first that fits a hand is its step. The load is refused when
+some hand would have no answer, or two files share a word (a relay scheme's words
+included). **The file names no call**: step n is the n-th bid above the ask,
+bids stepped over not counted, so one list serves 4NT, Minorwood and
+Kickback. The rule gives the ask, the trump and the bids stepped over:
+
+```
+when we.worth_ask(rkc_1430, 4N, S)            # 5C 5D 5H 5S
+when we.worth_ask(rkc_1430, 4S, H)            # Kickback: 4N 5C 5D 5H
+when we.worth_ask(rkc_1430, 4D, D, 4H)        # 4S 4N 5C 5D, 4H stepped over
+```
+
+The rules that give the answers do not read the list: keep the two in step. The
+snapshot carries the lists with the relay schemes under `relay_schemes`.
 
 ### Explanations: `known()` (rule language 11)
 
@@ -1214,7 +1261,8 @@ With `partner.`, `lho.`, `rho.`, or `shown.` (what I have shown), besides a suit
 | `we.slam(x)` | layer 1: the chance, percent, of twelve tricks with x trumps, from a table of double-dummy counts (the pack's slam-odds) over what partner may hold: his length, declarer and support points ranges, and the keycards once answered; unknown without the hand |
 | `we.grand(x)` | layer 1: the chance, percent, of thirteen tricks with x trumps (as `we.slam`; the trump queen is a key of the table) |
 | `we.worth_yes(level, x, c)` | layer 2: a small slam (level 6) or grand (7) in x is worth bidding now: its chance reaches L / (L + (1 - c) G) of the scoring, vulnerability and `c`, the percent chance partner corrects a wrong stop (tuning `slam.worth = menu`: the menu's best contract over the trick distribution, against the other table's, failing slams doubled with the yardstick's p, is the level or higher) |
-| `we.worth_ask(level, x, c)` | layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: each class of keycards missing playing what the rules bid after the answer, valued over the trick distribution, beats the best now) |
+| `we.worth_ask(level, x, c)` | layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: each class of keycards missing playing what the rules bid after the answer, valued over the trick distribution, beats the best now). With a word first (rule language 12), `we.worth_ask(word[, call[, trump[, stepped over...]]][, !taken...])`: asking partner the question `word` (a `sets relay=` word of the module's relay scheme, or an answer list of the pack) is worth more than the best contract now (`we.place`): every answer is the call it is, and is worth the best contract still open after it. `call` is the ask (left out, the next relay step); one question of look-ahead; unknown as `we.place` |
+| `we.place(call[, !taken...])` | rule language 12: of the contracts I can still play (game and above, in notrump and in suits of seven cards together), the one `call` leaves us in has the best expected score: counted on 200 deals of partner's hand as his calls leave it, every strain on the same deals, at this scoring and vulnerability, a failing slam doubled with the yardstick's p. `P` is our last bid. True for one call only. The relay's next step, and each call written `!4N` (it means something else here), is no placement; seven only with every keycard and the trump queen ours for certain. A hand term: unknown to a reader, and when partner's lengths are not exact or too few hands fit (docs/PRIMITIVES.md 5.6) |
 | `we.worth_try(level, x, c)` | layer 2: worth bidding only with partner at the top of what he has shown (an invitation, a control bid) |
 | `we.control(x)` | a second-round control in x between us: mine (A, K, a singleton or void) or partner's (`partner.control(x)`) |
 | `we.uncontrolled([round])` | how many side suits (all four with no suit agreed) neither of us controls, as a range: slam is off with one. With a round (`we.uncontrolled(1)`) the suits without a control of that round or better: 1 is the grand gate (first-round controls); no round is 2 |

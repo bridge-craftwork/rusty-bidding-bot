@@ -1,0 +1,712 @@
+//! Choosing the contract, and whether another question is worth its price
+//! (`we.place`, `we.worth_ask(<word>)`; docs/kk-relay-finish.md section 10,
+//! docs/PRIMITIVES.md 5.6).
+//!
+//! Both are read from one set of layouts (`tricks::odds::counter_all`): partner's hand as his
+//! calls leave it, every strain counted on the same deals. Nothing here knows a convention or
+//! reads an auction: a decision is the layouts, the bids still open, and for an ask the call
+//! partner's hand answers.
+//!
+//! Bids are numbered level-major, C D H S N from 0: 1C is 0, 3NT 14, 7NT 34.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::facts::Facts;
+use crate::honours::{self, HonSet};
+use crate::menu::{self, Scoring, NOTRUMP};
+use crate::tricks::odds::AllCounts;
+
+/// The last bid there is, 7NT.
+pub const LAST_BID: i32 = 34;
+
+/// The layouts the rest of the sample counts for when a group's contract is chosen: a group of
+/// two or three would otherwise pick whatever happened to make.
+const LEAN: f64 = 4.0;
+
+pub fn bid_number(level: u8, rank: u8) -> i32 {
+    (i32::from(level) - 1) * 5 + i32::from(rank)
+}
+
+fn level(bid: i32) -> i32 {
+    bid / 5 + 1
+}
+
+/// The strain of a bid, as `menu` and the counts index it.
+fn strain(bid: i32) -> usize {
+    (bid % 5) as usize
+}
+
+/// The contracts weighed: game and above.
+fn contracts() -> impl Iterator<Item = i32> {
+    (0..=LAST_BID).filter(|&b| level(b) >= menu::game_level(strain(b)))
+}
+
+/// A contract on one layout: the score undoubled and doubled, and the chance it is doubled (a
+/// failing slam, as `menu`).
+#[derive(Debug, Clone, Copy)]
+struct Outcome {
+    plain: i32,
+    doubled: i32,
+    p: f64,
+}
+
+impl Outcome {
+    fn mean(&self) -> f64 {
+        (1.0 - self.p) * f64::from(self.plain) + self.p * f64::from(self.doubled)
+    }
+
+    /// This result against the other table's `o`.
+    fn against(&self, o: &Outcome, scoring: Scoring) -> f64 {
+        let mut v = 0.0;
+        for (ours, wo) in [(self.plain, 1.0 - self.p), (self.doubled, self.p)] {
+            for (theirs, wt) in [(o.plain, 1.0 - o.p), (o.doubled, o.p)] {
+                if wo * wt > 0.0 {
+                    v += wo * wt * menu::value(scoring, ours - theirs);
+                }
+            }
+        }
+        v
+    }
+}
+
+/// The score of every contract on every layout. A suit contract is here only when the pair holds
+/// seven of the suit on every layout.
+pub struct Priced {
+    by_bid: HashMap<i32, Vec<Outcome>>,
+    layouts: usize,
+    scoring: Scoring,
+}
+
+impl Priced {
+    pub fn new(all: &AllCounts, scoring: Scoring, vul: bool, def_vul: bool) -> Priced {
+        let layouts = all.lays.len();
+        let mut by_bid = HashMap::new();
+        for s in 0..=NOTRUMP {
+            let recs = all.counts(s, false).recs;
+            if recs.len() != layouts {
+                continue;
+            }
+            for b in contracts().filter(|&b| strain(b) == s) {
+                let l = level(b);
+                let out = recs
+                    .iter()
+                    .map(|r| {
+                        let t = i32::from(r.tricks);
+                        let down = 6 + l - t;
+                        let plain = menu::score(l, s, t, vul, false);
+                        if l < 6 || down <= 0 {
+                            return Outcome {
+                                plain,
+                                doubled: plain,
+                                p: 0.0,
+                            };
+                        }
+                        Outcome {
+                            plain,
+                            doubled: menu::score(l, s, t, vul, true),
+                            p: crate::doubling::p(
+                                l,
+                                s == NOTRUMP,
+                                down,
+                                vul,
+                                def_vul,
+                                Some(&r.def),
+                            ),
+                        }
+                    })
+                    .collect();
+                by_bid.insert(b, out);
+            }
+        }
+        Priced {
+            by_bid,
+            layouts,
+            scoring,
+        }
+    }
+
+    fn mean_score(&self, bid: i32) -> f64 {
+        let o = &self.by_bid[&bid];
+        o.iter().map(Outcome::mean).sum::<f64>() / o.len().max(1) as f64
+    }
+
+    /// `bid` against `reference`, a layout at a time.
+    fn values(&self, bid: i32, reference: i32) -> Vec<f64> {
+        self.by_bid[&bid]
+            .iter()
+            .zip(&self.by_bid[&reference])
+            .map(|(a, b)| a.against(b, self.scoring))
+            .collect()
+    }
+}
+
+/// The strains partner's holding may leave us a grand in: all five keycards and the trump queen
+/// ours, or in notrump every ace and king. `out[s]` is true when it is so on every holding of `set`.
+fn grand_strains(mine: u16, set: impl Iterator<Item = u16>) -> [bool; 5] {
+    const TOPS: u16 = 0x3333; // the aces and kings
+    let mut out = [true; 5];
+    for h in set {
+        let all = h | mine;
+        for (s, ok) in out.iter_mut().enumerate() {
+            *ok &= if s == NOTRUMP {
+                all & TOPS == TOPS
+            } else {
+                honours::keycards(all, Some(s)) == 5 && all & honours::card_bit(s, 2) != 0
+            };
+        }
+        if out == [false; 5] {
+            break;
+        }
+    }
+    out
+}
+
+/// The contracts open after the bid `last`: above it, or `last` itself when a pass plays it
+/// (`ours`), but not one of `taken`. Sevens only in the strains of `grands`, unless nothing else
+/// is left.
+fn open(priced: &Priced, last: i32, ours: bool, taken: &[i32], grands: [bool; 5]) -> Vec<i32> {
+    let all: Vec<i32> = contracts()
+        .filter(|b| priced.by_bid.contains_key(b))
+        .filter(|&b| (b > last && !taken.contains(&b)) || (ours && b == last))
+        .collect();
+    let some: Vec<i32> = all
+        .iter()
+        .copied()
+        .filter(|&b| level(b) < 7 || grands[strain(b)])
+        .collect();
+    if some.is_empty() {
+        all
+    } else {
+        some
+    }
+}
+
+/// The order of equal contracts: a major, notrump, a minor (the 2026-12-17 ruling: equal fits
+/// prefer the major), then the lower level, then the higher suit.
+fn rank(bid: i32) -> (u8, i32, i32) {
+    let kind = match strain(bid) {
+        2 | 3 => 0,
+        NOTRUMP => 1,
+        _ => 2,
+    };
+    (kind, level(bid), -bid)
+}
+
+/// The placement now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    /// The contract to play.
+    pub best: i32,
+    /// Every open contract's mean value against `best`.
+    pub values: Vec<(i32, f64)>,
+}
+
+impl Choice {
+    /// What the best contract by the bare mean has over `best` (0, or up to the tie).
+    fn top(&self) -> f64 {
+        self.values.iter().fold(0.0, |m, &(_, v)| m.max(v))
+    }
+}
+
+fn mean(v: &[f64]) -> f64 {
+    v.iter().sum::<f64>() / v.len().max(1) as f64
+}
+
+/// The best of `cands` (None when there is none): the highest mean value against the one with the
+/// best mean score, those within `tie` of it being equal (`rank` decides).
+fn choose(priced: &Priced, cands: &[i32], tie: f64) -> Option<Choice> {
+    // The contract the other table would play. One of the two being compared, it makes the
+    // choice between two contracts the same from either side.
+    let reference = cands.iter().copied().reduce(|a, b| {
+        if priced.mean_score(b) > priced.mean_score(a) + 1e-9 {
+            b
+        } else {
+            a
+        }
+    })?;
+    let v: Vec<(i32, f64)> = cands
+        .iter()
+        .map(|&b| (b, mean(&priced.values(b, reference))))
+        .collect();
+    let max = v.iter().fold(f64::NEG_INFINITY, |m, x| m.max(x.1));
+    let best = v
+        .iter()
+        .filter(|x| x.1 >= max - tie - 1e-9)
+        .map(|x| x.0)
+        .min_by_key(|&b| rank(b))?;
+    let values = cands
+        .iter()
+        .map(|&b| (b, mean(&priced.values(b, best))))
+        .collect();
+    Some(Choice { best, values })
+}
+
+/// One answer to an ask: the layouts (by index) whose partner gives it, and the contracts open
+/// after it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub answer: i32,
+    pub layouts: Vec<usize>,
+    pub open: Vec<i32>,
+}
+
+/// What the ask is worth over placing the contract now, in the scoring's units: each answer's
+/// best contract on its own layouts, less the best now. A group's contract is chosen on one half
+/// of its layouts, leaning on the rest of the sample, and valued on the other, both ways round:
+/// the best of many on its own deals looks better than it is.
+fn ask_gain(priced: &Priced, now: &Choice, groups: &[Group]) -> Option<f64> {
+    let mut values: HashMap<i32, Vec<f64>> = HashMap::new();
+    let mut total = 0.0;
+    for g in groups {
+        if g.open.is_empty() {
+            return None;
+        }
+        for &c in &g.open {
+            values
+                .entry(c)
+                .or_insert_with(|| priced.values(c, now.best));
+        }
+        let outside = (priced.layouts - g.layouts.len()) as f64;
+        let sum = |v: &[f64], ix: &[usize]| ix.iter().map(|&i| v[i]).sum::<f64>();
+        let halves: [Vec<usize>; 2] =
+            std::array::from_fn(|k| g.layouts.iter().copied().skip(k).step_by(2).collect());
+        for (score_on, choose_on) in [(0, 1), (1, 0)] {
+            let pick = g
+                .open
+                .iter()
+                .map(|&c| {
+                    let v = &values[&c];
+                    let rest = if outside > 0.0 {
+                        LEAN * (v.iter().sum::<f64>() - sum(v, &g.layouts)) / outside
+                    } else {
+                        0.0
+                    };
+                    (c, sum(v, &halves[choose_on]) + rest)
+                })
+                .reduce(|a, b| {
+                    let better =
+                        b.1 > a.1 + 1e-9 || ((b.1 - a.1).abs() <= 1e-9 && rank(b.0) < rank(a.0));
+                    if better {
+                        b
+                    } else {
+                        a
+                    }
+                })?
+                .0;
+            total += sum(&values[&pick], &halves[score_on]);
+        }
+    }
+    Some(total / priced.layouts.max(1) as f64 - now.top())
+}
+
+/// What a decision reads besides the hands.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Spot {
+    /// The last bid (-1 before any), and whether it is our side's.
+    pub last: i32,
+    pub ours: bool,
+    /// Bids that mean something else now.
+    pub taken: Vec<i32>,
+    pub imps: bool,
+    pub vul: bool,
+    pub def_vul: bool,
+    /// `tuning.slam.place.tie`, in hundredths.
+    pub tie: i32,
+}
+
+/// What is known of partner.
+#[derive(Debug, Clone)]
+pub struct Known {
+    pub hand: crate::grey::HandRanges,
+    /// The honour holdings he may have, my cards out.
+    pub set: Rc<HonSet>,
+}
+
+/// A position decided: the layouts priced and the best contract now. Both terms of a turn read
+/// it, whichever is asked first.
+pub struct Turn {
+    counts: Rc<AllCounts>,
+    priced: Priced,
+    mine: u16,
+    known: Known,
+    pub now: Choice,
+    gains: RefCell<HashMap<AskKey, Option<f64>>>,
+}
+
+/// An ask, as far as its worth depends on it: the bid, whose answers (a scheme, its stage and
+/// argument; or a list and the trump), and the bids not open as contracts after an answer.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AskKey {
+    pub ask: i32,
+    pub answers: [i32; 4],
+    pub over: Vec<i32>,
+    pub taken: Vec<i32>,
+}
+
+/// The honours of a hand, as `honours` numbers them.
+fn holding(h: &crate::tricks::deal::Suits) -> u16 {
+    let mut out = 0;
+    for (s, cards) in h.iter().enumerate() {
+        for r in 0..4 {
+            if cards >> (12 - r) & 1 == 1 {
+                out |= honours::card_bit(s, r);
+            }
+        }
+    }
+    out
+}
+
+impl Turn {
+    /// `None` when too few hands fit what partner has shown, or no contract is open.
+    fn new(mine: &Facts, known: Known, spot: &Spot) -> Option<Turn> {
+        let counts = crate::tricks::odds::counter_all(mine, &known.hand)?;
+        Turn::from_counts(counts, known, spot)
+    }
+
+    fn from_counts(counts: Rc<AllCounts>, known: Known, spot: &Spot) -> Option<Turn> {
+        let priced = Priced::new(
+            &counts,
+            menu::scoring_of(spot.imps, spot.vul),
+            spot.vul,
+            spot.def_vul,
+        );
+        let held = holding(&counts.me);
+        let grands = grand_strains(held, known.set.iter());
+        let cands = open(&priced, spot.last, spot.ours, &spot.taken, grands);
+        let now = choose(&priced, &cands, f64::from(spot.tie) / 100.0)?;
+        Some(Turn {
+            counts,
+            priced,
+            mine: held,
+            known,
+            now,
+            gains: RefCell::default(),
+        })
+    }
+
+    /// The layouts grouped by the bid partner answers. `answer` gives it from his honours and
+    /// lengths (`None`: he has no answer); `taken` the bids not open after a given one.
+    pub fn groups(
+        &self,
+        answer: &dyn Fn(u16, &[u8; 4]) -> Option<i32>,
+        taken: &dyn Fn(i32) -> Vec<i32>,
+    ) -> Option<Vec<Group>> {
+        let lens = |p: &crate::tricks::deal::Suits| p.map(|x| x.count_ones() as u8);
+        let split = self.counts.split_by(|p| answer(holding(p), &lens(p)));
+        // The holdings behind each answer, not only the sampled ones: what a grand needs to
+        // know. With his lengths open, a holding is behind the answers of both ends.
+        let r = &self.known.hand.len;
+        let ends = [
+            r.map(|x| x.0.clamp(0, 13) as u8),
+            r.map(|x| x.1.clamp(0, 13) as u8),
+        ];
+        let mut grands: HashMap<i32, [bool; 5]> = HashMap::new();
+        for h in self.known.set.iter() {
+            let g = grand_strains(self.mine, std::iter::once(h));
+            for a in ends.iter().filter_map(|l| answer(h, l)) {
+                let e = grands.entry(a).or_insert([true; 5]);
+                for (x, y) in e.iter_mut().zip(g) {
+                    *x &= y;
+                }
+            }
+        }
+        split
+            .into_iter()
+            .map(|(a, layouts)| {
+                let a = a?;
+                let g = grands.get(&a).copied().unwrap_or([false; 5]);
+                Some(Group {
+                    answer: a,
+                    layouts,
+                    open: open(&self.priced, a, true, &taken(a), g),
+                })
+            })
+            .collect()
+    }
+
+    /// `ask_gain`, remembered under `key`.
+    pub fn gain(&self, key: AskKey, groups: impl FnOnce() -> Option<Vec<Group>>) -> Option<f64> {
+        if let Some(g) = self.gains.borrow().get(&key) {
+            return *g;
+        }
+        let g = groups().and_then(|g| ask_gain(&self.priced, &self.now, &g));
+        self.gains.borrow_mut().insert(key, g);
+        g
+    }
+}
+
+/// Turns kept; a decision is asked for many times in a row, then not again.
+const TURNS: usize = 64;
+
+type TurnKey = (Spot, [u16; 4], (i32, i32), [(i32, i32); 4], [u64; 2]);
+
+thread_local! {
+    static CACHE: RefCell<HashMap<TurnKey, Option<Rc<Turn>>>> = RefCell::default();
+}
+
+fn fingerprint(s: &HonSet) -> [u64; 2] {
+    let mut h = [0xcbf2_9ce4_8422_2325u64, 0x9e37_79b9_7f4a_7c15];
+    for &w in s.0.iter() {
+        h[0] = (h[0] ^ w)
+            .wrapping_mul(0x0000_0100_0000_01b3)
+            .rotate_left(23);
+        h[1] = (h[1].rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    h
+}
+
+/// The position decided, from the memo when it was decided before.
+pub fn turn(mine: &Facts, known: Known, spot: Spot) -> Option<Rc<Turn>> {
+    let key = (
+        spot,
+        mine.ranks,
+        known.hand.hcp,
+        known.hand.len,
+        fingerprint(&known.set),
+    );
+    if let Some(t) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
+        return t;
+    }
+    let t = Turn::new(mine, known, &key.0).map(Rc::new);
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= TURNS {
+            c.clear();
+        }
+        c.insert(key, t.clone());
+    });
+    t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::relay::list::{call_of_step, testing::RKC_1430, AnswerList};
+    use crate::tricks::deal::suits_of;
+    use crate::tricks::odds::Layout;
+    use bridge_types::Hand;
+
+    fn bid(s: &str) -> i32 {
+        let b = s.as_bytes();
+        bid_number(b[0] - b'0', "CDHSN".find(b[1] as char).unwrap() as u8)
+    }
+
+    fn suits(pbn: &str) -> crate::tricks::deal::Suits {
+        suits_of(&Facts::new(&Hand::from_pbn(pbn).unwrap()))
+    }
+
+    fn spot(last: &str, taken: &[&str]) -> Spot {
+        Spot {
+            last: bid(last),
+            ours: true,
+            taken: taken.iter().map(|b| bid(b)).collect(),
+            imps: true,
+            vul: false,
+            def_vul: false,
+            tie: 30,
+        }
+    }
+
+    /// A turn on made-up counts: partner's hands with how often each comes and the tricks it
+    /// takes in C D H S N (0: no fit, not counted).
+    fn turn_on(mine: &str, hands: &[(&str, usize, [u8; 5])], spot: &Spot) -> Turn {
+        let me = suits(mine);
+        let (mut lays, mut tricks) = (Vec::new(), Vec::new());
+        // Turn about, so no answer's layouts sit together.
+        let most = hands.iter().map(|h| h.1).max().unwrap();
+        for i in 0..most {
+            for (p, _, t) in hands.iter().filter(|h| i < h.1) {
+                let p = suits(p);
+                lays.push(Layout {
+                    p,
+                    east: [0; 4],
+                    west: [0; 4],
+                });
+                tricks.push(t.map(|t| (t > 0).then_some(t)));
+            }
+        }
+        let held: Vec<u16> = hands.iter().map(|h| holding(&suits(h.0))).collect();
+        let known = Known {
+            hand: crate::grey::HandRanges::open(),
+            set: Rc::new(HonSet::from_fn(|h| held.contains(&h))),
+        };
+        let counts = Rc::new(AllCounts {
+            me,
+            my_hcp: 0,
+            lays,
+            tricks,
+        });
+        Turn::from_counts(counts, known, spot).expect("a turn")
+    }
+
+    /// The gain of a 1430 ask made at `ask` with `trump`, and the calls of the answers.
+    fn ask_1430(t: &Turn, ask: &str, trump: usize, over: &[&str], taken: &[&str]) -> f64 {
+        let l = AnswerList::from_toml(RKC_1430, "t").unwrap();
+        let over: Vec<i32> = over.iter().map(|b| bid(b)).collect();
+        let taken: Vec<i32> = taken.iter().map(|b| bid(b)).collect();
+        let g = t
+            .groups(
+                &|h, _| call_of_step(bid(ask), l.step(h, Some(trump), 8), &over),
+                &|_| taken.clone(),
+            )
+            .expect("answers");
+        ask_gain(&t.priced, &t.now, &g).expect("a gain")
+    }
+
+    #[test]
+    fn contracts_are_game_and_above() {
+        let c: Vec<i32> = contracts().collect();
+        assert_eq!(c[0], bid("3N"));
+        assert!(c.contains(&bid("4H")) && !c.contains(&bid("4D")) && c.contains(&bid("5C")));
+        assert_eq!(*c.last().unwrap(), LAST_BID);
+    }
+
+    const ME: &str = "A5.AQ762.K43.A43";
+
+    #[test]
+    fn an_even_choice_goes_to_the_major_and_a_clear_one_does_not() {
+        let t = |tr| {
+            turn_on(ME, &[("KQ2.K543.Q52.K52", 20, tr)], &spot("3S", &[]))
+                .now
+                .best
+        };
+        // Ten tricks in both: 4H and 3NT are within the tie (420 to 430).
+        assert_eq!(t([0, 0, 10, 0, 10]), bid("4H"));
+        assert_eq!(t([0, 0, 9, 0, 9]), bid("3N"));
+        assert_eq!(t([0, 0, 12, 0, 11]), bid("6H"));
+        // Five of a minor only when nothing else plays.
+        assert_eq!(t([11, 0, 0, 0, 8]), bid("5C"));
+    }
+
+    #[test]
+    fn a_taken_or_passed_bid_is_no_contract() {
+        let hands = [("KQ2.K543.Q52.K52", 20, [0, 0, 10, 0, 9])];
+        let best = |s: &Spot| turn_on(ME, &hands, s).now.best;
+        assert_eq!(best(&spot("4D", &[])), bid("4H"));
+        // Our own last bid is played by a pass.
+        assert_eq!(best(&spot("4H", &[])), bid("4H"));
+        let theirs = Spot {
+            ours: false,
+            ..spot("4H", &[])
+        };
+        assert_ne!(best(&theirs), bid("4H"));
+        assert_eq!(best(&spot("3D", &["4H"])), bid("3N"));
+    }
+
+    #[test]
+    fn seven_needs_the_keys_for_certain() {
+        // Thirteen tricks whatever he holds: seven only when the keycards and the queen are
+        // known ours, not when the count of the sample says so.
+        let keys = ("K32.K543.A52.K52", 10, [0, 0, 13, 0, 12]);
+        let best = |h: &[(&str, usize, [u8; 5])], last| turn_on(ME, h, &spot(last, &[])).now.best;
+        assert_eq!(best(&[keys], "4D"), bid("7H"));
+        let off = ("KQ2.J543.A52.K52", 10, [0, 0, 13, 0, 12]);
+        assert_eq!(best(&[keys, off], "4D"), bid("6H"));
+        // Past every small slam there is nothing else to play.
+        assert_eq!(best(&[off], "7C"), bid("7H"));
+    }
+
+    /// Rick's example: 3NT is 80%, 6H is 20%. A question whose answers pass 3NT is not worth it;
+    /// one that leaves 3NT to pass is.
+    #[test]
+    fn a_likely_game_is_not_passed_looking_for_an_unlikely_slam() {
+        let t = turn_on(
+            ME,
+            &[
+                ("Q32.KJ43.A52.K52", 20, [0, 0, 12, 0, 9]),
+                ("QJ2.J543.QJ2.K52", 80, [0, 0, 8, 0, 9]),
+            ],
+            &spot("3D", &[]),
+        );
+        assert_eq!(t.now.best, bid("3N"));
+        let gain = |good: &'static str, bad: &'static str| {
+            let g = t
+                .groups(
+                    &|h, _| {
+                        let two = honours::keycards(h, Some(2)) == 2;
+                        Some(bid(if two { good } else { bad }))
+                    },
+                    &|_| Vec::new(),
+                )
+                .unwrap();
+            ask_gain(&t.priced, &t.now, &g).unwrap()
+        };
+        assert!(gain("4D", "4C") < 0.0);
+        assert!(gain("3S", "3H") > 1.0);
+        // Answers that say nothing are worth nothing.
+        let same = t.groups(&|_, _| Some(bid("3H")), &|_| Vec::new()).unwrap();
+        assert!(ask_gain(&t.priced, &t.now, &same).unwrap().abs() < 0.2);
+    }
+
+    /// Rick's clubs: over 4NT every answer but 5C has lost 5C, which is right only when 6C is good
+    /// after it. The same answers from Minorwood leave 5C.
+    #[test]
+    fn an_answer_above_five_clubs_needs_six() {
+        let me = "A5.KQ2.K4.KQ9876";
+        let zero = "KQJ2.J543.QJ2.J5"; // step 2: 5D over 4NT, 4S over 4D
+        let one = "KQJ2.A543.QJ2.J5"; // step 1: 5C, 4H
+        let two = "K432.A543.A32.J5"; // step 3: 5H, 4NT (no queen: I hold it)
+        let turn = |hands: &[(&str, usize, [u8; 5])], last| turn_on(me, hands, &spot(last, &[]));
+        let eleven = [11, 0, 0, 0, 8];
+        let twelve = [12, 0, 0, 0, 8];
+        // Two keycards make six, one makes five: the ask pays from anywhere.
+        let good = [(one, 50, eleven), (two, 50, twelve)];
+        // Six is on three times in ten.
+        let none = [(zero, 45, eleven), (one, 25, eleven), (two, 30, twelve)];
+        let t = turn(&good, "3D");
+        assert!(ask_1430(&t, "4N", 0, &[], &[]) > 1.0);
+        assert!(ask_1430(&t, "4D", 0, &[], &[]) > 1.0);
+        let t = turn(&none, "3D");
+        assert_eq!(t.now.best, bid("5C"));
+        // 5D lost 5C, and 6C goes down; under Minorwood the answer is 4S.
+        assert!(ask_1430(&t, "4N", 0, &[], &[]) < 0.0);
+        assert!(ask_1430(&t, "4D", 0, &[], &[]) > 1.0);
+        assert!(ask_1430(&t, "4C", 0, &[], &[]) > 1.0);
+        // Stepping over 4H to 4NT puts the same answers past 5C again.
+        let over = ["4H", "4S", "4N", "5C"];
+        assert!(ask_1430(&t, "4D", 0, &over, &[]) < 0.0);
+    }
+
+    /// Kickback: with hearts, 4S asks and every answer is at or under 5H; over 4NT the answer 5S
+    /// (two with the queen) is past it.
+    #[test]
+    fn kickback_keeps_five_hearts() {
+        let me = "A5.K9762.KQ3.AQ3"; // three keycards, no queen of hearts
+        let two_q = "K432.AQ43.A42.52";
+        let one = "KQJ2.AJ43.J42.K2";
+        let t = turn_on(
+            me,
+            &[
+                // Two with the queen, and yet no slam: 5S has passed five hearts.
+                (two_q, 50, [0, 0, 11, 0, 9]),
+                (one, 50, [0, 0, 12, 0, 9]),
+            ],
+            &spot("4C", &[]),
+        );
+        let (four_nt, kickback) = (
+            ask_1430(&t, "4N", 2, &[], &[]),
+            ask_1430(&t, "4S", 2, &[], &[]),
+        );
+        assert!(kickback > four_nt + 1.0, "{kickback} {four_nt}");
+    }
+
+    #[test]
+    fn a_relay_taken_after_the_answer_is_no_contract() {
+        let t = turn_on(
+            ME,
+            &[("KQ2.K543.Q52.K52", 20, [0, 0, 10, 0, 8])],
+            &spot("3S", &[]),
+        );
+        let at = |taken: &'static str| {
+            let g = t
+                .groups(&|_, _| Some(bid("4D")), &|_| vec![bid(taken)])
+                .unwrap();
+            ask_gain(&t.priced, &t.now, &g).unwrap()
+        };
+        // After 4D the next relay is 4H: the game has gone.
+        assert!(at("4H") < 0.0);
+        assert!(at("4S").abs() < 1e-9);
+    }
+}

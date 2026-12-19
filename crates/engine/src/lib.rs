@@ -25,6 +25,7 @@ mod macros;
 pub mod meanings;
 pub mod menu;
 pub mod model;
+pub mod place;
 mod position;
 pub mod relay;
 mod review;

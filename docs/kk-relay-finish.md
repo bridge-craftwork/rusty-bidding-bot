@@ -411,3 +411,123 @@ rule using it. After KK is finished: move 4NT, Minorwood, Kickback, then mini-ro
 each, answers identical first, then replace `kc_safe` and `ask_contract`, measured by slam-site A/B.
 An earlier `worth_ask` gate on the 1x-1M-4M sequence lost (rkcb-1430.notes.md) because the rules'
 answers and the judgment's assumption differed; one shared scheme removes that cause.
+
+## 10. PR 3 as built: `we.place` and `we.worth_ask` (design note, 2026-12-18)
+
+Replaces 3.2 and 3.3 where they differ. One algorithm (`crates/engine/src/place.rs`) that knows
+contracts, layouts and "the call partner's answer is"; it knows no convention.
+
+**Terms** (rule language 12; hand terms, unknown to a reader, so a judged choice never changes how a
+call is read).
+
+| Term | True when |
+|---|---|
+| `we.place(<call>[, !<taken>...])` | of the contracts I can still play, the one this call leaves us in has the best expected score. `P`: the contract of our last bid |
+| `we.worth_ask(<word>[, <call>[, <trump>[, <stepped over>...]]][, !<taken>...])` | asking partner the question `<word>` is worth more than the best contract now |
+
+- `<word>` is the word the ask puts in `sets relay=` (the scheme of the module's convention), or the
+  name of an answer list (below). `<call>` is the ask; left out, it is the next relay step.
+- `!4N` says 4NT is taken: it means something else here, so it is neither a placement now nor after an
+  answer. The next relay step is taken without saying so.
+- `we.worth_ask(6, S, 0)` (first argument a number) is the keycard form of PRIMITIVES 5.4, untouched.
+
+**Answers as data.** A scheme gives the step a hand answers; the engine turns a step into a call. Two
+kinds of file, and `place` sees only the call each hand answers (`Turn::groups`):
+
+- the relay scheme (schema 1, `kk-relay.scheme.toml`), unchanged;
+- an **answer list** (schema 2, also `*.scheme.toml`): the ordered answers, no calls.
+
+```toml
+schema = 2
+ask = "rkc_1430"
+queen_from_length = 10      # optional: this many trumps between us show the queen
+[[answer]]
+keycards = [1, 4]
+[[answer]]
+keycards = [0, 3]
+[[answer]]
+keycards = [2, 5]
+queen = false
+[[answer]]
+keycards = [2, 5]
+queen = true
+```
+
+  An answer may name `keycards`, `queen` and `controls` (A 2, K 1). The first that fits is the step. The
+  loader refuses a list some hand has no answer in. Step n is the n-th bid above the ask that is not
+  stepped over, so one 1430 list serves 4NT, 4C/4D, and 4S. With no trump (`N`) keycards are aces.
+
+**Algorithm.**
+
+1. *Layouts*: `tricks::odds::counter_all` (200, seeded by the position): partner's hand from what he has
+   shown, every strain counted on the same deals. One count a turn, shared by both terms.
+2. *Contracts*: 3NT-7NT, 4M-7M, 5m-7m in strains with seven cards together on every layout. Available: above the
+   last bid and not taken, or the last bid itself (pass) when it is ours.
+3. *Score*: the menu's (`menu::score`; a failing slam doubled with the fitted chance, `doubling::p`), in IMPs or
+   matchpoints against the sensible contract of the moment, the one with the best mean score.
+   IMPs against a contract itself in the comparison make the choice between two contracts the same from
+   either side, so no separate break-even is needed.
+4. *Best now*: the highest mean. Those within `tuning.slam.place.tie` (0.30 IMP) count as equal: a major, then
+   notrump, then a minor; then the lower level. One contract always wins, so one call is true.
+5. *Asking*: group the layouts by partner's answer. After answer A a contract is available when it is A
+   or above A, not taken, not the next relay. Each group plays its best contract; the mean of the groups
+   less the best now, above `tuning.slam.place.ask_margin` (0), is worth asking. An answer above 5C has lost
+   5C by itself: the group then plays 6C, or whatever else is good, at its price.
+6. *Small groups flatter the best of many*: a group's contract is chosen on half its layouts and scored
+   on the other half, both ways round, the choice leaning on the rest of the sample (weight of four layouts).
+
+**Grands.** Seven is a candidate only when every honour holding partner may have (after the
+answer, for a group) gives us all five keycards and the queen, or in notrump every ace and king; that is the
+12-17 key condition, read from the honour set and not from the sample. Where only seven-level contracts are left it
+does not apply. The rules still decide when seven is bid.
+
+**One question of look-ahead.** An ask is judged by what its own answer does, not by what a second ask
+could add. It therefore undervalues a first step towards a grand, which is why a rule may keep
+its own "grand possible" condition beside it.
+
+**Unknown** (no value; the rule's other conditions decide): no hand (a reader); no scheme for the word; a
+relay ask or a placement with partner's lengths not exact; an ask with no trump of seven cards for
+certain; fewer than ten layouts; nothing available.
+
+**Cost.** The first term at a turn pays the count (75 ms native, 102 ms WASM on average); the scoring is
+arithmetic on 200 layouts; the rest is read from a memo keyed by the position.
+
+**Not here.** The answering rules reading a list (`shows`), DOPI-type schemes, any keycard rule, and the decision record of
+section 4 on an API.
+
+### 10.1 Trial (2026-12-18)
+
+Experimental asker rules in a scratch copy of the pack (not pushed), the engine of this section, the
+2,000 boards of section 1 (873 reach an asker's placement) and the 500 of SCS16 (313). Set to IMPs
+(the files say matchpoints). Final contracts at double dummy, IMPs to North-South against today's rules; SE of the
+total. Tie and margin at their defaults; neither was tuned.
+
+| Policy | 2,000 | halves | SCS16 | Failing | 4NT/5M/5NT | 3NT | 7 made/down |
+|---|---|---|---|---|---|---|---|
+| Today | 0 | | 0 | 305 | 42 | 4 | 56/28 |
+| (a) `we.place` once the count is known, on for grands as today | **+1,028** (193) | +364/+664 | **+507** (122) | 231 | 46 | 62 | 65/40 |
+| (b) `we.worth_ask` at every ask, before the count too, nothing else | **+1,278** (215) | +579/+699 | **+605** (132) | 202 | 27 | 93 | 55/24 |
+| (b) and on for grands as today | +1,279 (210) | +533/+746 | +516 (129) | 211 | 30 | 88 | 65/36 |
+| `we.worth_ask` after the count only, and grands | +1,290 (204) | +470/+820 | +498 (130) | 236 | 60 | 54 | 87/49 |
+| (a) and `we.worth_ask(controls)` before the count | +1,067 (204) | +446/+621 | +509 (127) | 209 | 21 | 95 | 50/30 |
+
+- **(b) alone does as well as with the grand condition kept**, so the one-question limit costs little here,
+  and leaves the fewest failing contracts. The differences between the (b) rows are inside their error.
+- (a) is below the +1,354 section 1 found for the counter in the same place. Not explained; one visible part is
+  sevens bid straight from the count (40 fail against 28 today).
+- The teller passed every sign-off before the count: his override (pp. 200-205) is not in the trial.
+- **The rules needed three goes, on these same boards.** The first two ranked a placement above the ask, or the ask above the
+  known grand; partner, who cannot see the judgment, then passed relay asks as contracts (arm (a) scored
+  -459). The order that reads right: known grands, the queen shortcut, the asks, then the placements.
+  With it no auction ends on an ask. The pack PR must keep that order and test it.
+
+**Time a call** (300 of the asker's decisions, one thread, the whole call with its reading of the auction; the machine was
+busy, so the worst figures are upper bounds):
+
+| | Native mean / p95 / worst | WASM (node) mean / p95 / worst |
+|---|---|---|
+| Today's rules | 122 / 301 / 499 ms | 215 / 523 / 848 ms |
+| (a) | 139 / 328 / 524 ms | |
+| (b) | 170 / 342 / 516 ms | 261 / 500 / 829 ms |
+
+WASM makes the native trial's call on all 300.

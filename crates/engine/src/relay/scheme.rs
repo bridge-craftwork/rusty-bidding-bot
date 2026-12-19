@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::list::AnswerList;
 use crate::honours::card_bit;
 use crate::knowledge::Range;
 
@@ -918,6 +919,25 @@ pub fn register(s: Scheme) -> u16 {
 #[derive(Debug, Clone, Default)]
 pub struct Schemes {
     by_convention: HashMap<String, u16>,
+    /// The answer lists (schema 2) by the word rules name them by: ids of
+    /// `list::register`.
+    lists: BTreeMap<String, u16>,
+}
+
+/// A scheme file of either schema.
+enum File {
+    Relay(Scheme),
+    List(AnswerList),
+}
+
+impl File {
+    fn from_json(v: Value, file: &str) -> Result<File, String> {
+        Ok(if v.get("schema").and_then(Value::as_u64) == Some(2) {
+            File::List(AnswerList::from_json(v, file)?)
+        } else {
+            File::Relay(Scheme::from_json(v, file)?)
+        })
+    }
 }
 
 impl Schemes {
@@ -950,13 +970,55 @@ impl Schemes {
         Ok(out)
     }
 
+    /// The schemes of files of either schema.
+    fn of_files(files: Vec<(String, File)>) -> Result<Schemes, String> {
+        let mut relays = Vec::new();
+        let mut lists = Vec::new();
+        for (name, f) in files {
+            match f {
+                File::Relay(s) => relays.push((name, s)),
+                File::List(l) => lists.push((name, l)),
+            }
+        }
+        Schemes::new(relays)?.with_lists(lists)
+    }
+
+    /// These schemes with answer lists `(file, list)`: one list a word, and no
+    /// word that a relay scheme's asks use.
+    pub fn with_lists(mut self, lists: Vec<(String, AnswerList)>) -> Result<Schemes, String> {
+        let relay_words: HashSet<String> = self
+            .ids()
+            .filter_map(get)
+            .flat_map(|s| s.words().iter().map(|w| w.to_string()).collect::<Vec<_>>())
+            .collect();
+        for (file, l) in lists {
+            let word = l.ask().to_string();
+            if relay_words.contains(&word) {
+                return Err(format!("{file}: ask `{word}` is a relay scheme's word"));
+            }
+            if self
+                .lists
+                .insert(word.clone(), super::list::register(l))
+                .is_some()
+            {
+                return Err(format!("{file}: ask `{word}` has two answer lists"));
+            }
+        }
+        Ok(self)
+    }
+
+    /// The answer lists: the word of each and its id.
+    pub fn lists(&self) -> impl Iterator<Item = (&str, u16)> + '_ {
+        self.lists.iter().map(|(w, id)| (w.as_str(), *id))
+    }
+
     /// The scheme of a convention's modules.
     pub fn for_convention(&self, convention: &str) -> Option<u16> {
         self.by_convention.get(convention).copied()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.by_convention.is_empty()
+        self.by_convention.is_empty() && self.lists.is_empty()
     }
 
     /// The scheme ids.
@@ -974,9 +1036,10 @@ impl Schemes {
         for f in files {
             let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
             let name = f.display().to_string();
-            parsed.push((name.clone(), Scheme::from_toml(&text, &name)?));
+            let v: Value = toml::from_str(&text).map_err(|e| format!("{name}: {e}"))?;
+            parsed.push((name.clone(), File::from_json(v, &name)?));
         }
-        Schemes::new(parsed)
+        Schemes::of_files(parsed)
     }
 
     /// The schemes of a pack snapshot's `relay_schemes` (`{ path: toml as
@@ -987,9 +1050,9 @@ impl Schemes {
         };
         let mut parsed = Vec::new();
         for (name, v) in obj {
-            parsed.push((name.clone(), Scheme::from_json(v.clone(), name)?));
+            parsed.push((name.clone(), File::from_json(v.clone(), name)?));
         }
-        Schemes::new(parsed)
+        Schemes::of_files(parsed)
     }
 }
 

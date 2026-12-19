@@ -1619,3 +1619,26 @@ raises the mean trick count.
 Release, native, 200 layouts, partner exact with honours shown, my hand a spade fit with diamonds at
 seven and notrump (three strains): sampling 0.2 ms, every strain counted about 90 ms (cold; the
 suit solver's memo then warms). `all_strains_timing` (ignored test) reruns it.
+
+### 15.4 Browser and layout-count measurements (2026-12-18)
+
+Twelve real relay positions (after the shape: the control ask, and later asks after the count) from
+the SCS_1C boards, the KK card, trump the asker's longest suit, `counter_all` counted cold per
+position (the suit solver's memo warms across positions in a session; the first figure is the
+first position, memo cold). Counter only (the auction's reading excluded), mean and worst over the
+twelve:
+
+| Layouts | Native release | WASM release, node |
+|---|---|---|
+| 50 | 24 ms, worst 36 (first 26) | 37 ms, worst 56 (first 43) |
+| 100 | 40 ms, worst 63 (first 47) | 62 ms, worst 97 (first 75) |
+| 200 | 75 ms, worst 109 (first 84) | 102 ms, worst 165 (first 136) |
+
+WASM is about 1.4 times native, well under 0.5 s at 200 layouts. The counter never reads the
+compiled suit table in the engine (`tricks::odds` keeps `use_table` off; only the CLI's
+slam-bench turns it on), so the `suit-table` feature changes nothing here: 69 ms against 75 ms at
+200 layouts native is noise. So the counter works in WASM as built; section 13's "native only"
+wording is about the table, not the counter. Choice of contract against 2,000 layouts (undoubled
+score against 3NT on the same layouts, five independent seeds a position, 60 draws): the best
+contract differs from the 2,000-layout choice 12 times in 60 at 50 layouts (mean expected score
+lost 0.11 IMP), 10 in 60 at 100 (0.08 IMP), 8 in 60 at 200 (0.04 IMP).

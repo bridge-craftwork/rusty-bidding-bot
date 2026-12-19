@@ -600,6 +600,14 @@ partner can give to my next relay still leaves that call available and not
 itself the relay (the Death Response check); it is a hand term, and unknown to
 a reader. See CONTRACT.md "Relay answers".
 
+**Placing and asking** (rule language 12). `we.place(4S)` is true of the one call
+that leaves us in the best contract still open (`we.place(P)`: pass partner's or
+my last bid); `we.worth_ask(denial)` that the next relay question is worth more
+than that contract; `we.worth_ask(rkc_1430, 4N, S)` the same of any ask whose
+answers are an answer list. `!4N` at the end says 4NT means something else here.
+Hand terms, unknown to a reader: give the ask a higher priority than the
+placements. See CONTRACT.md "Answer lists", PRIMITIVES.md 5.6.
+
 **Captaincy by agreement** (rule language 10). `sets captain=me` makes the
 caller the captain (`we.captain`), as if his partner had limited his hand: the
 KK asker says it on his first relay, so the teller, who limits nothing, makes
