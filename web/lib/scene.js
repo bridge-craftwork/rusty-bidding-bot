@@ -68,12 +68,13 @@ export function sceneOf(out, { view = 'all', head, xray = false, solving = false
     notes: out.calls.map((c) => ({ text: callText(c), alert: !!c.alert })),
     stage: contract ? 'review' : 'bidding',
     result: contract ? resultLine(out, solving) : null,
-    chrome: chromeOf(head, { xray }),
+    chrome: chromeOf(head, { xray, cards: out.cards }),
     panel: { mode: 'compact' },
   }
 }
 
-export function chromeOf(head, { xray = false, empty = false } = {}) {
+/** The toolbar. The convention cards are its last button, top right: a line for each side. */
+export function chromeOf(head, { xray = false, empty = false, cards = null } = {}) {
   const button = (id, text, extra = {}) => ({ t: 'button', id, text, ...extra })
   return {
     left: [
@@ -83,9 +84,9 @@ export function chromeOf(head, { xray = false, empty = false } = {}) {
       button('source', 'Deal source…', head.next ? {} : { style: 'primary' }),
     ],
     right: [
-      button('cards', 'Convention cards…'),
       ...(empty ? [] : [button('xray', 'X-ray', { style: xray ? 'primary' : 'plain' }), button('save', 'Save board')]),
       button('settings', '⚙ Table settings'),
+      button('cards', cards ? `N\u2011S  ${cards.ns}\nE\u2011W  ${cards.ew}` : 'Convention cards…'),
     ],
   }
 }
@@ -123,36 +124,58 @@ export function readIndex(out, selected = null) {
   return bid < 0 ? last : bid
 }
 
-const BY = { engine: '', you: ' (your call)', forced: ' (given)' }
-
-/** The panel: cards, controls, auction, the call being read, then the bidding box or the double dummy. */
-export function panelBlocks(out, { selected = null, level = null } = {}) {
-  const blocks = [{ type: 'callout', text: `N\u2011S ${out.cards.ns} · E\u2011W ${out.cards.ew} · ${out.scoring}` }]
-  // above the auction, so they stay put as it grows
-  const b = (id, label, on, style = 'plain') => ({ id, label, style: on ? style : 'off' })
-  blocks.push({
-    type: 'buttons',
-    items: [
-      b('bid-next', 'Bid next', !out.complete, 'primary'), b('bid-end', 'Bid to end', !out.complete),
-      b('undo', 'Undo', out.calls.length > 0), b('restart', 'Restart', out.calls.some((x) => x.by !== 'forced')),
-    ],
-  })
-  blocks.push(gridBlock(out))
-  const at = readIndex(out, selected)
-  const c = out.calls[at]
-  if (c) {
+/**
+ * The calls worth reading, for the panel's table of meanings: every bid, and
+ * the passes that say more than "No further bid".
+ */
+export function meaningRows(out) {
+  return out.calls.map((c, index) => {
+    const meaning = (c.meaning ?? c.why ?? '').trim()
+    const alert = (c.alert?.text ?? '').trim()
+    const text = [alert && !meaning.includes(alert) ? alert : '', meaning].filter(Boolean).join(' · ')
     const f = callFace(parseCall(c.call))
-    blocks.push({ type: 'title', text: `${SEAT_NAME[c.seat]}: ${f.kind === 'pass' ? 'Pass' : f.lines.join('')}${BY[c.by] ?? ''}` })
-    const gap = c.noRule && c.call !== 'Pass' ? 'No rule explains this call.' : ''
-    blocks.push({ type: 'text', paragraphs: [callText(c), c.why && c.why !== c.meaning ? `Why: ${c.why}` : '', gap].filter(Boolean) })
-  }
-  if (out.complete) {
-    const dd = ddTable(ddString(out.dd?.tricks), contractOf(out), parOf(out.dd?.par))
-    if (dd) blocks.push({ type: 'dd', ...dd })
-  } else {
-    blocks.push({ type: 'biddingbox', ...biddingBoxState(out.calls.map((x) => x.call), out.dealer, level), waiting: false })
-  }
+    return {
+      index, seat: c.seat, side: sideOf(c.seat) === 'ns' ? 'us' : 'them', call: f.kind === 'pass' ? 'Pass' : f.lines.join(''), red: !!f.red,
+      alert: c.alert ? (c.alert.kind === 'announce' ? 'A' : '!') : '', text, gap: c.noRule && c.call !== 'Pass',
+    }
+  }).filter((r) => r.call !== 'Pass' || (r.text && !/^no further bid\.?$/i.test(r.text)))
+}
+
+/** The double dummy and par, for the middle of the table once the auction is over; null before. */
+export function ddBlock(out) {
+  const dd = out.complete ? ddTable(ddString(out.dd?.tricks), contractOf(out), parOf(out.dd?.par)) : null
+  return dd ? { type: 'dd', ...dd } : null
+}
+
+/** The panel: controls, auction, every call's meaning ('meanings' is this page's own, drawn by app.js), and the bidding box. */
+export function panelBlocks(out, { level = null } = {}) {
+  const b = (id, label, on, style = 'plain') => ({ id, label, style: on ? style : 'off' })
+  const blocks = [
+    // above the auction, so they stay put as it grows
+    {
+      type: 'buttons',
+      items: [
+        b('bid-next', 'Bid next', !out.complete, 'primary'), b('bid-end', 'Bid to end', !out.complete),
+        b('undo', 'Undo', out.calls.length > 0), b('restart', 'Restart', out.calls.some((x) => x.by !== 'forced')),
+      ],
+    },
+    gridBlock(out),
+    { type: 'meanings', rows: meaningRows(out) },
+  ]
+  if (!out.complete) blocks.push({ type: 'biddingbox', ...biddingBoxState(out.calls.map((x) => x.call), out.dealer, level), waiting: false })
   return blocks
+}
+
+const DD_W = 330 // px: the double dummy's box, before it is scaled to the space
+
+/** Put the double dummy where the auction or the result was: {x, y} its middle, and its scale. */
+function centreDd(plan, out) {
+  const block = ddBlock(out)
+  const spot = block && (plan.items.find((i) => i.type === 'result') ?? plan.items.find((i) => i.type === 'frame'))
+  if (!spot) return plan
+  plan.items = plan.items.filter((i) => !['result', 'frame', 'bid'].includes(i.type))
+  plan.centre = { x: spot.x + spot.w / 2, y: spot.y + spot.h / 2, w: DD_W, scale: Math.min(1.3, spot.w / DD_W), block }
+  return plan
 }
 
 /**
@@ -161,17 +184,17 @@ export function panelBlocks(out, { selected = null, level = null } = {}) {
  * shared layouts have no phone design yet).
  */
 export function plansOf(out, opts) {
-  const { layout, selected, level } = opts
+  const { layout, level } = opts
   const scene = sceneOf(out, opts)
-  const blocks = panelBlocks(out, { selected, level })
+  const blocks = panelBlocks(out, { level })
   if (layout !== 'phone') {
     const plan = buildPlan(scene, { layout, panel: layout === 'tall' ? 'reading' : 'compact' })
     plan.panel.blocks = blocks
-    return [plan]
+    return [centreDd(plan, out)]
   }
   return [
     chromePlan(scene.chrome, 'phone'),
-    buildPlan({ ...scene, chrome: null }, { layout: 'tall', panel: 'none' }),
+    centreDd(buildPlan({ ...scene, chrome: null }, { layout: 'tall', panel: 'none' }), out),
     { canvas: { w: 420, h: 0 }, flow: true, items: [], panel: { x: 0, y: 0, w: 420, side: 'right', blocks } },
   ]
 }

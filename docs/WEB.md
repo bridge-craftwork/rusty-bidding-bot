@@ -116,15 +116,19 @@ components of bridge-gallery, in that library's layouts: wide, standard and
 tall, whichever is drawn larger in the window. `lib/scene.js` turns
 `getOutput()` into a scene, and `app.js` passes the plan to `renderPlan` and
 the clicks to the session. The table's geometry is the shared `buildPlan`'s;
-the panel's blocks are the shared block types, chosen here, because this page
-shows the auction grid while the auction is going on. The gallery has no phone
+the panel's blocks are chosen here, because this page shows the auction grid
+while the auction is going on. Under the grid is this page's own table of
+meanings: every bid, and the passes that say more than "No further bid", in
+type as large as fits, so a screenshot of a finished auction has them all. At
+the end the shared double dummy and par take the middle of the table. The gallery has no phone
 design yet, so under 700 px the toolbar, the table and the panel stack, each
 at its own scale.
 
 The toolbar has ‹ and *Next deal* (the next board, seed or random deal) and
 opens three dialogs: *Deal source…* (scenarios, filtered boards or fresh
-deals; random; a dealer script; your deal), *Convention cards…* (the two
-cards, upload, coverage, downloads) and *Table settings* (show, rotate,
+deals; random; a dealer script; your deal), the convention cards (the
+button at the top right, a line for each side: choose, upload, coverage,
+downloads) and *Table settings* (show, rotate,
 scoring, meanings, double dummy). Under the table: messages, the x-ray or the
 call's detail, the meanings, and BBA's auction at the end.
 

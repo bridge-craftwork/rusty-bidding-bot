@@ -364,18 +364,18 @@ function headOf(out) {
   if (!out.hands) return { title: 'Choose a deal' }
   const rotated = out.rotate ? ` · rotated ${out.rotate}` : ''
   if (out.source === 'scenario') {
-    return { title: manifest?.scenarios[out.scenario]?.label ?? out.scenario, sub: `Board ${out.board} of ${session.base.count ?? 500}${rotated}`, prev: true, next: true }
+    return { title: manifest?.scenarios[out.scenario]?.label ?? out.scenario, sub: `Board ${out.board} of ${session.base.count ?? 500} · ${out.scoring}${rotated}`, prev: true, next: true }
   }
-  if (out.source === 'random') return { title: 'Random deal', sub: `Seed ${session.base.seed}${rotated}`, next: true }
+  if (out.source === 'random') return { title: 'Random deal', sub: `Seed ${session.base.seed} · ${out.scoring}${rotated}`, next: true }
   if (out.source === 'script') {
     const name = session.base.scenarioScript
-    return { title: name ? manifest?.scenarios[name]?.label ?? name : 'Dealer script', sub: `Fresh deal ${session.base.seed}${rotated}`, prev: session.base.seed > 1, next: true }
+    return { title: name ? manifest?.scenarios[name]?.label ?? name : 'Dealer script', sub: `Fresh deal ${session.base.seed} · ${out.scoring}${rotated}`, prev: session.base.seed > 1, next: true }
   }
-  return { title: 'Your deal', sub: rotated.replace(' · ', '') }
+  return { title: 'Your deal', sub: `${out.scoring}${rotated}` }
 }
 
 /** What identifies a control across a redraw, to give it the focus back. */
-const keyOf = (el) => el?.dataset?.act ? ['act', 'id', 'value', 'call', 'level'].map((k) => el.dataset[k] ?? '').join('|') : null
+const keyOf = (el) => el?.dataset?.act ? [el.tagName, ...['act', 'id', 'value', 'call', 'level'].map((k) => el.dataset[k] ?? '')].join('|') : null
 
 function drawTable(out) {
   const el = $('table')
@@ -385,7 +385,7 @@ function drawTable(out) {
   const height = Math.max(520, window.innerHeight - el.getBoundingClientRect().top - window.scrollY - 56)
   const layout = pickLayout(width, height)
   const opts = {
-    layout, view: session.params.view, head: headOf(out), xray: !!session.params.xray, selected, level: ui.level,
+    layout, view: session.params.view, head: headOf(out), xray: !!session.params.xray, level: ui.level,
     solving: session.params.dd && out.complete && !out.dd,
   }
   const plans = out.hands ? plansOf(out, opts) : [chromePlan(chromeOf(opts.head, { empty: true }), layout)]
@@ -393,12 +393,15 @@ function drawTable(out) {
   while (el.children.length < plans.length) el.append(document.createElement('div'))
   plans.forEach((plan, i) => {
     const outer = renderPlan(el.children[i], plan, { width, height: layout === 'phone' ? undefined : height })
+    if (plan.centre) drawCentre(outer.firstChild, plan.centre)
+    const at = plan.panel?.blocks.findIndex((b) => b.type === 'meanings') ?? -1
+    if (at >= 0) drawMeaningTable(outer.querySelector('.bg-panel').children[at], plan.panel.blocks[at].rows, { flow: plan.flow, done: out.complete })
     if (plan.flow) flowHeight(outer, width / plan.canvas.w)
   })
   el.classList.toggle('busy', loading)
   document.documentElement.style.setProperty('--table-w', `${el.firstChild.firstChild.getBoundingClientRect().width}px`)
   // The calls this page marks: the one being read, yours, and those no rule explains.
-  for (const td of el.querySelectorAll('.auction [data-act=callinfo]')) {
+  for (const td of el.querySelectorAll('.auction [data-act=callinfo], .mt [data-act=callinfo]')) {
     const i = +td.dataset.value
     const c = out.calls[i]
     td.classList.toggle('sel', readIndex(out, selected) === i)
@@ -406,12 +409,43 @@ function drawTable(out) {
     td.classList.toggle('norule', c.noRule && c.call !== 'Pass')
   }
   // The shared components are drawn as spans: make the live ones buttons for the keyboard and screen readers.
-  for (const b of el.querySelectorAll('[data-act=action], [data-act=call], [data-act=level], .auction [data-act=callinfo]')) {
+  for (const b of el.querySelectorAll('[data-act=action], [data-act=call], [data-act=level], .auction [data-act=callinfo], .mt [data-act=callinfo]')) {
     if (b.classList.contains('off')) { b.setAttribute('aria-disabled', 'true'); continue }
     b.tabIndex = 0
-    if (b.tagName !== 'TD') b.setAttribute('role', 'button')
+    if (!['TD', 'TR'].includes(b.tagName)) b.setAttribute('role', 'button')
     if (focused && keyOf(b) === focused) b.focus({ preventScroll: true })
   }
+}
+
+/** The double dummy and par in the middle of the table, as the shared panel block draws them. */
+function drawCentre(stage, { x, y, w, scale, block }) {
+  const off = document.createElement('div')
+  renderPlan(off, { canvas: { w, h: 0 }, items: [], panel: { x: 0, y: 0, w, side: 'right', blocks: [block] } })
+  const box = document.createElement('div')
+  box.className = 'bg-panel centre-dd'
+  Object.assign(box.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, transform: `translate(-50%, -50%) scale(${scale})` })
+  box.append(off.querySelector('.ddwrap'))
+  stage.append(box)
+}
+
+/**
+ * Every call's meaning in the panel, all in sight for a screenshot: the type
+ * is as large as fits, and a very long auction also gets a smaller grid.
+ * While bidding the bidding box needs its room, so it scrolls instead, to the latest call.
+ */
+function drawMeaningTable(el, rows, { flow, done }) {
+  el.className = 'mt'
+  el.innerHTML = rows.length ? `<table><tbody>${rows.map((r) =>
+    `<tr data-act="callinfo" data-value="${r.index}"><th class="${r.side}">${r.seat}</th><td class="mc${r.red ? ' red' : ''}">${r.call}${r.alert ? `<sup>${r.alert}</sup>` : ''}</td><td>${esc(r.text)}${r.gap ? ' <span class="gap">No rule explains this call.</span>' : ''}</td></tr>`).join('')}</tbody></table>` : ''
+  if (flow) { el.style.fontSize = '16px'; return }
+  const fits = () => el.scrollHeight <= el.clientHeight + 1
+  const shrink = (min) => {
+    for (let px = 18; px >= min; px--) { el.style.fontSize = `${px}px`; if (fits()) return true }
+    return false
+  }
+  if (shrink(done ? 13 : 15) || !done) { el.scrollTop = el.scrollHeight; return }
+  el.parentElement.querySelector('.auction').classList.add('compact')
+  shrink(10)
 }
 
 /** A phone's toolbar and panel: as tall as what is in them, not a fixed canvas. */

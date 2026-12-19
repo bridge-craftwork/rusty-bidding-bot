@@ -1002,8 +1002,9 @@ await test('the shared table: a scene and panel from the output, in every layout
   const head = { title: 'Your deal' }
   let out = await s.run({ deal, dealer: 'S', vul: 'All' }, { stop: 5, dd: true })
   assert.equal(out.ok, true, JSON.stringify(out.diagnostics))
-  const types = (o, p = {}) => sc.panelBlocks(o, p).map((b) => b.type)
-  assert.ok(types(out).includes('biddingbox') && !types(out).includes('dd'), 'a bidding box while bidding')
+  const types = (o) => sc.panelBlocks(o).map((b) => b.type)
+  assert.deepEqual(types(out), ['buttons', 'auction', 'meanings', 'biddingbox'])
+  assert.equal(sc.ddBlock(out), null, 'no double dummy while bidding')
   const grid = sc.gridBlock(out)
   assert.deepEqual(grid.rows.flat().filter((c) => c.info != null).map((c) => c.info), [0, 1, 2, 3, 4], 'every call says which it is')
   assert.equal(grid.rows.at(-1).at(-1).kind, 'next')
@@ -1020,7 +1021,20 @@ await test('the shared table: a scene and panel from the output, in every layout
   out = s.getOutput()
   assert.equal(out.complete, true)
   assert.notEqual(out.calls[sc.readIndex(out)].call, 'Pass', 'at the end the last bid is read, not the last pass')
-  const dd = sc.panelBlocks(out).find((b) => b.type === 'dd')
+  assert.deepEqual(types(out), ['buttons', 'auction', 'meanings'])
+  // The meanings: every bid, no "No further bid", a pass that says something kept.
+  const rows = sc.meaningRows(out)
+  assert.deepEqual(rows.filter((r) => r.call !== 'Pass').map((r) => r.index), out.calls.flatMap((c, i) => c.call === 'Pass' ? [] : [i]))
+  assert.ok(rows.every((r) => !/no further bid/i.test(r.text)))
+  const pass = { seat: 'N', call: 'Pass', by: 'engine', alert: null }
+  assert.deepEqual(sc.meaningRows({ calls: [{ ...pass, meaning: 'No further bid' }, { ...pass, meaning: 'forcing pass' }] }).map((r) => r.text), ['forcing pass'])
+  for (const layout of ['wide', 'standard', 'tall', 'phone']) {
+    const plans = sc.plansOf(out, { layout, head })
+    assert.ok(plans.some((p) => p.centre?.block.type === 'dd'), `${layout}: double dummy on the table`)
+    assert.ok(!plans.some((p) => p.items.some((i) => ['result', 'bid'].includes(i.type))), layout)
+  }
+  assert.match(sc.sceneOf(out, { head }).chrome.right.at(-1).text, /^N\u2011S .*\nE\u2011W /, 'a line for each card')
+  const dd = sc.ddBlock(out)
   assert.ok(dd && dd.par, 'double dummy with par')
   const cell = dd.rows.flatMap((r) => r.cells).filter((c) => c.hit)
   assert.deepEqual(cell.map((c) => c.v), [out.dd.result.tricks], 'the contract is marked')
