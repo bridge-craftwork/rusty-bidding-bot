@@ -271,7 +271,11 @@ def domain(v):
 
 
 def concrete_auctions(segs, eqs, neqs):
-    """Every legal auction a segment list stands for."""
+    """Every legal auction a segment list stands for. An opponent's `(*)` stands for a pass,
+    and for a double at one place at a time: all the passes, and each auction with exactly one
+    double. The combinations of several doubles are not written out (they would multiply the
+    positions of a relay, where every call of theirs is `(*)`, by two at every step); a double
+    changes nothing in the rules asked about, so one stands for the others."""
     vars_ = []
     for _, tok in segs:
         m = re.fullmatch(r"[1-7]([xyzMm])", tok)
@@ -299,9 +303,11 @@ def concrete_auctions(segs, eqs, neqs):
         if not ok:
             continue
         options = []
+        stars = []
         for theirs, tok in segs:
             if tok == "*":
-                options.append(["P", "X"])
+                options.append(["P"])
+                stars.append(len(options) - 1)
                 continue
             m = re.fullmatch(r"([1-7])([xyzMm])", tok)
             if m:
@@ -311,9 +317,12 @@ def concrete_auctions(segs, eqs, neqs):
             else:
                 options.append([tok])
         for pick in itertools.product(*options):
-            calls = list(pick)
-            if legal(calls):
-                out.add(" ".join(calls))
+            for one in [None] + stars:
+                calls = list(pick)
+                if one is not None:
+                    calls[one] = "X"
+                if legal(calls):
+                    out.add(" ".join(calls))
     return out
 
 
