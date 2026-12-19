@@ -35,6 +35,7 @@ fn rules() -> (RuleSet, Card) {
         tuning: Default::default(),
         convention_names: Default::default(),
         relay: Default::default(),
+        stock_cards: Default::default(),
     };
     (rules, card)
 }
@@ -130,11 +131,11 @@ fn language_5_is_needed() {
 fn the_fixture_cases_pass() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let dir = root.join("tests/fixtures/step");
-    let outcomes = rbb_engine::cases::run(
-        &[dir.join("answers.test")],
-        &dir,
-        &root.join("../../cards/bbsa"),
-    )
+    // The fixture's rules bring no stock cards: the pack's are the built-in ones.
+    let pack = rbb_engine::load_rules(&root.join("../../pack/pack.json")).unwrap();
+    let outcomes = rbb_engine::cases::run(&[dir.join("answers.test")], &dir, None, &|name| {
+        pack.stock_cards.get(name).cloned()
+    })
     .unwrap();
     assert_eq!(outcomes.len(), 4);
     for o in &outcomes {
@@ -181,6 +182,7 @@ fn long6_relay(auction: &str) -> String {
         tuning: Default::default(),
         convention_names: Default::default(),
         relay: Default::default(),
+        stock_cards: Default::default(),
     };
     let e = Engine::new(&card, &card, &rules);
     e.bid(

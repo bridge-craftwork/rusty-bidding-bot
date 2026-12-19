@@ -19,9 +19,14 @@ fn rules(extra: Option<&str>) -> RuleSet {
 }
 
 fn engine(extra: Option<&str>) -> Engine {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let rules = rules(extra);
-    let text = std::fs::read_to_string(root.join("cards/bbsa/21GF-DEFAULT.bbsa")).unwrap();
+    let text = rules
+        .stock_cards
+        .get("21GF-DEFAULT")
+        .unwrap()
+        .bbsa
+        .clone()
+        .unwrap();
     let (card, _) = bbsa::import(&rules.vocab, &text, None).unwrap();
     Engine::new(&card, &card, &rules)
 }

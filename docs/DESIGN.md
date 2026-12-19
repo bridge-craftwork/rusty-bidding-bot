@@ -397,7 +397,7 @@ For each scenario and in total:
   rules test `system is brill` (`param system = general.system`). That is a
   stand-in: `general.style` has no `brill` value yet (a convention-card
   change), and when it has, the tests become `style is brill`
-  (cards/README.md, "Brill").
+  (the pack's cards/README.md, "Brill").
 - **Card coverage**: a card is a few hundred switches and the rules read a few
   dozen; `rbb card coverage` splits what a card switches on into read,
   ignored, and play-only (carding and leads cannot change a call), and counts
@@ -487,8 +487,8 @@ rbb probe --hand S=AQ52.KJ73.A95.Q8 --vary-tens --prefix "1NT Pass 2NT Pass" --d
 Next to each module, a `<module>.test` file holds hands whose call is
 agreed, one per line: `seat hand | auction | expect | why`. Header lines
 (`card`, `dealer`, `vul`, `scoring`) apply to the lines below them. `card`
-names a `.bbsa` in the cards directory (default
-`cards/bbsa`), or a path; both sides play it.
+names a stock card (the rules' own `cards/`, `--cards DIR` for a folder of
+`.bbsa` files tried first), or a path; both sides play it.
 Changes can follow, so one file can test each treatment:
 `card 21GF-DEFAULT notrump.minor_transfers.style=four_way`.
 `expect` is a call, `!call` (anything but), or alternatives `a/b`.

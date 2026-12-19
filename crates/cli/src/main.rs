@@ -944,9 +944,12 @@ enum BidCommand {
         /// The rule files the cases run against.
         #[arg(long, default_value_os_t = default_rules())]
         rules: PathBuf,
-        /// Where card names (`card 21GF-DEFAULT`) are looked up as .bbsa.
-        #[arg(long, default_value = "cards/bbsa")]
-        cards: PathBuf,
+        /// A folder of .bbsa cards (and, beside it, `json/`) to look card
+        /// names (`card 21GF-DEFAULT`) up in before the rules' own stock
+        /// cards: the pack's `cards/` come with `--rules`, then the cards
+        /// built into rbb.
+        #[arg(long)]
+        cards: Option<PathBuf>,
         /// Also list the cases that pass.
         #[arg(short, long)]
         verbose: bool,
@@ -1789,8 +1792,8 @@ fn run(cli: Cli) -> Result<()> {
             };
             let ew_card = ew_card.unwrap_or_else(|| ns_card.clone());
             let cards = [
-                card_or_stock(&rules.vocab, &ns_card)?,
-                card_or_stock(&rules.vocab, &ew_card)?,
+                card_or_stock(&rules, &ns_card)?,
+                card_or_stock(&rules, &ew_card)?,
             ];
             card_changes.extend(tuning.changes());
             let engine = tuned_engine(cards, &card_changes, &rules)?
@@ -1891,8 +1894,8 @@ fn run(cli: Cli) -> Result<()> {
         } => {
             let ruleset = rule_set(&rules, rules_at.as_deref())?;
             let mut cards = [
-                card_or_stock(&ruleset.vocab, &card)?,
-                card_or_stock(&ruleset.vocab, ew_card.as_deref().unwrap_or(&card))?,
+                card_or_stock(&ruleset, &card)?,
+                card_or_stock(&ruleset, ew_card.as_deref().unwrap_or(&card))?,
             ];
             for c in &mut cards {
                 for change in &card_changes {
@@ -2678,29 +2681,53 @@ fn load_card(vocab: &Vocabulary, path: &Path) -> Result<Card> {
 }
 
 /// A card from a file (.bbsa or card JSON) or, when no such file exists,
-/// the stock card of that name built into rbb.
-fn card_or_stock(vocab: &Vocabulary, spec: &str) -> Result<Card> {
+/// the stock card of that name: the rule set's own (the pack's `cards/`,
+/// when it brings them), else the one built into rbb.
+fn card_or_stock(rules: &rbb_engine::RuleSet, spec: &str) -> Result<Card> {
+    let vocab = &rules.vocab;
     let path = Path::new(spec);
     if path.exists() {
         return load_card(vocab, path);
     }
     // A stock card that also comes as card JSON plays the JSON: it carries
     // settings its .bbsa cannot (Natural without transfers).
-    if let Some(text) = rbb_assets::card_json(spec) {
-        return Ok(Card::from_json(vocab, text)?.0);
+    if let Some((bbsa, json)) = stock_card(rules, spec) {
+        return match (json, bbsa) {
+            (Some(text), _) => Ok(Card::from_json(vocab, &text)?.0),
+            (None, Some(text)) => Ok(bbsa::import(vocab, &text, Some(spec))?.0),
+            (None, None) => unreachable!("a stock card has a .bbsa or JSON"),
+        };
     }
-    match rbb_assets::card(spec) {
-        Some(text) => Ok(bbsa::import(vocab, text, Some(spec))?.0),
-        None => Err(format!(
-            "{spec}: no such file, and no stock card of that name ({})",
-            rbb_assets::CARDS
-                .iter()
-                .map(|(n, _)| *n)
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-        .into()),
+    Err(format!(
+        "{spec}: no such file, and no stock card of that name ({})",
+        stock_names(rules).join(", ")
+    )
+    .into())
+}
+
+/// A stock card's `.bbsa` and JSON texts: the rule set's, else the built-in
+/// card of that name (a pack without cards, or without this one).
+pub(crate) fn stock_card(
+    rules: &rbb_engine::RuleSet,
+    name: &str,
+) -> Option<(Option<String>, Option<String>)> {
+    if let Some(c) = rules.stock_cards.get(name) {
+        return Some((c.bbsa.clone(), c.json.clone()));
     }
+    let (bbsa, json) = (rbb_assets::card(name), rbb_assets::card_json(name));
+    (bbsa.is_some() || json.is_some()).then(|| (bbsa.map(String::from), json.map(String::from)))
+}
+
+/// The stock card names for this rule set: the pack's, then the built-in
+/// ones it lacks.
+pub(crate) fn stock_names(rules: &rbb_engine::RuleSet) -> Vec<String> {
+    let mut names: Vec<String> = rules.stock_cards.names().map(String::from).collect();
+    for (n, _) in rbb_assets::CARDS {
+        if !names.iter().any(|x| x == n) {
+            names.push(n.to_string());
+        }
+    }
+    names
 }
 
 /// The opponents' announced meanings from `--meanings` (a JSON array of
@@ -2900,9 +2927,9 @@ fn call(
     batch: bool,
 ) -> Result<()> {
     let rules = rule_set(rules, rules_at)?;
-    let ns = card_or_stock(&rules.vocab, &card.to_string_lossy())?;
+    let ns = card_or_stock(&rules, &card.to_string_lossy())?;
     let ew = match ew_card {
-        Some(p) => card_or_stock(&rules.vocab, &p.to_string_lossy())?,
+        Some(p) => card_or_stock(&rules, &p.to_string_lossy())?,
         None => ns.clone(),
     };
     let engine = tuned_engine([ns, ew], tuning, &rules)?
@@ -3033,8 +3060,8 @@ fn explain_auction(
     }
     let rules = rule_set(rules, rules_at)?;
     let cards = [
-        card_or_stock(&rules.vocab, cards[0])?,
-        card_or_stock(&rules.vocab, cards[1])?,
+        card_or_stock(&rules, cards[0])?,
+        card_or_stock(&rules, cards[1])?,
     ];
     let engine = tuned_engine(cards, card_changes, &rules)?
         .with_audience(audience)
@@ -3276,7 +3303,14 @@ fn bid(cmd: BidCommand) -> Result<()> {
                 .iter()
                 .flat_map(|p| rbb_engine::cases::find(p))
                 .collect();
-            let outcomes = rbb_engine::cases::run(&files, &rules, &cards)
+            let builtin = |name: &str| {
+                let (bbsa, json) = (rbb_assets::card(name), rbb_assets::card_json(name));
+                (bbsa.is_some() || json.is_some()).then(|| rbb_engine::stock::StockCard {
+                    bbsa: bbsa.map(String::from),
+                    json: json.map(String::from),
+                })
+            };
+            let outcomes = rbb_engine::cases::run(&files, &rules, cards.as_deref(), &builtin)
                 .map_err(|errors| errors.join("\n"))?;
             let failed = outcomes.iter().filter(|o| !o.passed).count();
             for o in &outcomes {
@@ -3466,7 +3500,7 @@ fn bid(cmd: BidCommand) -> Result<()> {
                 .into());
             }
             let rule_set = rules_from(Some(&rules))?;
-            let base = card_or_stock(&rule_set.vocab, &card)?;
+            let base = card_or_stock(&rule_set, &card)?;
             let mut report = bid_alerts::check(&rule_set, &base, &alerts, regulator);
             report.relative_to(&rules.display().to_string());
             if json {

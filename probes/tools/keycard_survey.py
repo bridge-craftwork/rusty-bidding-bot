@@ -25,7 +25,9 @@ import argparse, collections, json, subprocess, sys, os
 from concurrent.futures import ThreadPoolExecutor
 
 RBB = os.environ.get('RBB', os.path.abspath('target/release/rbb'))
-CARD_DIRS = ('cards/bbsa', '.rbb-cache/random/pbs/bbsa', '../Practice-Bidding-Scenarios/bbsa')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stock_cards  # noqa: E402
+CARD_DIRS = (stock_cards.card_dir('bbsa'), '.rbb-cache/random/pbs/bbsa', '../Practice-Bidding-Scenarios/bbsa')
 SUITS = 'CDHS'  # explain-auction len order
 SEATS = 'NESW'
 

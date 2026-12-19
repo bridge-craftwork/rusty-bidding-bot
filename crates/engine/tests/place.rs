@@ -56,6 +56,7 @@ fn rules(src: &str, relay: bool) -> (RuleSet, Card) {
         alerts: Default::default(),
         tuning: Default::default(),
         convention_names: Default::default(),
+        stock_cards: Default::default(),
         relay: std::sync::Arc::new(schemes),
     };
     (rules, card)

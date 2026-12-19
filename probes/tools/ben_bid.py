@@ -23,7 +23,7 @@ double dummy). `--fast` takes the network's top call (`search_threshold =
 The input's own tags (deal, dealer, vulnerability, the double-dummy table
 and par) are carried over; the auction, contract and declarer are BEN's.
 `% CC1` / `% CC2` name the cards Rusty plays in `rbb compare` (looked up in
-DIR/bbsa/; default by config, copied there from cards/bbsa/).
+DIR/bbsa/; default by config, copied there from the stock cards: stock_cards.py).
 An alerted call gets bba-cli's `=n=` note with EPBot's explanation of it.
 
 A worker (`--worker`) also answers single positions: a request with
@@ -43,11 +43,13 @@ import threading
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stock_cards  # noqa: E402
 DEFAULT_BEN = os.path.join(ROOT, ".rbb-cache", "ben", "ben-0.9.0.5")
 SEATS = ["North", "East", "South", "West"]
 VUL_BEN = {"None": "None", "Love": "None", "-": "None", "NS": "N-S", "EW": "E-W",
            "All": "Both", "Both": "Both"}
-# The card Rusty plays against each config in compare (cards/bbsa/).
+# The card Rusty plays against each config in compare (a stock card).
 DEFAULT_CC = {"GIB-BBO": "21GF-GIB", "BEN-21GF": "21GF-DEFAULT", "Brill-21GF": "21GF-GIB",
               "BEN-Sayc": "SAYC", "BBA-Sayc": "SAYC", "BBA-21GF": "21GF-DEFAULT"}
 FAST = ["bidding.search_threshold=-1", "bidding.check_final_contract=False"]
@@ -319,8 +321,8 @@ def main():
     bbsa_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(a.output))), "bbsa")
     os.makedirs(bbsa_dir, exist_ok=True)
     for cc in {cc1, cc2}:
-        src = os.path.join(ROOT, "cards", "bbsa", cc + ".bbsa")
-        if os.path.exists(src) and not os.path.exists(os.path.join(bbsa_dir, cc + ".bbsa")):
+        src = stock_cards.card_file(cc, ("bbsa",))
+        if src and not os.path.exists(os.path.join(bbsa_dir, cc + ".bbsa")):
             shutil.copy(src, bbsa_dir)
     event = a.event or os.path.splitext(os.path.basename(a.output))[0]
     sets = (FAST if a.fast else []) + (a.set or [])

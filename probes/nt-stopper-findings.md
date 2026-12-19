@@ -124,7 +124,7 @@ do with stoppers: the hand is too weak, BBA raises (a 3-card raise of a free
    base/responder-rebids.bid:459, `cheapest(N) "Invitational: 11-12
    balanced"`. Over 3♠ the cheapest NT is 3NT, a game bid, and the rule has
    no stopper check. Rule :463 (3NT 13+) has no check either.
-   `rbb call 52.T842.KQ96.AQ9 -a "1S 3H X Pass 3S Pass" -d N -c cards/bbsa/21GF-DEFAULT.bbsa`
+   `rbb call 52.T842.KQ96.AQ9 -a "1S 3H X Pass 3S Pass" -d N -c 21GF-DEFAULT`
    shows it.
    - Side finding: we read the negative double of 3♥ as "four or more in
      each unbid major". After 1♠ (3♥) the only unbid major is their suit.

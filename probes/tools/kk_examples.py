@@ -68,7 +68,10 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 MAIN_CHECKOUT = "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot"
 DEFAULT_CACHE = os.path.join(MAIN_CHECKOUT, ".rbb-cache/kk-relay/examples.jsonl")
 DEFAULT_RBB = os.path.join(MAIN_CHECKOUT, "target/release/rbb")
-BASE_CARD = os.path.join(REPO, "cards/json/Standard-Modern-Precision.json")
+sys.path.insert(0, HERE)
+import stock_cards  # noqa: E402
+
+BASE_CARD = stock_cards.card_file("Standard-Modern-Precision", ("json",))
 KK_FIELDS = [
     "bidding_conventions/kk_relay",
     "bidding_conventions/grammy",

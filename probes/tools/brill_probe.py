@@ -45,8 +45,8 @@ side narrowed that dimension at this call), not again at later calls:
 - artificial against natural;
 - a call one side has no rule for (ours: no rule; Brill: no system rule,
   only an "Inferred (...)" reading).
-`--card` is a stock card's name (`Brill`: `cards/json/<name>.json` where
-there is one, else `cards/bbsa/<name>.bbsa`) or a path; `--set path=value`
+`--card` is a stock card's name (`Brill`: the pack's `cards/json/<name>.json` where
+there is one, else `cards/bbsa/<name>.bbsa`: stock_cards.py) or a path; `--set path=value`
 (repeatable) changes it, as `rbb explain-auction --set` does. A report
 re-uses the cached answers and sends no requests. `--tag NAME` writes
 `report-top<N>-NAME.*` (and `calls-top<N>-NAME.jsonl`), so a trial run
@@ -78,6 +78,7 @@ import brill_local  # noqa: E402
 BASE = brill_local.PUBLIC
 UA = "rusty-bidding-bot brill_probe (rick.wilson.ca@gmail.com)"
 ROOT = Path(__file__).resolve().parents[2]
+import stock_cards  # noqa: E402
 
 
 def main_checkout():
@@ -273,9 +274,9 @@ def report_fetch(done, errors, t0):
 def resolve_card(card):
     """A stock card's name (its JSON where it has one, as `rbb` plays it) or a path."""
     if "/" not in card and not card.endswith((".json", ".bbsa")):
-        for c in (ROOT / "cards/json" / f"{card}.json", ROOT / "cards/bbsa" / f"{card}.bbsa"):
-            if c.exists():
-                return str(c)
+        found = stock_cards.card_file(card)
+        if found:
+            return found
     return str((ROOT / card).resolve())
 
 

@@ -1,7 +1,7 @@
 # Opener's rebid after 1C-1D on Basic-Bridge (minor_openings.walsh.play
 # on): a balanced 12-14 with a four-card major, and both majors.
 # rebids.notes.md, "Up the line without Walsh (2026-09-30)".
-card    = "cards/bbsa/Basic-Bridge.bbsa"
+card    = ".rbb-cache/stock-cards/bbsa/Basic-Bridge.bbsa"  # python3 probes/tools/stock_cards.py writes it
 dealer  = "S"
 prefix  = "1C Pass 1D Pass"
 vuls    = ["None"]

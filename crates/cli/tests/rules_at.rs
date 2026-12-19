@@ -92,10 +92,7 @@ fn rules_come_from_the_commit_not_the_working_tree() {
     assert!(rules(&["--rules-at", "v2"]).contains("VERSION-TWO"));
 
     // `call` and `explain-auction` take it too.
-    let card = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../cards/bbsa/21GF-DEFAULT.bbsa"
-    );
+    let card = "21GF-DEFAULT";
     let (ok, out, err) = rbb(
         &dir,
         &["call", "AK52.KJ7.Q94.K83", "-c", card, "--rules-at", "v1"],

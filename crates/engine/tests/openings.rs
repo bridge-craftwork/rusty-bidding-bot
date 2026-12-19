@@ -72,6 +72,7 @@ fn rules() -> (RuleSet, Card, Card) {
         tuning: Default::default(),
         convention_names: Default::default(),
         relay: Default::default(),
+        stock_cards: Default::default(),
     };
     (rules, natural, strong)
 }
