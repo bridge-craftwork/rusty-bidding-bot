@@ -467,7 +467,7 @@ queen = true
    matchpoints against the sensible contract of the moment, the one with the best mean score.
    IMPs against a contract itself in the comparison make the choice between two contracts the same from
    either side, so no separate break-even is needed.
-4. *Best now*: the highest mean. Those within `tuning.slam.place.tie` (0.30 IMP) count as equal: a major, then
+4. *Best now*: the highest mean. Those within `tuning.slam.place.tie` (0.30 IMP; at matchpoints 0.03 of a board, ten IMPs to the board) count as equal: a major, then
    notrump, then a minor; then the lower level. One contract always wins, so one call is true.
 5. *Asking*: group the layouts by partner's answer. After answer A a contract is available when it is A
    or above A, not taken, not the next relay. Each group plays its best contract; the mean of the groups

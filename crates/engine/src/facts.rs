@@ -54,10 +54,10 @@ pub struct Valuation {
     /// How `we.worth_*` decides (`tuning::SLAM_WORTH`).
     pub slam_worth: SlamWorth,
     /// `we.place`: contracts this near the best count as equal, hundredths of an IMP
-    /// (`tuning::PLACE_TIE`).
+    /// (`tuning::PLACE_TIE`; a tenth of that in boards at matchpoints, `place::threshold`).
     pub place_tie: i32,
     /// `we.worth_ask(<word>)`: what an ask must gain over the best contract now, hundredths of
-    /// an IMP (`tuning::PLACE_ASK_MARGIN`).
+    /// an IMP (`tuning::PLACE_ASK_MARGIN`; at matchpoints as `place_tie`).
     pub place_ask_margin: i32,
 }
 
