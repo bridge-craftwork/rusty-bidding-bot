@@ -74,6 +74,10 @@ pub struct HonourFilter {
     /// The engine's exact holdings of A K Q (`SeatKnowledge::honours`), when a
     /// call said something about honours.
     pub(crate) set: Option<Arc<HonSet>>,
+    /// The same knowledge over all sixteen cards (A K Q J, `honours::card_bit` layout), with
+    /// the cards the viewer holds taken out: what the trick counter's samplers read
+    /// (`tricks::deal`). `None` when no call said anything about honours.
+    pub(crate) full: Option<Arc<HonSet>>,
 }
 
 impl HandRanges {

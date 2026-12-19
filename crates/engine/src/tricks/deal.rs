@@ -112,6 +112,12 @@ pub fn admits(r: &HandRanges, h: &Suits) -> bool {
     if held & hf.held != hf.held || held & hf.denied != 0 {
         return false;
     }
+    if let Some(full) = &hf.full {
+        // The honour set his calls allow (all sixteen cards).
+        if !full.contains(held) {
+            return false;
+        }
+    }
     if let Some((t, mask)) = hf.keycards {
         let aces = (0..4).filter(|&s| h[s] >> 12 & 1 == 1).count() as u32;
         let kc = aces + u32::from(h[t] >> 11 & 1 == 1);
@@ -129,6 +135,172 @@ pub fn admits(r: &HandRanges, h: &Suits) -> bool {
     }
     let _ = ACE;
     true
+}
+
+/// The four lengths when the ranges settle them: each a single value, the four summing to 13.
+pub fn exact_lengths(r: &HandRanges) -> Option<[usize; 4]> {
+    if r.len.iter().any(|&(lo, hi)| lo != hi || lo < 0) {
+        return None;
+    }
+    let len: [usize; 4] = std::array::from_fn(|s| r.len[s].0 as usize);
+    (len.iter().sum::<usize>() == 13).then_some(len)
+}
+
+/// `n` choose `k` for the small numbers a suit's spots give (at most 9 choose 4).
+fn choose(n: usize, k: usize) -> u64 {
+    if k > n {
+        return 0;
+    }
+    (0..k).fold(1u64, |c, i| c * (n - i) as u64 / (i + 1) as u64)
+}
+
+/// The exact-lengths sampler (docs/TRICK-COUNTER.md section 15): partner's hand drawn
+/// uniformly over the hands the ranges admit, with no rejection. With his four lengths known
+/// a hand is its top-honour holding (which of A K Q J he has in each suit) and, in each suit,
+/// which of the unseen spot cards (the 2 to the 10) fill it out. So the legal honour holdings
+/// are listed once (inside the honour set, the HCP band, the keycards and the controls,
+/// within the cards I do not hold and within what each suit's length can take), each is
+/// weighted by the number of ways to fill the spots (the product over suits of the spots
+/// unseen choose the cards the holding leaves to fill), and a draw takes a holding by weight
+/// and then the spots at random. Every legal hand has the same chance.
+pub struct Exact {
+    holds: Vec<u16>,
+    /// Running total of the holdings' weights.
+    cum: Vec<u64>,
+    len: [usize; 4],
+    /// Per suit, the unseen spot cards (bit 0 the deuce .. bit 8 the ten).
+    spots: [Vec<u16>; 4],
+}
+
+impl Exact {
+    /// The sampler for the cards `me` does not hold; `None` when the lengths are not exact
+    /// (the caller keeps the general path). With no legal hand it is empty (`draw` gives
+    /// `None`).
+    pub fn new(me: &Suits, r: &HandRanges) -> Option<Exact> {
+        let len = exact_lengths(r)?;
+        let unseen: Suits = std::array::from_fn(|s| !me[s] & FULL);
+        let spots: [Vec<u16>; 4] = std::array::from_fn(|s| {
+            (0..9)
+                .map(|b| 1u16 << b)
+                .filter(|b| unseen[s] & b != 0)
+                .collect()
+        });
+        // The honours I do not hold, in `honours::card_bit` layout.
+        let mut avail = 0u16;
+        for s in 0..4 {
+            for i in 0..4 {
+                if unseen[s] >> (12 - i) & 1 == 1 {
+                    avail |= crate::honours::card_bit(s, i);
+                }
+            }
+        }
+        let hf = &r.honours;
+        let mut holds = Vec::new();
+        let mut cum = Vec::new();
+        let mut total = 0u64;
+        // Every subset of the available honours, the highest first.
+        let mut sub = avail;
+        loop {
+            let h = sub;
+            if let Some(w) = Self::weight(r, &len, &spots, h, hf) {
+                total += w;
+                holds.push(h);
+                cum.push(total);
+            }
+            if sub == 0 {
+                break;
+            }
+            sub = (sub - 1) & avail;
+        }
+        Some(Exact {
+            holds,
+            cum,
+            len,
+            spots,
+        })
+    }
+
+    /// The ways to fill a legal holding's spots, or `None` when the holding is not legal.
+    fn weight(
+        r: &HandRanges,
+        len: &[usize; 4],
+        spots: &[Vec<u16>; 4],
+        h: u16,
+        hf: &crate::grey::HonourFilter,
+    ) -> Option<u64> {
+        if h & hf.held != hf.held || h & hf.denied != 0 {
+            return None;
+        }
+        let pts = crate::honours::points(h);
+        if pts < r.hcp.0 || pts > r.hcp.1 {
+            return None;
+        }
+        if let Some(full) = &hf.full {
+            if !full.contains(h) {
+                return None;
+            }
+        }
+        if let Some((t, mask)) = hf.keycards {
+            if mask >> crate::honours::keycards(h, Some(t)) & 1 == 0 {
+                return None;
+            }
+        }
+        if let Some((lo, hi)) = hf.controls {
+            let c = crate::honours::controls(h);
+            if c < lo || c > hi {
+                return None;
+            }
+        }
+        let mut w = 1u64;
+        for s in 0..4 {
+            let n = crate::honours::honours_in(h, s) as usize;
+            if n > len[s] {
+                return None;
+            }
+            w *= choose(spots[s].len(), len[s] - n);
+            if w == 0 {
+                return None;
+            }
+        }
+        Some(w)
+    }
+
+    /// Legal honour holdings.
+    pub fn holdings(&self) -> usize {
+        self.holds.len()
+    }
+
+    /// Legal hands, in all (saturating).
+    pub fn total(&self) -> u64 {
+        self.cum.last().copied().unwrap_or(0)
+    }
+
+    /// One hand, uniform over the legal ones; `None` when there is none.
+    pub fn draw(&self, rng: &mut Rng) -> Option<Suits> {
+        let total = self.total();
+        if total == 0 {
+            return None;
+        }
+        let x = rng.next() % total;
+        let h = self.holds[self.cum.partition_point(|&c| c <= x)];
+        let mut hand = [0u16; 4];
+        for s in 0..4 {
+            let mut pick = 0u16;
+            for i in 0..4 {
+                if h >> (4 * s + i) & 1 == 1 {
+                    pick |= 1 << (12 - i);
+                }
+            }
+            let need = self.len[s] - crate::honours::honours_in(h, s) as usize;
+            let mut pool = self.spots[s].clone();
+            for _ in 0..need {
+                let i = rng.below(pool.len());
+                pick |= pool.swap_remove(i);
+            }
+            hand[s] = pick;
+        }
+        Some(hand)
+    }
 }
 
 /// Draw partner's hand from the cards `me` does not hold, meeting `r`. Exact or narrow
@@ -252,5 +424,133 @@ mod tests {
         }
         // The shape check: the real partner hand has the ranges' lengths.
         assert_eq!(len_of(&suits_of(&partner)), [3, 4, 3, 3]);
+    }
+
+    /// All the hands with the given lengths from the cards `me` does not hold, by brute force.
+    fn every_hand(me: &Suits, len: [usize; 4]) -> Vec<Suits> {
+        let per_suit: Vec<Vec<u16>> = (0..4)
+            .map(|s| {
+                let unseen = !me[s] & FULL;
+                (0..=FULL)
+                    .filter(|m| m & !unseen == 0 && m.count_ones() as usize == len[s])
+                    .collect()
+            })
+            .collect();
+        let mut out = Vec::new();
+        for &a in &per_suit[0] {
+            for &b in &per_suit[1] {
+                for &c in &per_suit[2] {
+                    for &d in &per_suit[3] {
+                        out.push([a, b, c, d]);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn honour_key(h: &Suits) -> u16 {
+        (0..4).fold(0u16, |m, s| {
+            (0..4).fold(m, |m, i| {
+                m | (u16::from(h[s] >> (12 - i) & 1 == 1) << (4 * s + i))
+            })
+        })
+    }
+
+    /// The exact sampler draws every legal hand with the same chance: against a full
+    /// enumeration (every hand with those lengths, filtered by `admits`), the legal count
+    /// agrees and each honour holding turns up at its share within statistical error.
+    #[test]
+    fn exact_sampler_is_uniform_over_the_legal_hands() {
+        let me = suits_of(&facts("A2.KQ53.J764.T98"));
+        let mut r = HandRanges {
+            hcp: (4, 12),
+            len: [(1, 1), (2, 2), (2, 2), (8, 8)],
+            ..HandRanges::open()
+        };
+        r.honours.controls = Some((1, 3));
+        r.honours.keycards = Some((3, 0b110));
+        // Not three of the diamond honours, and no heart honour but the ace.
+        r.honours.full = Some(std::sync::Arc::new(crate::honours::HonSet::from_fn(|h| {
+            crate::honours::honours_in(h, 1) <= 2 && (h >> 8) & 0b1110 == 0
+        })));
+        let all = every_hand(&me, [1, 2, 2, 8]);
+        let mut want: std::collections::HashMap<u16, u64> = Default::default();
+        let mut legal = 0u64;
+        for h in &all {
+            if admits(&r, h) {
+                legal += 1;
+                *want.entry(honour_key(h)).or_default() += 1;
+            }
+        }
+        assert!(legal > 1000, "{legal}");
+        let ex = Exact::new(&me, &r).expect("exact lengths");
+        assert_eq!(ex.total(), legal);
+        assert_eq!(ex.holdings(), want.len());
+        let n = 200_000u64;
+        let mut rng = Rng(fnv("exact-uniform"));
+        let mut got: std::collections::HashMap<u16, u64> = Default::default();
+        for _ in 0..n {
+            let h = ex.draw(&mut rng).expect("a hand");
+            assert!(admits(&r, &h), "drew an illegal hand");
+            *got.entry(honour_key(&h)).or_default() += 1;
+        }
+        let mut worst = 0.0f64;
+        for (k, &w) in &want {
+            let p = w as f64 / legal as f64;
+            let sd = (n as f64 * p * (1.0 - p)).sqrt().max(1.0);
+            let z = (got.get(k).copied().unwrap_or(0) as f64 - n as f64 * p).abs() / sd;
+            worst = worst.max(z);
+        }
+        assert!(worst < 5.0, "worst bin {worst:.1} sigma");
+        assert!(got.keys().all(|k| want.contains_key(k)));
+        // The spot cards too: one holding's hands turn up evenly.
+        let k0 = *want.iter().max_by_key(|(_, &w)| w).unwrap().0;
+        let hands: std::collections::HashSet<Suits> = all
+            .iter()
+            .filter(|h| admits(&r, h) && honour_key(h) == k0)
+            .copied()
+            .collect();
+        assert_eq!(hands.len() as u64, want[&k0]);
+    }
+
+    #[test]
+    fn exact_sampler_edges() {
+        let me = suits_of(&facts("A2.KQ53.J764.T98"));
+        // Not exact: the general path.
+        let wide = HandRanges {
+            len: [(1, 2), (2, 2), (2, 2), (8, 8)],
+            ..HandRanges::open()
+        };
+        assert!(Exact::new(&me, &wide).is_none());
+        // Exact lengths that do not make thirteen.
+        let short = HandRanges {
+            len: [(1, 1); 4],
+            ..HandRanges::open()
+        };
+        assert!(Exact::new(&me, &short).is_none());
+        // No legal hand: thirty points and more over eight spades.
+        let none = HandRanges {
+            hcp: (30, 37),
+            len: [(1, 1), (2, 2), (2, 2), (8, 8)],
+            ..HandRanges::open()
+        };
+        let ex = Exact::new(&me, &none).unwrap();
+        assert_eq!(ex.total(), 0);
+        assert!(ex.draw(&mut Rng(1)).is_none());
+        // One legal hand: every honour he can hold is placed, and the lengths leave no spot.
+        let me = suits_of(&facts("5432.543.T98.KQJ"));
+        let mut one = HandRanges {
+            len: [(1, 1), (4, 4), (4, 4), (4, 4)],
+            ..HandRanges::open()
+        };
+        one.honours.held = 0b1111_1111_1111_0001;
+        let ex = Exact::new(&me, &one).unwrap();
+        assert_eq!((ex.holdings(), ex.total()), (1, 1));
+        let h = ex.draw(&mut Rng(9)).unwrap();
+        assert_eq!(honour_key(&h), 0b1111_1111_1111_0001);
+        assert_eq!(len_of(&h), [1, 4, 4, 4]);
+        assert!(admits(&one, &h));
+        assert_eq!(ex.draw(&mut Rng(10)), Some(h));
     }
 }

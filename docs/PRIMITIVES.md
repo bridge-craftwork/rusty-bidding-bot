@@ -614,6 +614,17 @@ rules read `we.slam(x)`; about 25 ms a strain and input (native). Where the samp
 fewer than 10 hands the table answers. Reading partner never sees it: `slam_odds` needs my
 exact hand. Identity with the switch off: `compare --limit 50` byte-identical.
 
+**What the counter samples from (docs/TRICK-COUNTER.md section 15).** The slam odds read
+`slam::SlamRanges`: the table's `PartnerRanges` and, beside it, partner's whole `HandRanges`
+with the honour set his calls allow (A K Q J by suit, my cards out; `HonourFilter::full`). The
+table reads the first and nothing else; the counter reads both. With his four lengths exact the
+counter draws his hand by `tricks::deal::Exact`: it lists the honour holdings the set, the HCP
+band, the keycards and the controls allow, weights each by the ways to fill the spots, and
+draws by weight, uniform over the legal hands with no rejection; otherwise the earlier
+rejection sampler (which now also reads the honour set). `tricks::odds::counter_all` counts
+every suit with a combined 7-card fit and notrump on one set of layouts, which keep partner's
+hand so a caller can split them. Identity with `slam.odds = table`: unchanged.
+
 **Code.** `slam::sums` `slam.rs:75`, `slam::odds` `slam.rs:222`,
 `PartnerView` `slam.rs:16`; the assembly `Ctx::slam_odds` `eval.rs:1837`; the
 terms `eval.rs:2211`; the table `slam_table.rs:8` (`SLAM_CELLS`),
