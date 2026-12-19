@@ -252,6 +252,12 @@ impl System {
                     Val::Num(Range::point(id as i32)),
                 );
             }
+            for (word, id) in relay.lists() {
+                params.insert(
+                    format!("{}{word}", crate::eval::LIST_PARAM),
+                    Val::Num(Range::point(id as i32)),
+                );
+            }
             sys.params.push(params);
             for s in &m.systems {
                 sys.systems_on.push(SystemsEntry {

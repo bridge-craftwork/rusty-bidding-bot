@@ -432,7 +432,7 @@ call is read).
 - `we.worth_ask(6, S, 0)` (first argument a number) is the keycard form of PRIMITIVES 5.4, untouched.
 
 **Answers as data.** A scheme gives the step a hand answers; the engine turns a step into a call. Two
-kinds of file, one interface (`place::Answers`):
+kinds of file, and `place` sees only the call each hand answers (`Turn::groups`):
 
 - the relay scheme (schema 1, `kk-relay.scheme.toml`), unchanged;
 - an **answer list** (schema 2, also `*.scheme.toml`): the ordered answers, no calls.
@@ -494,3 +494,29 @@ arithmetic on 200 layouts; the rest is read from a memo keyed by the position.
 
 **Not here.** The answering rules reading a list (`shows`), DOPI-type schemes, any keycard rule, and the decision record of
 section 4 on an API.
+
+### 10.1 Trial (2026-12-18)
+
+Experimental asker rules in a scratch copy of the pack (not pushed), the engine of this section, the
+2,000 boards of section 1 (873 reach an asker's placement) and the 500 of SCS16 (313). Set to IMPs
+(the files say matchpoints). Final contracts at double dummy, IMPs to North-South against today's rules; SE of the
+total. Tie and margin at their defaults; neither was tuned.
+
+| Policy | 2,000 | halves | SCS16 | Failing | 4NT/5M/5NT | 3NT | 7 made/down |
+|---|---|---|---|---|---|---|---|
+| Today | 0 | | 0 | 305 | 42 | 4 | 56/28 |
+| (a) `we.place` once the count is known, on for grands as today | **+1,028** (193) | +364/+664 | **+507** (122) | 231 | 46 | 62 | 65/40 |
+| (b) `we.worth_ask` at every ask, before the count too, nothing else | **+1,278** (215) | +579/+699 | **+605** (132) | 202 | 27 | 93 | 55/24 |
+| (b) and on for grands as today | +1,279 (210) | +533/+746 | +516 (129) | 211 | 30 | 88 | 65/36 |
+| `we.worth_ask` after the count only, and grands | +1,290 (204) | +470/+820 | +498 (130) | 236 | 60 | 54 | 87/49 |
+| (a) and `we.worth_ask(controls)` before the count | +1,067 (204) | +446/+621 | +509 (127) | 209 | 21 | 95 | 50/30 |
+
+- **(b) alone does as well as with the grand condition kept**, so the one-question limit costs little here,
+  and leaves the fewest failing contracts. The differences between the (b) rows are inside their error.
+- (a) is below the +1,354 section 1 found for the counter in the same place. Not explained; one visible part is
+  sevens bid straight from the count (40 fail against 28 today).
+- The teller passed every sign-off before the count: his override (pp. 200-205) is not in the trial.
+- **The rules needed three goes, on these same boards.** The first two ranked a placement above the ask, or the ask above the
+  known grand; partner, who cannot see the judgment, then passed relay asks as contracts (arm (a) scored
+  -459). The order that reads right: known grands, the queen shortcut, the asks, then the placements.
+  With it no auction ends on an ask. The pack PR must keep that order and test it.

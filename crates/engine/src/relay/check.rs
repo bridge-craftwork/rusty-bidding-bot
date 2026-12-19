@@ -19,6 +19,22 @@ fn reads_relay(e: &Expr) -> bool {
     })
 }
 
+/// The words `we.worth_ask(<word>)` asks by in the condition.
+fn ask_words(e: &Expr) -> Vec<String> {
+    let rec = |v: &[&Expr]| v.iter().flat_map(|e| ask_words(e)).collect();
+    match e {
+        Expr::And { all: v } | Expr::Or { any: v } => v.iter().flat_map(ask_words).collect(),
+        Expr::Not { expr } | Expr::Maybe { expr } | Expr::Neg { expr } => ask_words(expr),
+        Expr::Cmp { lhs, rhs, .. } | Expr::Arith { lhs, rhs, .. } => rec(&[lhs, rhs]),
+        Expr::Path { path } => crate::eval::worth_ask_word(path)
+            .and_then(|a| word(&a[0]))
+            .map(str::to_string)
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The bare word of a `sets relay=<word>` value.
 fn word(e: &Expr) -> Option<&str> {
     match e {
@@ -36,6 +52,18 @@ pub fn check(modules: &[Module], relay: &Schemes, language: u32) -> Vec<Diagnost
         return Vec::new();
     }
     let mut out = Vec::new();
+    if language < 12 {
+        if let Some((word, _)) = relay.lists().next() {
+            out.push(Diagnostic {
+                file: "conventions.toml".into(),
+                line: 0,
+                col: 0,
+                message: format!(
+                    "the answer list `{word}` (a scheme file of schema 2) needs rule language 12"
+                ),
+            });
+        }
+    }
     for m in modules {
         let scheme = m
             .convention
@@ -78,6 +106,26 @@ pub fn check(modules: &[Module], relay: &Schemes, language: u32) -> Vec<Diagnost
         }
         let mut check_at =
             |line: usize, when: Option<&Expr>, sets: &[bidspec::ast::Assign], parts: &[&Expr]| {
+                for w in when
+                    .into_iter()
+                    .chain(parts.iter().copied())
+                    .flat_map(ask_words)
+                {
+                    let param = m.params.iter().any(|p| p.name == w);
+                    let known = scheme
+                        .as_ref()
+                        .is_some_and(|s| s.words().contains(&w.as_str()))
+                        || relay.lists().any(|(l, _)| l == w);
+                    if !param && !known {
+                        out.push(diag(
+                            line,
+                            format!(
+                                "`we.worth_ask({w})`: `{w}` is no word of the convention's relay \
+                                 scheme and no answer list of the pack"
+                            ),
+                        ));
+                    }
+                }
                 let reads = when.is_some_and(reads_relay) || parts.iter().any(|e| reads_relay(e));
                 let asks: Vec<&bidspec::ast::Assign> =
                     sets.iter().filter(|a| a.name == "relay").collect();
