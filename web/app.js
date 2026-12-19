@@ -9,6 +9,7 @@ import { fetchManifest } from './lib/pbs.js'
 import { PickerModel, filterScenarios, randomBoard } from './lib/picker.js'
 import { readFragment, writeFragment } from './lib/fragment.js'
 import { buildSessionSnapshot } from './lib/board.js'
+import { closenessLine, CAVEAT } from './lib/closeness.js'
 import { buildInfo, downloadBoard } from './lib/board-download.js'
 import { installReport } from './lib/report-dialog.js'
 import { SEATS, SEAT_NAMES, SUITS, SUIT_SYMBOLS, hcp, partnership } from './lib/deal.js'
@@ -474,6 +475,8 @@ function detailRows(c) {
   if (c.why) rows.push(['Why', esc(c.why)])
   if (c.meaning && c.meaning !== c.why) rows.push(['Shows the table', esc(c.meaning)])
   if (c.shows) rows.push(['Hand known', esc(c.shows)])
+  const sure = closenessLine(c.closeness)
+  if (sure) rows.push(['How sure', `<span title="${esc(CAVEAT)}">${esc(sure)}</span>`])
   if (c.noRule && c.call !== 'Pass') rows.push(['Gap', 'No rule explains this call: outside the engine\'s system here.'])
   else if (c.noRule && c.by === 'engine') rows.push(['Note', 'No rule applied, so the engine passed.'])
   if (c.rule) rows.push(['Rule', `<a href="${SOURCE_URL}${esc(c.rule.file)}#L${c.rule.line}" target="_blank" rel="noopener">${esc(c.rule.module)} · ${esc(c.rule.file)}:${c.rule.line}</a>`])

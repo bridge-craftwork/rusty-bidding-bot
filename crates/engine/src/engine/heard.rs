@@ -632,6 +632,7 @@ impl Engine {
             auction,
             warnings,
             compete: c.compete,
+            closeness: c.closeness,
         }
     }
 

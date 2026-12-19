@@ -1277,6 +1277,9 @@ fn deal_call_json(c: &DealCall, index: usize, aud: Audience, d: &mut Diags) -> J
         m.insert("explanation".into(), json!(choice.explanation));
         m.insert("rule".into(), rule(&choice.rule));
         m.insert("alert".into(), alert(&choice.alert));
+        if let Some(k) = &choice.closeness {
+            m.insert("closeness".into(), json!(k));
+        }
         for w in &choice.warnings {
             d.warning(format!(
                 "call {} ({}): {w}",
@@ -1612,20 +1615,22 @@ pub fn bid(request: &str) -> String {
     if decision.rule.is_none() {
         d.info("no rule applies: the engine passes");
     }
-    respond(
-        json!({
-            "seat": seat_str(decision.auction.position.next_caller()),
-            "call": decision.call.to_pbn(),
-            "explanation": decision.explanation,
-            "alert": alert(&decision.alert),
-            "rule": rule(&decision.rule),
-            "candidates": decision.candidates.iter().map(candidate_json).collect::<Vec<_>>(),
-            "auction": steps,
-            "position": position_json(&decision.auction.position),
-            "warnings": decision.warnings,
-        }),
-        d,
-    )
+    let mut out = json!({
+        "seat": seat_str(decision.auction.position.next_caller()),
+        "call": decision.call.to_pbn(),
+        "explanation": decision.explanation,
+        "alert": alert(&decision.alert),
+        "rule": rule(&decision.rule),
+        "candidates": decision.candidates.iter().map(candidate_json).collect::<Vec<_>>(),
+        "auction": steps,
+        "position": position_json(&decision.auction.position),
+        "warnings": decision.warnings,
+    });
+    // How close a contract decision was: only where the rule read `we.place` / `we.worth_ask`.
+    if let Some(k) = &decision.closeness {
+        out["closeness"] = json!(k);
+    }
+    respond(out, d)
 }
 
 /// What each call of an auction showed, as the engine reads it.
@@ -3074,6 +3079,51 @@ mod tests {
         cov["cards"] = json!({"ns": {"json": {"demo": {"strong_nt": true}}}});
         let cov = parse(&coverage(&cov.to_string()));
         assert_eq!(cov["ns"]["read"], json!([]), "at its default: {cov}");
+    }
+
+    /// How close a contract decision was (`closeness`, additive): present on `bid` and `bid_deal`
+    /// where the rule that chose the call read `we.place`, absent elsewhere.
+    #[test]
+    fn a_placement_reports_how_close_it_was() {
+        let mut req = demo_rules(RULE);
+        req["manifest"] = json!("name = \"demo\"\nlanguage = 12\n");
+        req["rules"]["demo/one-nt.bid"] = json!(
+            "module demo \"Demo\"\n  card   demo.strong_nt\n\nwhen opening\n  2D  \"exact\"  shows S=5,H=3,D=3,C=2,hcp=11..13\n\nafter 2D (P)\n  3N  \"to play\"\n      when we.place(3N)\n      priority 2\n  4S  \"to play\"\n      when we.place(4S)\n      priority 1\n  P  \"to play\"\n      when we.place(P)\n"
+        );
+        req["cards"] = json!({"ns": {"json": {}}});
+        req["hand"] = json!("K74.KQ7.AQ52.K83");
+        req["dealer"] = json!("N");
+        req["scoring"] = json!("IMP");
+        req["auction"] = json!("2D P");
+        let r = parse(&bid(&req.to_string()));
+        assert_eq!(r["ok"], true, "{r}");
+        let k = &r["closeness"];
+        assert_ne!(r["call"], "Pass", "{r}");
+        assert_eq!(k["best"], r["call"], "{r}");
+        assert_eq!(k["unit"], "IMP");
+        for key in ["margin", "p_make_best", "p_right", "grey", "layouts"] {
+            assert!(k[key].is_number(), "{key}: {r}");
+        }
+        // No term read: no key.
+        req["auction"] = json!("");
+        req["hand"] = json!("K7432.KQ7.Q52.K8");
+        let o = parse(&bid(&req.to_string()));
+        assert_eq!(o["call"], "2D", "{o}");
+        assert!(o.get("closeness").is_none(), "{o}");
+        // The same through `bid_deal`: South's engine call (index 2) has it, the forced and
+        // opening calls do not.
+        let mut deal = req.clone();
+        deal["deal"] = json!({"N": "K7432.KQ7.Q52.K8", "E": "QJ98.J54.J87.Q92",
+            "S": "A65.A98.AK64.A73", "W": "T.T632.T93.JT654"});
+        deal["prefix"] = json!(["2D", "P"]);
+        deal["max_calls"] = json!(3);
+        let d = parse(&bid_deal(&deal.to_string()));
+        assert_eq!(d["ok"], true, "{d}");
+        assert!(d["calls"][0].get("closeness").is_none(), "{d}");
+        assert_eq!(
+            d["calls"][2]["closeness"]["best"], d["calls"][2]["call"],
+            "{d}"
+        );
     }
 
     #[test]

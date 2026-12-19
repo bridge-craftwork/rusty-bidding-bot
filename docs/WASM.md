@@ -380,6 +380,7 @@ Response:
 | `auction` | the auction so far as the engine read it: one `step` per call (below) |
 | `position` | the table as the bidder sees it **before** the call: what every seat has shown and each side's auction state (below) |
 | `warnings` | problems met while choosing the call (unknown terms, contradictions), as plain strings; they are also in `diagnostics` as `warning`s |
+| `closeness` | optional, absent unless the chosen rule read `we.place` or `we.worth_ask` (added after 0.31.0, no `api` bump): how close the contract decision was, as the engine estimates it from what the hand can know of partner: `{unit, best, next, margin, p_make_best, p_make_next, p_right, grey, layouts, ask_worth}`; the fields are in docs/CONTRACT.md ("`closeness`"). An estimate, not a fact about the deal: show it as one |
 
 ### `interpret(request)` → JSON
 
@@ -565,7 +566,9 @@ Each entry is a step plus `forced` (from `prefix`) and `meaning`. For the
 engine's own calls `explanation`, `rule` and `alert` are the rule that chose
 the call for this hand (as `bid` reports it), and `meaning` is what the call
 shows to the table (as `interpret` reports it); they are usually the same
-text. For forced calls both are the table's reading.
+text. For forced calls both are the table's reading. An engine call may also
+carry `closeness`, as `bid` reports it (absent for forced calls and where no
+decision went through `we.place` / `we.worth_ask`).
 
 ### `auction(request)` → JSON
 

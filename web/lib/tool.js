@@ -453,7 +453,7 @@ export class Session {
     }
     this.calls.push({
       call: r.call, by: 'engine', why: r.explanation, alert: r.alert, rule: r.rule,
-      candidates: r.candidates, noRule: r.rule == null,
+      candidates: r.candidates, noRule: r.rule == null, closeness: r.closeness ?? null,
       position: r.position ?? null, warnings: r.warnings ?? [],
     })
     if (refresh) this.refresh()
@@ -601,6 +601,7 @@ export class Session {
         rule: c.rule ?? s.rule ?? null,
         noRule: c.by === 'engine' ? !!c.noRule : s.rule == null,
         shows: s.knowledge?.summary ?? '',
+        closeness: c.by === 'engine' ? (c.closeness ?? null) : null,
       }
     })
     const bba = this.base.bba ? {

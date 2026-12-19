@@ -480,6 +480,149 @@ pub fn turn(mine: &Facts, known: Known, spot: Spot) -> Option<Rc<Turn>> {
     t
 }
 
+// ---------------------------------------------------------------------------
+// How close the decision was (docs/kk-relay-finish.md section 4)
+
+/// How close a decision made through `we.place` / `we.worth_ask` was, read from the layouts the
+/// decision already counted: nothing is counted again, and no call depends on it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Closeness {
+    /// What `margin` is in: "IMP", or "MP" (matchpoints at the table: the net share of
+    /// layouts won, from -1 to 1).
+    pub unit: &'static str,
+    /// The contract with the best expected score of those still open ("4S", "3NT").
+    pub best: String,
+    /// The best of the others, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    /// What `best` has over `next` on average, never below 0 (the tie rule may pick a contract
+    /// whose mean is a hair under).
+    pub margin: f64,
+    /// The share of layouts in which each contract makes.
+    pub p_make_best: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p_make_next: Option<f64>,
+    /// Of the layouts where the two score differently, the share where `best` is ahead.
+    pub p_right: f64,
+    /// The entropy of `p_right`, 0 (one is plainly better) to 100 (a coin toss): the grey scale.
+    pub grey: u8,
+    /// The layouts counted.
+    pub layouts: usize,
+    /// For an ask: what asking was judged worth over placing the contract now (`unit`s a deal;
+    /// above `tuning.slam.place.ask_margin` it was asked).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_worth: Option<f64>,
+}
+
+/// "4S", "3NT".
+pub fn bid_name(bid: i32) -> String {
+    let strain = ["C", "D", "H", "S", "NT"][strain(bid)];
+    format!("{}{strain}", level(bid))
+}
+
+impl Turn {
+    /// How close the placement now was; `ask_worth` the gain of an ask made in the same position.
+    pub fn closeness(&self, ask_worth: Option<f64>) -> Closeness {
+        let best = self.now.best;
+        let next = self.now.values.iter().filter(|x| x.0 != best).fold(
+            None,
+            |m: Option<(i32, f64)>, &x| match m {
+                Some(y)
+                    if y.1 > x.1 + 1e-9
+                        || ((y.1 - x.1).abs() <= 1e-9 && rank(y.0) <= rank(x.0)) =>
+                {
+                    m
+                }
+                _ => Some(x),
+            },
+        );
+        let make = |b: i32| {
+            let o = &self.priced.by_bid[&b];
+            o.iter().filter(|x| x.plain > 0).count() as f64 / o.len().max(1) as f64
+        };
+        let (mut won, mut lost) = (0usize, 0usize);
+        if let Some((n, _)) = next {
+            for v in self.priced.values(best, n) {
+                if v > 1e-9 {
+                    won += 1;
+                } else if v < -1e-9 {
+                    lost += 1;
+                }
+            }
+        }
+        let p_right = if won + lost == 0 {
+            1.0
+        } else {
+            won as f64 / (won + lost) as f64
+        };
+        let h = |p: f64| {
+            if p <= 0.0 || p >= 1.0 {
+                0.0
+            } else {
+                -p * p.log2() - (1.0 - p) * (1.0 - p).log2()
+            }
+        };
+        Closeness {
+            unit: if self.priced.scoring.imps() {
+                "IMP"
+            } else {
+                "MP"
+            },
+            best: bid_name(best),
+            next: next.map(|x| bid_name(x.0)),
+            margin: next.map_or(0.0, |x| (-x.1).max(0.0)),
+            p_make_best: make(best),
+            p_make_next: next.map(|x| make(x.0)),
+            p_right,
+            grey: (100.0 * h(p_right)).round() as u8,
+            layouts: self.priced.layouts,
+            ask_worth,
+        }
+    }
+}
+
+/// What the terms evaluated for one candidate rule read: the turn, and for an ask its bid and
+/// worth. The engine takes the chosen rule's after the choice.
+pub struct Seen {
+    turn: Rc<Turn>,
+    ask: Option<(i32, f64)>,
+}
+
+thread_local! {
+    static SEEN: RefCell<Option<Seen>> = const { RefCell::new(None) };
+}
+
+/// Forget what was read: a candidate's evaluation begins.
+pub fn seen_clear() {
+    SEEN.with(|s| *s.borrow_mut() = None);
+}
+
+/// The terms report the turn they read (and an ask's bid and worth).
+pub fn seen_note(turn: &Rc<Turn>, ask: Option<(i32, f64)>) {
+    SEEN.with(|s| {
+        let mut s = s.borrow_mut();
+        let ask = ask.or_else(|| s.as_ref().and_then(|x| x.ask));
+        *s = Some(Seen {
+            turn: turn.clone(),
+            ask,
+        });
+    });
+}
+
+/// What the candidate just evaluated read, taken.
+pub fn seen_take() -> Option<Seen> {
+    SEEN.with(|s| s.borrow_mut().take())
+}
+
+impl Seen {
+    /// The closeness record of a decision whose call was `call` (a bid number, or `None` for
+    /// anything else): the ask's worth is part of it when `call` is the ask.
+    pub fn closeness(&self, call: Option<i32>) -> Closeness {
+        let worth = self.ask.filter(|a| Some(a.0) == call).map(|a| a.1);
+        self.turn.closeness(worth)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -708,5 +851,33 @@ mod tests {
         // After 4D the next relay is 4H: the game has gone.
         assert!(at("4H") < 0.0);
         assert!(at("4S").abs() < 1e-9);
+    }
+
+    #[test]
+    fn closeness_reads_the_same_layouts() {
+        let hands = [("KQ2.K543.Q52.K52", 20, [0, 0, 12, 0, 11])];
+        let c = turn_on(ME, &hands, &spot("3S", &[])).closeness(None);
+        assert_eq!(c.best, "6H");
+        assert_eq!(c.unit, "IMP");
+        assert!((c.p_make_best - 1.0).abs() < 1e-9);
+        assert!(c.margin > 4.0 && c.p_right > 0.99 && c.grey == 0, "{c:?}");
+        assert_eq!(c.layouts, 20);
+        // Half the layouts make slam and half do not: a coin toss between 6H and the game.
+        let hands = [
+            ("KQ2.K543.Q52.K52", 20, [0, 0, 12, 0, 11]),
+            ("KQ2.J543.Q52.K52", 20, [0, 0, 10, 0, 9]),
+        ];
+        let c = turn_on(ME, &hands, &spot("3S", &[])).closeness(Some(1.5));
+        assert!(c.p_make_best <= 1.0 && c.next.is_some());
+        assert!(c.p_right > 0.0 && c.p_right <= 1.0 && c.grey <= 100);
+        assert_eq!(c.ask_worth, Some(1.5));
+        let m = serde_json::to_value(&c).unwrap();
+        assert!(m["best"].is_string() && m["unit"] == "IMP");
+    }
+
+    #[test]
+    fn bids_are_named() {
+        assert_eq!(bid_name(bid("3N")), "3NT");
+        assert_eq!(bid_name(bid("6S")), "6S");
     }
 }

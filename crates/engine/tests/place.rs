@@ -269,3 +269,38 @@ fn the_terms_are_checked() {
     let p = problems("we.worth_ask(6, S, 0)", 11);
     assert!(p.iter().all(|m| !m.contains("we.worth_ask")), "{p:?}");
 }
+
+/// A call chosen through `we.place` carries how close the decision was, read from the layouts the
+/// term counted; an ask carries what asking was worth; a call that read neither carries nothing.
+#[test]
+fn the_decision_records_how_close_it_was() {
+    let (r, card) = rules(&placing("2D", "S=5,H=3,D=3,C=2,hcp=11..13"), false);
+    let e = Engine::new(&card, &card, &r);
+    let bid = |e: &Engine, hand: &str, auction: &str| {
+        e.bid(
+            &Hand::from_pbn(hand).unwrap(),
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::IMP,
+            &calls(auction),
+        )
+    };
+    let d = bid(&e, "K74.KQ7.AQ52.K83", "2D P");
+    let k = d.closeness.as_ref().expect("a placement records closeness");
+    assert_eq!(k.unit, "IMP");
+    assert_eq!(k.best, d.call.to_pbn());
+    assert!((0.0..=1.0).contains(&k.p_right) && k.grey <= 100 && k.margin >= 0.0);
+    assert!(k.ask_worth.is_none() && k.layouts >= 10);
+    let j = serde_json::to_value(&d).unwrap();
+    assert_eq!(j["closeness"]["best"], k.best.as_str());
+    // The opening read no term: nothing recorded, and no key.
+    let o = bid(&e, "K74.KQ7.AQ52.K83", "");
+    assert!(o.closeness.is_none());
+    assert!(serde_json::to_value(&o).unwrap().get("closeness").is_none());
+    // An ask records its worth beside the placement now.
+    let e = asking("4C", "C", "3C", "C>=6,S<=3,H<=3,D<=3,hcp=12..14");
+    let d = bid(&e, "AK4.A52.AKQ4.QJ8", "3C P");
+    assert_eq!(d.call.to_pbn(), "4C");
+    let w = d.closeness.expect("an ask records closeness").ask_worth;
+    assert!(w.is_some_and(|w| w > 0.0), "{w:?}");
+}

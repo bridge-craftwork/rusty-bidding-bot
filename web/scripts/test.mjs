@@ -1238,6 +1238,37 @@ await test('live rules: the published pack\'s stock cards are played and listed'
   assert.deepEqual(older.stockCards(), builtInNames)
 })
 
+await test('closeness: the engine\'s record becomes one plain line, and the page output carries it', async () => {
+  const { closenessLine, closenessHtml, levelOf } = await import(pathToFileURL(path.join(dist, 'lib', 'closeness.js')).href)
+  const rec = (o) => ({ unit: 'IMP', best: '4S', next: '6S', margin: 5.2, p_make_best: 0.96, p_make_next: 0.24, p_right: 0.97, grey: 20, layouts: 200, ...o })
+  assert.equal(closenessLine(rec()), 'Clear: 4♠ makes about 96% of the time, 6♠ about 24%.')
+  assert.equal(closenessLine(rec({ best: '3NT', next: '4H', margin: 0.4, p_make_best: 0.8, p_make_next: 0.7 })),
+    'Very close: 3NT over 4♥ by about 0.4 IMPs (they make about 80% and 70%).')
+  assert.match(closenessLine(rec({ margin: 0.8 })), /^Close: 4♠ over 6♠ by about 0.8 IMPs/)
+  assert.match(closenessLine(rec({ margin: 2.5 })), /^Fairly clear: /)
+  assert.equal(levelOf(rec({ margin: 0.49 })), 'toss-up')
+  assert.equal(levelOf(rec({ margin: 0.5 })), 'close')
+  assert.equal(levelOf(rec({ margin: 1 })), 'fair')
+  assert.equal(levelOf(rec({ margin: 4 })), 'clear')
+  // An ask says what asking was worth; matchpoints speak of boards, not IMPs.
+  assert.equal(closenessLine(rec({ ask_worth: 1.24 })), 'Asking is worth about 1.2 IMPs more than settling for 4♠ now (4♠ makes about 96% of the time, 6♠ about 24%).')
+  assert.match(closenessLine(rec({ ask_worth: 0.015 })), /^Asking is about as good as settling for 4♠ now/)
+  assert.match(closenessLine(rec({ unit: 'MP', margin: 0.03, best: '6S', next: '6H' })), /^Very close: 6♠ over 6♥ by about 3% of the boards/)
+  assert.doesNotMatch(closenessLine(rec()) + closenessLine(rec({ margin: 0.2 })), /grey|entropy|margin/i)
+  assert.equal(closenessLine(rec({ next: undefined, margin: 0 })), 'Clear: 4♠ is the only contract left, and makes about 96% of the time.')
+  assert.equal(closenessLine(null), null)
+  assert.equal(closenessLine({}), null)
+  assert.match(closenessHtml(rec(), (t) => t), /title="The engine's estimate/)
+  assert.equal(closenessHtml(null), '')
+  // The session passes the engine's record through, for the engine's calls only.
+  const withRecord = { ...rbb, bid: (q) => JSON.stringify({ ...JSON.parse(rbb.bid(q)), closeness: rec() }) }
+  const s = new Session(withRecord, { fetchImpl })
+  const out = await s.run({ deal: DEAL, dealer: 'N', vul: 'None' }, { scoring: 'IMP' })
+  assert.deepEqual(out.calls[0].closeness, rec())
+  const plain = await new Session(rbb, { fetchImpl }).run({ deal: DEAL, dealer: 'N', vul: 'None' }, { scoring: 'IMP' })
+  assert.equal(plain.calls[0].closeness, null)
+})
+
 if (failed) {
   console.log(`\n${failed} failed`)
   process.exit(1)
