@@ -1558,3 +1558,87 @@ The candidate is now no worse than the counter alone on every selection, and the
 failure (the minor ask over 3NT) is fixed. What remains open: the auction features of the
 doubling model (uncontested assumed), the kings in the grand's ask, single dummy (ruling 1 of
 the counter), and the rules after the answer reading the menu (Rick's later step).
+
+## 15. The counter sees what a relay showed (2026-12-18)
+
+Section 3.1 of docs/kk-relay-finish.md. Under `tuning.slam.odds = counter` the odds were counted
+on partner hands drawn from his HCP, his lengths, the trump queen and the keycard count alone.
+`Ctx::slam_ranges` built `PartnerRanges` from the knowledge and `odds::hand_ranges` rebuilt the
+suit-indexed `HandRanges` from it, so every other honour his calls had placed (the kings and aces
+by suit, the jacks, the controls) was dropped; after exact lengths and a control count the
+layouts included hands the auction had already excluded.
+
+### 15.1 What changed
+
+- **`slam::SlamRanges`** = `PartnerRanges` (the table's input, unchanged) + the whole
+  `grey::HandRanges`. `Ctx::slam_ranges` fills `HonourFilter::full`, the 16-card honour set from
+  `SeatKnowledge::honours(others)` (my cards out, tied to his HCP and lengths), when his calls said
+  anything about honours. `counter_counts` and `counter_odds` take it.
+- **`deal::Exact`**, the sampler for exact lengths (four single-value ranges summing to 13).
+  Given the lengths a hand is its honour holding plus, in each suit, which unseen spots fill it. The
+  legal holdings are listed once (subsets of the honours I do not hold that lie in the set, meet
+  `held`/`denied`, the HCP band, the keycard mask and the controls, and fit each suit's length),
+  each weighted by the product over suits of C(unseen spots, length - honours), and a draw takes a
+  holding by weight, then the spots at random. Uniform over legal hands, no rejection, nothing to
+  fail after 400 tries; no legal hand gives `None` (and the count, the table's answer).
+  Setup is one pass over at most 65,536 holdings. DP, support points and the balanced and freak
+  flags are not read, as in `admits` (with exact lengths they follow from the HCP and shape).
+- **Inexact lengths** keep the earlier path (`draw_partner`: random hands from the unseen cards,
+  kept when `admits` takes them, then `sample_partner`). `admits` now also checks the honour set.
+- **`odds::layouts`** deals the layouts (partner's hand, the two defenders') seeded by the key;
+  `count` is built on it with the order of draws unchanged, so ranges that carry no honour set and
+  inexact lengths give the layouts they gave before.
+- **`odds::counter_all` / `AllCounts`**: every suit where the pair has seven cards or more on the
+  layout, and notrump, counted on the same layouts, memoised on the whole input. Per layout it keeps
+  partner's hand (`Layout::p`), so `counts_where` and `split_by` can split the layouts by what
+  partner holds (an ask's answer) and `counts(t, nt)` gives the `Counts` the menu reads. A suit's
+  declarer is the fixed one for that trump; notrump's the hand with more HCP, then me. Nothing in
+  the rules calls it yet: it is the input of `we.place` and of the extension of `we.worth_ask`
+  to any ask whose answers the engine can compute (docs/kk-relay-finish.md 3.2 and section 8),
+  which score each answer's group of layouts (`split_by`, then `counts_where(..).lays()`, the
+  menu's `Lay`s) over every strain. Nothing in the layouts assumes the ask is a relay: they are
+  partner's hand and the defenders' under what is known, so a keycard ask, minorwood or a relay
+  split them alike (docs/kk-relay-finish.md section 9).
+- The seed of a count whose ranges carry an honour set includes the set; one without keeps its
+  earlier seed.
+
+### 15.2 Checks
+
+Identity with `tuning.slam.odds = table` (the default): `compare` over all scenarios, the build
+before and after, no auction differs (the numbers are in the pull request). Sampler against full
+enumeration (`exact_sampler_is_uniform_over_the_legal_hands`): every hand with 8-2-2-1 lengths from
+the cards left by a given hand, filtered by `admits` (honour set, keycards, controls, HCP), 2.1
+million hands: the legal count agrees exactly and 200,000 draws put every honour holding at its
+share within 5 sigma. Edge cases: no legal hand (empty sampler, no layouts, no count) and one legal
+hand (every honour placed, no free spot). Deterministic by position: the same key, the same layouts.
+The strains of `AllCounts` equal a count of that suit alone on the same layouts, and a shown king
+raises the mean trick count.
+
+### 15.3 Time
+
+Release, native, 200 layouts, partner exact with honours shown, my hand a spade fit with diamonds at
+seven and notrump (three strains): sampling 0.2 ms, every strain counted about 90 ms (cold; the
+suit solver's memo then warms). `all_strains_timing` (ignored test) reruns it.
+
+### 15.4 Browser and layout-count measurements (2026-12-18)
+
+Twelve real relay positions (after the shape: the control ask, and later asks after the count) from
+the SCS_1C boards, the KK card, trump the asker's longest suit, `counter_all` counted cold per
+position (the suit solver's memo warms across positions in a session; the first figure is the
+first position, memo cold). Counter only (the auction's reading excluded), mean and worst over the
+twelve:
+
+| Layouts | Native release | WASM release, node |
+|---|---|---|
+| 50 | 24 ms, worst 36 (first 26) | 37 ms, worst 56 (first 43) |
+| 100 | 40 ms, worst 63 (first 47) | 62 ms, worst 97 (first 75) |
+| 200 | 75 ms, worst 109 (first 84) | 102 ms, worst 165 (first 136) |
+
+WASM is about 1.4 times native, well under 0.5 s at 200 layouts. The counter never reads the
+compiled suit table in the engine (`tricks::odds` keeps `use_table` off; only the CLI's
+slam-bench turns it on), so the `suit-table` feature changes nothing here: 69 ms against 75 ms at
+200 layouts native is noise. So the counter works in WASM as built; section 13's "native only"
+wording is about the table, not the counter. Choice of contract against 2,000 layouts (undoubled
+score against 3NT on the same layouts, five independent seeds a position, 60 draws): the best
+contract differs from the 2,000-layout choice 12 times in 60 at 50 layouts (mean expected score
+lost 0.11 IMP), 10 in 60 at 100 (0.08 IMP), 8 in 60 at 200 (0.04 IMP).

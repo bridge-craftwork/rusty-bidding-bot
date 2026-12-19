@@ -1199,7 +1199,7 @@ impl Engine {
             valuation: self.valuation[side(actor)],
             private: None,
         };
-        ctx.slam_ranges(t).ok()
+        ctx.slam_ranges(t).ok().map(|r| r.p)
     }
 
     /// An empty auction.

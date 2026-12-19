@@ -53,6 +53,12 @@ pub struct Valuation {
     pub slam_odds: SlamOdds,
     /// How `we.worth_*` decides (`tuning::SLAM_WORTH`).
     pub slam_worth: SlamWorth,
+    /// `we.place`: contracts this near the best count as equal, hundredths of an IMP
+    /// (`tuning::PLACE_TIE`).
+    pub place_tie: i32,
+    /// `we.worth_ask(<word>)`: what an ask must gain over the best contract now, hundredths of
+    /// an IMP (`tuning::PLACE_ASK_MARGIN`).
+    pub place_ask_margin: i32,
 }
 
 /// `tuning.slam.worth`.
@@ -186,6 +192,8 @@ impl Default for Valuation {
             fitted: None,
             slam_odds: SlamOdds::Table,
             slam_worth: SlamWorth::BreakEven,
+            place_tie: 30,
+            place_ask_margin: 0,
         }
     }
 }
@@ -289,6 +297,14 @@ impl Valuation {
             } else {
                 SlamWorth::BreakEven
             };
+        }
+        for (key, slot) in [
+            (t::PLACE_TIE, &mut v.place_tie),
+            (t::PLACE_ASK_MARGIN, &mut v.place_ask_margin),
+        ] {
+            if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
+                *slot = *n as i32;
+            }
         }
         let fitted: std::collections::BTreeMap<String, FittedTable> = tuning
             .values

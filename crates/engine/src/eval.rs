@@ -88,6 +88,10 @@ pub type Params = HashMap<String, Val, FastHash>;
 /// of a convention that has one. Not a name a rule can write.
 pub(crate) const RELAY_PARAM: &str = "$relay";
 
+/// The module parameter (this, then the word) that carries the id of an answer
+/// list (`relay::list`): set in every module. Not a name a rule can write.
+pub(crate) const LIST_PARAM: &str = "$answers:";
+
 pub fn strain_of_suit(s: usize) -> Strain {
     [
         Strain::Clubs,
@@ -1562,14 +1566,9 @@ impl<'a> Ctx<'a> {
         };
         let long = long6_of(&k.len);
         // Bids are numbered level-major, C D H S N from 0 (1C); 7C is 30.
-        let at = |(l, r): (u8, u8)| (l as i32 - 1) * 5 + r as i32;
+        let at = |(l, r): (u8, u8)| crate::place::bid_number(l, r);
         let bid = |n: i32| ((n / 5 + 1) as u8, (n % 5) as u8);
-        let relay_after = |n: i32| -> Option<i32> {
-            ((n + 1)..35).find(|&m| {
-                let (l, r) = bid(m);
-                !sch.steps_over(l, r, &long)
-            })
-        };
+        let relay_after = |n: i32| crate::relay::next_step(&sch, n, &long);
         let Some(ask) = relay_after(at(last)) else {
             return unknown;
         };
@@ -1597,6 +1596,268 @@ impl<'a> Ctx<'a> {
             }
         }
         Ok(Val::Bool(if any { Tri::True } else { Tri::Unknown }))
+    }
+
+    /// The arguments of `we.place` and `we.worth_ask(<word>)`: the positional
+    /// ones, and the calls written `!<call>`, which mean something else here.
+    fn split_taken<'e>(&self, args: &'e [Expr], b: &mut Bindings) -> R<(Vec<&'e Expr>, Vec<i32>)> {
+        let mut plain = Vec::new();
+        let mut taken = Vec::new();
+        for a in args {
+            match a {
+                Expr::Not { expr } => taken.extend(self.bid_arg(expr, b)?),
+                _ => plain.push(a),
+            }
+        }
+        taken.sort_unstable();
+        taken.dedup();
+        Ok((plain, taken))
+    }
+
+    /// An argument that is a bid, numbered (`place::bid_number`); `None` when
+    /// it names none here.
+    fn bid_arg(&self, e: &Expr, b: &mut Bindings) -> R<Option<i32>> {
+        match self.eval(e, b)? {
+            Val::Call(Call::Bid { level, strain }) => {
+                Ok(Some(crate::place::bid_number(level, strain_rank(strain))))
+            }
+            Val::Nothing => Ok(None),
+            v => Err(format!("`{e}` is not a bid ({v:?})")),
+        }
+    }
+
+    /// The position as `place` reads it, with the bids in `taken` (and the
+    /// asker's next relay step, in a module with a relay scheme) not open as
+    /// contracts. `None` without the hand or with too little known.
+    fn place_turn(&self, mut taken: Vec<i32>) -> R<Option<std::rc::Rc<crate::place::Turn>>> {
+        let Some(hand) = self.hand else {
+            return Ok(None);
+        };
+        let last = self
+            .pos
+            .calls
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, c)| match c {
+                Call::Bid { level, strain } => {
+                    Some((i, crate::place::bid_number(*level, strain_rank(*strain))))
+                }
+                _ => None,
+            });
+        // The calls since the last bid tell whose it is: the actor is to call.
+        let ours = last.is_some_and(|(i, _)| (self.pos.calls.len() - i) % 2 == 0);
+        let last = last.map_or(-1, |(_, n)| n);
+        let d = self.partner();
+        if let Some((_, sch)) = self.relay_scheme() {
+            let len = &self.pos.knowledge(d).len;
+            if exact_lengths(len).is_some() {
+                let long = crate::relay::long6_of(len);
+                taken.extend(crate::relay::next_step(&sch, last, &long));
+                taken.sort_unstable();
+                taken.dedup();
+            }
+        }
+        let others = self.others_honours(d);
+        let known = self.with_seat(d, |k| {
+            let set = k.honours(others);
+            let mut h = crate::grey::HandRanges::open();
+            h.hcp = (k.hcp.lo, k.hcp.hi);
+            h.len = [0, 1, 2, 3].map(|s| (k.len[s].lo, k.len[s].hi));
+            if k.hon.is_some() {
+                h.honours.full = Some(std::sync::Arc::new(set.clone()));
+            }
+            Ok(crate::place::Known {
+                hand: h,
+                set: Rc::new(set),
+            })
+        })?;
+        Ok(crate::place::turn(
+            hand,
+            known,
+            crate::place::Spot {
+                last,
+                ours,
+                taken,
+                imps: self.pos.is_imps(),
+                vul: self.pos.is_vulnerable(self.actor),
+                def_vul: self.pos.is_vulnerable(self.actor.next()),
+                tie: self.valuation.place_tie,
+            },
+        ))
+    }
+
+    /// `we.place(<call>[, !<taken>...])`: is the contract this call leaves us
+    /// in the one with the best expected score of those still open
+    /// (`place::Choice`)? Unknown when the hand is not seen (so no reader takes
+    /// anything from it), partner's lengths are not exact or nothing is open.
+    fn place(&self, seg: &Segment, b: &mut Bindings) -> R<Val> {
+        let (plain, taken) = self.split_taken(seg.args.as_deref().unwrap_or(&[]), b)?;
+        let [call] = plain[..] else {
+            return Err("`we.place(<call>[, !<taken>...])` takes one call".into());
+        };
+        let unknown = Ok(Val::Bool(Tri::Unknown));
+        let want = match self.eval(call, b)? {
+            Val::Call(Call::Pass) => None,
+            Val::Call(Call::Bid { level, strain }) => {
+                Some(crate::place::bid_number(level, strain_rank(strain)))
+            }
+            Val::Nothing => return unknown,
+            v => return Err(format!("`we.place({call})` needs a bid or P, not {v:?}")),
+        };
+        if self.hand.is_none() || exact_lengths(&self.pos.knowledge(self.partner()).len).is_none() {
+            return unknown;
+        }
+        let Some(turn) = self.place_turn(taken)? else {
+            return unknown;
+        };
+        let last = self.last_bid().map(|(l, r)| crate::place::bid_number(l, r));
+        // A pass plays the last bid, which no bid can name again.
+        let contract = want.or(last);
+        Ok(Val::Bool(Tri::from_bool(contract == Some(turn.now.best))))
+    }
+
+    /// The word of `we.worth_ask(<word>, ...)`: a bare name, or a parameter
+    /// whose value is one. `None` for the keycard form (a level first).
+    fn ask_word(&self, seg: &Segment, b: &Bindings) -> Option<String> {
+        let Some(Expr::Path { path }) = seg.args.as_deref().and_then(|a| a.first()) else {
+            return None;
+        };
+        let [s] = path.as_slice() else { return None };
+        if s.args.is_some() {
+            return None;
+        }
+        match b.get(&s.name).or_else(|| self.params.get(&s.name)) {
+            None => Some(s.name.clone()),
+            Some(Val::Sym(w)) => Some(w.to_string()),
+            Some(_) => None,
+        }
+    }
+
+    /// `we.worth_ask(<word>[, <call>[, <trump>[, <stepped over>...]]][,
+    /// !<taken>...])`: is the ask worth more than the best contract now
+    /// (`place::Turn::gain`)? The word is the one the ask puts in `sets
+    /// relay=`, answered as the module's relay scheme says, or the name of an
+    /// answer list. Unknown as `we.place`, except that an answer list does not
+    /// need partner's exact lengths, only seven trumps between us for certain.
+    fn worth_asking(&self, word: &str, seg: &Segment, b: &mut Bindings) -> R<Tri> {
+        use crate::place::{bid_number, AskKey, LAST_BID};
+        let (plain, taken) = self.split_taken(seg.args.as_deref().unwrap_or(&[]), b)?;
+        let Some(hand) = self.hand else {
+            return Ok(Tri::Unknown);
+        };
+        let d = self.partner();
+        let k = self.pos.knowledge(d);
+        let last = self.last_bid().map_or(-1, |(l, r)| bid_number(l, r));
+        let named = match plain.get(1) {
+            Some(e) => match self.bid_arg(e, b)? {
+                Some(n) => Some(n),
+                None => return Ok(Tri::Unknown),
+            },
+            None => None,
+        };
+        let worth = |g: Option<f64>| match g {
+            Some(g) => {
+                Tri::from_bool(g > f64::from(self.valuation.place_ask_margin) / 100.0 + 1e-9)
+            }
+            None => Tri::Unknown,
+        };
+        if let Some((id, sch)) = self
+            .relay_scheme()
+            .filter(|(_, s)| s.words().contains(&word))
+        {
+            let Some(len) = exact_lengths(&k.len) else {
+                return Ok(Tri::Unknown);
+            };
+            let long = crate::relay::long6_of(&k.len);
+            let Some(ask) = named.or_else(|| crate::relay::next_step(&sch, last, &long)) else {
+                return Ok(Tri::Unknown);
+            };
+            let cap = (sch.cap_index() - ask).clamp(0, 255) as u8;
+            let shown =
+                untied_set(k).range_of(|h| sch.count(h, crate::relay::Scheme::singles_of(&len)));
+            let live = self
+                .pos
+                .side_state(d)
+                .relay
+                .as_ref()
+                .filter(|r| !r.ended && r.scheme == id && sch.is_walk(r.stage))
+                .map(|r| (r.stage, r.asks));
+            let entered = sch.enter(word, live, shown.unwrap_or(Range::new(0, 11)));
+            let (Some((stage, floor, asks)), true) = (entered, ask > last && cap > 0) else {
+                return Ok(Tri::Unknown);
+            };
+            let sp = crate::relay::Spec {
+                scheme: id,
+                stage,
+                len,
+                arg: if sch.is_count(stage) { floor } else { asks },
+                cap,
+            };
+            let Some(turn) = self.place_turn(taken.clone())? else {
+                return Ok(Tri::Unknown);
+            };
+            let key = AskKey {
+                ask,
+                answers: [i32::from(id), i32::from(stage), i32::from(sp.arg), -1],
+                over: Vec::new(),
+                taken: taken.clone(),
+            };
+            return Ok(worth(turn.gain(key, || {
+                let table = crate::relay::table(&sp);
+                turn.groups(
+                    &|h, _| Some(ask + i32::from(table[h as usize])),
+                    &|answer| {
+                        let mut t = taken.clone();
+                        t.extend(crate::relay::next_step(&sch, answer, &long));
+                        t
+                    },
+                )
+            })));
+        }
+        let list = match self.params.get(&format!("{LIST_PARAM}{word}")) {
+            Some(Val::Num(r)) => crate::relay::list::get(r.lo as u16).map(|l| (r.lo, l)),
+            _ => None,
+        };
+        let (Some((id, list)), Some(ask)) = (list, named) else {
+            return Ok(Tri::Unknown);
+        };
+        let trump = match plain.get(2) {
+            None => None,
+            Some(Expr::Path { path }) if path.len() == 1 && path[0].name == "N" => None,
+            Some(e) => match self.eval(e, b)? {
+                Val::Suit(s) => Some(s),
+                Val::Strain(s) => suit_of_strain(s),
+                Val::Nothing => return Ok(Tri::Unknown),
+                v => return Err(format!("`{e}` is not a strain ({v:?})")),
+            },
+        };
+        if trump.is_some_and(|t| hand.len[t] + k.len[t].lo < 7) || !(last < ask && ask <= LAST_BID)
+        {
+            return Ok(Tri::Unknown);
+        }
+        let mut over = Vec::new();
+        for e in plain.iter().skip(3) {
+            over.extend(self.bid_arg(e, b)?);
+        }
+        let Some(turn) = self.place_turn(taken.clone())? else {
+            return Ok(Tri::Unknown);
+        };
+        let key = AskKey {
+            ask,
+            answers: [-1, id, trump.map_or(4, |t| t as i32), 0],
+            over: over.clone(),
+            taken: taken.clone(),
+        };
+        Ok(worth(turn.gain(key, || {
+            turn.groups(
+                &|h, len| {
+                    let trumps = trump.map_or(0, |t| hand.len[t] as u8 + len[t]);
+                    crate::relay::list::call_of_step(ask, list.step(h, trump, trumps), &over)
+                },
+                &|_| taken.clone(),
+            )
+        })))
     }
 
     /// `partner.relay.<x>`: the relay terms of another seat, read from its
@@ -2436,7 +2697,7 @@ impl<'a> Ctx<'a> {
         // `slam::partner_view` turns the ranges into the table's view (`PartnerView`)
         // and the keycard weights.
         let ranges = self.slam_ranges(t)?;
-        let table = crate::slam::odds_from(hand, t, &ranges);
+        let table = crate::slam::odds_from(hand, t, &ranges.p);
         let from_table = |x: (crate::slam::Odds, Option<crate::slam::Odds>)| Layer1 {
             odds: x.0,
             top: x.1,
@@ -2449,7 +2710,7 @@ impl<'a> Ctx<'a> {
         // The counter (`tuning.slam.odds = counter`): the same ranges, the same output. Where
         // its sampler finds no hands, the table's answer stands. The table is read for the
         // top of the range (its `PartnerView::top` hcp) and as the fallback.
-        let top_hcp = crate::slam::partner_view(hand, t, &ranges).top.hcp.0;
+        let top_hcp = crate::slam::partner_view(hand, t, &ranges.p).top.hcp.0;
         // A minor under the menu counts notrump on the same layouts: 3NT is its reference
         // (docs/TRICK-COUNTER.md section 14, Rick 2026-12-16). The trump counts, and so the
         // odds, are the same either way.
@@ -2471,7 +2732,7 @@ impl<'a> Ctx<'a> {
 
     /// Partner's ranges for trump `t` as the knowledge holds them, as the actor reads
     /// them (`with_seat`): what `slam_odds` feeds `slam::odds_from`.
-    pub(crate) fn slam_ranges(&self, t: usize) -> R<crate::slam::PartnerRanges> {
+    pub(crate) fn slam_ranges(&self, t: usize) -> R<crate::slam::SlamRanges> {
         let others_p = self.others_honours(self.partner());
         self.with_seat(self.partner(), |k| {
             let q = match k.honours(others_p).card(crate::honours::card_bit(t, 2)) {
@@ -2483,7 +2744,7 @@ impl<'a> Ctx<'a> {
             for (slot, s) in side.iter_mut().zip((0..4).filter(|&s| s != t)) {
                 *slot = (k.len[s].lo, k.len[s].hi);
             }
-            Ok(crate::slam::PartnerRanges {
+            let p = crate::slam::PartnerRanges {
                 len: (k.len[t].lo, k.len[t].hi),
                 side,
                 hcp: (k.hcp.lo, k.hcp.hi),
@@ -2496,7 +2757,14 @@ impl<'a> Ctx<'a> {
                 // The lengths go as ranges; reading them fully waits for its adoption
                 // (docs/PRIMITIVES.md, slam odds: identity until then).
                 read_lengths: false,
-            })
+            };
+            // The whole of what is known, for the counter's sampler: the honour set his calls
+            // allow (A K Q J, my cards out), which `PartnerRanges` cannot carry.
+            let mut hand = crate::tricks::odds::hand_ranges(t, &p);
+            if k.hon.is_some() {
+                hand.honours.full = Some(std::sync::Arc::new(k.honours(others_p)));
+            }
+            Ok(crate::slam::SlamRanges { p, hand })
         })
     }
 
@@ -2840,6 +3108,13 @@ impl<'a> Ctx<'a> {
             // Layer 2 (`slam::worth`): is the slam (`worth_yes(6, x, c)`) or grand
             // (7) worth bidding now, worth asking for (`worth_ask`), or only with partner
             // at his top (`worth_try`). `c`: the percent chance partner corrects a wrong stop.
+            "place" => self.place(seg, b)?,
+            // The same question of any ask whose answers are data
+            // (`we.worth_ask(<word>)`); a level first is the keycard form.
+            "worth_ask" if self.ask_word(seg, b).is_some() => {
+                let word = self.ask_word(seg, b).unwrap_or_default();
+                Val::Bool(self.worth_asking(&word, seg, b)?)
+            }
             n @ ("worth_yes" | "worth_ask" | "worth_try") => match self.worth_of(seg, b)? {
                 None => Val::Bool(Tri::Unknown),
                 Some(w) => {
@@ -3508,6 +3783,7 @@ pub fn hand_dependent(e: &Expr, b: &Bindings) -> bool {
                             | "slam"
                             | "worth_yes"
                             | "worth_ask"
+                            | "place"
                             | "worth_try"
                             | "points"
                             | "tp"
@@ -4276,7 +4552,12 @@ const WE_ATTRS: &[Term] = &[
     f(
         "worth_ask",
         "(level, x, c)",
-        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: each class of keycards missing playing what the rules bid after the answer, valued over the trick distribution, beats the best now)",
+        "layer 2: not worth bidding blind, but worth asking for keycards: it pays on the answers that keep it (`slam.worth = menu`: each class of keycards missing playing what the rules bid after the answer, valued over the trick distribution, beats the best now). With a word first (rule language 12), `we.worth_ask(word[, call[, trump[, stepped over...]]][, !taken...])`: asking partner the question `word` (a `sets relay=` word of the module's relay scheme, or an answer list of the pack) is worth more than the best contract now (`we.place`): every answer is the call it is, and is worth the best contract still open after it. `call` is the ask (left out, the next relay step); one question of look-ahead; unknown as `we.place`",
+    ),
+    f(
+        "place",
+        "(call[, !taken...])",
+        "rule language 12: of the contracts I can still play (game and above, in notrump and in suits of seven cards together), the one `call` leaves us in has the best expected score: counted on 200 deals of partner's hand as his calls leave it, every strain on the same deals, at this scoring and vulnerability, a failing slam doubled with the yardstick's p. `P` is our last bid. True for one call only. The relay's next step, and each call written `!4N` (it means something else here), is no placement; seven only with every keycard and the trump queen ours for certain. A hand term: unknown to a reader, and when partner's lengths are not exact or too few hands fit (docs/PRIMITIVES.md 5.6)",
     ),
     f(
         "worth_try",
@@ -4503,6 +4784,67 @@ fn seat_attr_ok(n: &str) -> bool {
     suit_index(n).is_some() || is_variable(n) || named(SEAT_ATTRS, n)
 }
 
+/// The arguments of `we.worth_ask(<word>, ...)`, the word first; `None` for
+/// the keycard form, whose first argument is a level.
+pub(crate) fn worth_ask_word(path: &[Segment]) -> Option<&[Expr]> {
+    let [we, seg] = path else { return None };
+    if we.name != "we" || we.args.is_some() || seg.name != "worth_ask" {
+        return None;
+    }
+    let args = seg.args.as_deref()?;
+    match args.first() {
+        Some(Expr::Path { path }) if path.len() == 1 && path[0].args.is_none() => Some(args),
+        _ => None,
+    }
+}
+
+/// Does `e` use a term of rule language 12 (`we.place`, `we.worth_ask(<word>)`)?
+fn language_12(e: &Expr) -> Option<&'static str> {
+    match e {
+        Expr::And { all: v } | Expr::Or { any: v } => v.iter().find_map(language_12),
+        Expr::Not { expr } | Expr::Maybe { expr } | Expr::Neg { expr } => language_12(expr),
+        Expr::Cmp { lhs, rhs, .. } | Expr::Arith { lhs, rhs, .. } => {
+            language_12(lhs).or_else(|| language_12(rhs))
+        }
+        Expr::Path { path } if path.len() == 2 && path[0].name == "we" => {
+            if path[1].name == "place" {
+                Some("`we.place`")
+            } else {
+                worth_ask_word(path).map(|_| "`we.worth_ask` with a word")
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The arguments of `we.place` (`skip` 0) and those of `we.worth_ask` after
+/// its word (1): calls, calls written `!4N`, and for an ask its trump, the
+/// second of them.
+fn check_call_args(term: &str, args: &[Expr], skip: usize, params: &[&str], out: &mut Vec<String>) {
+    let plain = args.iter().filter(|a| !matches!(a, Expr::Not { .. }));
+    if skip == 0 && plain.clone().count() != 1 {
+        out.push(format!(
+            "`{term}` takes one call, then `!<call>` for each call that means something else"
+        ));
+    }
+    for (i, a) in plain.enumerate() {
+        if skip == 1 && i == 1 {
+            check_expr(a, params, out);
+        } else if !matches!(a, Expr::Call { .. }) {
+            out.push(format!("`{term}`: `{a}` is not a call"));
+        }
+    }
+    for a in args {
+        if let Expr::Not { expr } = a {
+            if !matches!(**expr, Expr::Call { .. }) {
+                out.push(format!(
+                    "`{term}`: `{a}` is not a call that means something else"
+                ));
+            }
+        }
+    }
+}
+
 fn check_path(path: &[Segment], params: &[&str], out: &mut Vec<String>) {
     let first = &path[0];
     let prefixed = path.len() > 1
@@ -4558,6 +4900,17 @@ fn check_path(path: &[Segment], params: &[&str], out: &mut Vec<String>) {
         if let Err(e) = fitted_arg(head.args.as_deref().unwrap_or(&[])) {
             out.push(e);
         }
+    } else if prefixed && first.name == "we" && head.name == "place" {
+        check_call_args(
+            "we.place",
+            head.args.as_deref().unwrap_or(&[]),
+            0,
+            params,
+            out,
+        );
+    } else if let Some(args) = worth_ask_word(path) {
+        // The word names a scheme, not a term (`relay::check`).
+        check_call_args("we.worth_ask", &args[1..], 1, params, out);
     } else if prefixed && first.name == "we" && head.name == "game" {
         // `we.game(x[, at[, at_try[, measure]]])`: the anchors are words
         // (or card parameters), the rest conditions' terms.
@@ -4687,6 +5040,7 @@ fn hand_terms(e: &Expr, out: &mut Vec<String>) {
                             | "slam"
                             | "worth_yes"
                             | "worth_ask"
+                            | "place"
                             | "worth_try"
                             | "points"
                             | "tp"
@@ -4853,6 +5207,11 @@ pub fn check_terms_for(modules: &[bidspec::Module], language: u32) -> Vec<bidspe
                 let e = expand(r.line, e, out);
                 let mut msgs = Vec::new();
                 check_expr(&e, params, &mut msgs);
+                if let (true, Some(t)) = (language < 12, language_12(&e)) {
+                    msgs.push(format!(
+                        "{t} needs rule language 12 (these rules are in {language})"
+                    ));
+                }
                 out.extend(msgs.into_iter().map(|msg| diag(r.line, msg)));
             }
             // The texts: an expression placeholder is a language-11 form.
@@ -6565,6 +6924,8 @@ mod term_tests {
                 ""
             } else if n.name == "uncontrolled" {
                 "(1)"
+            } else if n.name == "place" {
+                "(4S)"
             } else {
                 "(S)"
             };

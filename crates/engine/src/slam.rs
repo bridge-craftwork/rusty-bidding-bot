@@ -343,6 +343,17 @@ pub struct PartnerRanges {
     pub read_lengths: bool,
 }
 
+/// What the slam odds read of partner's hand: the table's view of his ranges
+/// (`PartnerRanges`) and the whole of what is known (`HandRanges`, suit-indexed, with
+/// the honour set his calls allow), which the trick counter samples from
+/// (`tricks::odds`, docs/TRICK-COUNTER.md section 15). The table reads `p` alone, so
+/// the honours reach the counter and nobody else.
+#[derive(Debug, Clone)]
+pub struct SlamRanges {
+    pub p: PartnerRanges,
+    pub hand: crate::grey::HandRanges,
+}
+
 impl PartnerRanges {
     /// The slam view's ranges from the suit-indexed ones (`grey::HandRanges`), with
     /// suit `x` as trump: `len` is `h.len[x]`, `side` the other three in suit order, `hcp`

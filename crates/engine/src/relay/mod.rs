@@ -20,9 +20,11 @@ use std::sync::Arc;
 use crate::honours::{HonSet, STATES};
 
 pub mod check;
+pub mod list;
 pub mod scheme;
 mod walk;
 
+pub use list::AnswerList;
 pub use scheme::{get, register, registry, Answer, Item, Scheme, Schemes};
 pub use walk::walk;
 
@@ -95,6 +97,13 @@ pub fn long6_game(level: u8, rank: u8, long: &[bool; 4]) -> bool {
     }
     let game = if rank >= 2 { 4 } else { 5 };
     long[rank as usize] && level >= game
+}
+
+/// The asker's next relay after the bid `after`: the cheapest bid above it the
+/// scheme does not step over. Bids are numbered level-major, C D H S N from 0
+/// (1C); `long` is [`long6_of`] the teller.
+pub fn next_step(s: &Scheme, after: i32, long: &[bool; 4]) -> Option<i32> {
+    (after + 1..35).find(|&m| !s.steps_over((m / 5 + 1) as u8, (m % 5) as u8, long))
 }
 
 /// The holdings of `set` for which more items remain after the asks so far.

@@ -58,6 +58,8 @@ pub const ENGINE_TUNING: &[&str] = &[
     ASK_TOP_SLICES,
     SLAM_ODDS,
     SLAM_WORTH,
+    PLACE_TIE,
+    PLACE_ASK_MARGIN,
 ];
 
 /// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
@@ -87,6 +89,13 @@ pub const SLAM_ODDS: &str = "slam.odds";
 /// (`slam::worth`), or the menu's expected value over the trick distribution
 /// (`menu::worth`, docs/TRICK-COUNTER.md section 14). Without the key, `break_even`.
 pub const SLAM_WORTH: &str = "slam.worth";
+
+/// `slam.place.tie` and `slam.place.ask_margin` (hundredths of an IMP; docs/PRIMITIVES.md 5.6):
+/// the contracts `we.place` counts as equal to the best, and what an ask must gain over the
+/// best contract now for `we.worth_ask(<word>)`. Below zero a relay goes on at a small loss.
+/// Without the keys, 30 and 0.
+pub const PLACE_TIE: &str = "slam.place.tie";
+pub const PLACE_ASK_MARGIN: &str = "slam.place.ask_margin";
 
 /// `reading.ask_top_slices` (an enum, `deny` or `skip`): whether a
 /// forcing artificial call with no strength top of its own (NMF, fourth

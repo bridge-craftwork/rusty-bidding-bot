@@ -614,6 +614,17 @@ rules read `we.slam(x)`; about 25 ms a strain and input (native). Where the samp
 fewer than 10 hands the table answers. Reading partner never sees it: `slam_odds` needs my
 exact hand. Identity with the switch off: `compare --limit 50` byte-identical.
 
+**What the counter samples from (docs/TRICK-COUNTER.md section 15).** The slam odds read
+`slam::SlamRanges`: the table's `PartnerRanges` and, beside it, partner's whole `HandRanges`
+with the honour set his calls allow (A K Q J by suit, my cards out; `HonourFilter::full`). The
+table reads the first and nothing else; the counter reads both. With his four lengths exact the
+counter draws his hand by `tricks::deal::Exact`: it lists the honour holdings the set, the HCP
+band, the keycards and the controls allow, weights each by the ways to fill the spots, and
+draws by weight, uniform over the legal hands with no rejection; otherwise the earlier
+rejection sampler (which now also reads the honour set). `tricks::odds::counter_all` counts
+every suit with a combined 7-card fit and notrump on one set of layouts, which keep partner's
+hand so a caller can split them. Identity with `slam.odds = table`: unchanged.
+
 **Code.** `slam::sums` `slam.rs:75`, `slam::odds` `slam.rs:222`,
 `PartnerView` `slam.rs:16`; the assembly `Ctx::slam_odds` `eval.rs:1837`; the
 terms `eval.rs:2211`; the table `slam_table.rs:8` (`SLAM_CELLS`),
@@ -701,6 +712,59 @@ context `when` (`eval.rs:4911`). The real slam
 decisions use 5.3 and 5.4, the `slam_invite` / `slam` bands (2.1) and the
 pack's `slam_values` defines. docs/BIDDING-MODEL.md section 5 and 3.16 record
 that the slam routes, not the counts, were missing.
+
+### 5.6 The best contract (`we.place`) and the worth of any ask (`we.worth_ask(<word>)`)
+
+Rule language 12, `crates/engine/src/place.rs`. Two questions on one set of layouts:
+which contract is best now, and does partner's answer to a question improve it by more than
+it costs. Nothing here knows a convention: an ask is "the call each hand of partner's answers",
+from a relay scheme or an answer list (CONTRACT.md, "Answer lists").
+
+| Term | True when |
+|---|---|
+| `we.place(<call>[, !<taken>...])` | this call leaves us in the best contract still open. `P`: our own last bid, passed |
+| `we.worth_ask(<word>[, <ask>[, <trump>[, <stepped over>...]]][, !<taken>...])` | the ask is worth more than that contract. Without `<ask>`, the next relay step |
+
+**Inputs.** The actor's cards, what partner has shown (lengths, HCP, the honour set), the last
+bid and whose it is, the vulnerability, the scoring, `tuning.slam.place.tie` (30) and
+`tuning.slam.place.ask_margin` (0), both in hundredths of an IMP (matchpoints: of the same
+unit). Opponents' doubles are not read.
+
+**How.**
+1. `tricks::odds::counter_all` deals 200 layouts, seeded by the position, every strain counted on
+   the same deals. One count a turn serves both terms and every rule that asks them.
+2. The contracts are 3NT and up, 4M and up, 5m and up, in strains of seven cards for certain, above the
+   last bid (or that bid, when it is ours) and not `!taken`. The next relay step is taken
+   without saying so. Scores are the menu's (5.4), a failing slam doubled with the chance of
+   `doubling::p`, valued against the contract with the best mean score.
+3. Best is the highest mean; within the tie a major comes before notrump, notrump before a minor, then the
+   lower level. Exactly one call is true.
+4. An ask groups the layouts by partner's answer; after an answer only the calls above it (or it) are
+   open. Each group plays its best; the weighted mean less the best now is the gain. **So an
+   answer above the likely contract has lost it**, by itself: over 4NT with clubs, 5D is worth
+   what 6C is worth on the hands that bid it.
+5. A group's contract is chosen on half its layouts (leaning on the rest of the sample) and valued on
+   the other, both ways round, since the best of many on its own deals flatters.
+
+Seven is open only when every holding partner may have gives us the five keycards and the trump
+queen (notrump: every ace and king), or when only sevens are left.
+
+**Unknown** to a reader, so it never changes what a call shows: a reader takes the call for the
+highest rule that may have made it. **Keep the ask above the placements in priority**, or
+partner reads the relay step as a contract and passes it (found in the trial, kk-relay-finish.md
+10.1). Also unknown when a relay ask or a placement meets lengths that are not exact, when trump is short of
+seven for certain, and when too few hands fit.
+
+**Limit: one question of look-ahead.** An ask is judged by its own answer, not by what a second one
+could add, so a first step towards a grand is undervalued; a rule may keep its own
+"grand possible" beside it.
+
+**Tests.** `place::tests`, `relay::list::tests`, `crates/engine/tests/place.rs` (1430 from 4NT, 4C, 4D
+and 4S, stepped-over calls, clubs over 4NT, a relay ask through the fixture scheme).
+
+**Why.** Rick 2026-12-17/18: relay on while strain and level are open, never past a likely contract in
+search of a less likely one; the meanings of the answers are data, one algorithm for every ask
+(docs/kk-relay-finish.md sections 9 and 10).
 
 ## 6. Competition and doubling
 
