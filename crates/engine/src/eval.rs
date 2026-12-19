@@ -1711,6 +1711,7 @@ impl<'a> Ctx<'a> {
         let Some(turn) = self.place_turn(taken)? else {
             return unknown;
         };
+        crate::place::seen_note(&turn, None);
         let last = self.last_bid().map(|(l, r)| crate::place::bid_number(l, r));
         // A pass plays the last bid, which no bid can name again.
         let contract = want.or(last);
@@ -1756,8 +1757,9 @@ impl<'a> Ctx<'a> {
             },
             None => None,
         };
-        let worth = |g: Option<f64>| match g {
+        let worth = |t: &Rc<crate::place::Turn>, ask: i32, g: Option<f64>| match g {
             Some(g) => {
+                crate::place::seen_note(t, Some((ask, g)));
                 Tri::from_bool(g > f64::from(self.valuation.place_ask_margin) / 100.0 + 1e-9)
             }
             None => Tri::Unknown,
@@ -1803,17 +1805,21 @@ impl<'a> Ctx<'a> {
                 over: Vec::new(),
                 taken: taken.clone(),
             };
-            return Ok(worth(turn.gain(key, || {
-                let table = crate::relay::table(&sp);
-                turn.groups(
-                    &|h, _| Some(ask + i32::from(table[h as usize])),
-                    &|answer| {
-                        let mut t = taken.clone();
-                        t.extend(crate::relay::next_step(&sch, answer, &long));
-                        t
-                    },
-                )
-            })));
+            return Ok(worth(
+                &turn,
+                ask,
+                turn.gain(key, || {
+                    let table = crate::relay::table(&sp);
+                    turn.groups(
+                        &|h, _| Some(ask + i32::from(table[h as usize])),
+                        &|answer| {
+                            let mut t = taken.clone();
+                            t.extend(crate::relay::next_step(&sch, answer, &long));
+                            t
+                        },
+                    )
+                }),
+            ));
         }
         let list = match self.params.get(&format!("{LIST_PARAM}{word}")) {
             Some(Val::Num(r)) => crate::relay::list::get(r.lo as u16).map(|l| (r.lo, l)),
@@ -1849,15 +1855,19 @@ impl<'a> Ctx<'a> {
             over: over.clone(),
             taken: taken.clone(),
         };
-        Ok(worth(turn.gain(key, || {
-            turn.groups(
-                &|h, len| {
-                    let trumps = trump.map_or(0, |t| hand.len[t] as u8 + len[t]);
-                    crate::relay::list::call_of_step(ask, list.step(h, trump, trumps), &over)
-                },
-                &|_| taken.clone(),
-            )
-        })))
+        Ok(worth(
+            &turn,
+            ask,
+            turn.gain(key, || {
+                turn.groups(
+                    &|h, len| {
+                        let trumps = trump.map_or(0, |t| hand.len[t] as u8 + len[t]);
+                        crate::relay::list::call_of_step(ask, list.step(h, trump, trumps), &over)
+                    },
+                    &|_| taken.clone(),
+                )
+            }),
+        ))
     }
 
     /// `partner.relay.<x>`: the relay terms of another seat, read from its

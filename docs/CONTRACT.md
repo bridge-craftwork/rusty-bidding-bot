@@ -672,6 +672,40 @@ when the board carries a double-dummy table or `--par` solved one, `dd`:
 score for the contract at that result), `par_ns`, `par`, `source` (`file`
 or `solved`). A board that cannot be bid is `{"board", "error"}`. With
 `--grey`, each of `calls` also carries `grey` (see "Grey in the review").
+A call chosen through `we.place` / `we.worth_ask` also carries `closeness`
+(below, absent otherwise).
+
+#### `closeness`: how close a contract decision was (additive, no version bump)
+
+When the rule that chose a call read `we.place` or `we.worth_ask`, the answer
+carries a `closeness` record, worked out from the layouts those terms already
+counted (nothing is counted again, no call depends on it). Absent when the
+chosen rule read neither. It is an estimate from what the hand can know of
+partner, not a fact about the deal: show it as such.
+
+```json
+{"unit": "IMP", "best": "4S", "next": "6S", "margin": 5.2,
+ "p_make_best": 0.96, "p_make_next": 0.24, "p_right": 0.97, "grey": 20,
+ "layouts": 200, "ask_worth": 1.2}
+```
+
+| Field | |
+|---|---|
+| `unit` | what `margin` and `ask_worth` are in: `"IMP"`, or `"MP"` when the board is scored at matchpoints (the net share of layouts won, -1 to 1) |
+| `best`, `next` | the contract with the best expected score of those still open, and the best of the others (`next` absent when only one is open); `"4S"`, `"3NT"` |
+| `margin` | what `best` has over `next` on average, never below 0 (the tie rule can pick a contract whose mean is a hair under) |
+| `p_make_best`, `p_make_next` | the share of layouts in which each makes |
+| `p_right` | of the layouts where the two score differently, the share where `best` is ahead (1 when none differ) |
+| `grey` | the entropy of `p_right`, 0 (plainly one) to 100 (a coin toss): the grey scale. Not the threshold-based decision grey of `--grey`, which is unchanged |
+| `layouts` | how many layouts were counted |
+| `ask_worth` | only where the call is the ask: what asking was judged worth over placing `best` now, in `unit`s a deal |
+
+Margins read as in docs/kk-relay-finish.md section 4: under 0.5 IMP a toss-up
+(the counter agrees with a 40-deal double-dummy check 39% of the time), 0.5-1
+close (57%), 1-2 (74%), 2-4 (81%), over 4 clear (97%). Where it appears:
+`rbb call --json` (`decision.closeness`, and in `call --batch`), `rbb bid-pbn
+--json` (a call's `closeness`), and the WASM `bid` (top level) and `bidDeal` /
+`auction` (per call) answers.
 
 #### Grey in the review (logging only)
 

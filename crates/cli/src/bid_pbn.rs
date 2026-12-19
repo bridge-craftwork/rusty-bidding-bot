@@ -299,6 +299,11 @@ pub fn bid_json(
                         if let Some(g) = grey.as_ref().and_then(|g| g.get(n)) {
                             row["grey"] = serde_json::to_value(g).unwrap_or_default();
                         }
+                        // How close a contract decision was (absent unless the rule read
+                        // `we.place` / `we.worth_ask`).
+                        if let Some(k) = c.choice.as_ref().and_then(|x| x.closeness.as_ref()) {
+                            row["closeness"] = serde_json::to_value(k).unwrap_or_default();
+                        }
                         row
                     })
                     .collect();
@@ -624,6 +629,13 @@ mod tests {
         // A call nobody alerts carries no meaning without --all-meanings.
         assert!(r["calls"][1]["meaning"].is_null());
         assert!(r["calls"][0]["shown"].is_null());
+        // `closeness` is additive: a call that read neither `we.place` nor `we.worth_ask`
+        // (every call of this board) has no such key.
+        assert!(r["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c.get("closeness").is_none()));
         assert_eq!(r["complete"], true);
         let contract = r["contract"].as_str().unwrap();
         assert_ne!(contract, "7N");

@@ -128,13 +128,18 @@ output:
   deal          PBN deal, after rotation; hands {N, E, S, W}
   dealer, vul, scoring, rotate
   cards         {ns, ew}: the names of the cards in play
-  calls         [{seat, call, by, why, meaning, alert, rule, noRule, shows}]
+  calls         [{seat, call, by, why, meaning, alert, rule, noRule, shows,
+                closeness}]
                 by: "engine" | "you" | "forced" (from input.auction);
                 why: the engine's reason for its call; meaning: what the
                 call shows to the table; alert: null or {kind: "alert" |
                 "announce", text}; noRule: no rule explains the call (a gap
                 in the engine's system); shows: the caller's hand as known
-                after the call
+                after the call; closeness: null, or for an engine call
+                chosen by judging the contract, how close that was (the
+                engine's estimate: {unit, best, next, margin, p_make_best,
+                p_make_next, p_right, grey, layouts, ask_worth?}; the
+                fields are in docs/CONTRACT.md)
   complete, next, contract, declarer
   dd            null, or {tricks: {N: {C, D, H, S, NT}, E, S, W},
                 par: {score_ns, contracts}, result: {contract, declarer,

@@ -184,6 +184,10 @@ pub struct Choice {
     /// `we.compete` where a `compete when` scope holds (absent outside).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compete: Option<CompeteTrace>,
+    /// How close the contract decision was, where the chosen rule read `we.place` or
+    /// `we.worth_ask` (absent otherwise; docs/CONTRACT.md "closeness").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closeness: Option<crate::place::Closeness>,
 }
 
 /// `we.compete` at the position of a choice (docs/phase-b/we-compete.md
@@ -250,6 +254,9 @@ pub struct Decision {
     /// `we.compete` where a scope holds (`Choice::compete`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compete: Option<CompeteTrace>,
+    /// As `Choice::closeness`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closeness: Option<crate::place::Closeness>,
 }
 
 /// The sample hands consistent with what a seat has shown (indices into
@@ -1313,6 +1320,7 @@ impl Engine {
             auction,
             warnings: c.warnings,
             compete: c.compete,
+            closeness: c.closeness,
         }
     }
 
@@ -1340,6 +1348,7 @@ impl Engine {
             auction,
             warnings: c.warnings,
             compete: c.compete,
+            closeness: c.closeness,
         }
     }
 
@@ -1821,6 +1830,8 @@ impl Engine {
         let mut traces = Vec::new();
         let mut eligible: Vec<Eligible> = Vec::new();
         let mut alerts = Vec::new();
+        // What `we.place` / `we.worth_ask` read for each candidate (the decision's closeness).
+        let mut seen: Vec<Option<crate::place::Seen>> = Vec::with_capacity(cands.len());
         let private = PrivateCache::default();
         for (idx, c) in cands.iter().enumerate() {
             let entry = &sys.rules[c.entry];
@@ -1828,6 +1839,7 @@ impl Engine {
             ctx.private = Some(&private);
             let mut b = c.b.clone();
             let mut outcome = String::new();
+            crate::place::seen_clear();
             for (label, e) in [("shows", &entry.rule.shows), ("when", &entry.rule.when)] {
                 let Some(e) = e else { continue };
                 match ctx.cond(e, &mut b) {
@@ -1876,6 +1888,7 @@ impl Engine {
                     prefer: prefer.unwrap_or(0.0),
                 });
             }
+            seen.push(crate::place::seen_take());
             alerts.push(fill_alert(&entry.rule.alert, &ctx, &b));
             traces.push(CandidateTrace {
                 call: c.call.clone(),
@@ -1947,6 +1960,15 @@ impl Engine {
         // the chooser as to every reader: the explanation of the call as
         // interpreted at this position.
         let (explanation, alert) = self.known_as_read(pos, &call, explanation, alert);
+        let closeness = chosen.and_then(|i| seen[i].as_ref()).map(|s| {
+            s.closeness(match &call {
+                Call::Bid { level, strain } => Some(crate::place::bid_number(
+                    *level,
+                    crate::eval::strain_rank(*strain),
+                )),
+                _ => None,
+            })
+        });
         if let Some(ct) = compete.as_mut() {
             ct.differs = crate::engine::compete_differs(ct, &call);
         }
@@ -1958,6 +1980,7 @@ impl Engine {
             candidates: traces,
             warnings,
             compete,
+            closeness,
         }
     }
 

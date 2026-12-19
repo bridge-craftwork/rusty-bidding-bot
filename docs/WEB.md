@@ -161,6 +161,22 @@ cards are the same).
   rule reads (WASM `coverage`, the same buckets as `rbb card coverage`), and
   the settings with no card field (`.bbsa` keys, card JSON paths).
 
+### How sure the engine was (`lib/closeness.js`)
+
+Where the engine chose a call by judging the contract (`we.place`,
+`we.worth_ask`), its answer carries `closeness` (docs/CONTRACT.md); the Bid a
+deal page shows it in the call's detail as **How sure**, in one plain line
+(*Clear: 4S makes about 96% of the time, 6S about 24%.*, *Close: 3NT over 4H by
+about 0.4 IMPs (they make about 80% and 70%).*), and `getOutput().calls[]` has
+it as `closeness`. `lib/closeness.js` is the DOM-free formatter (tested in
+Node): under 0.5 IMP "Very close", 0.5-1 "Close", 1-4 "Fairly clear", over 4
+"Clear", from the margin table of docs/kk-relay-finish.md section 4; at
+matchpoints the margin (a share of boards) is read at ten times, a rough rule.
+The words are estimates ("about", and a tooltip says the engine reckons it from
+what the hand can know of partner); no term of the engine's own (grey,
+entropy, margin) appears on the page. The auction explorer has no hand, so it
+has no decision to show; the x-ray view does not carry the line yet.
+
 ## Status page
 
 `status.html` (linked from the page's header, the 404 page and
