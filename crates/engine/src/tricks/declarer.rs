@@ -1111,21 +1111,15 @@ mod tests {
         assert_eq!(n, 11);
     }
 
-    /// N E S W as `rbb tricks plan-batch` takes them, the strain, the plan's name.
-    fn best(deal: &str, strain: usize, plan: &str) -> u8 {
+    /// N E S W as `rbb tricks plan-batch` takes them, declarer (N 0, S 2), the strain, the plan.
+    fn named(deal: &str, d: usize, strain: usize, plan: &str) -> u8 {
         let h: Vec<[u16; 4]> = deal.split(' ').map(su).collect();
+        let deal = PlanDeal {
+            hands: [h[d], h[(d + 1) % 4], h[(d + 2) % 4], h[(d + 3) % 4]],
+            strain,
+        };
         let plan = DeclarerPlan::named(plan).unwrap();
-        [0, 2]
-            .into_iter()
-            .map(|d| {
-                let deal = PlanDeal {
-                    hands: [h[d], h[(d + 1) % 4], h[(d + 2) % 4], h[(d + 3) % 4]],
-                    strain,
-                };
-                plan_on(&plan, &mut SuitOracle::default(), &deal, Mode::Dd).tricks
-            })
-            .max()
-            .unwrap()
+        plan_on(&plan, &mut SuitOracle::default(), &deal, Mode::Dd).tricks
     }
 
     /// Randomly dealt hands on which one rule decides: the count with it (which is the double
@@ -1137,6 +1131,7 @@ mod tests {
             (
                 "nobyround",
                 "KJ7.A97.AK6543.2 T.KT8632.9.T9543 AQ983.QJ5.8.AKJ6 6542.4.QJT72.Q87",
+                2,
                 3,
                 12,
                 13,
@@ -1146,6 +1141,7 @@ mod tests {
                 "nolate",
                 "A76.K8.KQT7.AQ63 984.Q42.9862.K82 K3.AT9753.AJ5.75 QJT52.J6.43.JT94",
                 2,
+                2,
                 12,
                 11,
             ),
@@ -1154,6 +1150,7 @@ mod tests {
                 "nowest",
                 "AJ3.Q943.AQJ4.JT Q942.T62.96.5432 KT76.AK75.K82.K9 85.J8.T753.AQ876",
                 2,
+                2,
                 12,
                 11,
             ),
@@ -1161,6 +1158,7 @@ mod tests {
             (
                 "nostop",
                 "K6.KJ53.Q963.865 T843.T76.KJ.J943 AQ.A84.AT872.AK7 J9752.Q92.54.QT2",
+                2,
                 1,
                 12,
                 11,
@@ -1170,22 +1168,24 @@ mod tests {
                 "nosingle",
                 "A62.982.KQ987.A2 J943.T4.AT63.J54 K7.AKQJ5.J54.K97 QT85.763.2.QT863",
                 2,
+                2,
                 11,
                 12,
             ),
             // Dummy's long suit ruffed good.
             (
                 "noout",
-                "Q.AQ9864.KQ98.AT 986.532.JT53.K54 AJT7.KJ7.A742.83 K5432.T.6.QJ9762",
+                "AT73.962.QT74.KQ QJ2.J7.J52.T9876 K4.A85.AK9863.AJ 9865.KQT43..5432",
                 2,
-                13,
+                1,
                 12,
+                11,
             ),
         ];
-        for (rule, deal, strain, with, without) in cases {
-            assert_eq!(best(deal, strain, "declarer"), with, "{rule}");
+        for (rule, deal, d, strain, with, without) in cases {
+            assert_eq!(named(deal, d, strain, "declarer"), with, "{rule}");
             let off = format!("declarer-{rule}");
-            assert_eq!(best(deal, strain, &off), without, "{rule} off");
+            assert_eq!(named(deal, d, strain, &off), without, "{rule} off");
         }
     }
 }
