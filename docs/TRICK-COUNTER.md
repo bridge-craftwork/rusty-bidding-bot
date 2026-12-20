@@ -1823,8 +1823,8 @@ depth 1 on 400 of partner's hands that make all his calls, the new choice agains
 | kk-relay-signoff:13 | 4D, to 4S | 3S, asks | -0.23 ±0.15 | -0.04 ±0.02 |
 | kk-relay-signoff:44 | 6H | 4NT, asks | +0.58 ±0.75 | +0.23 ±0.08 |
 
-Four are losses, against a gain over all boards: cases were kept because the old engine got them right, so
-they can only lose. The grand of asker:56 makes 83%: the old count said 95%, the new one 79%, nearer, and
+Four are losses, against a gain over all boards. The cases were kept because the old engine got them right, so
+a change among them is more likely to lose. The grand of asker:56 makes 83%: the old count said 95%, the new one 79%, nearer, and
 close enough to the price that an ask looks worth it. Room:35 is 3NT against 4H, level within 5 boards in a
 hundred under either count and tied before; what is off there is notrump. Signoff:10 is a spade suit of 3-5
 whose ten tricks (86%) the count still gives only 69% (57% before).
