@@ -213,7 +213,7 @@ fn untied_set(k: &SeatKnowledge) -> crate::honours::HonSet {
 }
 
 /// A hand's holding of the sixteen honours.
-fn holding_of(f: &Facts) -> u16 {
+pub(crate) fn holding_of(f: &Facts) -> u16 {
     let mut m = 0;
     for s in 0..4 {
         for (r, rank) in [ACE, KING, QUEEN, JACK].into_iter().enumerate() {

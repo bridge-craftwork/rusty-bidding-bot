@@ -1061,6 +1061,22 @@ an independent Python walk) and `kk_examples.py --only ch13,ch14,ch15`.
 honour set; no distorted shapes in v1); the doubles and bids during the
 relay: our own rule (design 4.4).
 
+### 8.3 The reading check (`rbb bid-pbn --json --check-readings`, not a term)
+
+Does partner take a call the way it was meant? Two questions on every call of a bid deal:
+
+- **The rule.** A caller picks the highest rule his hand fits; partner, who does not see the hand, reads the
+  highest rule that may have made the call. When they differ (`reading.chosen`) and the meanings
+  differ, the two have parted: he answers a question nobody asked, or passes one.
+- **The hand.** `SeatKnowledge::misses`: HCP, points, lengths, balance and the honour set
+  (`HonSet`) the reading allows, against the hand that made the call.
+
+It sees only what our own robot bids. A partner who bids by other rules needs the replay of
+his auctions (docs/WORKFLOW.md 5b, `probes/tools/bba_positions_check.py`).
+
+**Tests.** `bid_pbn::tests::a_misread_call_says_so_when_asked`; what the check found in KK Relay is in
+the pack's kk-relay.notes.md.
+
 ## 9. The tuning layer
 
 **Computes.** Nothing by itself: it supplies the constants the primitives read.

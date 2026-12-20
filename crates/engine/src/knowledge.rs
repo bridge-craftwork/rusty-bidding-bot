@@ -585,6 +585,47 @@ impl SeatKnowledge {
         p.lo > implied.lo || p.hi < implied.hi
     }
 
+    /// What a hand holds that this reading of its calls says it cannot: the
+    /// reading check (docs/PRIMITIVES.md 8.3). Empty when the hand is one
+    /// the reading admits. Ranges, lengths and honours; not `shown`, whose
+    /// conditions the ranges only bound.
+    pub fn misses(&self, f: &Facts) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut range = |what: &str, r: Range, v: i32| {
+            if v < r.lo || v > r.hi {
+                out.push(format!("{what} {v}, read as {r}"));
+            }
+        };
+        range("HCP", self.hcp, f.hcp);
+        for (s, name) in ["clubs", "diamonds", "hearts", "spades"]
+            .into_iter()
+            .enumerate()
+        {
+            range(name, self.len[s], f.len[s]);
+            let support = format!("support points in {name}");
+            range(&support, self.tp[s], f.total_points(Some(s)));
+        }
+        let v = self.valuation;
+        range("total points (quarters)", self.pts[0], f.points_q(v));
+        range("suit points (quarters)", self.pts[1], f.suit_points_q(v));
+        range("declarer points", self.dp, f.hcp + f.length_points());
+        if self.balanced == Tri::from_bool(!f.balanced) {
+            let is = |b| if b { "balanced" } else { "unbalanced" };
+            out.push(format!("{}, read as {}", is(f.balanced), is(!f.balanced)));
+        }
+        if let Some(h) = &self.hon {
+            let mine = crate::eval::holding_of(f);
+            if !h.contains(mine) {
+                out.push(format!(
+                    "honours {}, read as {}",
+                    honours::cards_text(mine),
+                    honours_summary(h)
+                ));
+            }
+        }
+        out
+    }
+
     /// The honour holdings this seat may have (`honours`): what its calls
     /// allow, within its HCP and lengths, with none of the cards in
     /// `others` (another hand holds them).

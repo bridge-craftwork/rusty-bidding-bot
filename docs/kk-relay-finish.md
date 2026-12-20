@@ -323,6 +323,10 @@ PR times of this week's comparable pairs: language 10 with jacks about 2 h, E1 (
 | 7 | Reading check over the 2,000 (teller's real hand always admitted); BBA replay; notes | engine tool, notes | zero failures | 1-1.5 |
 | | **Total** | | | **11-15** |
 
+- **Step 7, done 2026-12-19**: `bid-pbn --check-readings` on 4,000 deals at both scorings. Not zero at first:
+  four faults, fixed in the pack (two calls at the edge of the relay, the passed hand, and the asker's rules
+  running with no relay on). What is left: the shapes without an answer (19 deals) and generic competitive
+  rules. Results and the foreign-partner check: the pack's kk-relay.notes.md.
 - PR 1 is independent: it can start now. PRs 2 to 5 are in sequence. 6 can run beside 4.
 - **PRs 1-4 are the point where it is fit to share** (7-9.5 h): about 95% of the measured gain.
 - The run time of the 2,000 boards will rise with the counter; run them through the gate.
