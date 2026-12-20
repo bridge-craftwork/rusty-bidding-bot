@@ -12,7 +12,7 @@ import { buildSessionSnapshot } from './lib/board.js'
 import { closenessLine, CAVEAT } from './lib/closeness.js'
 import { buildInfo, downloadBoard } from './lib/board-download.js'
 import { installReport } from './lib/report-dialog.js'
-import { SEATS, SEAT_NAMES, SUITS, SUIT_SYMBOLS, hcp } from './lib/deal.js'
+import { SEATS, SEAT_NAMES, SUITS, SUIT_SYMBOLS, hcp, redSuits } from './lib/deal.js'
 import { chromeOf, chromePlan, parOf, pickLayout, plansOf, readIndex, scoreText } from './lib/scene.js'
 import { eventFrom, uiReduce } from './vendor/bridge-gallery/core/index.js'
 import { renderPlan } from './vendor/bridge-gallery/js/index.js'
@@ -436,7 +436,7 @@ function drawCentre(stage, { x, y, w, scale, block }) {
 function drawMeaningTable(el, rows, { flow, done }) {
   el.className = 'mt'
   el.innerHTML = rows.length ? `<table><tbody>${rows.map((r) =>
-    `<tr data-act="callinfo" data-value="${r.index}"><th class="${r.side}">${r.seat}</th><td class="mc${r.red ? ' red' : ''}">${r.call}${r.alert ? `<sup>${r.alert}</sup>` : ''}</td><td>${esc(r.text)}${r.gap ? ' <span class="gap">No rule explains this call.</span>' : ''}</td></tr>`).join('')}</tbody></table>` : ''
+    `<tr data-act="callinfo" data-value="${r.index}"><th class="${r.side}">${r.seat}</th><td class="mc${r.red ? ' red' : ''}">${r.call}${r.alert ? `<sup>${r.alert}</sup>` : ''}</td><td>${redSuits(esc(r.text))}${r.gap ? ' <span class="gap">No rule explains this call.</span>' : ''}</td></tr>`).join('')}</tbody></table>` : ''
   if (flow) { el.style.fontSize = '16px'; return }
   const fits = () => el.scrollHeight <= el.clientHeight + 1
   const shrink = (min) => {
@@ -479,7 +479,7 @@ function drawDetail(out) {
   let cands = ''
   if (raw?.candidates?.length) {
     cands = '<details class="cands"><summary>Calls the engine considered</summary><ul>' +
-      raw.candidates.slice(0, 20).map((k) => `<li class="${k.outcome === 'chosen' ? 'chosen' : ''}">${fmtCall(k.call)}: ${esc(k.explanation)} <em>(${esc(k.outcome)})</em></li>`).join('') +
+      raw.candidates.slice(0, 20).map((k) => `<li class="${k.outcome === 'chosen' ? 'chosen' : ''}">${fmtCall(k.call)}: ${redSuits(esc(k.explanation))} <em>(${esc(k.outcome)})</em></li>`).join('') +
       '</ul></details>'
   }
   el.innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>${cands}`
@@ -499,12 +499,12 @@ function detailRows(c) {
   const rows = [
     ['Call', `${SEAT_NAMES[c.seat]}: ${fmtCall(c.call)} (${byText(c.by)})`],
   ]
-  if (c.alert) rows.push([c.alert.kind === 'announce' ? 'Announced' : 'Alerted', esc(c.alert.text ?? '(alert)')])
-  if (c.why) rows.push(['Why', esc(c.why)])
-  if (c.meaning && c.meaning !== c.why) rows.push(['Shows the table', esc(c.meaning)])
-  if (c.shows) rows.push(['Hand known', esc(c.shows)])
+  if (c.alert) rows.push([c.alert.kind === 'announce' ? 'Announced' : 'Alerted', redSuits(esc(c.alert.text ?? '(alert)'))])
+  if (c.why) rows.push(['Why', redSuits(esc(c.why))])
+  if (c.meaning && c.meaning !== c.why) rows.push(['Shows the table', redSuits(esc(c.meaning))])
+  if (c.shows) rows.push(['Hand known', redSuits(esc(c.shows))])
   const sure = closenessLine(c.closeness)
-  if (sure) rows.push(['How sure', `<span title="${esc(CAVEAT)}">${esc(sure)}</span>`])
+  if (sure) rows.push(['How sure', `<span title="${esc(CAVEAT)}">${redSuits(esc(sure))}</span>`])
   if (c.noRule && c.call !== 'Pass') rows.push(['Gap', 'No rule explains this call: outside the engine\'s system here.'])
   else if (c.noRule && c.by === 'engine') rows.push(['Note', 'No rule applied, so the engine passed.'])
   if (c.rule) rows.push(['Rule', `<a href="${SOURCE_URL}${esc(c.rule.file)}#L${c.rule.line}" target="_blank" rel="noopener">${esc(c.rule.module)} · ${esc(c.rule.file)}:${c.rule.line}</a>`])

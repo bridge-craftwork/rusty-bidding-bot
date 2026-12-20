@@ -1313,6 +1313,9 @@ await test('closeness: the engine\'s record becomes one plain line, and the page
   assert.equal(closenessLine({}), null)
   assert.match(closenessHtml(rec(), (t) => t), /title="The engine's estimate/)
   assert.equal(closenessHtml(null), '')
+  // The page prints the line's red suits in red, as the Call row does.
+  const { redSuits } = await import(pathToFileURL(path.join(dist, 'lib', 'deal.js')).href)
+  assert.equal(redSuits('6♥ over 5♦, 4♠'), '6<span class="s-H">♥</span> over 5<span class="s-D">♦</span>, 4♠')
   // The session passes the engine's record through, for the engine's calls only.
   const withRecord = { ...rbb, bid: (q) => JSON.stringify({ ...JSON.parse(rbb.bid(q)), closeness: rec() }) }
   const s = new Session(withRecord, { fetchImpl })
