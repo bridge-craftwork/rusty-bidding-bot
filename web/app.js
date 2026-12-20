@@ -12,7 +12,10 @@ import { buildSessionSnapshot } from './lib/board.js'
 import { closenessLine, CAVEAT } from './lib/closeness.js'
 import { buildInfo, downloadBoard } from './lib/board-download.js'
 import { installReport } from './lib/report-dialog.js'
-import { SEATS, SEAT_NAMES, SUITS, SUIT_SYMBOLS, hcp, partnership } from './lib/deal.js'
+import { SEATS, SEAT_NAMES, SUITS, SUIT_SYMBOLS, hcp } from './lib/deal.js'
+import { chromeOf, chromePlan, parOf, pickLayout, plansOf, readIndex, scoreText } from './lib/scene.js'
+import { eventFrom, uiReduce } from './vendor/bridge-gallery/core/index.js'
+import { renderPlan } from './vendor/bridge-gallery/js/index.js'
 
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -40,6 +43,8 @@ let source = 'scenario'
 let selected = null // index of the call shown in detail
 let lastHash = null
 let loading = false
+let ui = {} // the shared components' own state: the bidding box's level
+let scenario = null // the scenario last chosen in the Deal source dialog
 
 const showRules = () => { $('rules-id').textContent = session.info.rules_text }
 showRules()
@@ -107,7 +112,7 @@ function syncControls() {
   if (b) {
     setSource(b.source === 'deal' ? 'deal' : b.source, { quiet: true })
     if (b.source === 'scenario') {
-      if ($('scenario').value !== b.scenario && manifest) $('scenario').value = b.scenario
+      scenario = b.scenario
       $('board').value = b.board
     } else if (b.source === 'random') {
       $('seed').value = b.seed
@@ -137,13 +142,24 @@ function setSource(name, { quiet = false } = {}) {
   source = name
   for (const b of document.querySelectorAll('[data-source]')) b.setAttribute('aria-selected', String(b.dataset.source === name))
   for (const s of document.querySelectorAll('.source')) s.hidden = s.dataset.for !== name
-  if (!quiet && name === 'random' && session.base?.source !== 'random') dealRandom()
+  if (!quiet) $('source-error').hidden = true
 }
 for (const b of document.querySelectorAll('[data-source]')) b.addEventListener('click', () => setSource(b.dataset.source))
+
+/** Load a deal chosen in the dialog: close it, or say there why the deal did not load. */
+async function loadFromDialog(input) {
+  $('source-error').hidden = true
+  await load(input)
+  const errors = session.diagnostics.filter((d) => d.severity === 'error')
+  if (!errors.length) { $('source-dialog').close(); return }
+  $('source-error').textContent = errors.map((d) => d.message + (d.hint ? ` (${d.hint})` : '')).join(' · ')
+  $('source-error').hidden = false
+}
 
 async function load(input, params = {}) {
   loading = true
   selected = null
+  ui = {}
   render()
   try {
     await session.run(input, { stop: 0, ...params })
@@ -160,34 +176,34 @@ function dealRandom(seed) {
   return load({ random: true, seed, board })
 }
 
-$('deal-random').addEventListener('click', () => dealRandom())
-$('scenario').addEventListener('change', () => {
-  const name = $('scenario').value
-  if (picker?.query) {  // picked from the filtered list with the mouse
-    $('scenario-filter').value = ''
-    picker.type('')
-    syncFilter()
-    $('scenario').value = name
-  }
-  if (name) load({ scenario: name, board: randomBoard() })
-})
-const loadBoard = (n) => {
-  const name = $('scenario').value || session.base?.scenario
-  if (!name) return
-  const count = session.base?.count ?? 500
-  n = ((n - 1) % count + count) % count + 1
-  load({ scenario: name, board: n })
+$('deal-random').addEventListener('click', async () => { await dealRandom(); $('source-dialog').close() })
+$('deal-seed').addEventListener('click', () => loadFromDialog({ random: true, seed: +$('seed').value || 1, board: +$('random-board-no').value || 1 }))
+
+/** A scenario picked from the list: one of its 500 boards, or a fresh deal from its script. */
+function pickScenario(name) {
+  scenario = name
+  if ($('fresh').checked) return loadFromDialog({ scenarioScript: name, seed: Math.floor(Math.random() * 1e6) + 1 })
+  return loadFromDialog({ scenario: name, board: randomBoard() })
 }
-$('board').addEventListener('change', () => loadBoard(+$('board').value || 1))
-$('prev-board').addEventListener('click', () => loadBoard((session.base?.board ?? 1) - 1))
-$('next-board').addEventListener('click', () => loadBoard((session.base?.board ?? 0) + 1))
-$('random-board').addEventListener('click', () => loadBoard(Math.floor(Math.random() * (session.base?.count ?? 500)) + 1))
-$('scenario-script').addEventListener('click', async () => {
-  const name = $('scenario').value || session.base?.scenario
-  if (!name) return
-  setSource('script', { quiet: true })
-  await load({ scenarioScript: name, seed: 1 })
-})
+const boardInput = (n) => {
+  const count = session.base?.count ?? 500
+  return { scenario, board: ((n - 1) % count + count) % count + 1 }
+}
+$('go-board').addEventListener('click', () => { if (scenario) loadFromDialog(boardInput(+$('board').value || 1)) })
+$('random-board').addEventListener('click', () => { if (scenario) pickScenario(scenario) })
+
+/** The toolbar's ‹ and Next deal, whatever the source. */
+function stepDeal(by) {
+  const b = session.base
+  if (!b || loading) return
+  if (b.source === 'scenario') load(boardInput(b.board + by))
+  else if (b.source === 'random') dealRandom()
+  else if (b.source === 'script') {
+    $('script-seed').value = Math.max(1, (+$('script-seed').value || 1) + by)
+    load(scriptInput(+$('script-seed').value))
+  }
+}
+
 // The script as typed, or (unchanged) the scenario's by name, which keeps
 // the link short.
 function scriptInput(seed) {
@@ -196,14 +212,10 @@ function scriptInput(seed) {
   if (b?.scenarioScript && b.script === text) return { scenarioScript: b.scenarioScript, seed }
   return { script: text, seed }
 }
-$('deal-script').addEventListener('click', () => load(scriptInput(+$('script-seed').value || 1)))
-$('next-script').addEventListener('click', () => {
-  $('script-seed').value = (+$('script-seed').value || 1) + 1
-  load(scriptInput(+$('script-seed').value))
-})
+$('deal-script').addEventListener('click', () => loadFromDialog(scriptInput(+$('script-seed').value || 1)))
 $('deal-own').addEventListener('click', () => {
   const auction = $('deal-auction').value.trim()
-  load({ deal: $('deal-text').value.trim(), dealer: $('deal-dealer').value, vul: $('deal-vul').value, ...(auction ? { auction } : {}) })
+  loadFromDialog({ deal: $('deal-text').value.trim(), dealer: $('deal-dealer').value, vul: $('deal-vul').value, ...(auction ? { auction } : {}) })
 })
 
 // Cards: upload and download.
@@ -269,69 +281,66 @@ async function exportCard(side, format) {
 
 // ── The auction controls ───────────────────────────────────────────────
 
-$('bid-next').addEventListener('click', () => { session.bidNext(); selected = session.calls.length - 1; render() })
-$('bid-end').addEventListener('click', () => session.bidTo('end'))
-$('undo').addEventListener('click', () => { session.undo(); selected = null })
-$('restart').addEventListener('click', () => { session.restart(); selected = null })
+const saveBoard = async () => {
+  try {
+    downloadBoard(await window[GLOBAL].boardSnapshot())
+  } catch (e) {
+    session.addDiagnostics([{ severity: 'error', message: `Save board: ${e?.message ?? e}` }])
+  }
+}
+
+const canBid = () => !loading && !!session.base && !session.complete
+const ACTIONS = {
+  'bid-next': () => { if (canBid()) { session.bidNext(); selected = null; render() } },
+  'bid-end': () => { if (canBid()) { selected = null; session.bidTo('end') } },
+  undo: () => { if (!loading && session.calls.length) { selected = null; session.undo() } },
+  restart: () => { if (!loading && session.base) { selected = null; session.restart() } },
+  xray: () => session.setParams({ xray: session.params.xray ? 0 : 1 }),
+  save: saveBoard,
+  next: () => stepDeal(1),
+  prev: () => stepDeal(-1),
+  source: () => { openSource() },
+  cards: () => $('cards-dialog').showModal(),
+  settings: () => $('settings-dialog').showModal(),
+}
+const KEYS = { n: 'bid-next', e: 'bid-end', u: 'undo', x: 'xray' }
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return
-  if (e.key === 'n') $('bid-next').click()
-  else if (e.key === 'e') $('bid-end').click()
-  else if (e.key === 'u') $('undo').click()
-  else if (e.key === 'x') $('xray-toggle').click()
+  if (e.target.closest('input, textarea, select, dialog') || e.metaKey || e.ctrlKey || e.altKey) return
+  if (document.querySelector('dialog[open]')) return
+  if (KEYS[e.key]) ACTIONS[KEYS[e.key]]()
 })
-$('xray-toggle').addEventListener('click', () => session.setParams({ xray: session.params.xray ? 0 : 1 }))
 
-const STRAINS = ['C', 'D', 'H', 'S', 'NT']
-function legal(calls, dealerIdx) {
-  let lastBid = -1
-  let lastNonPass = null
-  calls.forEach((c, i) => {
-    if (/^[1-7]/.test(c)) lastBid = (+c[0]) * 5 + STRAINS.indexOf(c.slice(1))
-    if (c !== 'Pass') lastNonPass = { c, i }
-  })
-  const opp = lastNonPass && (calls.length - lastNonPass.i) % 2 === 1
-  return {
-    bid: (level, s) => level * 5 + STRAINS.indexOf(s) > lastBid,
-    X: !!(opp && /^[1-7]/.test(lastNonPass.c)),
-    XX: !!(opp && lastNonPass.c === 'X'),
-  }
+function makeCall(call) {
+  if (!canBid()) return
+  const r = session.play(call === 'P' ? 'Pass' : call)
+  if (!r.ok) session.addDiagnostics(r.diagnostics)
+  selected = null
+  render()
 }
 
-function buildBidbox() {
-  const box = $('bidbox')
-  box.textContent = ''
-  for (let level = 1; level <= 7; level++) {
-    for (const s of STRAINS) {
-      const b = document.createElement('button')
-      b.dataset.call = `${level}${s}`
-      b.innerHTML = fmtCall(`${level}${s}`)
-      box.append(b)
-    }
+// Clicks on the shared table, toolbar and panel arrive as their events.
+function onTable(e) {
+  const ev = eventFrom(e.target, $('table'))
+  if (!ev) return
+  if (ev.type === 'action') { ACTIONS[ev.id]?.(); return }
+  if (ev.type === 'call') { makeCall(ev.call); return }
+  if (ev.type === 'callinfo') {
+    selected = selected === +ev.value ? null : +ev.value
+    render()
+    return
   }
-  const other = document.createElement('div')
-  other.className = 'other'
-  for (const c of ['Pass', 'X', 'XX']) {
-    const b = document.createElement('button')
-    b.dataset.call = c
-    b.textContent = c
-    other.append(b)
-  }
-  box.append(other)
-  box.addEventListener('click', (e) => {
-    const c = e.target.closest('button')?.dataset.call
-    if (!c) return
-    const r = session.play(c)
-    if (!r.ok) {
-      session.addDiagnostics(r.diagnostics)
-      render()
-    } else {
-      selected = session.calls.length - 1
-      render()
-    }
-  })
+  const next = uiReduce(ui, ev)
+  if (next) { ui = next; render() }
 }
-buildBidbox()
+$('table').addEventListener('click', onTable)
+$('table').addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.act) { e.preventDefault(); onTable(e) }
+})
+
+// Dialogs: the × and a click outside close them.
+for (const d of document.querySelectorAll('dialog.sheet')) {
+  d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('.sheet-x')) d.close() })
+}
 
 // ── Drawing ────────────────────────────────────────────────────────────
 
@@ -349,99 +358,118 @@ function fmtContract(c) {
   return m ? fmtCall(m[1] + (m[2] === 'N' ? 'NT' : m[2])) + m[3] : esc(c)
 }
 
-function vulFor(seat, vul) {
-  return vul === 'All' || (vul === 'NS' && partnership(seat) === 'ns') || (vul === 'EW' && partnership(seat) === 'ew')
+/** The toolbar's title for the deal, and which of ‹ and Next deal it has. */
+function headOf(out) {
+  if (loading) return { title: 'Dealing…' }
+  if (!out.hands) return { title: 'Choose a deal' }
+  const rotated = out.rotate ? ` · rotated ${out.rotate}` : ''
+  if (out.source === 'scenario') {
+    return { title: manifest?.scenarios[out.scenario]?.label ?? out.scenario, sub: `Board ${out.board} of ${session.base.count ?? 500} · ${out.scoring}${rotated}`, prev: true, next: true }
+  }
+  if (out.source === 'random') return { title: 'Random deal', sub: `Seed ${session.base.seed} · ${out.scoring}${rotated}`, next: true }
+  if (out.source === 'script') {
+    const name = session.base.scenarioScript
+    return { title: name ? manifest?.scenarios[name]?.label ?? name : 'Dealer script', sub: `Fresh deal ${session.base.seed} · ${out.scoring}${rotated}`, prev: session.base.seed > 1, next: true }
+  }
+  return { title: 'Your deal', sub: `${out.scoring}${rotated}` }
 }
 
-function drawHands(out) {
-  const view = session.params.view
-  for (const el of document.querySelectorAll('.hand')) {
-    const seat = el.dataset.seat
-    const hand = out.hands?.[seat]
-    const shown = hand && (view === 'all' || view === seat || out.complete)
-    el.classList.toggle('hidden', !shown)
-    const who = `${SEAT_NAMES[seat]}${hand && shown ? ` · ${hcp(hand)} HCP` : ''}`
-    if (!hand) {
-      el.innerHTML = ''
-    } else if (!shown) {
-      el.innerHTML = `<div class="who">${who}</div><div class="suits">13 cards</div>`
-    } else {
-      const suits = hand.split('.')
-      el.innerHTML = `<div class="who">${who}</div><div class="suits">${SUITS.map((s, i) =>
-        `<div class="suit"><span class="s-${s}">${SUIT_SYMBOLS[s]}</span> ${esc(suits[i] || '—').replace(/T/g, '10')}</div>`).join('')}</div>`
-    }
+/** What identifies a control across a redraw, to give it the focus back. */
+const keyOf = (el) => el?.dataset?.act ? [el.tagName, ...['act', 'id', 'value', 'call', 'level'].map((k) => el.dataset[k] ?? '')].join('|') : null
+
+function drawTable(out) {
+  const el = $('table')
+  const focused = el.contains(document.activeElement) ? keyOf(document.activeElement) : null
+  const width = el.clientWidth
+  // Leave a strip under the table, so what is below it is seen to be there.
+  const height = Math.max(520, window.innerHeight - el.getBoundingClientRect().top - window.scrollY - 56)
+  const layout = pickLayout(width, height)
+  const opts = {
+    layout, view: session.params.view, head: headOf(out), xray: !!session.params.xray, level: ui.level,
+    solving: session.params.dd && out.complete && !out.dd,
   }
-  const c = $('centre')
-  if (!out.hands) {
-    c.innerHTML = loading ? 'Dealing…' : ''
-    return
+  const plans = out.hands ? plansOf(out, opts) : [chromePlan(chromeOf(opts.head, { empty: true }), layout)]
+  while (el.children.length > plans.length) el.lastChild.remove()
+  while (el.children.length < plans.length) el.append(document.createElement('div'))
+  plans.forEach((plan, i) => {
+    const outer = renderPlan(el.children[i], plan, { width, height: layout === 'phone' ? undefined : height })
+    if (plan.centre) drawCentre(outer.firstChild, plan.centre)
+    const at = plan.panel?.blocks.findIndex((b) => b.type === 'meanings') ?? -1
+    if (at >= 0) drawMeaningTable(outer.querySelector('.bg-panel').children[at], plan.panel.blocks[at].rows, { flow: plan.flow, done: out.complete })
+    if (plan.flow) flowHeight(outer, width / plan.canvas.w)
+  })
+  el.classList.toggle('busy', loading)
+  document.documentElement.style.setProperty('--table-w', `${el.firstChild.firstChild.getBoundingClientRect().width}px`)
+  // The calls this page marks: the one being read, yours, and those no rule explains.
+  for (const td of el.querySelectorAll('.auction [data-act=callinfo], .mt [data-act=callinfo]')) {
+    const i = +td.dataset.value
+    const c = out.calls[i]
+    td.classList.toggle('sel', readIndex(out, selected) === i)
+    td.classList.toggle('you', c.by === 'you')
+    td.classList.toggle('norule', c.noRule && c.call !== 'Pass')
   }
-  c.innerHTML = SEATS.map((s) => `<span class="v ${s}${vulFor(s, out.vul) ? ' vul' : ''}${s === out.dealer ? ' dealer' : ''}${s === out.next ? ' next' : ''}">${s}</span>`).join('') +
-    `<span>${out.board ? `Board ${out.board}<br>` : ''}Dealer ${out.dealer}<br>${out.vul === 'None' ? 'None vul' : out.vul === 'All' ? 'All vul' : out.vul + ' vul'}</span>`
+  // The shared components are drawn as spans: make the live ones buttons for the keyboard and screen readers.
+  for (const b of el.querySelectorAll('[data-act=action], [data-act=call], [data-act=level], .auction [data-act=callinfo], .mt [data-act=callinfo]')) {
+    if (b.classList.contains('off')) { b.setAttribute('aria-disabled', 'true'); continue }
+    b.tabIndex = 0
+    if (!['TD', 'TR'].includes(b.tagName)) b.setAttribute('role', 'button')
+    if (focused && keyOf(b) === focused) b.focus({ preventScroll: true })
+  }
 }
 
-function drawHead(out) {
-  const h = $('deal-head')
-  if (loading) {
-    h.innerHTML = '<span class="title">Dealing…</span>'
-    return
-  }
-  if (!out.hands) {
-    h.innerHTML = '<span class="sub">Choose a deal.</span>'
-    return
-  }
-  let title = 'Your deal'
-  if (out.source === 'scenario') title = manifest?.scenarios[out.scenario]?.label ?? out.scenario
-  else if (out.source === 'random') title = 'Random deal'
-  else if (out.source === 'script') title = 'Dealer script'
-  const sub = out.source === 'scenario' ? (manifest?.scenarios[out.scenario]?.title ?? '') : ''
-  h.innerHTML = `<span class="title">${esc(title)}</span>` +
-    (sub ? `<span class="sub">${esc(sub)}</span>` : '') +
-    `<span class="sub">N-S: ${esc(out.cards.ns)} · E-W: ${esc(out.cards.ew)} · ${esc(out.scoring)}${out.rotate ? ` · rotated ${out.rotate}` : ''}</span>`
+/** The double dummy and par in the middle of the table, as the shared panel block draws them. */
+function drawCentre(stage, { x, y, w, scale, block }) {
+  const off = document.createElement('div')
+  renderPlan(off, { canvas: { w, h: 0 }, items: [], panel: { x: 0, y: 0, w, side: 'right', blocks: [block] } })
+  const box = document.createElement('div')
+  box.className = 'bg-panel centre-dd'
+  Object.assign(box.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, transform: `translate(-50%, -50%) scale(${scale})` })
+  box.append(off.querySelector('.ddwrap'))
+  stage.append(box)
 }
 
-function drawAuction(out) {
-  const body = $('auction').querySelector('tbody')
-  const heads = $('auction').querySelectorAll('th')
-  const order = ['W', 'N', 'E', 'S']
-  heads.forEach((th, i) => th.classList.toggle('vul', !!out.vul && vulFor(order[i], out.vul)))
-  body.textContent = ''
-  if (!out.hands) return
-  const cells = Array(order.indexOf(out.dealer)).fill(null)
-  out.calls.forEach((c, i) => cells.push({ c, i }))
-  if (!out.complete) cells.push({ next: true })
-  for (let r = 0; r < cells.length; r += 4) {
-    const tr = document.createElement('tr')
-    for (let k = 0; k < 4; k++) {
-      const td = document.createElement('td')
-      const cell = cells[r + k]
-      if (cell?.next) {
-        td.innerHTML = '<span class="qmark">?</span>'
-      } else if (cell) {
-        const { c, i } = cell
-        const b = document.createElement('button')
-        b.className = `callbtn by-${c.by}${c.alert ? ' alerted' : ''}${c.noRule && c.call !== 'Pass' ? ' norule' : ''}${selected === i ? ' selected' : ''}`
-        b.innerHTML = fmtCall(c.call) +
-          (c.alert ? `<span class="mark">${c.alert.kind === 'announce' ? 'A' : '!'}</span>` : '') +
-          (c.noRule && c.call !== 'Pass' ? '<span class="mark gap">?</span>' : '')
-        b.title = [c.alert ? `${c.alert.kind === 'announce' ? 'Announced' : 'Alert'}${c.alert.text ? ': ' + c.alert.text : ''}` : '', c.meaning ?? c.why ?? ''].filter(Boolean).join('\n')
-        b.addEventListener('click', () => { selected = selected === i ? null : i; render() })
-        td.append(b)
-      }
-      tr.append(td)
-    }
-    body.append(tr)
+/**
+ * Every call's meaning in the panel, all in sight for a screenshot: the type
+ * is as large as fits, and a very long auction also gets a smaller grid.
+ * While bidding the bidding box needs its room, so it scrolls instead, to the latest call.
+ */
+function drawMeaningTable(el, rows, { flow, done }) {
+  el.className = 'mt'
+  el.innerHTML = rows.length ? `<table><tbody>${rows.map((r) =>
+    `<tr data-act="callinfo" data-value="${r.index}"><th class="${r.side}">${r.seat}</th><td class="mc${r.red ? ' red' : ''}">${r.call}${r.alert ? `<sup>${r.alert}</sup>` : ''}</td><td>${esc(r.text)}${r.gap ? ' <span class="gap">No rule explains this call.</span>' : ''}</td></tr>`).join('')}</tbody></table>` : ''
+  if (flow) { el.style.fontSize = '16px'; return }
+  const fits = () => el.scrollHeight <= el.clientHeight + 1
+  const shrink = (min) => {
+    for (let px = 18; px >= min; px--) { el.style.fontSize = `${px}px`; if (fits()) return true }
+    return false
   }
+  if (shrink(done ? 13 : 15) || !done) { el.scrollTop = el.scrollHeight; return }
+  el.parentElement.querySelector('.auction').classList.add('compact')
+  shrink(10)
 }
+
+/** A phone's toolbar and panel: as tall as what is in them, not a fixed canvas. */
+function flowHeight(outer, scale) {
+  const stage = outer.firstChild
+  stage.style.height = 'auto'
+  Object.assign(stage.firstChild.style, { position: 'static', height: 'auto' })
+  outer.style.height = `${stage.offsetHeight * scale}px`
+}
+let resizing = 0
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(resizing)
+  resizing = requestAnimationFrame(() => drawTable(session.getOutput()))
+})
 
 function drawDetail(out) {
   const el = $('call-detail')
-  const c = selected != null ? out.calls[selected] : null
+  const at = readIndex(out, selected) // the call the panel is showing
+  const c = out.calls[at]
   if (!c) {
     el.hidden = true
     return
   }
-  const raw = session.calls[selected]
+  const raw = session.calls[at]
   if (out.xray) {
     // The x-ray under the auction says all of this and more.
     el.hidden = true
@@ -561,7 +589,6 @@ function xrayHead(x) {
 function drawXray(out) {
   const el = $('xray')
   const mode = session.params.xray
-  $('xray-toggle').setAttribute('aria-pressed', String(!!mode))
   el.hidden = !mode || !out.hands
   if (el.hidden) return
   const all = mode === 'all'
@@ -573,8 +600,8 @@ function drawXray(out) {
   } else if (all) {
     body = list.map((x) => `<details class="xcall" open><summary>${xrayHead(x)}</summary>${xrayCall(out, x)}</details>`).join('')
   } else {
-    const x = list[selected ?? list.length - 1] ?? list[list.length - 1]
-    body = `<div class="xcall"><p class="xhead">${xrayHead(x)}${selected == null ? ' <span class="hint">the last call; click a call to x-ray it</span>' : ''}</p>${xrayCall(out, x)}</div>`
+    const x = list[readIndex(out, selected)] ?? list[list.length - 1]
+    body = `<div class="xcall"><p class="xhead">${xrayHead(x)}${selected == null ? ' <span class="hint">the last bid; click a call to x-ray it</span>' : ''}</p>${xrayCall(out, x)}</div>`
   }
   el.innerHTML = bar + body
   el.querySelector('input[data-param=xray]').addEventListener('change', (e) => session.setParams({ xray: e.target.checked ? 'all' : 1 }))
@@ -605,62 +632,27 @@ function drawMeanings(out) {
   }).join('')
 }
 
-function drawBidbox(out) {
-  const wrap = $('bidbox-wrap')
-  const open = !!out.hands && !out.complete
-  wrap.classList.toggle('busy', !open)
-  if (!open) return
-  const l = legal(out.calls.map((c) => c.call), SEATS.indexOf(out.dealer))
-  for (const b of $('bidbox').querySelectorAll('button')) {
-    const c = b.dataset.call
-    b.disabled = c === 'X' ? !l.X : c === 'XX' ? !l.XX : c === 'Pass' ? false : !l.bid(+c[0], c.slice(1))
-  }
-}
-
-function scoreText(ns) {
-  if (ns === 0) return '0'
-  return ns > 0 ? `N-S +${ns}` : `E-W +${-ns}`
-}
-
+/** Under the table at the end: what the shared panel has no place for, BBA's auction above all. */
 function drawResult(out) {
   const el = $('result')
-  el.hidden = !out.complete
-  if (!out.complete) return
   const parts = []
-  const by = out.declarer ? ` by ${SEAT_NAMES[out.declarer]}` : ''
-  let line = `<span class="contract">${fmtContract(out.contract)}${by}</span>`
-  if (out.dd?.result?.tricks != null) {
-    const level = parseInt(out.contract, 10)
-    const diff = out.dd.result.tricks - (level + 6)
-    line += `<span>Double dummy: ${out.dd.result.tricks} tricks (${diff === 0 ? 'made' : diff > 0 ? `+${diff}` : diff}), ${scoreText(out.dd.result.score_ns)}</span>`
-  }
-  if (out.dd?.par) line += `<span>Par ${scoreText(out.dd.par.score_ns)}${out.dd.par.contracts.length ? ` (${esc(out.dd.par.contracts.join('; '))})` : ''}</span>`
-  parts.push(`<div class="result-head">${line}</div>`)
-  if (out.dd?.tricks) {
-    const strains = ['NT', 'S', 'H', 'D', 'C']
-    const cs = /^([1-7])(NT|N|S|H|D|C)/.exec(out.contract ?? '')
-    const cStrain = cs ? (cs[2] === 'N' ? 'NT' : cs[2]) : null
-    parts.push(`<table class="dd"><thead><tr><th></th>${strains.map((s) => `<th>${s === 'NT' ? 'NT' : `<span class="s-${s}">${SUIT_SYMBOLS[s]}</span>`}</th>`).join('')}</tr></thead><tbody>` +
-      ['N', 'S', 'E', 'W'].map((seat) => `<tr><th>${seat}</th>${strains.map((s) => {
-        const t = out.dd.tricks[seat][s]
-        const mark = seat === out.declarer && s === cStrain ? ' class="made"' : ''
-        return `<td${mark}>${t > 6 ? t - 6 : '–'}</td>`
-      }).join('')}</tr>`).join('') + '</tbody></table><p class="hint">Levels each declarer makes double dummy (tricks − 6).</p>')
-  } else if (session.params.dd) {
-    parts.push('<p class="hint">Solving…</p>')
-  }
-  if (out.bba) {
-    const calls = out.bba.auction.map((c) => fmtCall(c.call) + (c.note ? `<span class="note" title="${esc(c.note)}">*</span>` : '')).join(' ')
-    let bbaLine = `<p><strong>BBA</strong> bid this deal: <span class="auction-line">${calls}</span></p>`
-    if (out.bba.contract) {
-      const cm = /^([1-7])(NT|N|S|H|D|C)/.exec(out.bba.contract)
-      const t = cm && out.bba.declarer && out.dd?.tricks ? out.dd.tricks[out.bba.declarer][cm[2] === 'N' ? 'NT' : cm[2]] : null
-      bbaLine += `<p>BBA's contract: ${fmtContract(out.bba.contract)}${out.bba.declarer ? ` by ${SEAT_NAMES[out.bba.declarer]}` : ''}${t != null ? `, ${t} tricks double dummy` : ''}.</p>`
+  if (out.complete) {
+    // The panel's double dummy shows par unless its text is in a form the shared component cannot draw.
+    if (out.dd?.par && !parOf(out.dd.par)) parts.push(`<p>Par ${scoreText(out.dd.par.score_ns)} (${esc(out.dd.par.contracts.join('; '))})</p>`)
+    if (out.bba) {
+      const calls = out.bba.auction.map((c) => fmtCall(c.call) + (c.note ? `<span class="note" title="${esc(c.note)}">*</span>` : '')).join(' ')
+      parts.push(`<h2>BBA bid this deal</h2><p class="auction-line">${calls}</p>`)
+      if (out.bba.contract) {
+        const cm = /^([1-7])(NT|N|S|H|D|C)/.exec(out.bba.contract)
+        const t = cm && out.bba.declarer && out.dd?.tricks ? out.dd.tricks[out.bba.declarer][cm[2] === 'N' ? 'NT' : cm[2]] : null
+        parts.push(`<p>BBA's contract: ${fmtContract(out.bba.contract)}${out.bba.declarer ? ` by ${SEAT_NAMES[out.bba.declarer]}` : ''}${t != null ? `, ${t} tricks double dummy` : ''}.</p>`)
+      }
+      const notes = out.bba.auction.filter((c) => c.note)
+      if (notes.length) parts.push(`<p class="hint">${notes.map((c) => `${fmtCall(c.call)}: ${esc(c.note)}`).join(' · ')}</p>`)
+      parts.push(bbaReading(out))
     }
-    const notes = out.bba.auction.filter((c) => c.note)
-    if (notes.length) bbaLine += `<p class="hint">${notes.map((c) => `${fmtCall(c.call)}: ${esc(c.note)}`).join(' · ')}</p>`
-    parts.push(`<div class="cmp">${bbaLine}${bbaReading(out)}</div>`)
   }
+  el.hidden = !parts.length
   el.innerHTML = parts.join('')
 }
 
@@ -717,22 +709,13 @@ function writeHash(out) {
 
 function render() {
   const out = session.getOutput()
-  drawHead(out)
-  drawHands(out)
-  drawAuction(out)
+  drawTable(out)
   drawXray(out)
   drawDetail(out)
   drawMeanings(out)
-  drawBidbox(out)
   drawResult(out)
   drawCoverage(out)
   drawDiagnostics(out)
-  const has = !!out.hands && !loading
-  $('bid-next').disabled = !has || out.complete
-  $('bid-end').disabled = !has || out.complete
-  $('undo').disabled = !has || !out.calls.length
-  $('save-board').disabled = !has
-  $('restart').disabled = !has || !out.calls.some((c) => c.by !== 'forced')
   writeHash(out)
 }
 session.onChange(() => render())
@@ -767,14 +750,6 @@ window[GLOBAL] = {
   defaults: DEFAULT_CARDS,
 }
 
-$('save-board').addEventListener('click', async () => {
-  try {
-    downloadBoard(await window[GLOBAL].boardSnapshot())
-  } catch (e) {
-    session.addDiagnostics([{ severity: 'error', message: `Save board: ${e?.message ?? e}` }])
-  }
-})
-
 installReport({ getSnapshot: () => window[GLOBAL].boardSnapshot(), page: 'bid-a-deal', deps: { version: session.info.version } })
 
 // ── Start ──────────────────────────────────────────────────────────────
@@ -798,60 +773,54 @@ window.addEventListener('hashchange', () => {
   if (location.hash !== lastHash) fromHash()
 })
 
+// The scenario list: the menu's sections, narrowed by the name filter. Arrows
+// move through the matches, Enter picks, Escape clears the filter, then closes.
 let picker = null
-const fillScenarios = (sections, keep) => {
-  const sel = $('scenario')
-  sel.textContent = ''
-  sel.append(new Option('Choose a scenario…', ''))
-  for (const s of sections) {
-    const g = document.createElement('optgroup')
-    g.label = s.label
-    for (const it of s.items) g.append(new Option(it.label, it.name))
-    sel.append(g)
-  }
-  if (keep) sel.value = keep
+function drawScenarios() {
+  const el = $('scenarios')
+  if (!picker) return
+  const sections = filterScenarios(picker.sections, picker.query)
+  const active = picker.query ? picker.matches[picker.active]?.name : null
+  el.innerHTML = sections.length
+    ? sections.map((s) => `<section><h3>${esc(s.label)}</h3><div>${s.items.map((it) =>
+      `<button type="button" data-scenario="${esc(it.name)}" title="${esc(manifest.scenarios[it.name]?.title ?? '')}"${it.name === scenario ? ' aria-current="true"' : ''}${it.name === active ? ' class="active"' : ''}>${esc(it.label)}</button>`).join('')}</div></section>`).join('')
+    : '<p class="hint">No matches.</p>'
+  el.querySelector('.active')?.scrollIntoView({ block: 'nearest' })
 }
-// The name filter: typing narrows the list (shown open while filtering),
-// arrows move through the matches, Enter picks, Escape clears.
-const syncFilter = () => {
-  const sel = $('scenario')
-  const shown = filterScenarios(picker.sections, picker.query)
-  fillScenarios(shown, '')
-  const names = picker.matches.map((m) => m.name)
-  if (picker.query) {
-    sel.size = Math.min(8, Math.max(2, names.length + 1))
-    const name = names[picker.active]
-    if (name) sel.value = name
-  } else {
-    sel.size = 1
-    sel.value = session.base?.scenario ?? ''
+function openSource() {
+  $('source-error').hidden = true
+  drawScenarios()
+  $('source-dialog').showModal()
+  if (source === 'scenario') {
+    $('scenario-filter').focus()
+    $('scenarios').querySelector('[aria-current]')?.scrollIntoView({ block: 'center' })
   }
 }
+$('scenarios').addEventListener('click', (e) => {
+  const name = e.target.closest('[data-scenario]')?.dataset.scenario
+  if (name) pickScenario(name)
+})
 $('scenario-filter').addEventListener('input', (e) => {
   if (!picker) return
   picker.type(e.target.value)
-  syncFilter()
+  drawScenarios()
 })
 $('scenario-filter').addEventListener('keydown', (e) => {
-  if (!picker) return
+  if (!picker || !['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) return
+  if (!picker.query) return // Escape closes the dialog; nothing to pick from yet
+  e.preventDefault()
   const r = picker.key(e.key)
-  if (['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) e.preventDefault()
-  if (r?.clear) { e.target.value = ''; syncFilter() }
-  else if (r?.pick) {
-    e.target.value = ''
-    picker.type('')
-    syncFilter()
-    $('scenario').value = r.pick
-    $('scenario').dispatchEvent(new Event('change'))
-  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') syncFilter()
+  if (r) e.target.value = ''
+  if (r?.pick) { picker.type(''); pickScenario(r.pick) }
+  drawScenarios()
 })
 fetchManifest().then((m) => {
   manifest = m
   picker = new PickerModel(m.sections)
-  fillScenarios(m.sections, session.base?.scenario)
+  drawScenarios()
   render()
 }).catch((e) => {
-  $('scenario').innerHTML = '<option value="">Scenarios did not load</option>'
+  $('scenarios').innerHTML = '<p class="hint">Scenarios did not load.</p>'
   session.addDiagnostics([{ severity: 'warning', message: `scenarios: ${e.message}`, hint: 'Practice-Bidding-Scenarios is read from raw.githubusercontent.com; random deals, scripts and your own deals still work' }])
   render()
 })

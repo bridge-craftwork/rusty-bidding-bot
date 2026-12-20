@@ -1,0 +1,109 @@
+/* The "Bid a deal" page around the shared bridge-gallery components
+   (vendor/bridge-gallery). The table, toolbar and panel are styled there;
+   here: the page, the dialogs, what is under the table, and the few marks
+   the shared auction grid does not have. */
+
+.top { max-width: 1600px; padding: .6rem 1rem .4rem; align-items: center; }
+.top h1 { font-size: 1.15rem; color: #2a6b47; }
+.top .tagline { font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top nav { flex-wrap: wrap; gap: .25rem 1rem; font-size: .9rem; }
+.foot { max-width: 1600px; }
+
+.stage { max-width: 1600px; margin: 0 auto; padding: 0 .75rem; }
+#table { display: grid; justify-items: center; gap: .5rem; min-height: 3rem; }
+#table .bg-outer { border-radius: 10px; box-shadow: 0 1px 4px rgb(0 0 0 / .2); }
+.below { width: var(--table-w, 100%); max-width: 100%; margin: .75rem auto 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.below > .panel { background: var(--color-background-primary); margin: 0; padding: .9rem 1rem; }
+.below > .panel[hidden] { display: none; }
+.auction-line { font-family: var(--font-mono); font-size: .9rem; }
+#result .note { color: var(--color-text-warning); }
+#result h4 { font-size: .8rem; font-weight: 600; color: var(--color-text-secondary); margin: .6rem 0 .2rem; }
+
+/* marks on the shared auction grid and panel */
+.bg-panel .auction { table-layout: fixed; }
+.auction td.sel { outline: 3px solid #1f7a4f; outline-offset: -1px; }
+.auction td.you { font-style: italic; }
+.auction td.norule::after { content: '?'; font-size: .6em; vertical-align: super; color: var(--gap-flag); }
+.auction td.info { cursor: pointer; }
+.bg-stage .bg-panel .pbuttons .btn { padding: 7px 10px; white-space: nowrap; }
+.bg-panel .pbuttons .btn.off { opacity: .4; cursor: default; }
+.bg-stage [data-act]:focus-visible { outline: 3px solid #3b7dd8; outline-offset: 1px; }
+/* this page's tooltips are whole sentences: wrap them, and keep them inside the panel */
+.bg-stage .auction [data-tip]:hover::after, .bg-stage .bg-bid[data-tip]:hover::after { white-space: normal; width: max-content; max-width: 250px; text-align: left; }
+.bg-stage .auction td:nth-child(-n+2)[data-tip]:hover::after { right: auto; left: 0; }
+/* every call's meaning */
+.bg-panel > .mt { flex: 1 1 0; min-height: 0; overflow-y: auto; line-height: 1.25; }
+.mt table { border-collapse: collapse; width: 100%; }
+.mt tr { cursor: pointer; border-top: 1px solid var(--bg-panel-line); }
+.mt tr:first-child { border-top: 0; }
+.mt tr:hover { background: #fff; }
+.mt tr.sel { background: #e2f1e8; }
+.mt th, .mt td { padding: .22em .35em; vertical-align: baseline; text-align: left; }
+.mt th { width: 1.5em; font-size: .8em; color: #2f5f8f; }
+.mt th.them { color: #8f3a3a; }
+.mt .mc { width: 3em; white-space: nowrap; font-family: var(--bg-font-card); font-weight: 700; font-size: 1.2em; line-height: 1; }
+.mt .mc.red { color: var(--bg-red); }
+.mt sup { font-size: .65em; color: #b5650d; margin-left: 1px; }
+.mt .gap { color: var(--gap-flag); }
+/* double dummy and par, in the middle of the table */
+.bg-panel.centre-dd { position: absolute; z-index: 25; padding: 14px 18px; border: 0; border-radius: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .35); overflow: visible; }
+.centre-dd .ddt { width: 100%; }
+/* the convention cards, top right: a line for each side */
+.bg-chrome .btn[data-id=cards] { white-space: pre; text-align: left; padding: 3px 12px; font-size: 14px; line-height: 1.35; }
+
+/* Tall: the panel is wide and short, so the auction has a column of its own */
+.bg-stage.panel-bottom .bg-panel:not(.centre-dd) { display: grid; grid-template-columns: 350px 350px; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px 18px; padding-top: 18px; padding-bottom: 18px; }
+.panel-bottom .bg-panel > .auction { grid-area: 1 / 1 / 4 / 2; align-self: start; width: 350px; }
+.panel-bottom .bg-panel > .pbuttons { grid-area: 1 / 2; flex-wrap: nowrap; }
+.panel-bottom .bg-panel > .mt { grid-area: 2 / 2; }
+.panel-bottom .bg-panel > .bg-bbox { grid-area: 3 / 2; width: 350px; }
+
+/* the dialogs, after Bridge-Classroom's Deal source picker */
+dialog.sheet { margin: auto; width: min(620px, 94vw); max-height: 88dvh; padding: 0; border: 0; border-radius: 12px; box-shadow: 0 12px 40px rgb(0 0 0 / .3); color: #1f2933; }
+dialog.sheet[open] { display: flex; flex-direction: column; }
+dialog.sheet::backdrop { background: rgb(0 0 0 / .4); }
+.sheet > header { display: flex; align-items: center; justify-content: space-between; padding: .7rem 1rem; border-bottom: 1px solid #e2e5e9; }
+.sheet > header h2 { margin: 0; font-size: 1.05rem; text-transform: none; letter-spacing: 0; color: inherit; }
+.sheet-x { border: 0; background: none; font-size: 1.4rem; line-height: 1; padding: .1rem .4rem; color: #6b7480; }
+.sheet-body { padding: .8rem 1rem 1rem; overflow-y: auto; min-height: 0; }
+.sheet-error { margin: .6rem 1rem 0; padding: .4rem .6rem; border-radius: 6px; background: var(--color-background-danger); color: var(--color-text-danger); font-size: .88rem; }
+.sheet .tabs { margin: 0; padding: .6rem 1rem 0; border-bottom: 1px solid #e2e5e9; }
+.sheet .tabs button { border: 0; background: none; border-radius: 7px 7px 0 0; font-weight: 600; color: #6b7480; }
+.sheet .tabs button[aria-selected=true] { background: #e7f2ec; color: #2e7d46; }
+.sheet label { display: block; margin: .5rem 0; font-size: .9rem; color: var(--color-text-secondary); }
+.sheet select, .sheet input:not([type=checkbox], [type=radio]), .sheet textarea { display: block; width: 100%; margin-top: .15rem; padding: .4rem .55rem; border: 1px solid var(--color-border-secondary); border-radius: 8px; background: #fff; color: #1f2933; }
+.sheet textarea { font-family: var(--font-mono); font-size: .82rem; resize: vertical; }
+.sheet label.narrow { display: inline-block; margin: 0; }
+.sheet label.narrow select, .sheet label.narrow input { width: 6.5rem; }
+.sheet label.check { display: flex; gap: .5rem; align-items: center; }
+.sheet button.primary { background: #1f7a4f; border-color: #1f7a4f; }
+.source[hidden] { display: none; }
+.source[data-for=scenario] { display: grid; gap: .6rem; }
+.source[data-for=scenario][hidden] { display: none; }
+.seg { display: inline-flex; justify-self: start; background: #eef1ee; border-radius: 8px; padding: 3px; }
+.seg label { margin: 0; padding: .2rem .8rem; border-radius: 6px; font-weight: 600; cursor: pointer; }
+.seg label:has(:checked) { background: #1f7a4f; color: #fff; }
+.seg label:has(:focus-visible) { outline: 2px solid #3b7dd8; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.scenarios { height: min(24rem, 46dvh); overflow-y: auto; border: 1px solid #e2e5e9; border-radius: 8px; padding: .25rem .6rem .6rem; }
+.scenarios h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: #6b7480; margin: .7rem 0 .3rem; }
+.scenarios section div { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .25rem; }
+.scenarios button { text-align: left; border-color: transparent; background: #f6f7f6; font-size: .88rem; padding: .3rem .55rem; }
+.scenarios button:hover, .scenarios button.active { background: #e7f2ec; }
+.scenarios button.active { border-color: #2e7d46; }
+.scenarios button[aria-current] { background: #1f7a4f; color: #fff; }
+@media (max-width: 700px) { .top .tagline { display: none; } .stage { padding: 0 .5rem; } }
+
+/* The call the panel is showing, in full */
+.call-detail { font-size: .9rem; }
+.call-detail dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .75rem; }
+.call-detail dt { color: var(--color-text-secondary); }
+.call-detail dd { min-width: 0; overflow-wrap: anywhere; }
+.call-detail .cands { margin-top: .4rem; font-size: .82rem; }
+.call-detail .cands summary { cursor: pointer; }
+.call-detail .cands li { list-style: none; }
+.call-detail .cands .chosen { font-weight: 600; }
+
+/* before the first draw: the engine (and its rules) are still loading */
+#table:empty { width: 100%; }
+#table:empty::before { content: 'Loading the bidding engine…'; display: grid; place-items: center; min-height: 60vh; border-radius: 12px; background: #1d4030; color: #fff; font: 600 18px/1.4 'DM Sans', system-ui, sans-serif; }

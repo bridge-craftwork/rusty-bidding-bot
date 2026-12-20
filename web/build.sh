@@ -44,7 +44,7 @@ mkdir -p "$dist" "$cache"
 # The page: copied as it is (no bundler; relative URLs throughout, so it
 # works at / and under /rusty-bidding-bot/).
 cp "$here"/index.html "$here"/404.html "$here"/_headers "$here"/favicon.svg \
-   "$here"/app.js "$here"/app.css "$here"/styles.css "$here"/status.html "$here"/brill.html "$here"/explorer.html "$here"/validate.html "$dist"/
+   "$here"/app.js "$here"/app.css "$here"/table.css "$here"/styles.css "$here"/status.html "$here"/brill.html "$here"/explorer.html "$here"/validate.html "$dist"/
 cp -R "$here"/lib "$here"/vendor "$here"/cards "$here"/status "$here"/brill "$here"/explorer "$here"/validate "$dist"/
 
 # The rule set, for the rule checker (validate.html checks files added to

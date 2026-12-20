@@ -37,7 +37,9 @@ Pages at `web/dist`; `npx wrangler pages dev` serves it locally with the real
 
 | File | |
 |---|---|
-| `index.html`, `app.js`, `app.css` | the page; `app.js` only draws and dispatches |
+| `index.html`, `app.js`, `table.css` | the page; `app.js` only draws and dispatches. `app.css` is shared with the explorer and the rule checker |
+| `lib/scene.js` | the output as a bridge-gallery scene: the toolbar, the table and the panel's blocks, and which layout fits the window (no DOM, no WASM) |
+| `vendor/bridge-gallery/` | the shared bridge-craftwork components (plain-JS renderer, core, CSS), copied from a pinned commit by `scripts/vendor-bridge-gallery.sh`; changes are made in bridge-gallery, never here |
 | `lib/tool.js` | the tool: `Session` (deal, cards, calls, engine), and `INPUT` / `PARAMS`, the vocabulary the page's controls and `reference.txt` are built from |
 | `lib/deal.js` | deals, rotation, boards, PBN reading (no DOM, no WASM) |
 | `lib/pbs.js` | PBS manifest, corpus (`bba/<name>.pbn`, with BBA's auctions), scripts, cards: read from raw.githubusercontent.com (CORS `*`), as dealer3 and Bridge-Classroom do |
@@ -107,6 +109,29 @@ cards are the same).
 | `_headers` | nosniff, no-referrer, revalidation for the unhashed assets; no COOP/COEP (nothing threaded) |
 | own Pages project | `wrangler.jsonc` (`name: rusty-bidding-bot`, output `web/dist`) |
 
+## The table (bridge-gallery)
+
+The "Bid a deal" page draws its toolbar, table and panel with the shared
+components of bridge-gallery, in that library's layouts: wide, standard and
+tall, whichever is drawn larger in the window. `lib/scene.js` turns
+`getOutput()` into a scene, and `app.js` passes the plan to `renderPlan` and
+the clicks to the session. The table's geometry is the shared `buildPlan`'s;
+the panel's blocks are chosen here, because this page shows the auction grid
+while the auction is going on. Under the grid is this page's own table of
+meanings: every bid, and the passes with a special meaning (alerted, or a
+penalty, trap or waiting pass), in type as large as fits, so a screenshot of a finished auction has them all. At
+the end the shared double dummy and par take the middle of the table. The gallery has no phone
+design yet, so under 700 px the toolbar, the table and the panel stack, each
+at its own scale.
+
+The toolbar has ‹ and *Next deal* (the next board, seed or random deal) and
+opens three dialogs: *Deal source…* (scenarios, filtered boards or fresh
+deals; random; a dealer script; your deal), the convention cards (the
+button at the top right, a line for each side: choose, upload, coverage,
+downloads) and *Table settings* (show, rotate,
+scoring, meanings, double dummy). Under the table: messages, the x-ray or the
+call's detail, the meanings, and BBA's auction at the end.
+
 ## Features
 
 - **Deals**: PBS scenario boards from the corpus (500 each, with BBA's
@@ -118,9 +143,10 @@ cards are the same).
   the rule and its file and line, and the candidates it weighed), *Bid to
   end*, *Undo*, *Restart*, and a bidding box for a call of your own, from
   which the engine carries on.
-- **X-ray** (button in the auction head, key `x`, parameter `xray`, deep
+- **X-ray** (button in the toolbar, key `x`, parameter `xray`, deep
   link `xray=1`): the workbench's view of a call, directly under the
-  auction. For the selected call (the last one when none is selected), or
+  table. For the selected call (the latest when none is selected; at the end,
+  the last that is not a pass), or
   for every call with *Every call* (`xray=all`): the caller's hand, every
   rule the engine weighed for it best-ranked first (call, priority,
   descriptiveness, outcome: chosen / outranked / why the hand fails,
