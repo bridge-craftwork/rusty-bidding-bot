@@ -889,7 +889,7 @@ made by reading the per-layout errors and the benchmark's regret, as section 7.1
 
 A loser count from a **master hand**: declarer (the long-trump hand), or dummy on a **dummy
 reversal**. Every card of the master is a winner or a loser; the plan counts how many losers
-survive.
+survive. (Points 2, 5 and 6 were tightened on 2026-12-20: section 16.)
 
 1. **Losers per side suit**, with the honours opposite seen: the rounds the suit loses while the
    master still follows (capped, our side leading). KQ opposite Ax is no loser; Kx opposite Ax is
@@ -1055,7 +1055,7 @@ in dd and far over it in sd.
 - **Eight-card fits.** The counter's gain is smallest there (T.L4.dd 0.537 against A1.L4 0.558;
   on the 500 subset it was behind), because today's table is already good on 8-card fits and the
   plan's per-layout error (MAE about 0.3 trick at eleven and twelve tricks) lands on the slam
-  boundary. The remaining 4-4 and 5-3 errors are mostly single structural miscounts of a pair (the
+  boundary. (0.23 since section 16, which also cut the regret here.) The remaining 4-4 and 5-3 errors are mostly single structural miscounts of a pair (the
   same trick missed on most layouts): transport for discards (an entry to the hand with the long
   suit is checked for ruffs, not yet for discards), ruffing finesses and trump communications.
 - **Dummy reversal.** On when it ruffs at least once; on the layouts where it wins it is still
@@ -1677,7 +1677,7 @@ same engine with another seed changes 680 to 1,200 boards of these sets and move
 50 to 285 IMPs. In the two-way auctions there are fewer slams bid, failing (421 to 378 at IMPs, 398 to
 374 at matchpoints) and making (1,086 to 1,034, 991 to 939) alike, and fewer odd contracts (4NT, 5NT,
 five of a major: 161 to 115, 266 to 172). What limits the placement is the counter: over the same auctions it gave its suit
-slams 77% and they made 68%, its notrump slams 79% and they made 84%.
+slams 77% and they made 68%, its notrump slams 79% and they made 84% (section 16 looks into it).
 
 A partner who does not play our methods can contradict them, and a tighter reading is then wrong
 more often. Over 83,026 calls of BBA's auctions (KK off) 1,210 are read with other HCP, on average
@@ -1688,3 +1688,143 @@ shows.
 Time a call in the browser (WASM in node, the same positions, other work running): KK positions
 247 ms before and 269 after (95th percentile 545 and 577), ordinary ones 100 and 106; a first call
 in a fresh engine 966 ms and 1,004 for KK, 780 and 789 for ordinary.
+
+## 16. Suit slams: the count was too high (2026-12-20)
+
+The contracts `we.place` chose were priced too high in suits: grands it gave 85% made 73%, small
+slams it gave 77% made 73%. Notrump was not.
+
+**Method.** At the last decision of every KK auction the counter's 200 layouts were kept. For 24 of
+them and for the actual deal every strain was solved double dummy. That splits the gap between what
+was said and what was made into two parts:
+
+- *count*: the counter against double dummy on the same layouts, nothing inferred;
+- *layouts*: double dummy on the sampled layouts against double dummy on the deal, so the partner
+  (and defenders) we sample against the real ones.
+
+The same figures over every candidate contract, not only the chosen ones, show the winner's curse:
+choosing the highest of several estimates picks out the ones that are too high.
+
+### 16.1 The cause
+
+It is the count. In percentage points, 8,000 fresh deals at IMPs, the old count, 95% intervals:
+
+| Chosen | n | Said | Made | Gap | Count | Layouts |
+|---|---|---|---|---|---|---|
+| Suit small slams | 1,629 | 77.3 | 72.9 | +4.5 ±2.1 | **+5.5 ±0.8** | -1.0 ±2.0 |
+| Suit grands | 472 | 85.5 | 72.9 | +12.6 ±3.8 | **+12.8 ±2.0** | -0.2 ±3.5 |
+| Notrump small slams | 550 | 75.4 | 74.2 | +1.2 ±3.4 | +1.6 ±1.3 | -0.4 ±3.1 |
+
+1. **Partner's sampled hands** are not the cause: no share that can be measured. (Split by a trump
+   honour the pair misses the layouts column is not zero: the split itself looks at partner's real hand.)
+2. **The winner's curse** makes a small error large. Over all candidate small slams in a suit the count is
+   only 1.9 points high, over the chosen ones 5.5. It has no effect of its own: without errors in the count there is
+   nothing to select on (layouts stay at zero for chosen contracts too).
+3. **Diamonds** are not special: the count error is 6.4, 6.9, 4.4 and 4.9 points in clubs, diamonds,
+   hearts and spades. Their larger gap (9.2 ±4.9) is the size of the sample.
+
+### 16.2 The fix: six rules of play
+
+The old plan took any loser away with any discard, let the defence cash winners it could not reach, and
+knew one way only to set up a suit. No fitted numbers; `declarer-no...` switches each off (`rbb tricks plan-batch`).
+
+| Switch | Rule |
+|---|---|
+| `nobyround` | A discard takes the master hand's *last* card of a suit. A loser in an early round stays until every later card of the suit has gone: AJ6 opposite Q85 with the king wrong is one loser and takes two discards. |
+| `nolate` | When the defence's only trumps left are its winners, the long suit is run before the trump trick is conceded; its ruff is that trick. |
+| `nowest` | East's quick tricks count at the opening only when West can put him in. |
+| `nostop` | A later winner is cashed only when the leads the defence has had in the suit have used up our stoppers. |
+| `nosingle` | West's singleton, led, is a ruff when East wins the first round or gets in later. |
+| `noout` | The other hand's long suit is ruffed good in the master hand, with trumps to spare after drawing and an entry after each ruff: AK432 opposite a singleton. |
+
+On 411,925 suit layouts of the development deals, counter against double dummy:
+
+| | Exact | Mean absolute error | 12 or more: over / under | 13: said / true | 13: over / under |
+|---|---|---|---|---|---|
+| Old | 65.5% | 0.381 | 5.8 / 4.4 | 13.3 / 11.3 | 2.9 / 0.9 |
+| New | 73.4% | 0.290 | 3.9 / 2.8 | 11.4 / 11.3 | 1.0 / 0.9 |
+| New, 8-card fits | 78.2% | 0.233 | 3.9 / 3.2 | 13.5 / 13.4 | 1.2 / 1.1 |
+| New, 9-card fits | 86.3% | 0.144 | 2.0 / 3.2 | 18.6 / 19.1 | 0.7 / 1.2 |
+| New, 10 or more | 90.9% | 0.093 | 0.9 / 2.7 | 21.9 / 22.6 | 0.3 / 1.1 |
+
+The notrump plan is not touched.
+
+### 16.3 Calibration before and after
+
+The same 8,000 fresh deals bid again (IMPs). Said and made in percent, gap in points. The first five rules were
+confirmed on these deals; the sixth was added afterwards, for pack cases it explained, and the deals run again.
+
+| Chosen | Before: n, said, made | Gap | After: n, said, made | Gap |
+|---|---|---|---|---|
+| Suit small slams | 1,629: 77.3, 72.9 | +4.5 ±2.1 | 1,719: 78.3, 75.3 | +3.0 ±2.0 |
+| 8 cards | 730: 73.1, 67.5 | +5.6 ±3.3 | 796: 74.3, 69.1 | +5.2 ±3.1 |
+| 9 cards | 629: 79.7, 76.9 | +2.8 ±3.2 | 643: 80.9, 80.4 | +0.5 ±3.0 |
+| 10 cards | 213: 83.3, 80.3 | +3.0 ±5.2 | 219: 83.8, 83.6 | +0.3 ±4.5 |
+| 4-4 | 267: 71.6, 66.7 | +4.9 ±5.6 | 283: 73.4, 70.0 | +3.5 ±5.2 |
+| 5-3 | 342: 74.1, 69.9 | +4.2 ±4.6 | 370: 74.8, 71.4 | +3.5 ±4.4 |
+| 6-2 | 104: 73.8, 62.5 | +11.3 ±9.3 | 125: 74.5, 61.6 | +12.9 ±8.3 |
+| Trumps missing the ace | 79: 77.1, 72.2 | +4.9 ±9.3 | 81: 75.5, 70.4 | +5.2 ±9.3 |
+| missing the king | 149: 74.7, 73.2 | +1.6 ±6.9 | 153: 75.2, 76.5 | -1.3 ±6.4 |
+| missing the queen | 355: 77.2, 67.6 | +9.6 ±4.6 | 365: 78.0, 69.3 | +8.7 ±4.5 |
+| Suit grands | 472: 85.5, 72.9 | +12.6 ±3.8 | 391: 86.3, 81.1 | +5.3 ±3.6 |
+| 8 cards | 239: 81.2, 65.7 | +15.5 ±5.8 | 195: 81.8, 73.3 | +8.5 ±6.0 |
+| 9 cards | 163: 89.3, 78.5 | +10.8 ±6.0 | 135: 90.0, 87.4 | +2.6 ±5.2 |
+| 10 cards | 59: 91.8, 84.7 | +7.1 ±8.9 | 52: 92.8, 94.2 | -1.4 ±5.7 |
+| Notrump small slams | 550: 75.4, 74.2 | +1.2 ±3.4 | 495: 76.7, 75.6 | +1.1 ±3.4 |
+| Notrump grands | 78: 80.7, 87.2 | -6.4 ±6.6 | 77: 80.6, 88.3 | -7.7 ±6.6 |
+| 3NT | 1,054: 85.7, 92.5 | -6.8 ±1.5 | 974: 85.7, 92.9 | -7.2 ±1.6 |
+| Four of a major | 1,771: 88.3, 85.3 | +3.0 ±1.5 | 1,896: 88.8, 85.8 | +3.0 ±1.4 |
+
+At matchpoints (4,000 of the deals) suit grands go from +13.6 ±6.0 to +6.9 ±5.7; small slams do not move (+6.2 ±3.8,
++6.6 ±3.8).
+
+Over all candidates the new count is level: suit grands said 11.0 made 10.4 (12.7 before), small slams said 37.4
+made 35.2 (37.9 before), seven-card fits the worst (+3.1).
+
+**What is left.** Small slams on eight-card fits. Over all candidates the count is 1.3 points high there and over the
+chosen ones 6.5: the winner's curse on the layouts still miscounted (an endplay, transport, a ruffing finesse).
+A fitted correction would remove it: in eight-card fits, count a layout said to make as 91%
+and one said to fail as 6% (the shares on the development layouts), and 74% becomes 69%, what was made. Not done:
+the counter is rules of play and no fit, and its effect on the bidding is not measured.
+
+### 16.4 Measured
+
+Standard-Modern-Precision-KK against 21GF-DEFAULT, old count against new, double dummy, the SE of the total in
+brackets:
+
+| 8,000 fresh deals | Changed | IMPs | Halves | Boards better/worse | Slams made/failed, changed boards |
+|---|---|---|---|---|---|
+| IMPs | 1,596 | **+1,046** (300) | +511/+535 | 483/465 | 533/319 to 582/223 |
+| Matchpoints | 1,540 | +604 (304) | +403/+201 | **521/434** | 420/270 to 457/208 |
+
+Suit sevens at IMPs: 356 made and 129 down, to 329 and 75.
+
+The slam-odds benchmark (12.6; 16,935 pairs, truth from 100 layouts each; none of it used here), regret in IMPs a board not vulnerable: T.L6.dd 0.477
+to **0.241**, T.L4.dd 0.518 to **0.336** (today's table, A1.L4: 0.778). In suits, primary strain, L4: chance of
+thirteen tricks true 10.8%, said 12.7 and now 11.3; of twelve, true 39.2, said 40.4 both times; mean squared error of the
+first 0.0158 to 0.0092, of the second 0.0398 to 0.0294.
+
+**KK off.** The counter is read only by relay terms and under `slam.odds = counter`. 21GF-DEFAULT, 21GF-GIB and
+Standard-Modern-Precision on 3,000 boards each: every call and meaning the same. With `slam.odds = counter`, 50 boards of
+every scenario (the first five rules): 15 boards change, contract errors +17 IMPs (halves +22 / -5, they
+differ). No reading of partner changes: the terms are unknown to a reader.
+
+**Time.** Native, 500 KK boards: 98 and 100 s before, 93 and 91 after. WASM in node, a KK decision: 264 ms mean before
+and 275 after, 95th percentile 572 and 574, worst 935 and 959; ordinary cards 110 and 109.
+
+**Pack cases.** Five of the 6,643 change, all KK Relay: cases that expect the old prices. Judged double dummy at
+depth 1 on 400 of partner's hands that make all his calls, the new choice against the expected one:
+
+| Case | Expected | Now | IMPs a board | Boards |
+|---|---|---|---|---|
+| kk-relay-asker:56 | 7H | 4D, asks | -0.82 ±0.78 | -0.11 ±0.06 |
+| kk-relay-room:35 (matchpoints) | 4D, to 4H | 3NT | -2.12 ±0.49 | -0.21 ±0.06 |
+| kk-relay-signoff:10 | 3NT | 3H, asks | -0.41 ±0.26 | -0.08 ±0.06 |
+| kk-relay-signoff:13 | 4D, to 4S | 3S, asks | -0.23 ±0.15 | -0.04 ±0.02 |
+| kk-relay-signoff:44 | 6H | 4NT, asks | +0.58 ±0.75 | +0.23 ±0.08 |
+
+Four are losses, against a gain over all boards. The cases were kept because the old engine got them right, so
+a change among them is more likely to lose. The grand of asker:56 makes 83%: the old count said 95%, the new one 79%, nearer, and
+close enough to the price that an ask looks worth it. Room:35 is 3NT against 4H, level within 5 boards in a
+hundred under either count and tied before; what is off there is notrump. Signoff:10 is a spade suit of 3-5
+whose ten tricks (86%) the count still gives only 69% (57% before).

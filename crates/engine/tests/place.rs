@@ -344,7 +344,7 @@ fn a_relay_ask_counts_the_next_question_when_told_to() {
     assert_eq!(one, ask(h, Some(1)));
     assert!(ask(h, Some(2)) > one + 1.0);
     // Worth asking only for the sake of the next question.
-    let h = "KJ74.A2.AK852.A8";
+    let h = "AQ654.AT3.K83.K6";
     assert_eq!(worth(h, Some(1)).0, "Pass");
     ask(h, Some(2));
 }

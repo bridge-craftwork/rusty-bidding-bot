@@ -625,6 +625,13 @@ rejection sampler (which now also reads the honour set). `tricks::odds::counter_
 every suit with a combined 7-card fit and notrump on one set of layouts, which keep partner's
 hand so a caller can split them. Identity with `slam.odds = table`: unchanged.
 
+**How good the count is (docs/TRICK-COUNTER.md section 16, 2026-12-20).** On single layouts the suit count
+equals double dummy 73% of the time (78% in eight-card fits, 91% with ten or more), with a bias of +0.04 trick.
+The contracts chosen by it, fresh deals: suit small slams said 78% made 75%, suit grands said 86% made 81%, notrump small
+slams said 77% made 76%. Small slams on eight-card fits are still 5 points high, because the choice favours the layouts
+it miscounts. `rbb tricks plan-batch` compares the count with double dummy on any deals, and
+`--plan declarer-no<part>` switches a rule off.
+
 **Code.** `slam::sums` `slam.rs:75`, `slam::odds` `slam.rs:222`,
 `PartnerView` `slam.rs:16`; the assembly `Ctx::slam_odds` `eval.rs:1837`; the
 terms `eval.rs:2211`; the table `slam_table.rs:8` (`SLAM_CELLS`),

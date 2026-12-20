@@ -51,6 +51,20 @@ pub struct Knobs {
     pub rev_strict: bool,
     /// Notrump: our suits share 13 rounds (cards) between them.
     pub rounds: bool,
+    /// A discard takes the master hand's last card of a suit, so it saves a loser only where
+    /// that round is one (`Removal`); off, every discard saves one.
+    pub by_round: bool,
+    /// A defender whose only trump left is a winner cannot stop discards before he ruffs in
+    /// with it: they come first.
+    pub late_trump: bool,
+    /// East's quick tricks count only when the defence can put him in.
+    pub west_leads: bool,
+    /// The defence cashes a later winner only once our stoppers in the suit are gone.
+    pub stoppers: bool,
+    /// West may lead a singleton and ruff when his partner is in.
+    pub singleton: bool,
+    /// A long side suit in the other hand is set up by ruffs in the master hand.
+    pub ruff_out: bool,
 }
 
 impl Default for Knobs {
@@ -66,6 +80,12 @@ impl Default for Knobs {
             ours_lead: true,
             rev_strict: false,
             rounds: true,
+            by_round: true,
+            late_trump: true,
+            west_leads: true,
+            stoppers: true,
+            singleton: true,
+            ruff_out: true,
         }
     }
 }
@@ -99,6 +119,12 @@ impl DeclarerPlan {
                 "noentries" => k.entries = false,
                 "noourlead" => k.ours_lead = false,
                 "norounds" => k.rounds = false,
+                "nobyround" => k.by_round = false,
+                "nolate" => k.late_trump = false,
+                "nowest" => k.west_leads = false,
+                "nostop" => k.stoppers = false,
+                "nosingle" => k.singleton = false,
+                "noout" => k.ruff_out = false,
                 _ => return None,
             }
         }
@@ -230,6 +256,87 @@ struct SideSuit {
     /// without losing the lead, and after it.
     x_fast: i32,
     x_slow: i32,
+    /// The rounds we win before the defence wins one, when it keeps leading the suit.
+    stops: i32,
+    /// The losers among the master hand's first n rounds, n = 0..=13.
+    upto: [i32; 14],
+}
+
+/// The side losers left after `d` discards and `k` ruffs in the other hand, over every way to
+/// share the discards among the suits.
+///
+/// A discard takes the master hand's *last* card of a suit, a ruff one of the rounds after the
+/// other hand is void. So a loser in an early round (the ace knocked out to set up a queen, the
+/// round that voids the other hand) goes only when every later card of the suit has gone
+/// before it: AJ6 opposite Q85, the king wrong, is one loser and takes two discards.
+struct Removal {
+    /// Without giving up the lead: ruffs only in suits whose early rounds lose nothing more.
+    fast: [[i32; 14]; 14],
+    /// In all, the suits' slow winners (`SideSuit::x_slow`) counted in: `d` is what comes on
+    /// top of them.
+    all: [[i32; 14]; 14],
+    /// Of those left, the ones the defence cashes as soon as it is in (`SideSuit::second`).
+    second: [i32; 14],
+}
+
+impl Removal {
+    /// `sides`: per side suit its facts, the master's and the other hand's length, and the
+    /// most ruffs that are safe there.
+    fn new(sides: &[(SideSuit, i32, i32, i32)]) -> Removal {
+        const MANY: i32 = 99;
+        let mut out = Removal {
+            fast: [[MANY; 14]; 14],
+            all: [[MANY; 14]; 14],
+            second: [MANY; 14],
+        };
+        // (discards, of them those no suit's own slow winners give, left, late, late without
+        // losing the lead, second): every share, a suit at a time.
+        let mut ways = vec![(0i32, 0i32, 0i32, 0i32, 0i32, 0i32)];
+        for (x, lh, lo, safe) in sides {
+            let mut next = Vec::with_capacity(ways.len() * (*lh as usize + 1));
+            for j in 0..=(lh - x.fixed).max(0) {
+                // Nothing left to save here: more discards are waste.
+                if j > 0 && x.upto[(lh - j + 1) as usize] <= x.fixed {
+                    break;
+                }
+                let n = lh - j;
+                let left = (x.upto[n as usize] - x.fixed).max(0);
+                let early = x.upto[n.min(*lo) as usize];
+                let late = (x.upto[n as usize] - early.max(x.fixed)).clamp(0, *safe);
+                let quick = if early <= x.fixed { late } else { 0 };
+                // What the suit itself gives once its losers are lost, so not to save them.
+                let gives = if j == 0 { x.x_slow } else { 0 };
+                for w in &ways {
+                    next.push((
+                        w.0 + j,
+                        w.1 + j - gives,
+                        w.2 + left,
+                        w.3 + late,
+                        w.4 + quick,
+                        w.5 + x.second.min(left),
+                    ));
+                }
+            }
+            ways = next;
+        }
+        for (d, net, left, late, quick, second) in ways {
+            let (d, net) = (d.min(13) as usize, net.clamp(0, 13) as usize);
+            for k in 0..14 {
+                let (f, a) = (&mut out.fast[d][k], &mut out.all[net][k]);
+                *f = (*f).min(left - quick.min(k as i32));
+                *a = (*a).min(left - late.min(k as i32));
+            }
+            out.second[d] = out.second[d].min(second);
+        }
+        for d in 1..14 {
+            for k in 0..14 {
+                out.fast[d][k] = out.fast[d][k].min(out.fast[d - 1][k]);
+                out.all[d][k] = out.all[d][k].min(out.all[d - 1][k]);
+            }
+            out.second[d] = out.second[d].min(out.second[d - 1]);
+        }
+        out
+    }
 }
 
 /// The count from master hand `hs` for one opening.
@@ -260,6 +367,25 @@ fn suit_count(
             13
         }
     };
+    // The defenders' trumps after as many rounds as we can draw without losing one: what is
+    // left is their winners, or more (then a small one can ruff).
+    let trump_run = if t_loss0 > 0 {
+        ours_run(sv, th, ht.max(ot))
+    } else {
+        0
+    };
+    let kept = |d: usize| (v.l(d, t) - trump_run).max(0);
+    let only_winners = k.late_trump && t_loss0 > 0 && kept(W) + kept(E) <= t_loss0;
+    // West leads. East's tops count at once when West can put him in: he wins the first
+    // round of a suit both our hands follow to.
+    let east_in = !k.west_leads
+        || (0..4).any(|x| {
+            let hx = v.suit[x];
+            v.l(W, x) > 0
+                && (v.l(D, x) > 0 || v.l(D, t) == 0 || x == t)
+                && (v.l(M, x) > 0 || v.l(M, t) == 0 || x == t)
+                && top(hx[E]) > top(hx[D] | hx[M])
+        });
     let mut parts = Parts::default();
     let mut ss = [SideSuit::default(); 4];
     for s in (0..4).filter(|&s| s != t) {
@@ -273,7 +399,8 @@ fn suit_count(
         let cap = eff(hs, s).min(eff(os, s));
         // The defence's quick tricks: its run while both declarer's hands follow.
         let q = if k.quick {
-            def_run(sv, h, W, cap).max(def_run(sv, h, E, cap))
+            let east = if east_in { def_run(sv, h, E, cap) } else { 0 };
+            def_run(sv, h, W, cap).max(east)
         } else {
             0
         };
@@ -290,12 +417,35 @@ fn suit_count(
             0
         };
         let second = (sq.min(loss) - fixed).max(0);
+        let stops = if k.stoppers && second > 0 {
+            let beaten = |sv: &mut Solver, n: i32| {
+                [W, E]
+                    .iter()
+                    .any(|&d| h[d] != 0 && ours_capped(sv, v, h, n, Some(d)) < n)
+            };
+            (1..=cap.min(13)).find(|&n| beaten(sv, n)).unwrap_or(14) - 1
+        } else {
+            0
+        };
         let mut x = SideSuit {
             loss,
             fixed,
             second,
+            stops,
             ..SideSuit::default()
         };
+        if k.by_round && loss > fixed {
+            for n in 1..=lh {
+                let won = if n == lh {
+                    hw
+                } else {
+                    ours_capped(sv, v, h, n, lead)
+                };
+                x.upto[n as usize] = n - won;
+            }
+        } else {
+            x.upto[lh as usize] = loss;
+        }
         if lo < lh && ot > 0 {
             let early = lo - ours_capped(sv, v, h, lo, lead);
             x.ruffable = (loss - early).max(0);
@@ -312,15 +462,58 @@ fn suit_count(
                     .iter()
                     .any(|&d| v.l(d, t) > 0 && v.l(d, s) < lh + xs.max(1));
             if ruff_risk {
-                x.x_slow = xs;
+                // Trumps drawn down to the defence's winners: we run the suit. A defender who
+                // is out of it ruffs with a trick that was his anyway; the discard on that
+                // round is made.
+                if only_winners {
+                    let till = [W, E]
+                        .iter()
+                        .filter(|&&d| kept(d) > 0)
+                        .map(|&d| v.l(d, s) + 1)
+                        .min()
+                        .unwrap_or(13);
+                    x.x_fast = (run.min(till) - lh).clamp(0, xs);
+                }
+                x.x_slow = xs - x.x_fast;
             } else {
                 x.x_fast = fast;
                 x.x_slow = xs - fast;
             }
         }
+        // The other hand's long suit set up by ruffs in the master hand, so without losing the
+        // lead: from the round after the master is void until the longer defender is, every round
+        // we would lose is ruffed, and the cards left are winners. It takes trumps beyond those
+        // that draw the defence's, and an entry to the long hand outside the suit after each ruff.
+        let longest = v.l(W, s).max(v.l(E, s));
+        if k.ruff_out && t_loss0 == 0 && loss == 0 && x.x_slow > 0 && longest > lh {
+            let ruffs = (longest - lh) - (ours_capped(sv, v, h, longest, lead) - hw);
+            let entries: i32 = (0..4)
+                .filter(|&x| x != s)
+                .map(|x| entries_in(v, x, os, hs))
+                .sum();
+            if ruffs > 0 && ruffs <= (ht - def_trumps).min(entries) {
+                x.x_fast = x.x_fast.max(lo - lh - ruffs);
+                x.x_slow = (xs - x.x_fast).max(0);
+            }
+        }
         ss[s] = x;
         parts.own[s] = tot;
         parts.their[s] = loss;
+    }
+    if k.stoppers {
+        // The leads the defence has had in a suit when it gets in for the last time before we
+        // are home: the attack, and one for every earlier trick we had to give up.
+        let given: i32 = t_loss0
+            + ss.iter()
+                .filter(|x| x.x_slow > 0)
+                .map(|x| x.loss - x.fixed)
+                .sum::<i32>();
+        for (s, x) in ss.iter_mut().enumerate() {
+            let leads = i32::from(op.attack == Some(s)) + (given - 1).max(0);
+            if x.stops > leads {
+                x.second = 0;
+            }
+        }
     }
     // The defence's trump leads: one after its quick tricks (unless it attacks elsewhere),
     // and one each time it gets in before slow ruffs are taken. A trump lead that gives
@@ -377,6 +570,24 @@ fn suit_count(
             def_ruffs = def_ruffs.max(n);
         }
     }
+    // West leads a singleton, both our hands still following on the next round: a ruff when East
+    // wins the first round, and later (`later` below) when he gets in.
+    let single = (0..4).find(|&s| {
+        k.singleton
+            && k.def_ruff
+            && s != t
+            && op.attack == Some(s)
+            && v.l(W, s) == 1
+            && v.l(E, s) >= 2
+            && v.l(D, s) >= 2
+            && v.l(M, s) >= 2
+            && wt > t_loss0
+            && ours_capped(sv, v, v.suit[s], 2, Some(W)) > ours_capped(sv, v, v.suit[s], 1, Some(W))
+    });
+    let east_wins = single.is_some_and(|s| top(v.suit[s][E]) > top(v.suit[s][D] | v.suit[s][M]));
+    if east_wins {
+        def_ruffs = def_ruffs.max(1);
+    }
     // Transport for ruffs in the other hand: each needs the lead back in the master hand
     // (its side winners the other hand can lead to, its trumps above the defence's when
     // the other hand leads one, or a ruff of the other hand's suit there).
@@ -424,6 +635,10 @@ fn suit_count(
             }
         }
     }
+    let mut removal: [Option<Box<Removal>>; 2] = [None, None];
+    if single.is_some() && !east_wins {
+        later.push((W, wt));
+    }
     for r in 0..=r_max {
         let drawn = r.max(tl_base.min(def_trumps));
         let cap = (ot - drawn).max(0);
@@ -450,6 +665,21 @@ fn suit_count(
         }
         let xf: i32 = ss.iter().map(|x| x.x_fast).sum();
         let xsl: i32 = ss.iter().map(|x| x.x_slow).sum();
+        if k.by_round && removal[usize::from(danger)].is_none() {
+            let sides: Vec<_> = (0..4)
+                .filter(|&s| s != t)
+                .map(|s| {
+                    let (lh, lo) = (v.l(hs, s), v.l(os, s));
+                    let safe = if danger {
+                        (v.l(xr, s) - lo).clamp(0, 13)
+                    } else {
+                        13
+                    };
+                    (ss[s], lh, lo, if ot > 0 { safe } else { 0 })
+                })
+                .collect();
+            removal[usize::from(danger)] = Some(Box::new(Removal::new(&sides)));
+        }
         for nk in 0..=cap.min(rf + rs) {
             // Ruffs beyond the side returns use the master's trump entries, each costing a
             // trump of the other hand.
@@ -474,6 +704,25 @@ fn suit_count(
             // which the master throws one of its losers.
             let t_rounds = ht.max(ot - nk).max(def_trumps);
             let pen = ((t_rounds - ttot) - t_loss).max(0);
+            let lr_if = |concede: bool| i32::from(concede && later_ruff);
+            if let Some(m) = &removal[usize::from(danger)] {
+                // Fast removals first; when losers are left (or the defence has a trump trick)
+                // the lead is lost, the defence cashes, and the slow removals follow.
+                let at = |d: i32| d.clamp(0, 13) as usize;
+                let fast = xf + if t_loss == 0 { xt } else { 0 };
+                let concede = t_loss + pen + m.fast[at(fast)][nk as usize] > 0;
+                let left = if concede {
+                    let slow = pen + if t_loss > 0 { xt } else { 0 };
+                    m.second[at(fast)].max(m.all[at(fast + slow)][nk as usize])
+                } else {
+                    0
+                };
+                let tricks = 13 - fixed - t_loss - pen - left - def_ruffs - lr_if(concede);
+                if best.is_none_or(|b| tricks > b.0) {
+                    best = Some((tricks, nk, (side_loss - fixed - left - nk).max(0), pen));
+                }
+                continue;
+            }
             // Fast removals first: ruffs on the late losers, discards on the losers the
             // defence would cash when it gets in, then on the rest.
             let other = (other - pen).max(0);
@@ -486,8 +735,7 @@ fn suit_count(
             let ruff_s = (nk - ruff_f).min(rs).max(0);
             let slow = ruff_s + xsl + if t_loss > 0 { xt } else { 0 };
             let rest = (oth1 - slow).max(0);
-            let lr = i32::from(concede && later_ruff);
-            let tricks = 13 - fixed - t_loss - pen - lost_sec - rest - def_ruffs - lr;
+            let tricks = 13 - fixed - t_loss - pen - lost_sec - rest - def_ruffs - lr_if(concede);
             if best.is_none_or(|b| tricks > b.0) {
                 best = Some((tricks, ruff_f + ruff_s.min(oth1), disc_f, pen));
             }
@@ -861,5 +1109,83 @@ mod tests {
             3,
         );
         assert_eq!(n, 11);
+    }
+
+    /// N E S W as `rbb tricks plan-batch` takes them, declarer (N 0, S 2), the strain, the plan.
+    fn named(deal: &str, d: usize, strain: usize, plan: &str) -> u8 {
+        let h: Vec<[u16; 4]> = deal.split(' ').map(su).collect();
+        let deal = PlanDeal {
+            hands: [h[d], h[(d + 1) % 4], h[(d + 2) % 4], h[(d + 3) % 4]],
+            strain,
+        };
+        let plan = DeclarerPlan::named(plan).unwrap();
+        plan_on(&plan, &mut SuitOracle::default(), &deal, Mode::Dd).tricks
+    }
+
+    /// Randomly dealt hands on which one rule decides: the count with it (which is the double
+    /// dummy result) and without it.
+    #[test]
+    fn each_rule_of_the_suit_count_decides_a_deal() {
+        let cases = [
+            // A discard takes the last card of a suit, so a loser in an early round stays.
+            (
+                "nobyround",
+                "KJ7.A97.AK6543.2 T.KT8632.9.T9543 AQ983.QJ5.8.AKJ6 6542.4.QJT72.Q87",
+                2,
+                3,
+                12,
+                13,
+            ),
+            // The long suit runs before the trump winner is conceded.
+            (
+                "nolate",
+                "A76.K8.KQT7.AQ63 984.Q42.9862.K82 K3.AT9753.AJ5.75 QJT52.J6.43.JT94",
+                2,
+                2,
+                12,
+                11,
+            ),
+            // The hand not on lead holds the tops and cannot be put in to cash them.
+            (
+                "nowest",
+                "AJ3.Q943.AQJ4.JT Q942.T62.96.5432 KT76.AK75.K82.K9 85.J8.T753.AQ876",
+                2,
+                2,
+                12,
+                11,
+            ),
+            // A stopper is still there when the defence gets in.
+            (
+                "nostop",
+                "K6.KJ53.Q963.865 T843.T76.KJ.J943 AQ.A84.AT872.AK7 J9752.Q92.54.QT2",
+                2,
+                1,
+                12,
+                11,
+            ),
+            // A singleton led, and a ruff.
+            (
+                "nosingle",
+                "A62.982.KQ987.A2 J943.T4.AT63.J54 K7.AKQJ5.J54.K97 QT85.763.2.QT863",
+                2,
+                2,
+                11,
+                12,
+            ),
+            // Dummy's long suit ruffed good.
+            (
+                "noout",
+                "AT73.962.QT74.KQ QJ2.J7.J52.T9876 K4.A85.AK9863.AJ 9865.KQT43..5432",
+                2,
+                1,
+                12,
+                11,
+            ),
+        ];
+        for (rule, deal, d, strain, with, without) in cases {
+            assert_eq!(named(deal, d, strain, "declarer"), with, "{rule}");
+            let off = format!("declarer-{rule}");
+            assert_eq!(named(deal, d, strain, &off), without, "{rule} off");
+        }
     }
 }
