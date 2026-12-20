@@ -1642,3 +1642,42 @@ wording is about the table, not the counter. Choice of contract against 2,000 la
 score against 3NT on the same layouts, five independent seeds a position, 60 draws): the best
 contract differs from the 2,000-layout choice 12 times in 60 at 50 layouts (mean expected score
 lost 0.11 IMP), 10 in 60 at 100 (0.08 IMP), 8 in 60 at 200 (0.04 IMP).
+
+### 15.5 Strength and honours held jointly (2026-12-19)
+
+A balanced 2D in KK Relay shows 9-11 HCP, or 15+ with four controls (Ch. 5 p. 139, Ch. 13
+p. 190). As ranges that is 9 or more HCP and any controls, so after "three controls" partner was
+still dealt 12 to 25 points in one layout of five, which no such 2D holds. Now his honour set
+keeps only the holdings on which none of the conditions he has shown is false, and his HCP are
+read back from it (docs/PRIMITIVES.md 8, `joint.rs`): 9-11 after three controls, 9-11 or 15+
+(nothing between) after four.
+
+The samplers ask the same conditions of the hand they deal (`HandRanges::shown`): with exact
+lengths of the holdings at once (`joint::Shown::holdings`), with open lengths of each complete
+hand (`Shown::admits`), so "either 5+ spades and 12 points, or at most five points" is never
+dealt as four spades and ten points. When no hand meets them all (an auction that contradicts
+itself) the ranges stand alone, as before. What he has shown does not enter the seed. With open
+lengths only `tuning.slam.odds = counter` reads this; the default slam odds come from the table.
+
+Measured against v0.31.2, double dummy:
+
+| Run | Boards | Changed | Result |
+|---|---|---|---|
+| KK card, 1C deals, IMPs | 4,000 | 696 | +147 IMPs (halves +98 / +49; 95% interval ±342) |
+| KK card, 1C deals, matchpoints | 4,000 | 758 | 217 better, 177 worse |
+| KK card, responder deals | 4,000 | 148 | -23 IMPs (±143) |
+| KK card, two-way 2D hands, IMPs | 6,000 | 1,349 | +138 IMPs (+158 / -20; ±462) |
+| KK card, two-way 2D hands, matchpoints | 6,000 | 1,403 | 344 better, 343 worse |
+| Scenarios, KK off | 17,205 | 25 | contract errors +40.7 IMPs (halves +8.7 / +32.0) |
+| Scenarios, KK off, slam odds from the counter | 17,205 | 32 | +18.6 (-2.3 / +21.0); the layout check on its own 15 boards, -5.0 |
+
+So it is a correction of what is known, not a gain to speak of. In KK most of the changed boards
+are only other layouts of the same size sample (the set is in the seed): auctions with no two-way call change nearly as often. In the two-way auctions
+there are fewer slams bid, failing (421 to 375 at IMPs, 398 to 366 at matchpoints) and
+making (1,086 to 1,036, 991 to 951) alike, and fewer odd contracts (4NT, 5NT, five of a major: 161 to 100,
+266 to 185). What limits the placement is the counter: over the same auctions it gave its suit
+slams 77% and they made 68%, its notrump slams 79% and they made 84%.
+
+Time a call in the browser (WASM in node, the same positions, other work running): KK positions
+247 ms before and 269 after (95th percentile 545 and 577), ordinary ones 100 and 106; a first call
+in a fresh engine 966 ms and 1,004 for KK, 780 and 789 for ordinary.

@@ -12,8 +12,10 @@
 //! the hand stays in the ranges (`knowledge::Bounds`), and the two are tied:
 //! the HCP range bounds what the honours can be worth (an ace is 4, a king
 //! 3, a queen 2, a jack 1: the sixteen cards are all of a hand's HCP), a
-//! suit's length bounds how many of its honours the seat holds. Tens are
-//! not tracked.
+//! suit's length bounds how many of its honours the seat holds. A condition
+//! that mixes strength and honours ("9-11 HCP, or 15+ with four controls")
+//! is asked of each holding too, and the holdings left give the HCP back
+//! (`joint`, `SeatKnowledge::settle_honours`). Tens are not tracked.
 //!
 //! A seat's set is `None` until a call says something about its honours;
 //! most seats never get one, and they pay nothing.
@@ -75,6 +77,57 @@ impl HonSet {
             out.0[a as usize / 64] |= 1 << (a % 64);
         }
         out
+    }
+    /// The holdings whose worth (`points`, 0..=40) `f` takes.
+    pub fn with_points(f: impl Fn(usize) -> bool) -> HonSet {
+        let t = tables();
+        let mut out = HonSet::empty();
+        let mut p = 0;
+        // Each run of totals is one difference of two tables.
+        while p <= 40 {
+            if !f(p) {
+                p += 1;
+                continue;
+            }
+            let lo = p;
+            while p < 40 && f(p + 1) {
+                p += 1;
+            }
+            for (i, w) in out.0.iter_mut().enumerate() {
+                let below = if lo > 0 { t.le[lo - 1].0[i] } else { 0 };
+                *w |= t.le[p].0[i] & !below;
+            }
+            p += 1;
+        }
+        out
+    }
+    pub fn insert(&mut self, h: u16) {
+        self.0[h as usize / 64] |= 1 << (h % 64);
+    }
+    /// The HCP the holdings are worth, lowest and highest; `None` when the
+    /// set is empty. As `range_of(points)`, by halving over the tables.
+    pub fn points_range(&self) -> Option<Range> {
+        if self.is_empty() {
+            return None;
+        }
+        let t = tables();
+        let first = |ok: &dyn Fn(usize) -> bool| {
+            let (mut lo, mut hi) = (0, 40);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                if ok(mid) {
+                    hi = mid;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+            lo as i32
+        };
+        let words = |p: usize| self.0.iter().zip(t.le[p].0.iter());
+        Some(Range::new(
+            first(&|p| words(p).any(|(a, b)| a & b != 0)),
+            first(&|p| words(p).all(|(a, b)| a & !b == 0)),
+        ))
     }
     pub fn is_empty(&self) -> bool {
         self.0.iter().all(|w| *w == 0)
@@ -272,6 +325,17 @@ pub fn allowed_by(hcp: Range, len: &[Range; 4]) -> Option<HonSet> {
         }
     }
     out
+}
+
+/// The holdings an HCP range and the lengths leave, jacks counted at both
+/// ends: what `joint` finds when a seat's conditions say no more than its
+/// ranges.
+pub fn within(hcp: Range, len: &[Range; 4]) -> HonSet {
+    let set = HonSet::with_points(|p| (hcp.lo..=hcp.hi).contains(&(p as i32)));
+    match allowed_by(Range::new(0, 40), len) {
+        Some(a) => set.and(&a),
+        None => set,
+    }
 }
 
 // ── Honour terms in an expression ────────────────────────────────────

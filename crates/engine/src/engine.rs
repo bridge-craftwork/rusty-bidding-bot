@@ -1688,6 +1688,7 @@ impl Engine {
                 st.forcing_by = Some(caller);
             }
         }
+        k.settle_honours();
         let counted = k.constraints != before.constraints;
         pos.knowledge[caller.to_index()] = k;
         // The likely ranges, counted again when the call showed something.

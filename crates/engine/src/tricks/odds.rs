@@ -284,7 +284,23 @@ impl Draw<'_> {
 /// `n` layouts of partner's hand (drawn from `r`) and the defenders', seeded by `key`: the
 /// same position always gives the same ones, and every strain is counted on them. Fewer when
 /// the ranges let no hand through.
+///
+/// A hand is also asked everything partner has shown (`HandRanges::shown`). When the first draw
+/// finds none that meets it all (an auction that contradicts itself), the ranges stand alone.
 pub fn layouts(me: &Suits, r: &HandRanges, n: usize, key: &str) -> Vec<Layout> {
+    if r.shown.is_some() {
+        let out = layouts_in(me, r, n, key);
+        if !out.is_empty() {
+            return out;
+        }
+        let mut alone = r.clone();
+        alone.shown = None;
+        return layouts_in(me, &alone, n, key);
+    }
+    layouts_in(me, r, n, key)
+}
+
+fn layouts_in(me: &Suits, r: &HandRanges, n: usize, key: &str) -> Vec<Layout> {
     let mut rng = Rng(deal::fnv(key));
     let draw = match deal::Exact::new(me, r) {
         Some(e) => Draw::Exact(e),
@@ -295,7 +311,7 @@ pub fn layouts(me: &Suits, r: &HandRanges, n: usize, key: &str) -> Vec<Layout> {
         let Some(p) = draw.one(&mut rng) else {
             // An exact sampler with no legal hand has none to give; the wide one may fail
             // one draw and succeed on the next.
-            if matches!(draw, Draw::Exact(_)) {
+            if matches!(draw, Draw::Exact(_)) || (r.shown.is_some() && out.is_empty()) {
                 break;
             }
             continue;
@@ -485,7 +501,8 @@ pub fn counter_all(mine: &Facts, r: &HandRanges) -> Option<std::rc::Rc<AllCounts
     let n = samples();
     let hand = format!("{:?}", deal::suits_of(mine));
     let key = format!("{hand}|all|{}|{n}", ranges_key(r));
-    if let Some(v) = CACHE_ALL.with(|c| c.borrow().get(&key).cloned()) {
+    let memo = format!("{key}{}", shown_key(r));
+    if let Some(v) = CACHE_ALL.with(|c| c.borrow().get(&memo).cloned()) {
         return v;
     }
     let v = count_all(mine, r, n, &key).map(std::rc::Rc::new);
@@ -494,9 +511,16 @@ pub fn counter_all(mine: &Facts, r: &HandRanges) -> Option<std::rc::Rc<AllCounts
         if c.len() >= CACHE_CAP {
             c.clear();
         }
-        c.insert(key, v.clone());
+        c.insert(memo, v.clone());
     });
     v
+}
+
+/// What he has shown as text, for a memo: the numbers of its conditions.
+pub(crate) fn shown_key(r: &HandRanges) -> String {
+    r.shown
+        .as_ref()
+        .map_or_else(String::new, |s| format!("|{s:?}"))
 }
 
 /// The ranges as text for a seed or a memo: the `Debug` of the ranges (which shows an honour
@@ -509,6 +533,8 @@ fn ranges_key(r: &HandRanges) -> String {
             })
         })
     };
+    let mut r = r.clone();
+    r.shown = None;
     format!("{r:?}|{:x}|{:x}", fp(&r.honours.set), fp(&r.honours.full))
 }
 
@@ -544,17 +570,16 @@ pub fn counter_counts(
         String::new()
     };
     let key = format!("{hand}|{t}|{:?}{honours}|{n}", p.p);
-    let memo = if nt { format!("{key}|nt") } else { key.clone() };
+    // What he has shown decides which hands are kept, not which are dealt: in the memo, not the
+    // seed.
+    let shown = shown_key(&p.hand);
+    let memo = format!("{key}{shown}{}", if nt { "|nt" } else { "" });
     let main = cached(&memo, || count(mine, t, &p.hand, n, &key, nt));
     let top = if p.p.hcp.1 > p.p.hcp.0 {
         let mut hr = p.hand.clone();
         hr.hcp = (top_hcp, top_hcp);
         let tkey = format!("{key}|top{top_hcp}");
-        let tmemo = if nt {
-            format!("{tkey}|nt")
-        } else {
-            tkey.clone()
-        };
+        let tmemo = format!("{tkey}{shown}{}", if nt { "|nt" } else { "" });
         cached(&tmemo, || {
             count(mine, t, &hr, (n / TOP_SHARE).max(10), &tkey, nt)
         })
