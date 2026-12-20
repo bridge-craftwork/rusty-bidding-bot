@@ -563,3 +563,36 @@ are the price. Sevens on the fresh boards at IMPs: 616 made and 219 down, to 760
 
 **Pack cases at depth 3**: two change (kk-relay-room:17, kk-relay-signoff:44), both asking on where the case
 expects 6H. Not judged; the default stays 1.
+
+### 10.3 Again, with the corrected trick count (2026-12-20)
+
+Suit slams were priced too high until TRICK-COUNTER.md section 16, so 10.2 was run again on that engine, with a third arm:
+depth 3 only when the best contract now is a slam (`slam.place.ask_depth_level = 6`). 17,000 fresh deals not used
+before, the same at both scorings, the number fixed before the run. SE of the total in brackets.
+
+| | Changed | Gain | Halves | Asks, changed boards | 4NT, 5NT, 5M, all boards | Slams down, all boards |
+|---|---|---|---|---|---|---|
+| **IMPs**: depth 1 | | | | | 623 | 1,534 |
+| depth 3 | 2,001 | +1,909 (294) | +1,039/+870 | 6,971 to 10,021 | 756 | 1,531 |
+| depth 3 from a slam | 1,527 | **+1,857 (249)** | +1,030/+827 | 5,450 to 8,160 | 696 | 1,512 |
+| **Matchpoints**: depth 1 | | | | | 1,054 | 1,655 |
+| depth 3 | 2,113 | +183 boards (29) | | 7,450 to 10,903 | 1,215 | 1,647 |
+| depth 3 from a slam | 1,596 | **+188 boards (25)** | | 5,773 to 8,859 | 1,146 | 1,615 |
+
+Matchpoints in IMPs: +1,800 (314) and +1,826 (274).
+
+Where the gain is, depth 1 against 3, by where depth 1 ended:
+
+| Depth 1 ended | IMPs | Matchpoints, boards |
+|---|---|---|
+| Below slam | +79 (154) | -3 (17) |
+| In a small slam | **+1,820 (238)** | **+188 (23)** |
+| In a grand | +10 (72) | -2 (6) |
+
+The gain is larger than before and still all from small slams, 887 making sevens becoming 1,062 at IMPs for 36 more
+down. The loss below slam in 10.2 has gone: it came from the prices. There the deeper look now costs asks and odd contracts and
+brings nothing, so the arm that leaves it out has the same gain (the two differ by +46 (157) IMPs and -6 (16) boards).
+
+**Pack cases**, depth 3, the new choice against 6H on partner's hands that make all his calls: kk-relay-room:17 4S, asks,
++0.34 ±0.23 IMPs a board; kk-relay-signoff:44 4NT, asks (at depth 1 too now), +0.58 ±0.75 and +0.23 ±0.08 boards.
+Both cases should expect the ask.
