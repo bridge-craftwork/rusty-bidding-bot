@@ -36,6 +36,21 @@ pub enum TricksCommand {
     ///
     /// Example: rbb tricks plan "N:AKQ52.KQ5.A83.72 T9.J876.QJ9.QJT8 J43.AJ7.KQ54.AK3 876.T432.T762.9" --strain S
     Plan(PlanArgs),
+    /// The plan against double dummy on many whole deals (docs/TRICK-COUNTER.md 16).
+    ///
+    /// Stdin, a deal a line: `N:north east south west|S,NT` (the strains; North and South
+    /// are the pair). Stdout, a line each in the same order: `[[plan, dd], ...]` by strain, the
+    /// longer trump hand declaring.
+    PlanBatch(PlanBatchArgs),
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct PlanBatchArgs {
+    #[arg(long, default_value = "declarer")]
+    plan: String,
+    /// The plan's tricks only (`dd` is null).
+    #[arg(long)]
+    no_dd: bool,
 }
 
 #[derive(ClapArgs, Debug)]
@@ -97,6 +112,7 @@ pub fn run(cmd: TricksCommand) -> Result<()> {
         TricksCommand::VerifyTable(a) => verify(a),
         TricksCommand::Count(a) => count(a),
         TricksCommand::Plan(a) => plan_one(a),
+        TricksCommand::PlanBatch(a) => plan_batch(a),
     }
 }
 
@@ -282,14 +298,7 @@ fn count(a: CountArgs) -> Result<()> {
 
 fn plan_one(a: PlanArgs) -> Result<()> {
     use bridge_types::{Deal, Direction, Strain};
-    let body = a.deal.split_once(':').map_or(a.deal.as_str(), |x| x.1);
-    let hs: Vec<Hand> = body
-        .split_whitespace()
-        .map(|h| Hand::from_pbn(h).ok_or("a hand does not parse"))
-        .collect::<std::result::Result<_, _>>()?;
-    if hs.len() != 4 {
-        return Err("deal: N:north east south west".into());
-    }
+    let hs = hands_of(&a.deal)?;
     let f: Vec<Facts> = hs.iter().map(Facts::new).collect();
     let su: Vec<tricks::Suits> = f.iter().map(suits_of).collect();
     let deal = Deal {
@@ -350,6 +359,100 @@ fn plan_one(a: PlanArgs) -> Result<()> {
             out.parts.ruffs,
             out.parts.lead
         );
+    }
+    Ok(())
+}
+
+/// The four hands of `N:north east south west`.
+fn hands_of(deal: &str) -> Result<Vec<Hand>> {
+    let body = deal.split_once(':').map_or(deal, |x| x.1);
+    let hs: Vec<Hand> = body
+        .split_whitespace()
+        .map(|h| Hand::from_pbn(h).ok_or("a hand does not parse"))
+        .collect::<std::result::Result<_, _>>()?;
+    if hs.len() != 4 {
+        return Err("deal: N:north east south west".into());
+    }
+    Ok(hs)
+}
+
+fn plan_batch(a: PlanBatchArgs) -> Result<()> {
+    use bridge_types::{Deal, Direction, Strain};
+    use std::io::{BufRead, Write};
+    const STRAINS: [(&str, Strain); 5] = [
+        ("C", Strain::Clubs),
+        ("D", Strain::Diamonds),
+        ("H", Strain::Hearts),
+        ("S", Strain::Spades),
+        ("NT", Strain::NoTrump),
+    ];
+    let plan = tricks::DeclarerPlan::named(&a.plan).ok_or("unknown plan")?;
+    let mut items: Vec<(Vec<Hand>, Vec<usize>)> = Vec::new();
+    for line in std::io::stdin().lock().lines() {
+        let line = line?;
+        let (deal, st) = line.split_once('|').ok_or("a line: deal|strains")?;
+        let st = st
+            .split(',')
+            .map(|x| STRAINS.iter().position(|s| s.0 == x.trim()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("strain: C D H S NT")?;
+        items.push((hands_of(deal)?, st));
+    }
+    let knobs = plan.knobs;
+    let out: Vec<Vec<String>> = items
+        .par_chunks(64)
+        .map(|chunk| {
+            let plan = tricks::DeclarerPlan { knobs };
+            let mut oracle = SuitOracle::default();
+            chunk
+                .iter()
+                .map(|(hs, st)| {
+                    let f: Vec<Facts> = hs.iter().map(Facts::new).collect();
+                    let su: Vec<tricks::Suits> = f.iter().map(suits_of).collect();
+                    let north = |t| tricks::a_declares(&f[0], &f[2], t);
+                    let dd = if a.no_dd {
+                        vec![]
+                    } else {
+                        let deal = Deal {
+                            north: hs[0].clone(),
+                            east: hs[1].clone(),
+                            south: hs[2].clone(),
+                            west: hs[3].clone(),
+                        };
+                        let pairs: Vec<_> = st
+                            .iter()
+                            .map(|&t| {
+                                let d = if north(t) {
+                                    Direction::North
+                                } else {
+                                    Direction::South
+                                };
+                                (d, STRAINS[t].1)
+                            })
+                            .collect();
+                        rbb_sim::solve::tricks(&[deal], &pairs).remove(0)
+                    };
+                    let row: Vec<_> = st
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &t)| {
+                            let d = if north(t) {
+                                tricks::frame(t, &su[0], &su[2], &su[1], &su[3])
+                            } else {
+                                tricks::frame(t, &su[2], &su[0], &su[3], &su[1])
+                            };
+                            let n = tricks::plan_on(&plan, &mut oracle, &d, Mode::Dd).tricks;
+                            json!([n, dd.get(i)])
+                        })
+                        .collect();
+                    json!(row).to_string()
+                })
+                .collect()
+        })
+        .collect();
+    let mut w = std::io::BufWriter::new(std::io::stdout().lock());
+    for l in out.iter().flatten() {
+        writeln!(w, "{l}")?;
     }
     Ok(())
 }
