@@ -7,6 +7,7 @@ use std::path::Path;
 use bridge_card::Card;
 use bridge_types::{Call, Direction, Hand, ScoringMethod, Vulnerability};
 use rbb_engine::relay::{AnswerList, Scheme, Schemes};
+use rbb_engine::tuning::TuningSet;
 use rbb_engine::{Engine, RuleSet};
 
 const RKC: &str = r#"
@@ -303,4 +304,47 @@ fn the_decision_records_how_close_it_was() {
     assert_eq!(d.call.to_pbn(), "4C");
     let w = d.closeness.expect("an ask records closeness").ask_worth;
     assert!(w.is_some_and(|w| w > 0.0), "{w:?}");
+}
+
+/// `tuning.slam.place.ask_depth`: the question after the answer is found from the scheme and
+/// counts for the ask. At 1, and without the key, it does not.
+#[test]
+fn a_relay_ask_counts_the_next_question_when_told_to() {
+    let src = "module place \"relay\"\n  convention bidding_conventions/stayman default true\n\n\
+        when opening\n  2S  \"exact\"  shows S=5,H=3,D=3,C=2,hcp=9..20\n\nafter 2S (P)\n  \
+        2N  \"asks\"  artificial\n      when we.worth_ask(ask_count)\n  P  \"no\"\n";
+    let worth = |hand: &str, depth: Option<i32>| {
+        let (mut r, card) = rules(src, true);
+        if let Some(d) = depth {
+            let text = format!(
+                "[slam]\n\"place.ask_depth\" = {{ value = {d}, min = 1, max = 4, desc = \"d\" }}\n"
+            );
+            r.tuning = std::sync::Arc::new(
+                TuningSet::from_sources(Some(("common.toml", &text)), &[], r.vocab.registry())
+                    .unwrap(),
+            );
+        }
+        let d = Engine::new(&card, &card, &r).bid(
+            &Hand::from_pbn(hand).unwrap(),
+            Direction::North,
+            Vulnerability::None,
+            ScoringMethod::IMP,
+            &calls("2S P"),
+        );
+        (d.call.to_pbn(), d.closeness.and_then(|c| c.ask_worth))
+    };
+    let ask = |hand, depth| {
+        let (call, worth) = worth(hand, depth);
+        assert_eq!(call, "2NT", "{hand} {depth:?}");
+        worth.unwrap()
+    };
+    // His controls alone say little; where they lie settles a grand.
+    let h = "Q942.AK7.AKJ52.A";
+    let one = ask(h, None);
+    assert_eq!(one, ask(h, Some(1)));
+    assert!(ask(h, Some(2)) > one + 1.0);
+    // Worth asking only for the sake of the next question.
+    let h = "KJ74.A2.AK852.A8";
+    assert_eq!(worth(h, Some(1)).0, "Pass");
+    ask(h, Some(2));
 }

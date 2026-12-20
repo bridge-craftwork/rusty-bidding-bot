@@ -488,7 +488,7 @@ does not apply. The rules still decide when seven is bid.
 
 **One question of look-ahead.** An ask is judged by what its own answer does, not by what a second ask
 could add. It therefore undervalues a first step towards a grand, which is why a rule may keep
-its own "grand possible" condition beside it.
+its own "grand possible" condition beside it. (Since 2026-12-20 `tuning.slam.place.ask_depth` can look further; 10.2.)
 
 **Unknown** (no value; the rule's other conditions decide): no hand (a reader); no scheme for the word; a
 relay ask or a placement with partner's lengths not exact; an ask with no trump of seven cards for
@@ -536,3 +536,30 @@ busy, so the worst figures are upper bounds):
 | (b) | 170 / 342 / 516 ms | 261 / 500 / 829 ms |
 
 WASM makes the native trial's call on all 300.
+
+### 10.2 Looking further than one question (2026-12-20)
+
+`tuning.slam.place.ask_depth`: how many questions ahead a relay ask is valued, 1 (as above) when the key is
+absent. The design is in PRIMITIVES.md 5.6. Layouts and seed are the same at every depth, so two runs
+part only where an ask decision does, and the pairs below carry no re-dealing noise beyond that.
+
+Standard-Modern-Precision-KK against 21GF-DEFAULT, depth 1 against 3, double dummy, IMPs to North-South with the SE of the
+total. The depth was chosen on 10,000 development boards; the fresh ones are 12,000 others, the same deals at both scorings (stopped
+at 12,000 of 37,000 once the answer was clear). All were picked for 16 or more HCP opposite 9 or more, 25 together (9,255 of the
+12,000 reach a relay), so the gain is per such board, not per board dealt.
+
+| Boards | Changed | IMPs | Halves | Boards better/worse | Asks | 4NT, 5NT, 5M | Slams made/failed, changed boards |
+|---|---|---|---|---|---|---|---|
+| IMPs, fresh 12,000 | 1,520 | **+823** (275) | +443/+380 | 375/286 | 5,285 to 7,670 | 70 to 162 | 846/285 to 823/349 |
+| Matchpoints, fresh 12,000 | 1,572 | +497 (295) | +225/+272 | **396/319** | 5,535 to 8,121 | 139 to 228 | 800/330 to 757/391 |
+
+**All of the gain is grands.** By where depth 1 ended, fresh deals: in a small slam +1,083 (223) at IMPs, +686 (245) at matchpoints; below slam
+-286 (139) and -202 (147). The development boards agree on the first (+853, +795) and show nothing on the second (-42, +50).
+Asks valued under 0.6 IMP gained nothing in any set; those above gained it all. More odd contracts and more failing slams
+are the price. Sevens on the fresh boards at IMPs: 616 made and 219 down, to 760 and 281. Depth 2 gets most of it;
+2 against 3 is inside the error.
+
+**Time.** WASM (node), a KK decision: 258 to 270 ms mean, 555 to 572 p95, 932 to 934 worst; other cards unchanged.
+
+**Pack cases at depth 3**: two change (kk-relay-room:17, kk-relay-signoff:44), both asking on where the case
+expects 6H. Not judged; the default stays 1.

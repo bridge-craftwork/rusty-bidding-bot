@@ -759,9 +759,16 @@ partner reads the relay step as a contract and passes it (found in the trial, kk
 10.1). Also unknown when a relay ask or a placement meets lengths that are not exact, when trump is short of
 seven for certain, and when too few hands fit.
 
-**Limit: one question of look-ahead.** An ask is judged by its own answer, not by what a second one
-could add, so a first step towards a grand is undervalued; a rule may keep its own
-"grand possible" beside it.
+**How far it looks** (`tuning.slam.place.ask_depth`, a relay's word only). At 1, the default, an ask is
+judged by its own answer: each is settled by the best contract after it, so an answer that leads only to a
+better question is worth nothing. At 2 or more an answer may instead be followed by the next question, to
+that many questions in all or until the scheme has none (`Scheme::next_ask`, `next_step`: the scheme
+says what is asked and at which bid). Every later answer is charged for the contracts it has passed, as the
+first is, so a likely contract is still not given up for an unlikely one. Whether to go on after an
+answer is decided on the half of its layouts the contract is chosen on, itself split in two,
+and valued on the other half; a group of fewer than eight layouts is not asked again
+(`place::Values::settle`). The layouts and the seed do not depend on the depth. An answer list names no
+next question, so a keycard ask looks one ahead at any depth. Measured in kk-relay-finish.md 10.2.
 
 **Tests.** `place::tests`, `relay::list::tests`, `crates/engine/tests/place.rs` (1430 from 4NT, 4C, 4D
 and 4S, stepped-over calls, clubs over 4NT, a relay ask through the fixture scheme).
