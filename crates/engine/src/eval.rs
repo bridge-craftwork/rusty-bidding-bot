@@ -1791,35 +1791,57 @@ impl<'a> Ctx<'a> {
             let (Some((stage, floor, asks)), true) = (entered, ask > last && cap > 0) else {
                 return Ok(Tri::Unknown);
             };
-            let sp = crate::relay::Spec {
-                scheme: id,
-                stage,
-                len,
-                arg: if sch.is_count(stage) { floor } else { asks },
+            // One table a question, whatever is left up to the cap: the same one serves every
+            // answer it may follow.
+            let question = |ask: i32, stage: u8, arg: u8, cap: u8| crate::place::Question {
+                ask,
+                steps: crate::relay::table(&crate::relay::Spec {
+                    scheme: id,
+                    stage,
+                    len,
+                    arg,
+                    cap: u8::MAX,
+                }),
                 cap,
+                which: (stage, arg),
             };
+            let arg = if sch.is_count(stage) { floor } else { asks };
             let Some(turn) = self.place_turn(taken.clone())? else {
                 return Ok(Tri::Unknown);
             };
+            let depth = self.valuation.place_ask_depth.max(1);
             let key = AskKey {
                 ask,
-                answers: [i32::from(id), i32::from(stage), i32::from(sp.arg), -1],
+                answers: [i32::from(id), i32::from(stage), i32::from(arg), -1],
                 over: Vec::new(),
                 taken: taken.clone(),
+                depth,
+                margin: self.valuation.place_ask_margin,
             };
+            let singles = crate::relay::Scheme::singles_of(&len);
             return Ok(worth(
                 &turn,
                 ask,
                 turn.gain(key, || {
-                    let table = crate::relay::table(&sp);
-                    turn.groups(
-                        &|h, _| Some(ask + i32::from(table[h as usize])),
+                    Some(turn.relay_groups(
+                        &question(ask, stage, arg, cap),
+                        &untied_set(k),
+                        &|q, answer, left| {
+                            let live = sch.is_walk(q.which.0).then_some(q.which);
+                            let shown = left.range_of(|h| sch.count(h, singles));
+                            let (stage, arg) = sch.next_ask(live, shown);
+                            let ask = crate::relay::next_step(&sch, answer, &long)?;
+                            let cap = sch.cap_index() - ask;
+                            (sch.is_walk(stage) && cap > 0)
+                                .then(|| question(ask, stage, arg, cap.min(255) as u8))
+                        },
                         &|answer| {
                             let mut t = taken.clone();
                             t.extend(crate::relay::next_step(&sch, answer, &long));
                             t
                         },
-                    )
+                        depth,
+                    ))
                 }),
             ));
         }
@@ -1856,6 +1878,8 @@ impl<'a> Ctx<'a> {
             answers: [-1, id, trump.map_or(4, |t| t as i32), 0],
             over: over.clone(),
             taken: taken.clone(),
+            depth: 1,
+            margin: self.valuation.place_ask_margin,
         };
         Ok(worth(
             &turn,

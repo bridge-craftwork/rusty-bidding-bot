@@ -275,52 +275,159 @@ pub struct Group {
     pub answer: i32,
     pub layouts: Vec<usize>,
     pub open: Vec<i32>,
+    /// The answers to the question that may follow this one; empty when none does, or when it is
+    /// not looked at (`slam.place.ask_depth`).
+    pub then: Vec<Group>,
+}
+
+/// A question of a relay: its bid, and the step every holding of the sixteen honours answers,
+/// held to the last step there is.
+#[derive(Clone)]
+pub struct Question {
+    pub ask: i32,
+    pub steps: std::sync::Arc<Vec<u8>>,
+    pub cap: u8,
+    /// Which question it is, as the relay scheme numbers them (stage, argument).
+    pub which: (u8, u8),
+}
+
+impl Question {
+    fn answer(&self, h: u16) -> i32 {
+        self.ask + i32::from(self.steps[h as usize].min(self.cap))
+    }
+}
+
+/// The question that may follow `q` after an answer: given the answer and the holdings partner
+/// may have by the calls alone. `None` when nothing is left to ask.
+pub type Follow<'a> = dyn Fn(&Question, i32, &HonSet) -> Option<Question> + 'a;
+
+/// A group of fewer layouts than this is not asked again: there is nothing to choose and to
+/// score on.
+const AGAIN: usize = 8;
+
+/// Every contract's value on every layout against the best now, as the groups need them.
+struct Values<'a> {
+    priced: &'a Priced,
+    now: i32,
+    by_bid: HashMap<i32, Vec<f64>>,
+}
+
+impl Values<'_> {
+    fn fill(&mut self, groups: &[Group]) {
+        for g in groups {
+            for &c in &g.open {
+                let (priced, now) = (self.priced, self.now);
+                self.by_bid
+                    .entry(c)
+                    .or_insert_with(|| priced.values(c, now));
+            }
+            self.fill(&g.then);
+        }
+    }
+
+    fn sum(&self, bid: i32, ix: &[usize]) -> f64 {
+        let v = &self.by_bid[&bid];
+        ix.iter().map(|&i| v[i]).sum()
+    }
+
+    /// The contract for `g` by the layouts `choose`, leaning on the rest of `parent`.
+    fn pick(&self, g: &Group, parent: &[usize], choose: &[usize]) -> Option<i32> {
+        let outside = (parent.len() - g.layouts.len()) as f64;
+        g.open
+            .iter()
+            .map(|&c| {
+                let rest = if outside > 0.0 {
+                    LEAN * (self.sum(c, parent) - self.sum(c, &g.layouts)) / outside
+                } else {
+                    0.0
+                };
+                (c, self.sum(c, choose) + rest)
+            })
+            .reduce(|a, b| {
+                let better =
+                    b.1 > a.1 + 1e-9 || ((b.1 - a.1).abs() <= 1e-9 && rank(b.0) < rank(a.0));
+                if better {
+                    b
+                } else {
+                    a
+                }
+            })
+            .map(|x| x.0)
+    }
+
+    /// What answer `g` comes to, summed over `score`, when the asker has only `choose` to go by:
+    /// the contract he places, or the next question where that looked better by more than
+    /// `margin` a layout. Whether it does is itself told on halves of `choose`, so nothing is
+    /// valued on the layouts it was chosen by, at any depth.
+    fn settle(
+        &self,
+        g: &Group,
+        parent: &[usize],
+        choose: &[usize],
+        score: &[usize],
+        margin: f64,
+    ) -> Option<f64> {
+        if !g.then.is_empty() && choose.len() >= AGAIN {
+            let h = halves(choose);
+            let (mut ask, mut stop) = (Some(0.0), 0.0);
+            for (on, by) in [(0, 1), (1, 0)] {
+                ask = ask
+                    .zip(self.again(g, &h[by], &h[on], margin))
+                    .map(|(a, b)| a + b);
+                stop += self.sum(self.pick(g, parent, &h[by])?, &h[on]);
+            }
+            if ask.is_some_and(|a| a - stop > margin * choose.len() as f64 + 1e-9) {
+                return self.again(g, choose, score, margin);
+            }
+        }
+        Some(self.sum(self.pick(g, parent, choose)?, score))
+    }
+
+    /// The next question asked after answer `g`: its answers settled in turn.
+    fn again(&self, g: &Group, choose: &[usize], score: &[usize], margin: f64) -> Option<f64> {
+        let within = |ix: &[usize], of: &Group| -> Vec<usize> {
+            ix.iter()
+                .copied()
+                .filter(|i| of.layouts.binary_search(i).is_ok())
+                .collect()
+        };
+        let mut total = 0.0;
+        for t in &g.then {
+            let on = within(score, t);
+            if !on.is_empty() {
+                total += self.settle(t, &g.layouts, &within(choose, t), &on, margin)?;
+            }
+        }
+        Some(total)
+    }
+}
+
+/// Every other layout, both ways.
+fn halves(ix: &[usize]) -> [Vec<usize>; 2] {
+    std::array::from_fn(|k| ix.iter().copied().skip(k).step_by(2).collect())
 }
 
 /// What the ask is worth over placing the contract now, in the scoring's units: each answer's
-/// best contract on its own layouts, less the best now. A group's contract is chosen on one half
-/// of its layouts, leaning on the rest of the sample, and valued on the other, both ways round:
-/// the best of many on its own deals looks better than it is.
-fn ask_gain(priced: &Priced, now: &Choice, groups: &[Group]) -> Option<f64> {
-    let mut values: HashMap<i32, Vec<f64>> = HashMap::new();
+/// best contract on its own layouts, or the next question's answers where one follows, less the
+/// best now. A group's contract is chosen on one half of its layouts, leaning on the rest of the
+/// sample, and valued on the other, both ways round: the best of many on its own deals looks
+/// better than it is.
+fn ask_gain(priced: &Priced, now: &Choice, groups: &[Group], margin: f64) -> Option<f64> {
+    if groups.iter().any(|g| g.open.is_empty()) {
+        return None;
+    }
+    let mut v = Values {
+        priced,
+        now: now.best,
+        by_bid: HashMap::new(),
+    };
+    v.fill(groups);
+    let all: Vec<usize> = (0..priced.layouts).collect();
     let mut total = 0.0;
     for g in groups {
-        if g.open.is_empty() {
-            return None;
-        }
-        for &c in &g.open {
-            values
-                .entry(c)
-                .or_insert_with(|| priced.values(c, now.best));
-        }
-        let outside = (priced.layouts - g.layouts.len()) as f64;
-        let sum = |v: &[f64], ix: &[usize]| ix.iter().map(|&i| v[i]).sum::<f64>();
-        let halves: [Vec<usize>; 2] =
-            std::array::from_fn(|k| g.layouts.iter().copied().skip(k).step_by(2).collect());
-        for (score_on, choose_on) in [(0, 1), (1, 0)] {
-            let pick = g
-                .open
-                .iter()
-                .map(|&c| {
-                    let v = &values[&c];
-                    let rest = if outside > 0.0 {
-                        LEAN * (v.iter().sum::<f64>() - sum(v, &g.layouts)) / outside
-                    } else {
-                        0.0
-                    };
-                    (c, sum(v, &halves[choose_on]) + rest)
-                })
-                .reduce(|a, b| {
-                    let better =
-                        b.1 > a.1 + 1e-9 || ((b.1 - a.1).abs() <= 1e-9 && rank(b.0) < rank(a.0));
-                    if better {
-                        b
-                    } else {
-                        a
-                    }
-                })?
-                .0;
-            total += sum(&values[&pick], &halves[score_on]);
+        let h = halves(&g.layouts);
+        for (on, by) in [(0, 1), (1, 0)] {
+            total += v.settle(g, &all, &h[by], &h[on], margin)?;
         }
     }
     Some(total / priced.layouts.max(1) as f64 - now.top())
@@ -370,6 +477,10 @@ pub struct AskKey {
     pub answers: [i32; 4],
     pub over: Vec<i32>,
     pub taken: Vec<i32>,
+    /// `tuning.slam.place.ask_depth`, and the margin a further question is held to (hundredths
+    /// of an IMP): they count only where a question may follow.
+    pub depth: i32,
+    pub margin: i32,
 }
 
 /// The honours of a hand, as `honours` numbers them.
@@ -450,7 +561,95 @@ impl Turn {
                     answer: a,
                     layouts,
                     open: open(&self.priced, a, true, &taken(a), g),
+                    then: Vec::new(),
                 })
+            })
+            .collect()
+    }
+
+    /// The layouts grouped by the answer to a relay's question and, to `depth` questions in all,
+    /// each group by the answer to the one that follows. `public` is every holding partner may
+    /// have by his calls alone, which is what the scheme goes by.
+    pub fn relay_groups(
+        &self,
+        q: &Question,
+        public: &HonSet,
+        follow: &Follow,
+        taken: &dyn Fn(i32) -> Vec<i32>,
+        depth: i32,
+    ) -> Vec<Group> {
+        let held: Vec<u16> = self.counts.lays.iter().map(|l| holding(&l.p)).collect();
+        let all: Vec<usize> = (0..held.len()).collect();
+        let set: Vec<u16> = self.known.set.iter().collect();
+        self.relay_split(q, &held, &all, &set, public, follow, taken, depth)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn relay_split(
+        &self,
+        q: &Question,
+        held: &[u16],
+        layouts: &[usize],
+        set: &[u16],
+        public: &HonSet,
+        follow: &Follow,
+        taken: &dyn Fn(i32) -> Vec<i32>,
+        depth: i32,
+    ) -> Vec<Group> {
+        // The answers in the order the layouts give them, with the holdings behind each: what a
+        // grand needs to know.
+        let mut out: Vec<(i32, Vec<usize>, Vec<u16>)> = Vec::new();
+        for &i in layouts {
+            let a = q.answer(held[i]);
+            match out.iter_mut().find(|x| x.0 == a) {
+                Some(x) => x.1.push(i),
+                None => out.push((a, vec![i], Vec::new())),
+            }
+        }
+        for &h in set {
+            let a = q.answer(h);
+            if let Some(x) = out.iter_mut().find(|x| x.0 == a) {
+                x.2.push(h);
+            }
+        }
+        out.into_iter()
+            .map(|(a, layouts, set)| {
+                let grands = if set.is_empty() {
+                    [false; 5]
+                } else {
+                    grand_strains(self.mine, self.voids, set.iter().copied())
+                };
+                let mut then = Vec::new();
+                if depth > 1 && layouts.len() >= AGAIN {
+                    let mut left = HonSet::empty();
+                    public
+                        .iter()
+                        .filter(|&h| q.answer(h) == a)
+                        .for_each(|h| left.insert(h));
+                    if let Some(n) = follow(q, a, &left) {
+                        then = self.relay_split(
+                            &n,
+                            held,
+                            &layouts,
+                            &set,
+                            &left,
+                            follow,
+                            taken,
+                            depth - 1,
+                        );
+                        // One answer tells nothing; an answer past every contract rules the
+                        // question out.
+                        if then.len() < 2 || then.iter().any(|g| g.open.is_empty()) {
+                            then.clear();
+                        }
+                    }
+                }
+                Group {
+                    answer: a,
+                    layouts,
+                    open: open(&self.priced, a, true, &taken(a), grands),
+                    then,
+                }
             })
             .collect()
     }
@@ -460,7 +659,8 @@ impl Turn {
         if let Some(g) = self.gains.borrow().get(&key) {
             return *g;
         }
-        let g = groups().and_then(|g| ask_gain(&self.priced, &self.now, &g));
+        let margin = threshold(key.margin, self.priced.scoring.imps());
+        let g = groups().and_then(|g| ask_gain(&self.priced, &self.now, &g, margin));
         self.gains.borrow_mut().insert(key, g);
         g
     }
@@ -732,7 +932,7 @@ mod tests {
                 &|_| taken.clone(),
             )
             .expect("answers");
-        ask_gain(&t.priced, &t.now, &g).expect("a gain")
+        ask_gain(&t.priced, &t.now, &g, 0.0).expect("a gain")
     }
 
     #[test]
@@ -914,13 +1114,13 @@ mod tests {
                     &|_| Vec::new(),
                 )
                 .unwrap();
-            ask_gain(&t.priced, &t.now, &g).unwrap()
+            ask_gain(&t.priced, &t.now, &g, 0.0).unwrap()
         };
         assert!(gain("4D", "4C") < 0.0);
         assert!(gain("3S", "3H") > 1.0);
         // Answers that say nothing are worth nothing.
         let same = t.groups(&|_, _| Some(bid("3H")), &|_| Vec::new()).unwrap();
-        assert!(ask_gain(&t.priced, &t.now, &same).unwrap().abs() < 0.2);
+        assert!(ask_gain(&t.priced, &t.now, &same, 0.0).unwrap().abs() < 0.2);
     }
 
     /// Rick's clubs: over 4NT every answer but 5C has lost 5C, which is right only when 6C is good
@@ -986,11 +1186,94 @@ mod tests {
             let g = t
                 .groups(&|_, _| Some(bid("4D")), &|_| vec![bid(taken)])
                 .unwrap();
-            ask_gain(&t.priced, &t.now, &g).unwrap()
+            ask_gain(&t.priced, &t.now, &g, 0.0).unwrap()
         };
         // After 4D the next relay is 4H: the game has gone.
         assert!(at("4H") < 0.0);
         assert!(at("4S").abs() < 1e-9);
+    }
+
+    /// A question answered by one queen: the next step without it, the one after with it.
+    fn queen(ask: &str, suit: usize) -> Question {
+        let q = honours::card_bit(suit, 2);
+        Question {
+            ask: bid(ask),
+            steps: std::sync::Arc::new((0..=u16::MAX).map(|h| 1 + u8::from(h & q > 0)).collect()),
+            cap: 40,
+            which: (0, suit as u8),
+        }
+    }
+
+    /// The spade queen and the diamond queen, with and without: the first two have the spade
+    /// queen, the first and third the diamond queen.
+    const QUEENS: [&str; 4] = [
+        "KQ2.K543.Q52.K52",
+        "KQ2.K543.J52.K52",
+        "KJ2.K543.Q52.K52",
+        "KJ2.K543.J52.K52",
+    ];
+
+    /// `n` of those hands as they come, hearts taking the tricks `tricks` says (by the hand and a
+    /// throw of a coin).
+    fn queens(n: usize, seed: &mut u32, tricks: impl Fn(usize, bool) -> u8) -> Turn {
+        let mut throw = |of: u32| {
+            *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (*seed >> 16) % of
+        };
+        let lot: Vec<(&str, usize, [u8; 5])> = (0..n)
+            .map(|_| {
+                let k = throw(4) as usize;
+                (QUEENS[k], 1, [0, 0, tricks(k, throw(2) == 1), 0, 11])
+            })
+            .collect();
+        turn_on(ME, &lot, &spot("4C", &[]))
+    }
+
+    /// Twelve tricks opposite the spade queen, eleven without it.
+    fn by_the_spade_queen() -> Turn {
+        queens(200, &mut 7, |k, _| if k < 2 { 12 } else { 11 })
+    }
+
+    /// The gain of asking for the diamond queen at `first`, the spade queen being the question
+    /// `second` after either answer, `depth` questions in all.
+    fn two_questions(t: &Turn, first: &str, second: &str, depth: i32) -> f64 {
+        let next = queen(second, 3);
+        let public = HonSet::full();
+        let follow = |q: &Question, _: i32, _: &HonSet| (q.which.1 == 1).then(|| next.clone());
+        let g = t.relay_groups(&queen(first, 1), &public, &follow, &|_| Vec::new(), depth);
+        ask_gain(&t.priced, &t.now, &g, 0.0).expect("a gain")
+    }
+
+    #[test]
+    fn a_question_is_worth_what_the_next_one_will_tell() {
+        let t = by_the_spade_queen();
+        let one = two_questions(&t, "4D", "4N", 1);
+        assert!(one < 0.5, "{one}");
+        let two = two_questions(&t, "4D", "4N", 2);
+        assert!(two > 2.0, "{two}");
+        // Nothing follows the second question.
+        assert_eq!(two, two_questions(&t, "4D", "4N", 3));
+    }
+
+    /// The same two questions with the second one's answers past five hearts: the hands without
+    /// the queen have nowhere to stop, so nothing is gained.
+    #[test]
+    fn the_next_question_is_charged_for_what_its_answers_pass() {
+        let t = by_the_spade_queen();
+        let g = two_questions(&t, "4D", "5N", 2);
+        assert!(g < 0.5, "{g}");
+    }
+
+    /// Tricks that have nothing to do with the answers: looking further must not find a gain in
+    /// the accidents of small groups.
+    #[test]
+    fn looking_ahead_makes_nothing_of_noise() {
+        let (mut seed, mut sum) = (7, 0.0);
+        for _ in 0..40 {
+            let t = queens(80, &mut seed, |_, coin| 11 + u8::from(coin));
+            sum += two_questions(&t, "4D", "4N", 2);
+        }
+        assert!(sum / 40.0 < 0.05, "{}", sum / 40.0);
     }
 
     #[test]

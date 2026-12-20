@@ -60,6 +60,7 @@ pub const ENGINE_TUNING: &[&str] = &[
     SLAM_WORTH,
     PLACE_TIE,
     PLACE_ASK_MARGIN,
+    PLACE_ASK_DEPTH,
 ];
 
 /// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
@@ -97,6 +98,11 @@ pub const SLAM_WORTH: &str = "slam.worth";
 /// a hundred. Without the keys, 30 and 0.
 pub const PLACE_TIE: &str = "slam.place.tie";
 pub const PLACE_ASK_MARGIN: &str = "slam.place.ask_margin";
+
+/// `slam.place.ask_depth`: how many questions of a relay `we.worth_ask(<word>)` looks ahead, the
+/// one it is asked about included. At 1, and without the key, every answer is settled by the
+/// best contract after it; above, by the next question where that promises more.
+pub const PLACE_ASK_DEPTH: &str = "slam.place.ask_depth";
 
 /// `reading.ask_top_slices` (an enum, `deny` or `skip`): whether a
 /// forcing artificial call with no strength top of its own (NMF, fourth
