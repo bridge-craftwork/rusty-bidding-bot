@@ -533,9 +533,12 @@ fn ranges_key(r: &HandRanges) -> String {
             })
         })
     };
+    // What he has shown is no part of a seed (`shown_key` is the memo's), not even its absence:
+    // the same ranges deal the same layouts as before it was asked.
     let mut r = r.clone();
     r.shown = None;
-    format!("{r:?}|{:x}|{:x}", fp(&r.honours.set), fp(&r.honours.full))
+    let text = format!("{r:?}").replace(", shown: None", "");
+    format!("{text}|{:x}|{:x}", fp(&r.honours.set), fp(&r.honours.full))
 }
 
 /// The counter's odds for trump `t`, over what partner may hold, with the odds at his top
