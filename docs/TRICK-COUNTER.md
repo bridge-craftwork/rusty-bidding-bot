@@ -1663,20 +1663,27 @@ Measured against v0.31.2, double dummy:
 
 | Run | Boards | Changed | Result |
 |---|---|---|---|
-| KK card, 1C deals, IMPs | 4,000 | 696 | +147 IMPs (halves +98 / +49; 95% interval ±342) |
-| KK card, 1C deals, matchpoints | 4,000 | 758 | 217 better, 177 worse |
-| KK card, responder deals | 4,000 | 148 | -23 IMPs (±143) |
-| KK card, two-way 2D hands, IMPs | 6,000 | 1,349 | +138 IMPs (+158 / -20; ±462) |
-| KK card, two-way 2D hands, matchpoints | 6,000 | 1,403 | 344 better, 343 worse |
+| KK card, 1C deals, IMPs | 4,000 | 695 | +180 IMPs (halves +49 / +131; 95% interval ±324) |
+| KK card, 1C deals, matchpoints | 4,000 | 760 | 202 better, 180 worse |
+| KK card, responder deals | 4,000 | 155 | +47 IMPs (±140) |
+| KK card, two-way 2D hands, IMPs | 6,000 | 1,362 | -62 IMPs (-34 / -28; ±451) |
+| KK card, two-way 2D hands, matchpoints | 6,000 | 1,387 | 345 better, 338 worse |
 | Scenarios, KK off | 17,205 | 25 | contract errors +40.7 IMPs (halves +8.7 / +32.0) |
-| Scenarios, KK off, slam odds from the counter | 17,205 | 32 | +18.6 (-2.3 / +21.0); the layout check on its own 15 boards, -5.0 |
+| Scenarios, KK off, slam odds from the counter | 17,205 | 38 | contract errors +8.6 IMPs (halves -4.3 / +13.0, they differ) |
 
-So it is a correction of what is known, not a gain to speak of. In KK most of the changed boards
-are only other layouts of the same size sample (the set is in the seed): auctions with no two-way call change nearly as often. In the two-way auctions
-there are fewer slams bid, failing (421 to 375 at IMPs, 398 to 366 at matchpoints) and
-making (1,086 to 1,036, 991 to 951) alike, and fewer odd contracts (4NT, 5NT, five of a major: 161 to 100,
-266 to 185). What limits the placement is the counter: over the same auctions it gave its suit
+So it is a correction of what is known, not a gain that can be measured. Most of the changed KK
+boards are only other layouts in a sample of the same size (the honour set is in the seed): the
+same engine with another seed changes 680 to 1,200 boards of these sets and moves their totals by
+50 to 285 IMPs. In the two-way auctions there are fewer slams bid, failing (421 to 378 at IMPs, 398 to
+374 at matchpoints) and making (1,086 to 1,034, 991 to 939) alike, and fewer odd contracts (4NT, 5NT,
+five of a major: 161 to 115, 266 to 172). What limits the placement is the counter: over the same auctions it gave its suit
 slams 77% and they made 68%, its notrump slams 79% and they made 84%.
+
+A partner who does not play our methods can contradict them, and a tighter reading is then wrong
+more often. Over 83,026 calls of BBA's auctions (KK off) 1,210 are read with other HCP, on average
+12 points wide where it was 18; the true hand is outside the range on 5,164 calls where it was
+5,062. The largest group of new ones is 1M - 1NT - 2m - 3M: our 1NT denies the three-card raise that 3M
+shows.
 
 Time a call in the browser (WASM in node, the same positions, other work running): KK positions
 247 ms before and 269 after (95th percentile 545 and 577), ordinary ones 100 and 106; a first call
