@@ -313,11 +313,12 @@ fn a_relay_ask_counts_the_next_question_when_told_to() {
     let src = "module place \"relay\"\n  convention bidding_conventions/stayman default true\n\n\
         when opening\n  2S  \"exact\"  shows S=5,H=3,D=3,C=2,hcp=9..20\n\nafter 2S (P)\n  \
         2N  \"asks\"  artificial\n      when we.worth_ask(ask_count)\n  P  \"no\"\n";
-    let worth = |hand: &str, depth: Option<i32>| {
+    let from = |hand: &str, depth: Option<i32>, level: i32| {
         let (mut r, card) = rules(src, true);
         if let Some(d) = depth {
             let text = format!(
-                "[slam]\n\"place.ask_depth\" = {{ value = {d}, min = 1, max = 4, desc = \"d\" }}\n"
+                "[slam]\n\"place.ask_depth\" = {{ value = {d}, min = 1, max = 4, desc = \"d\" }}\n\
+                 \"place.ask_depth_level\" = {{ value = {level}, min = 1, max = 7, desc = \"d\" }}\n"
             );
             r.tuning = std::sync::Arc::new(
                 TuningSet::from_sources(Some(("common.toml", &text)), &[], r.vocab.registry())
@@ -333,6 +334,7 @@ fn a_relay_ask_counts_the_next_question_when_told_to() {
         );
         (d.call.to_pbn(), d.closeness.and_then(|c| c.ask_worth))
     };
+    let worth = |hand: &str, depth: Option<i32>| from(hand, depth, 1);
     let ask = |hand, depth| {
         let (call, worth) = worth(hand, depth);
         assert_eq!(call, "2NT", "{hand} {depth:?}");
@@ -347,4 +349,9 @@ fn a_relay_ask_counts_the_next_question_when_told_to() {
     let h = "AQ654.AT3.K83.K6";
     assert_eq!(worth(h, Some(1)).0, "Pass");
     ask(h, Some(2));
+    // `slam.place.ask_depth_level`: only when the best contract now is at that level or higher.
+    for h in ["Q942.AK7.AKJ52.A", "KJ74.A2.AK852.A8"] {
+        assert_eq!(from(h, Some(2), 7), worth(h, Some(1)));
+        assert_eq!(from(h, Some(2), 3), worth(h, Some(2)));
+    }
 }

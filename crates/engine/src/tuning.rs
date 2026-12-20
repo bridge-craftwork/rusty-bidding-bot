@@ -61,6 +61,7 @@ pub const ENGINE_TUNING: &[&str] = &[
     PLACE_TIE,
     PLACE_ASK_MARGIN,
     PLACE_ASK_DEPTH,
+    PLACE_ASK_DEPTH_LEVEL,
 ];
 
 /// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
