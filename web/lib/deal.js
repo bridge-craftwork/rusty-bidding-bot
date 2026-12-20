@@ -5,6 +5,11 @@ export const SEATS = ['N', 'E', 'S', 'W']
 export const SEAT_NAMES = { N: 'North', E: 'East', S: 'South', W: 'West' }
 export const SUITS = ['S', 'H', 'D', 'C']
 export const SUIT_SYMBOLS = { S: '♠', H: '♥', D: '♦', C: '♣', N: 'NT' }
+
+/** Text already safe as HTML, with its red suit symbols in red (`.s-H`, `.s-D`). */
+export function redSuits(html) {
+  return String(html).replace(/[♥♦]/g, (m) => `<span class="s-${m === '♥' ? 'H' : 'D'}">${m}</span>`)
+}
 const RANKS = 'AKQJT98765432'
 
 /** The seat `k` places clockwise after `seat`. */
