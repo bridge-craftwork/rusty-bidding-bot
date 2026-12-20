@@ -775,7 +775,9 @@ first is, so a likely contract is still not given up for an unlikely one. Whethe
 answer is decided on the half of its layouts the contract is chosen on, itself split in two,
 and valued on the other half; a group of fewer than eight layouts is not asked again
 (`place::Values::settle`). The layouts and the seed do not depend on the depth. An answer list names no
-next question, so a keycard ask looks one ahead at any depth. Measured in kk-relay-finish.md 10.2.
+next question, so a keycard ask looks one ahead at any depth. `tuning.slam.place.ask_depth_level` (1) is
+the lowest level of the best contract now at which it looks further than one: at 6 only when that is a slam already,
+where all of the gain is. Measured in kk-relay-finish.md 10.2 and 10.3.
 
 **Tests.** `place::tests`, `relay::list::tests`, `crates/engine/tests/place.rs` (1430 from 4NT, 4C, 4D
 and 4S, stepped-over calls, clubs over 4NT, a relay ask through the fixture scheme).

@@ -62,6 +62,9 @@ pub struct Valuation {
     /// `we.worth_ask(<word>)`: how many questions of a relay it looks ahead, this one included
     /// (`tuning::PLACE_ASK_DEPTH`).
     pub place_ask_depth: i32,
+    /// The lowest level of the best contract now at which it looks further than one
+    /// (`tuning::PLACE_ASK_DEPTH_LEVEL`).
+    pub place_ask_depth_level: i32,
 }
 
 /// `tuning.slam.worth`.
@@ -198,6 +201,7 @@ impl Default for Valuation {
             place_tie: 30,
             place_ask_margin: 0,
             place_ask_depth: 1,
+            place_ask_depth_level: 1,
         }
     }
 }
@@ -306,6 +310,7 @@ impl Valuation {
             (t::PLACE_TIE, &mut v.place_tie),
             (t::PLACE_ASK_MARGIN, &mut v.place_ask_margin),
             (t::PLACE_ASK_DEPTH, &mut v.place_ask_depth),
+            (t::PLACE_ASK_DEPTH_LEVEL, &mut v.place_ask_depth_level),
         ] {
             if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
                 *slot = *n as i32;

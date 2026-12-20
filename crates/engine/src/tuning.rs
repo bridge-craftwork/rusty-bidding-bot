@@ -61,6 +61,7 @@ pub const ENGINE_TUNING: &[&str] = &[
     PLACE_TIE,
     PLACE_ASK_MARGIN,
     PLACE_ASK_DEPTH,
+    PLACE_ASK_DEPTH_LEVEL,
 ];
 
 /// `we.compete` (docs/phase-b/we-compete.md; Rick 2026-12-10). `enforce`
@@ -103,6 +104,10 @@ pub const PLACE_ASK_MARGIN: &str = "slam.place.ask_margin";
 /// one it is asked about included. At 1, and without the key, every answer is settled by the
 /// best contract after it; above, by the next question where that promises more.
 pub const PLACE_ASK_DEPTH: &str = "slam.place.ask_depth";
+
+/// `slam.place.ask_depth_level`: it looks further than one question only when the best contract
+/// now is at this level or higher (6: a slam already). At 1, and without the key, always.
+pub const PLACE_ASK_DEPTH_LEVEL: &str = "slam.place.ask_depth_level";
 
 /// `reading.ask_top_slices` (an enum, `deny` or `skip`): whether a
 /// forcing artificial call with no strength top of its own (NMF, fourth

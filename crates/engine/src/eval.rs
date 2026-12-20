@@ -1809,7 +1809,11 @@ impl<'a> Ctx<'a> {
             let Some(turn) = self.place_turn(taken.clone())? else {
                 return Ok(Tri::Unknown);
             };
-            let depth = self.valuation.place_ask_depth.max(1);
+            let depth = if turn.now.best / 5 + 1 < self.valuation.place_ask_depth_level {
+                1
+            } else {
+                self.valuation.place_ask_depth.max(1)
+            };
             let key = AskKey {
                 ask,
                 answers: [i32::from(id), i32::from(stage), i32::from(arg), -1],
