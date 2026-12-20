@@ -104,6 +104,10 @@ pub const PLACE_ASK_MARGIN: &str = "slam.place.ask_margin";
 /// best contract after it; above, by the next question where that promises more.
 pub const PLACE_ASK_DEPTH: &str = "slam.place.ask_depth";
 
+/// `slam.place.ask_depth_level`: it looks further than one question only when the best contract
+/// now is at this level or higher (6: a slam already). At 1, and without the key, always.
+pub const PLACE_ASK_DEPTH_LEVEL: &str = "slam.place.ask_depth_level";
+
 /// `reading.ask_top_slices` (an enum, `deny` or `skip`): whether a
 /// forcing artificial call with no strength top of its own (NMF, fourth
 /// suit forcing, Stayman, a transfer) takes the negative inference of the
