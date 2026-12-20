@@ -1809,8 +1809,8 @@ Standard-Modern-Precision on 3,000 boards each: every call and meaning the same.
 every scenario (the first five rules): 15 boards change, contract errors +17 IMPs (halves +22 / -5, they
 differ). No reading of partner changes: the terms are unknown to a reader.
 
-**Time.** Native, 500 KK boards: 98 and 100 s before, 93 and 91 after. WASM in node, a KK decision: 275 ms mean before
-and 287 after, 95th percentile 581 and 605, worst 977 and 992; ordinary cards 110 and 109 (first five rules).
+**Time.** Native, 500 KK boards: 98 and 100 s before, 93 and 91 after. WASM in node, a KK decision: 264 ms mean before
+and 275 after, 95th percentile 572 and 574, worst 935 and 959; ordinary cards 110 and 109.
 
 **Pack cases.** Five of the 6,643 change, all KK Relay: cases that expect the old prices. Judged double dummy at
 depth 1 on 400 of partner's hands that make all his calls, the new choice against the expected one:
