@@ -1,0 +1,6 @@
+{
+  "source": "https://github.com/bridge-craftwork/bridge-gallery",
+  "commit": "de4dfd36c6f082050a8403b3a66c4d07e7427fdd",
+  "paths": ["src/core", "src/js", "src/css"],
+  "note": "Copied unchanged by web/scripts/vendor-bridge-gallery.sh; do not edit. Change the components in bridge-gallery."
+}
