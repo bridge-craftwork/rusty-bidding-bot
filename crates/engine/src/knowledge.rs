@@ -23,7 +23,7 @@ use serde::Serialize;
 use crate::facts::{Facts, Valuation};
 use crate::honours::{self, HonSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub struct Range {
     pub lo: i32,
     pub hi: i32,
@@ -67,7 +67,7 @@ impl std::fmt::Display for Range {
 }
 
 /// Three-valued truth: known true, known false, or not known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum Tri {
     True,
     False,
@@ -175,6 +175,9 @@ pub struct SeatKnowledge {
     /// `constraints` alone.
     #[serde(skip)]
     pub honour_constraints: Vec<Expr>,
+    /// `honour_constraints`, each as its interned number.
+    #[serde(skip)]
+    pub honour_constraint_ids: Vec<u32>,
     /// The likely ranges: what 90% of the sample hands consistent with the
     /// seat's calls hold, 5% cut from each end (`Likely`); `None` until
     /// the engine has counted them, or with too few hands to count.
@@ -218,6 +221,7 @@ impl SeatKnowledge {
             hon: None,
             honours_mentioned: false,
             honour_constraints: Vec::new(),
+            honour_constraint_ids: Vec::new(),
             likely: None,
             shown: Vec::new(),
             constraints: Vec::new(),
@@ -485,6 +489,7 @@ impl SeatKnowledge {
         k.hon = self.hon.clone();
         k.honours_mentioned = self.honours_mentioned;
         k.honour_constraints = self.honour_constraints.clone();
+        k.honour_constraint_ids = self.honour_constraint_ids.clone();
         k.shown = self.shown.clone();
         k.constraints = self.constraints.clone();
         k.constraint_ids = self.constraint_ids.clone();
@@ -722,7 +727,94 @@ impl SeatKnowledge {
             }
         }
         self.honours_mentioned = true;
+        self.honour_constraint_ids.push(intern_expr(&e));
         self.honour_constraints.push(e);
+    }
+
+    /// Everything the seat has shown and denied, numbered: the ranges' form
+    /// of each condition, then the ones that keep their honour terms.
+    pub fn conditions(&self) -> impl Iterator<Item = (u32, &Expr)> {
+        let ids = self
+            .constraint_ids
+            .iter()
+            .chain(&self.honour_constraint_ids);
+        let all = self.constraints.iter().chain(&self.honour_constraints);
+        ids.copied().zip(all)
+    }
+
+    /// Hold what the calls showed jointly for strength, honours and shape
+    /// (`joint`): the honour set keeps the holdings on which no condition is
+    /// certainly false, and the HCP range is what they are worth. So "9-11
+    /// HCP, or 15+ with four controls", then "three controls", is 9-11 in
+    /// both. Nothing for a seat whose calls spoke of no honours: its set is
+    /// not tracked.
+    pub fn settle_honours(&mut self) {
+        if self.honours_mentioned {
+            let b = self.settled(self.bounds());
+            self.set_bounds(b);
+        }
+    }
+
+    /// `b` (this seat's ranges, or a narrower view of them) with the honour
+    /// set and the HCP settled (`settle_honours`). A condition that would
+    /// leave no holding is passed over, as `add_honours` does.
+    fn settled(&self, mut b: Bounds) -> Bounds {
+        for _ in 0..3 {
+            let shape = crate::joint::Shape {
+                len: b.len,
+                balanced: b.balanced,
+                freak: b.freak,
+            };
+            let mut set: Option<HonSet> = b.hon.as_deref().cloned();
+            for (id, e) in self.conditions() {
+                if let Some(may) = crate::joint::possible(id, e, &shape, self.valuation) {
+                    let n = set.as_ref().map_or_else(|| (*may).clone(), |s| s.and(&may));
+                    if !n.is_empty() {
+                        set = Some(n);
+                    }
+                }
+            }
+            let Some(set) = set else { return b };
+            // Not tracked so far, and nothing here that the ranges do not say.
+            if b.hon.is_none() {
+                let open = honours::within(b.hcp, &b.len);
+                if set.and(&open) == open {
+                    return b;
+                }
+            }
+            // What they are worth, within what the lengths can hold.
+            let tied = match honours::allowed_by(b.hcp, &b.len) {
+                Some(a) => set.and(&a),
+                None => set.clone(),
+            };
+            b.hon = Some(Arc::new(set));
+            let Some(worth) = tied.points_range() else {
+                return b;
+            };
+            let hcp = b.hcp.intersect(worth);
+            if hcp == b.hcp || hcp.is_empty() {
+                return b;
+            }
+            let mut n = b.clone();
+            n.hcp = hcp;
+            n.normalize();
+            // Earlier disjunctions may settle now, and the lengths with them.
+            for c in &self.constraints {
+                let again = narrow(n.clone(), c, true);
+                if !again.is_contradiction() {
+                    n = again;
+                }
+            }
+            if n.is_contradiction() {
+                return b;
+            }
+            let same = n.len == b.len;
+            b = n;
+            if same {
+                return b;
+            }
+        }
+        b
     }
 
     /// The seat read again without the meaning of the call at `call`: what
@@ -855,7 +947,12 @@ impl SeatKnowledge {
             constraints: Vec::new(),
             ..SeatKnowledge::unknown(self.valuation)
         };
-        k.set_bounds(self.added(e).unwrap_or_else(|| self.bounds()));
+        let b = self.added(e).unwrap_or_else(|| self.bounds());
+        k.set_bounds(if self.honours_mentioned {
+            self.settled(b)
+        } else {
+            b
+        });
         k
     }
 
@@ -877,6 +974,7 @@ impl SeatKnowledge {
             }
         }
         b.track_hon = false;
+        let b = self.settled(b);
         let mut k = SeatKnowledge {
             shown: Vec::new(),
             constraints: Vec::new(),
@@ -992,6 +1090,7 @@ impl SeatKnowledge {
         k.hon = self.hon.clone();
         k.honours_mentioned = self.honours_mentioned;
         k.honour_constraints = self.honour_constraints.clone();
+        k.honour_constraint_ids = self.honour_constraint_ids.clone();
         k
     }
 }
@@ -1631,6 +1730,23 @@ fn shape_hull(len: &[Range; 4], pattern: &str) -> Option<[Range; 4]> {
         }
     }
     out
+}
+
+/// Does a hand of these lengths match `pattern` (`Facts::shape_matches`)?
+pub(crate) fn shape_possible(len: &[Range; 4], pattern: &str) -> Tri {
+    match shape_hull(len, pattern) {
+        None => Tri::False,
+        // With every length settled, the hull of the one vector is itself.
+        Some(_) if len.iter().all(|r| r.lo == r.hi) => Tri::True,
+        Some(_) => Tri::Unknown,
+    }
+}
+
+/// The length points the lengths allow, and what shortness adds to the HCP
+/// with each suit as trump (`derived`).
+pub(crate) fn lengths_of(len: &[Range; 4], freak: Tri) -> (Range, [Range; 4]) {
+    let d = derived(len, freak);
+    (d.lp, d.bonus)
 }
 
 /// Narrow `k` by `e` (or by its negation when `positive` is false).

@@ -17,6 +17,7 @@ pub mod explain;
 mod facts;
 pub mod grey;
 mod honours;
+mod joint;
 mod keycard_table;
 mod keycards;
 mod knowledge;

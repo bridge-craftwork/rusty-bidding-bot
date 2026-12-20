@@ -469,7 +469,14 @@ impl Turn {
 /// Turns kept; a decision is asked for many times in a row, then not again.
 const TURNS: usize = 64;
 
-type TurnKey = (Spot, [u16; 4], (i32, i32), [(i32, i32); 4], [u64; 2]);
+type TurnKey = (
+    Spot,
+    [u16; 4],
+    (i32, i32),
+    [(i32, i32); 4],
+    [u64; 2],
+    String,
+);
 
 thread_local! {
     static CACHE: RefCell<HashMap<TurnKey, Option<Rc<Turn>>>> = RefCell::default();
@@ -494,6 +501,7 @@ pub fn turn(mine: &Facts, known: Known, spot: Spot) -> Option<Rc<Turn>> {
         known.hand.hcp,
         known.hand.len,
         fingerprint(&known.set),
+        crate::tricks::odds::shown_key(&known.hand),
     );
     if let Some(t) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return t;

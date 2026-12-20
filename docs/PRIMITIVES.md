@@ -955,6 +955,25 @@ four-plus. Tests `knowledge.rs`
 soundness property (`narrowing_never_excludes_a_hand_that_fits`, with
 disjunctive entries added to its list).
 
+**Strength and honours hold jointly** (`joint.rs`, Rick 2026-12-19). A range an
+attribute cannot hold a call that shows two kinds of hand: "9-11 HCP, or 15+
+with four controls" leaves 9 or more and any controls, and "three controls"
+afterwards used to leave 9 or more still. Each holding of the sixteen honours
+fixes the HCP, the controls, the keycards and every suit's quality together, so
+the seat's honour set keeps only the holdings on which none of its conditions
+(`SeatKnowledge::conditions`: everything shown and denied) is certainly false,
+and its HCP are what those holdings are worth (`settle_honours`, after each
+call; `settled`, for the view of a seat with my own honours taken out). Nobody
+chooses which kind of hand it is: both stay until an answer rules one out. What
+a holding does not settle (a length still open, tens, a term `joint` does not
+read) is unknown and excludes nothing. A condition that would leave no holding
+is passed over. Only for a seat whose calls spoke of honours: no other has a
+set. Conditions are kept by number, lengths and point weights (8 KB each at
+most, 1,024 a thread). The trick counter asks the same conditions of each whole
+hand it draws (`joint::Shown`, docs/TRICK-COUNTER.md 15.5). Tests `joint.rs`
+(`an_answer_rules_out_one_kind_of_hand`, `both_kinds_stay_until_an_answer_decides`,
+`open_lengths_rule_nothing_out`, `a_hand_and_its_holding_agree`).
+
 ### 8.1 The grey level (`rbb_engine::grey`, not a term)
 
 **Computes.** How much is known about one hidden hand, 0-100 (100 nothing

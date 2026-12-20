@@ -1667,6 +1667,7 @@ impl<'a> Ctx<'a> {
             if k.hon.is_some() {
                 h.honours.full = Some(std::sync::Arc::new(set.clone()));
             }
+            h.shown = self.shown_by(d);
             Ok(crate::place::Known {
                 hand: h,
                 set: Rc::new(set),
@@ -2707,7 +2708,7 @@ impl<'a> Ctx<'a> {
         };
         // `slam::partner_view` turns the ranges into the table's view (`PartnerView`)
         // and the keycard weights.
-        let ranges = self.slam_ranges(t)?;
+        let mut ranges = self.slam_ranges(t)?;
         let table = crate::slam::odds_from(hand, t, &ranges.p);
         let from_table = |x: (crate::slam::Odds, Option<crate::slam::Odds>)| Layer1 {
             odds: x.0,
@@ -2726,6 +2727,8 @@ impl<'a> Ctx<'a> {
         // (docs/TRICK-COUNTER.md section 14, Rick 2026-12-16). The trump counts, and so the
         // odds, are the same either way.
         let nt = t < 2 && self.valuation.slam_worth == crate::facts::SlamWorth::Menu;
+        // Every layout it deals is asked everything partner has shown.
+        ranges.hand.shown = self.shown_by(self.partner());
         let (main, top) = crate::tricks::odds::counter_counts(hand, t, &ranges, top_hcp, nt);
         let Some(main) = main else {
             return Ok(table.map(from_table));
@@ -2739,6 +2742,12 @@ impl<'a> Ctx<'a> {
             counts: Some(main),
             top_counts: top,
         }))
+    }
+
+    /// Everything seat `d` has shown, to ask of a complete hand (`joint::Shown`).
+    fn shown_by(&self, d: Direction) -> Option<std::sync::Arc<crate::joint::Shown>> {
+        let k = self.pos.knowledge(d);
+        crate::joint::Shown::new(k.conditions(), k.valuation).map(std::sync::Arc::new)
     }
 
     /// Partner's ranges for trump `t` as the knowledge holds them, as the actor reads

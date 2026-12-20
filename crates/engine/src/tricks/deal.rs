@@ -87,9 +87,10 @@ pub fn deal_two(pool: &Suits, rng: &mut Rng) -> (Suits, Suits) {
 const ACE: u8 = 14;
 
 /// Does a hand satisfy the ranges' hard constraints (HCP, the four lengths, the honours
-/// held and denied, the keycard mask)? Declarer points, support points and the balanced
-/// and freak flags are not read: with exact lengths they follow from the HCP and shape, and
-/// with wide lengths this sampler is looser than the ranges.
+/// held and denied, the keycard mask), and everything the seat has shown (`HandRanges::shown`)?
+/// The ranges of declarer and support points and the balanced and freak flags are not read: with
+/// exact lengths they follow from the HCP and shape, and a call that showed one is among what the
+/// seat has shown.
 pub fn admits(r: &HandRanges, h: &Suits) -> bool {
     let len = len_of(h);
     if (0..4).any(|s| len[s] < r.len[s].0 || len[s] > r.len[s].1) {
@@ -134,7 +135,8 @@ pub fn admits(r: &HandRanges, h: &Suits) -> bool {
         }
     }
     let _ = ACE;
-    true
+    // Last, as it costs the most: every condition he has shown, asked of the whole hand.
+    r.shown.as_ref().is_none_or(|s| s.admits(h))
 }
 
 /// The four lengths when the ranges settle them: each a single value, the four summing to 13.
@@ -195,6 +197,7 @@ impl Exact {
             }
         }
         let hf = &r.honours;
+        let shown = r.shown.as_ref().and_then(|s| s.holdings(&len));
         let mut holds = Vec::new();
         let mut cum = Vec::new();
         let mut total = 0u64;
@@ -202,7 +205,11 @@ impl Exact {
         let mut sub = avail;
         loop {
             let h = sub;
-            if let Some(w) = Self::weight(r, &len, &spots, h, hf) {
+            let shown = shown.as_ref().is_none_or(|s| s.contains(h));
+            if let Some(w) = shown
+                .then(|| Self::weight(r, &len, &spots, h, hf))
+                .flatten()
+            {
                 total += w;
                 holds.push(h);
                 cum.push(total);

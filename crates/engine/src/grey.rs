@@ -59,6 +59,9 @@ pub struct HandRanges {
     /// Support points with each suit as trump (HCP + shortness capped by the trumps).
     pub tp: [R; 4],
     pub honours: HonourFilter,
+    /// Everything the seat has shown, to ask of a complete hand (`joint`): read by the trick
+    /// counter's samplers (`tricks::deal`), not by the grey. `None` when the ranges hold it all.
+    pub(crate) shown: Option<Arc<crate::joint::Shown>>,
 }
 
 /// What is known of the hand's honours. Bits: `4 * suit + rank`, ranks A 0,
@@ -91,6 +94,7 @@ impl HandRanges {
             dp: (0, 60),
             tp: [(0, 60); 4],
             honours: HonourFilter::default(),
+            shown: None,
         }
     }
 }
@@ -985,6 +989,7 @@ pub(crate) fn from_knowledge(k: &SeatKnowledge, view: &View) -> HandRanges {
             set,
             ..HonourFilter::default()
         },
+        shown: None,
     }
 }
 
