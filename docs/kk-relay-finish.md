@@ -596,3 +596,9 @@ brings nothing, so the arm that leaves it out has the same gain (the two differ 
 **Pack cases**, depth 3, the new choice against 6H on partner's hands that make all his calls: kk-relay-room:17 4S, asks,
 +0.34 ±0.23 IMPs a board; kk-relay-signoff:44 4NT, asks (at depth 1 too now), +0.58 ±0.75 and +0.23 ±0.08 boards.
 Both cases should expect the ask.
+
+**Time.** WASM (node), a KK decision, depth 1 against depth 3 from a slam: 266 and 274 ms mean, 570 and 581 p95, 943 and 962 worst;
+other cards unchanged.
+
+**The setting.** The engine's defaults stay at 1 and 1. The pack's `tuning/common.toml` has to declare `place.ask_depth` and
+`place.ask_depth_level`; 3 and 6 is the pair measured here.

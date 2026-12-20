@@ -350,7 +350,7 @@ fn a_relay_ask_counts_the_next_question_when_told_to() {
     assert_eq!(worth(h, Some(1)).0, "Pass");
     ask(h, Some(2));
     // `slam.place.ask_depth_level`: only when the best contract now is at that level or higher.
-    for h in ["Q942.AK7.AKJ52.A", "KJ74.A2.AK852.A8"] {
+    for h in ["Q942.AK7.AKJ52.A", "AQ654.AT3.K83.K6"] {
         assert_eq!(from(h, Some(2), 7), worth(h, Some(1)));
         assert_eq!(from(h, Some(2), 3), worth(h, Some(2)));
     }
