@@ -617,7 +617,8 @@ measures two things apart, so that a fix to one shows up on its own:
   inside the knowledge's ranges, the translator's account of the `shown`
   clauses, the share of real hands the seat's part of the script admits,
   and the distance between dealt and real hands (HCP, lengths, controls
-  per suit). A perfect script from poor knowledge still deals the wrong
+  per suit; the script predeals one decider hand while the real hands come
+  with many, so the per-suit figures carry that difference too). A perfect script from poor knowledge still deals the wrong
   hands; Part B separates what the script loses from what the knowledge
   never had. The in-engine sampler (`tricks::odds::layouts`, what
   `we.worth_ask` counts on) has no CLI and is not measured yet.

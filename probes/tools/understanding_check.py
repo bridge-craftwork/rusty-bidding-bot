@@ -355,7 +355,7 @@ def judge_real(p, rows, deals, dealer3, slack):
         sharp = {}
         if n:
             lo, hi = k["hcp"]["lo"], k["hcp"]["hi"]
-            sharp["hcp"] = {"known": [lo, hi], "likely": [k["likely"]["hcp"]["lo"], k["likely"]["hcp"]["hi"]],
+            sharp["hcp"] = {"known": [lo, hi], "likely": [k.get("likely", {}).get("hcp", k["hcp"])["lo"], k.get("likely", {}).get("hcp", k["hcp"])["hi"]],
                             "real_p5_p95": [dsum["hcp"]["p5"], dsum["hcp"]["p95"]],
                             "floor_slack": dsum["hcp"]["p5"] - lo, "top_slack": hi - dsum["hcp"]["p95"],
                             "edge": sum(1 for f in ps["feats"] if f["hcp"] <= lo - slack or f["hcp"] >= hi + slack)}
@@ -1028,7 +1028,9 @@ def html_report(recs, outdir, summary, ctab, crows):
                            f"<td class=n>{dd['controls']} / {re_['controls']}</td>"
                            + "".join(f"<td class='n {'gap' if (d['ctl_tvd'][x] or 0) >= 0.3 else ''}'>{d['ctl_tvd'][x]}</td>" for x in SUITS)
                            + "</tr>")
-            out.append(f"</table><p class=note>Decider's hand predealt: {h(r['B'].get('hand', ''))}.</p>")
+            out.append(f"</table><p class=note>Decider's hand predealt: {h(r['B'].get('hand', ''))}. The script deals "
+                       "around that one hand while the real hands come with many, so the per-suit control distances carry "
+                       "that difference too; the HCP gap is the cleaner measure.</p>")
     if ctab:
         out.append(f"<h2 id=controls>Control bids in self-play</h2><p>{len(crows)} control bids by our rules "
                    "(both sides 21GF-DEFAULT). What the bidder holds in the suit named, and its HCP.</p>")

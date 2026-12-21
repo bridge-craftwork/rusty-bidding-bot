@@ -124,14 +124,14 @@ judge = ["N", "S"]
 tags = ["slam", "jacoby 2NT", "minimum"]
 
 [[position]]
-id = "splinter-M"
+id = "splinter-major"
 gen = "hearts(north) >= 5 && hearts(south) >= 4 && clubs(south) <= 1"
 auction = "1H P 4C P"
 judge = ["S"]
 tags = ["slam", "splinter", "major"]
 
 [[position]]
-id = "splinter-m"
+id = "splinter-minor"
 gen = "diamonds(north) >= 3 && diamonds(south) >= 4 && spades(south) <= 1"
 auction = "1D P 3S P"
 judge = ["S"]
