@@ -632,6 +632,13 @@ probes/tools/understanding_check.py controls --out DIR --pool deals.jsonl   # bi
 probes/tools/understanding_check.py report --out DIR    # DIR/report.md, DIR/summary.json
 ```
 
+The HTML report (`DIR/report.html`, one file, opens from disk) draws each
+position's example deals as a bridge-gallery console (C1, 4-up: the
+sibling checkout's `../bridge-gallery/dist` bundle inlined; plain tables
+without it), with a table per judged seat beside them: what the engine
+knows, the real hands' 5th-95th percentiles or shares, and each example's
+hand, vague readings and hands outside the knowledge marked.
+
 `run` is resumable (one JSON a position under `DIR/pos/`, the real deals
 under `DIR/real/`; `--fresh` redoes them). Rerun all three after a fix to
 the rules' `shows` or to the engine's reading: same positions, same seeds,

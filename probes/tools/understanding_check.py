@@ -787,6 +787,7 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
       padding: 10px; border: 1px solid #eee; border-radius: 6px; }
 .note { color: #555; } .legend span { padding: 1px 6px; margin-right: 8px; }
 code { font-size: 12px; }
+.gallery { margin: 8px 0; } ol.whys { margin: 4px 0; }
 """
 
 
@@ -854,57 +855,88 @@ def keycards(hd, t):
     return sum("A" in hd[x] for x in SUITS) + ("K" in hd[t])
 
 
-def seat_table_html(rec, s, ra, deal_hand, deals, slam, trump):
+def seat_table_html(rec, s, ra, ex_hands, deals, slam, trump):
     """Engine knows / real hands / this deal, a row an item."""
     sh, re_ = ra["sharpness"], ra["real"]
     hands = [hand_of(d, s) for d in deals]
     rows = []
 
-    def row(item, known, real, this, cls_known="", cls_this=""):
-        rows.append(f'<tr><th>{item}</th><td class="{cls_known}">{known}</td><td>{real}</td>'
-                    f'<td class="n {cls_this}">{this}</td></tr>')
+    def row(item, known, real, f, cls_known="", bad=None):
+        cells = "".join(f'<td class="n {"bad" if bad and bad(x) else ""}">{f(x)}</td>' for x in ex_hands)
+        rows.append(f'<tr><th>{item}</th><td class="{cls_known}">{known}</td><td>{real}</td>{cells}</tr>')
 
     lo, hi = sh["hcp"]["known"]
     p5, p95 = sh["hcp"]["real_p5_p95"]
     gap = "gap" if (p5 - lo >= 4 or hi - p95 >= 4) else ""
-    hc = soc.hcp(deal_hand)
     row("HCP", f"{lo}\u2013{hi} <span class=note>(likely {sh['hcp']['likely'][0]}\u2013{sh['hcp']['likely'][1]})</span>",
         f"{p5}\u2013{p95} <span class=note>(min {re_['hcp']['min']}, median {re_['hcp']['p50']}, max {re_['hcp']['max']})</span>",
-        hc, gap, "bad" if not lo <= hc <= hi else "")
+        soc.hcp, gap, lambda x: not lo <= soc.hcp(x) <= hi)
     for x in SUITS:
         kl, kh = sh["len"][x]["known"]
         rl, rh = sh["len"][x]["real_p5_p95"]
-        L = len(deal_hand[x])
         gap = "gap" if (rl - kl >= 2 or kh - rh >= 2) else ""
-        row(f"{suit_html(x)} length", f"{kl}\u2013{kh}", f"{rl}\u2013{rh}", L, gap, "bad" if not kl <= L <= kh else "")
+        row(f"{suit_html(x)} length", f"{kl}\u2013{kh}", f"{rl}\u2013{rh}", lambda hd, x=x: len(hd[x]), gap,
+            lambda hd, x=x, kl=kl, kh=kh: not kl <= len(hd[x]) <= kh)
     n = len(hands)
     for item, f in (("aces", lambda hd: sum("A" in hd[x] for x in SUITS)),
                     ("kings", lambda hd: sum("K" in hd[x] for x in SUITS)),
                     ("controls (A=2, K=1)", lambda hd: sum(2 * ("A" in hd[x]) + ("K" in hd[x]) for x in SUITS))):
         v = sorted(f(hd) for hd in hands)
         row(item, "\u2014", f"{pct(v, .05)}\u2013{pct(v, .95)} <span class=note>(mean {round(sum(v) / n, 2)})</span>",
-            f(deal_hand), "gap" if pct(v, .05) >= 1 else "")
+            f, "gap" if pct(v, .05) >= 1 else "")
     if slam:
         v = sorted(keycards(hd, trump) for hd in hands)
         dist = collections.Counter(v)
         row(f"keycards ({suit_html(trump)})", "\u2014",
-            " ".join(f"{k}: {round(100 * c / n)}%" for k, c in sorted(dist.items())), keycards(deal_hand, trump))
+            " ".join(f"{k}: {round(100 * c / n)}%" for k, c in sorted(dist.items())), lambda hd: keycards(hd, trump))
     for x in SUITS:
         sh_ = re_["ctl"][x]
         ctl = sh_["A"] + sh_["K"] + sh_["void"] + sh_["sgl"]
-        this = ctl_class(deal_hand[x])
         detail = " ".join(f"{k} {round(100 * sh_[k])}%" for k in CLASSES if sh_[k])
         row(f"{suit_html(x)} control", "\u2014",
             f"{round(100 * ctl)}% hold A/K/void/sgl <span class=note>({detail})</span>",
-            {"A": "ace", "K": "king", "void": "void", "sgl": "singleton", "none": "\u2014"}[this],
+            lambda hd, x=x: {"A": "ace", "K": "king", "void": "void", "sgl": "singleton", "none": "\u2014"}[ctl_class(hd[x])],
             "gap" if ctl >= 0.9 or ctl <= 0.1 else "")
+    heads = "".join(f"<th>example {i + 1}</th>" for i in range(len(ex_hands)))
     return ('<table><tr><th>' + h(s) + f'</th><th>engine knows</th><th>real hands, 5th\u201395th pct / share (n={n})</th>'
-            '<th>this deal</th></tr>' + "".join(rows) + "</table>")
+            + heads + '</tr>' + "".join(rows) + "</table>")
+
+
+def gallery_bundle():
+    """The bridge-gallery plain-JS bundle and CSS (sibling checkout's dist/), with the
+    module's trailing export list taken off so it can sit inline in a page opened
+    from disk; None when there is no checkout."""
+    d = ss.main_checkout().parent / "bridge-gallery" / "dist"
+    js, css = d / "bridge-components.js", d / "bridge-components.css"
+    if not (js.exists() and css.exists()):
+        return None
+    text = js.read_text()
+    i = text.rfind("\nexport {")
+    return (text[:i] if i >= 0 else text), css.read_text()
+
+
+def gallery_call(c):
+    c = norm(c)
+    return c + "T" if len(c) == 2 and c[1] == "N" else c
+
+
+def console_scene(examples):
+    """A C1 console scene (bridge-gallery `kind: 'console'`, 4-up) with one table an example:
+    (name, deal, dealer, calls)."""
+    return {"kind": "console", "orientation": "compass", "density": "4up", "board": 1, "panel": False,
+            "tables": [{"name": name, "deal": deal, "dealer": dealer, "auction": [gallery_call(c) for c in calls]}
+                       for name, deal, dealer, calls in examples]}
+
+
+def scene_div(scene):
+    return f"<div class=gallery data-scene='{h(json.dumps(scene))}'></div>"
 
 
 def html_report(recs, outdir, summary, ctab, crows):
+    gallery = gallery_bundle()
+    gcss = gallery[1] if gallery else ""
     out = [f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Auction understanding check</title>"
-           f"<style>{CSS}</style></head><body><h1>Auction understanding check</h1>",
+           f"<style>{gcss}</style><style>{CSS}</style></head><body><h1>Auction understanding check</h1>",
            "<p>Part A: what the engine knows about a hand after the auction (<code>explain-auction --json</code>) against "
            "the hands our own rules really bid that way (self-play, both sides 21GF-DEFAULT unless noted). Part B: the "
            "simulator's dealer3 script from that knowledge (<code>rbb sim --print-script</code>). docs/TOOLS.md.</p>",
@@ -946,18 +978,28 @@ def html_report(recs, outdir, summary, ctab, crows):
             out.append("<p>No real hands.</p>")
             continue
         # the examples: the first real deal, and the first deal each top culprit excludes
-        exs = [(deals[0], "a typical real deal")]
+        exs = [(deals[0], "a typical real deal (the first that followed the auction)")]
         for s, ra in r["A"].items():
             for cu in ra["culprits"][:2]:
                 d = next((d for d in deals if hand_text(hand_of(d, s)) == cu["example"]), None)
                 if d and all(d != e[0] for e in exs):
                     exs.append((d, f"{s}'s hand excluded by {cu['call']} ({cu['rule']}): <code>{h(cu['fails'])}</code>"))
-        for d, why in exs[:3]:
-            trump = collections.Counter(trump_for(x, judged[0]) for x in deals).most_common(1)[0][0]
-            tables = "".join(seat_table_html(r, s, ra, hand_of(d, s), deals, slam, trump)
-                             for s, ra in r["A"].items() if ra["n"])
-            out.append(f"<h3>Example: {why}</h3><div class=ex>{compass_html(d, judged)}"
-                       f"{auction_html(r['auction'].split(), r['dealer'], judged)}<div>{tables}</div></div>")
+        s0 = judged[0]
+        by_hcp = sorted(deals, key=lambda d: soc.hcp(hand_of(d, s0)))
+        for d, why in ((by_hcp[0], f"the real deal with {s0}'s fewest HCP"), (by_hcp[-1], f"the real deal with {s0}'s most HCP")):
+            if all(d != e[0] for e in exs):
+                exs.append((d, why))
+        exs = exs[:4]
+        trump = collections.Counter(trump_for(x, judged[0]) for x in deals).most_common(1)[0][0]
+        out.append("<ol class=whys>" + "".join(f"<li>{why}</li>" for _, why in exs) + "</ol>")
+        if gallery:
+            out.append(scene_div(console_scene([(f"Example {i + 1}", d, r["dealer"], r["auction"].split())
+                                                for i, (d, _) in enumerate(exs)])))
+        else:
+            for d, _ in exs:
+                out.append(f"<div class=ex>{compass_html(d, judged)}{auction_html(r['auction'].split(), r['dealer'], judged)}</div>")
+        out.append("<div class=ex>" + "".join(seat_table_html(r, s, ra, [hand_of(d, s) for d, _ in exs], deals, slam, trump)
+                                              for s, ra in r["A"].items() if ra["n"]) + "</div>")
         for s, ra in r["A"].items():
             if ra["culprits"]:
                 out.append(f"<h3>{s}: real hands the knowledge excludes (sound {ra['sound']})</h3><table><tr><th>call</th>"
@@ -1014,14 +1056,28 @@ def html_report(recs, outdir, summary, ctab, crows):
         low = sorted((x for x in crows if x["hcp"] <= 9), key=lambda x: x["hcp"])[:4]
         if low:
             out.append("<h3>Examples: control bids on 9 HCP or less</h3>")
+            if gallery:
+                sc = []
+                for x in low:
+                    calls = x["auction"].split()
+                    sc.append((f"{x['seat']} {x['call']}, {x['hcp']} HCP", x["deal"],
+                               SEATS[(SEATS.index(x["seat"]) - (len(calls) - 1)) % 4], calls))
+                out.append(scene_div(console_scene(sc)))
             for x in low:
                 calls = x["auction"].split()
                 dealer = SEATS[(SEATS.index(x["seat"]) - (len(calls) - 1)) % 4]
-                out.append(f"<div class=ex>{compass_html(x['deal'], [x['seat']])}{auction_html(calls, dealer, [x['seat']])}"
+                pic = "" if gallery else f"{compass_html(x['deal'], [x['seat']])}{auction_html(calls, dealer, [x['seat']])}"
+                out.append(f"<div class=ex>{pic}"
                            f"<div><p>{x['seat']} bids {call_html(x['call'])}: {h(x['meaning'] or '')}<br>"
                            f"rule <code>{h(x['rule'])}</code> ({h(x['block'])}); {x['hcp']} HCP, holds "
                            f"{ {'A': 'the ace', 'K': 'the king', 'void': 'a void', 'sgl': 'a singleton', 'none': 'nothing'}[x['class']] }"
                            f" in {suit_html(x['suit'])}.</p></div></div>")
+    if gallery:
+        # the deals drawn by bridge-gallery's plain-JS renderer (its dist bundle, inline)
+        out.append("<script type=module>\n" + gallery[0] + "\n"
+                   "for (const d of document.querySelectorAll('.gallery'))\n"
+                   "  renderScene(d, JSON.parse(d.dataset.scene), { layout: 'wide', width: Math.min(1150, d.clientWidth || 1150) })\n"
+                   "</script>")
     out.append("</body></html>")
     path = outdir / "report.html"
     path.write_text("\n".join(out))
