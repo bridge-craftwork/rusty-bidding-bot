@@ -1122,8 +1122,10 @@ says `slam.odds = counter` (`--set tuning.slam.odds=counter`, `--ns-set`, a prof
   benchmark's exact lengths, wrong for the engine's wide ranges (a side suit "0 to 13" gets
   voids and eight-card suits at the frequency of three-card ones), which inflates slam chances.
   The engine's `odds::draw_partner` draws random thirteen-card hands from the unseen cards and
-  keeps those `deal::admits` takes (3,000 tries, then the old sampler). The benchmark's sampler
-  is unchanged, so its numbers stand.
+  keeps those `deal::admits` takes (3,000 tries, then the old sampler). Since 2026-12-20 the
+  sampler draws the length vector at natural frequency (PRIMITIVES.md 5, "Natural lengths"), so the
+  uniform-in-range draw this paragraph describes is gone, from the fallback and the benchmark
+  alike; the benchmark's L2, L4 and L5 numbers above were taken with it.
 - **WASM.** The counter does not depend on the suit table (`use_table` is off: the exact solver
   runs), so it compiles for `wasm32-unknown-unknown` (`./dev-build.sh check -p rbb-wasm --target
   wasm32-unknown-unknown` passes) and the switch works there in principle. Not timed in a browser

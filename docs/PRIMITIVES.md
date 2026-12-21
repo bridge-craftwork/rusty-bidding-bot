@@ -604,7 +604,7 @@ L2WR against L2 and L2W, then a switch in the engine.
 **The counter behind a switch (`tuning.slam.odds`).** `table` (default) is everything
 above. `counter` keeps the interface (`we.slam`, `we.grand`, `we.worth_*`, `slam::Odds`) and
 changes the source of p11, p12, p13 and the three keycard classes: partner's hand is sampled
-from his ranges (uniform, `tricks::deal::sample_partner`), the defenders are dealt from the
+from his ranges (`tricks::deal::sample_partner`: the length vector at natural frequency, see below), the defenders are dealt from the
 other cards, and `tricks::DeclarerPlan` counts declarer's tricks double dummy for the fixed
 declarer (more trumps, then more HCP, then me) in x as trump (docs/TRICK-COUNTER.md section
 13). The keycard classes are the samples split by the keycards the pair misses; "at his top"
@@ -621,7 +621,18 @@ table reads the first and nothing else; the counter reads both. With his four le
 counter draws his hand by `tricks::deal::Exact`: it lists the honour holdings the set, the HCP
 band, the keycards and the controls allow, weights each by the ways to fill the spots, and
 draws by weight, uniform over the legal hands with no rejection; otherwise the earlier
-rejection sampler (which now also reads the honour set). `tricks::odds::counter_all` counts
+rejection sampler (which now also reads the honour set). **Natural lengths (stage 2 of
+docs/PATTERN-KNOWLEDGE.md, 2026-12-20).** `sample_partner`, the sampler under the benchmark's
+ranged levels, `Src::Ranges`, and `odds::draw_partner`'s fallback after its 3,000 misses, no
+longer draws each suit's length uniformly within its range and rejects totals other than 13
+(which made 8-3-1-1 as likely as 4-3-3-3 after 1H-2H). It lists the length vectors the
+ranges allow (each suit within its range and the unseen cards, summing to 13) with the weight
+`prod C(free cards of the suit, length - honours placed)`, draws one by weight, then deals the
+cards (the honours the ranges place put in, denied ones kept out) and keeps the hand if
+`admits` takes it: uniform over the hands that fit, so every length vector comes at the share
+of the real deals that have it, freaks at their real rarity (a few in ten thousand; no freak
+cut, unlike the knowledge's reading, which the weights make unnecessary). Deterministic in the
+seed; `rbb tricks layouts` prints what it draws (docs/TOOLS.md 4). `tricks::odds::counter_all` counts
 every suit with a combined 7-card fit and notrump on one set of layouts, which keep partner's
 hand so a caller can split them. Identity with `slam.odds = table`: unchanged.
 
