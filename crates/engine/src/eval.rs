@@ -2724,7 +2724,10 @@ impl<'a> Ctx<'a> {
     /// keycard state (`slam::odds`), with the odds at his top beside. `None` without
     /// the hand or a table row.
     fn slam_odds(&self, t: usize) -> R<Option<(crate::slam::Odds, Option<crate::slam::Odds>)>> {
-        Ok(self.slam_layer1(t)?.map(|l| (l.odds, l.top)))
+        let m = self.valuation.make_rate;
+        Ok(self
+            .slam_layer1(t)?
+            .map(|l| (m.apply(&l.odds), l.top.as_ref().map(|o| m.apply(o)))))
     }
 
     /// Layer 1 with what it was counted from: the odds (`slam_odds`), and under the counter its
@@ -2856,7 +2859,9 @@ impl<'a> Ctx<'a> {
                 asked,
             )));
         }
-        let (odds, top) = (l1.odds, l1.top);
+        // Chances as played (`tuning.slam.make`), or double dummy's.
+        let m = self.valuation.make_rate;
+        let (odds, top) = (m.apply(&l1.odds), l1.top.as_ref().map(|o| m.apply(o)));
         let st = crate::slam::stakes(
             level,
             t < 2,
@@ -5797,6 +5802,60 @@ mod term_tests {
             // The same input twice gives the same number.
             let again = at(SlamOdds::Counter, e).unwrap();
             assert_eq!(format!("{counter:?}"), format!("{again:?}"), "{e}");
+        }
+    }
+
+    /// `tuning.slam.make` (docs/TRICK-COUNTER.md section 18): off, and on with the identity
+    /// rates, `we.slam`, `we.grand` and `we.worth_*` are what the table says, under either odds
+    /// source; with the experts' rates the small slam's chance falls where it is only just
+    /// there and the term still answers the same input the same way.
+    #[test]
+    fn the_make_switch_is_identity_off_and_lowers_the_line() {
+        use crate::facts::{Facts, SlamOdds};
+        use crate::slam::MakeRates;
+        use bridge_types::Hand;
+        let mut pos = Position::new(Direction::North, Vulnerability::None, ScoringMethod::IMP);
+        let south = Direction::South.to_index();
+        for e in ["S>=4, S<=5", "hcp>=14, hcp<=17"] {
+            assert!(pos.knowledge[south].add(when_of(e)));
+        }
+        let hand = Facts::new(&Hand::from_pbn("AKQ52.KQ5.A83.72").unwrap());
+        let params = Params::default();
+        let at = |odds: SlamOdds, make: MakeRates, e: &str| {
+            let ctx = Ctx {
+                pos: &pos,
+                actor: Direction::North,
+                hand: Some(&hand),
+                params: &params,
+                valuation: Valuation {
+                    slam_odds: odds,
+                    make_rate: make,
+                    ..Valuation::default()
+                },
+                private: None,
+            };
+            format!(
+                "{:?}",
+                ctx.eval(&when_of(e), &mut Bindings::default()).unwrap()
+            )
+        };
+        let played = MakeRates {
+            played: true,
+            ..MakeRates::default()
+        };
+        for odds in [SlamOdds::Table, SlamOdds::Counter] {
+            for e in [
+                "we.slam(S)",
+                "we.grand(S)",
+                "we.worth_yes(6, S, 0)",
+                "we.worth_ask(6, S, 0)",
+                "we.worth_yes(7, S, 0)",
+            ] {
+                let off = at(odds, MakeRates::default(), e);
+                assert_eq!(off, at(odds, MakeRates::identity(), e), "{odds:?} {e}");
+                let on = at(odds, played, e);
+                assert_eq!(on, at(odds, played, e), "{odds:?} {e}");
+            }
         }
     }
 

@@ -1858,3 +1858,158 @@ rates as a bound on a weak single-dummy player, not of experts. The arm64 and am
 play identically on 91% of 140 deals (the rest differ by a card from some point on, trick
 differences symmetric, mean -0.01); the arm64 image is deterministic against itself. The
 runs are in `.rbb-cache/counter-cardbot/2026-12-21/` (not committed).
+
+---
+
+## 18. The slam odds as played, and the counter's optimism in eight-card fits (2026-12-21)
+
+Two changes Rick approved on 2026-12-21, from section 17: a tuning value for the chance a slam
+makes as played, and a look at why the counter said 12+ tricks too often in eight-card fits. Both
+are in `tuning.slam.*` and the plan layer; PRIMITIVES.md 5.3 has the reference.
+
+### 18.1 Part A: `tuning.slam.make` and `slam.make_rate.*`
+
+Both odds sources estimate double-dummy (DD) tricks, and real declarers fall short of DD near the
+line. The value is P(the contract makes as played | DD margin), the margin being DD tricks minus
+the tricks needed:
+
+| margin | -2 or worse | -1 | 0 | +1 | +2 or more |
+|---|---|---|---|---|---|
+| experts (common file, "default profile") | 0.05 | 0.21 | 0.84 | 0.97 | 1.0 |
+| CardBot (`brill` profile) | 0.07 | 0.18 | 0.81 | 0.97 | 1.0 |
+
+Sources, summary rates only: the experts' as-played results from an internal deal database
+against bridge-solver double-dummy tricks (2026-12-21); CardBot's from `.rbb-cache/expert-vs-cardbot/2026-12-21`
+(expert lead and defence until declarer diverges), the figures of section 17. The same shape serves
+the grand (margin 0 is thirteen tricks). The Brill seats play `general.system = brill`, which picks
+the `brill` profile (the Brill-GIB-BBO card carries no `metadata.tuning`), so the CardBot rates are
+set there. Notrump has its own measured row (0.80 experts, 0.75 CardBot at margin 0) but the odds
+are for a suit, so nothing reads it.
+
+- **Keys.** `slam.make` (`dd` | `played`, default `dd`) and `slam.make_rate.m2`, `.m1`, `.m0`, `.p1`
+  (percent), declared in the pack's `tuning/common.toml` (experts' values) and the `brill` profile.
+  The switch is the identity: `dd` skips the transform and returns the odds as they were, so the
+  A/B below runs this branch with `--ns-set tuning.slam.make=played` against the merge base's
+  binary. Rates of (0, 0, 100, 100) under `played` give the same chances to rounding (a unit test).
+- **Where.** One transform, `slam::MakeRates::apply`, at the two places the odds leave Layer 1:
+  `Ctx::slam_odds` (`we.slam`, `we.grand`) and `worth_of`'s break-even branch (`we.worth_yes`,
+  `_ask`, `_try`, and through `by_missing` the ask's expected value). `slam_layer1` still returns DD
+  odds and layouts, which the menu (`slam.worth = menu`) and `we.place` read: they are DD under
+  either setting. Both sources go through it, since the odds are the same type.
+- **The table.** It stores P(11+), P(12+) and P(13) (`Odds::p11/p12/p13`), which is exactly the mass
+  at the margins: for a small slam P(10 or less) = 1 - p11 (margin -2), P(11) = p11 - p12 (-1),
+  P(12) = p12 - p13 (0), P(13) = p13 (+1), so the transform is
+  `p12' = r2 (1 - p11) + r1 (p11 - p12) + r0 (p12 - p13) + r+ p13`. A grand reads the same rates
+  one trick up: `p13' = r2 (1 - p12) + r1 (p12 - p13) + r0 p13`. The five-level chance `p11` is
+  not measured and stays DD, floored at `p12'` (a six makes no more often than a five). Applied to
+  the three keycard classes and to the odds at partner's top as well. No approximation is needed.
+- **The counter.** Per sampled layout P(make) = rate[margin] instead of 0/1 is the same as the above
+  applied to the layouts' trick histogram, which `Counts::odds` already forms (the histogram is
+  summed first, then transformed: linear, so equal).
+
+### 18.2 Part B: why the plan overcounts eight-card fits
+
+What the 2,000 layouts say (`probes/tools/counter_cardbot_sample.py`'s sample, `rbb tricks
+plan-batch`, plan against DD on the same deal; fit 8, 563 layouts, bias +0.144 trick, 71% exact):
+
+- The error is in the **ruff plans**. By the plan's own ruff count (suit contracts, eight-card fits):
+  no ruff 383 layouts, bias +0.02, 11% over and 11% under; one ruff 116, +0.27, 33% over and 8% under;
+  two 46, +0.46, 50% over, 4% under; three or more 18, +0.47, 41% over. Discards show the same
+  (none: -0.20; two: +0.31). Nine-card fits (one ruff: 6% over, bias -0.03) and ten-card fits
+  (one ruff: 1% over) do not: with 5 defender trumps and 8 of ours, a ruff costs trump control the
+  plan does not charge.
+- The dummy reversal is high where it wins (37 layouts at +0.54), as 12.7 said.
+- Ablations: `declarer-nostop` lowers the fit-8 bias to +0.04 but loses exact matches (stoppers are
+  right in 30 of 54 changed layouts, wrong in 23), so it is a refinement and not a switch.
+  Counting every ruffed suit as a defence lead, or one more lead in `stoppers`, lowered the 8-fit bias
+  to +0.08 and made the 9 and 10+ fits low (-0.03, -0.05): rejected.
+- Three principled additions went in (each a switch: `declarer-noforced`, `-noslowleads`,
+  `-nodiscent`):
+  1. **Forced ruffs.** When the other hand has cards in a suit the master hand cannot follow, and the
+     defence wins those rounds, the master discards its losers on them (free: those losers are
+     lost anyway) and ruffs the rest with its lowest trumps, which then no longer draw the defence's
+     (`SideSuit::forced`, `suit_count`). A void master facing a long dummy suit led by the
+     defence, with 3-2 trumps against it, loses control.
+  2. **Slow ruffs hand over the lead.** A round lost so that a ruff can follow gives the defence a
+     lead, one more entry for the stoppers' count (`slow_leads`).
+  3. **Discards need an entry.** The other hand's long suit is cashed for discards only with a way
+     into it (an outside card above the defenders', or a ruff), as the notrump count already did
+     (`discard_entries`). Neutral on the calibration (it rarely binds).
+
+Calibration, the 2,000 layouts (counter - DD, and 12+ rates; base = main's plan, new = this branch):
+
+| stratum | n | bias base | bias new | exact base | exact new | DD 12+ | 12+ base | 12+ new |
+|---|---|---|---|---|---|---|---|---|
+| all | 2000 | +0.042 | +0.027 | 0.78 | 0.78 | 45% | 52% | 51% |
+| fit 8 | 563 | +0.144 | +0.123 | 0.71 | 0.71 | 39% | 52% | 51% |
+| fit 9 | 593 | +0.015 | -0.003 | 0.81 | 0.81 | 47% | 52% | 51% |
+| fit 10+ | 591 | -0.014 | -0.025 | 0.87 | 0.88 | 53% | 55% | 54% |
+| notrump | 253 | +0.008 | +0.008 | 0.64 | 0.64 | 38% | 42% | 42% |
+| 25-27 points | 474 | +0.105 | +0.089 | 0.74 | 0.73 | 32% | 43% | 42% |
+| 28-30 | 557 | +0.059 | +0.048 | 0.78 | 0.77 | 49% | 54% | 53% |
+| 31+ | 630 | -0.013 | -0.021 | 0.87 | 0.87 | 66% | 67% | 66% |
+
+Halves (even / odd) of the fit-8 bias: base +0.141 / +0.147, new +0.116 / +0.129. **Not fixed:** the
+eight-card fit is still +0.12 trick and 12 points high on the 12+ rate; the three additions take
+about a seventh of the bias off and cost nothing in the 9+ fits and 31+ points (their bias moves by
+0.01 to 0.02 toward low and their exact share does not fall). The 12+ gap is mostly ruff plans whose
+second-order costs (transport for the second ruff, the defence's trump leads when it wins a trick
+before the ruff, uppercuts) the plan prices singly; each single layout needs its own double-dummy
+line, and `rbb tricks plan` has no line to compare against. Next: a plan for ruff lines that plays
+the defence's best trump leads as a search over the three or four leads, not as a count.
+
+Slam benchmark (r1, dd, the benchmark's capped weights, regret in IMPs a board, imp_nv; the counter
+at L6 (partner's hand known) and L4 (partner sampled), `slam-bench score --counter dd
+--counter-levels L6,L4 --counter-plan declarer[-noforced-...]`):
+
+| arm | base (main's plan) | new | even half base / new | odd half base / new |
+|---|---|---|---|---|
+| T.L6.dd | 0.241 | 0.233 | 0.199 / 0.190 | 0.222 / 0.217 |
+| T.L4.dd | 0.339 | 0.332 | 0.285 / 0.279 | 0.278 / 0.271 |
+| T.L6.dd.X (strain choice) | 0.452 | 0.442 | | |
+
+(The halves are the case number's parity under the weights `w_cell x min(1/P11, 10)`, whose
+headline differs from the scorer's own in the third decimal; the direction is the same in the
+unweighted and `w_sel` weightings, all in both halves.)
+
+### 18.3 Part C: the real-auction A/B
+
+2,000 slam-zone deals a selection (27 to 36 HCP between North and South, from `rbb select`, the
+three seeded samples of 13.3, A, B and C, 21GF-DEFAULT, NS play the variant and EW the base), the
+base the exact merge base (b2a6d04, built apart), the pack of this branch. The verdict is North-South's contract
+errors, p-weighted (`errors_diff.py`, p model `default`), with halves; distance from par is the
+IMPs between the table's score and par on the boards that changed; MP is the paired boards won
+against lost on double-dummy scores. Arm 1: Part A alone, table odds (variant `--ns-set
+tuning.slam.make=played`). Arm 2: A and B, counter odds. Arm 3: B alone, counter odds.
+
+| selection | arm | boards changed | verdict (IMPs, + better) | halves | distance from par (closer by) | NS IMPs / MP (won-lost-tied) | slams bid-made base / variant |
+|---|---|---|---|---|---|---|---|
+| C (2,000) | 1 | 5 | -13 | -12 / -1 agree | -13 | -15 / 2-3-0 | 382-290 / 386-292 |
+| C | 2 | 6 | -11 | -11 / 0 | -11 | -11 / 1-2-3 | 396-302 / 395-301 |
+| C | 3 | 2 | +2 | +2 / 0 | +2 | +2 / 1-1-0 | 396-302 / 394-301 |
+| A | 1 | 7 | +35 | +24 / +11 agree | +33 | +37 / 3-0-4 | 349-262 / 352-265 |
+| A | 2 | 3 | +9 | +9 / 0 | +9 | +11 / 2-1-0 | 365-275 / 364-275 |
+| A | 3 | 3 | +13 | +13 / 0 | +13 | +13 / 2-1-0 | 365-275 / 362-274 |
+| B | 1 | 6 | -27 | -10 / -17 agree | -24 | -17 / 2-3-1 | 389-308 / 393-309 |
+| B | 2 | 1 | -13 | 0 / -13 | -13 | -13 / 0-1-0 | 397-313 / 396-312 |
+| B | 3 | 2 | -13 | 0 / -13 | -13 | -13 / 0-1-1 | 397-313 / 396-312 |
+| **pooled (6,000)** | 1 | 18 | -5 | +2 / -7 differ | -4 | +5 / 7-6-5 | 1120-860 / 1131-866 |
+| **pooled** | 2 | 10 | -15 | -2 / -13 agree | -15 | -13 / 3-4-3 | 1158-890 / 1155-888 |
+| **pooled** | 3 | 7 | +2 | +15 / -13 differ | +2 | +2 / 3-3-1 | 1158-890 / 1152-887 |
+
+Grands bid-made: 44-38 in both arms of every pairing. Every verdict is neutral by `self_ab.py`'s
+rule except selection A's arm 1 (gains, z +2.3), which selection B's arm 1 (leans loss, z -1.7)
+undoes: with 5 to 18 boards changed in 6,000, nothing here can be read as a gain or a loss. The
+likely reason, not measured separately: the experts' rates put the chance at 0.84 where DD is sure of
+twelve and at 0.21 where it is one short, which moves `we.slam` a little near the break-even (a half)
+and most at its ends, away from the rules' gates; the plan change moves a count by one trick on
+roughly one layout in seven, which averages out over 200 layouts. No captain-survey sequence
+was targeted; the selections are the earlier ones (13.3).
+
+**Pack tests** (`bid test`, pack worktree at origin/main plus the tuning keys, this branch's
+binary): 6,668 of 6,669 pass; main's binary passes all. The one new failure is
+`kk-relay-signoff.test:45` (`N KJ642.KT8.KJ4.AK`, `1C 1N 2C 2S 2N 3D 3N 4C`, expected 6NT, got 4D),
+a case the test file itself calls narrow ("6NT 56% double dummy"); it flips with the forced-ruff
+addition (`declarer-noforced` restores it) and with nothing else. Rust tests: `./dev-build.sh test
+--workspace` all pass, with the new `slam::tests::make_rates_turn_margins_into_chances` and
+`eval::term_tests::the_make_switch_is_identity_off_and_lowers_the_line`.

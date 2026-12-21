@@ -276,6 +276,84 @@ pub struct Missing {
     pub p13: f64,
 }
 
+/// The chance a slam or grand makes as played, by the double-dummy margin (tricks double dummy
+/// takes minus tricks needed): `rate[0]` for two or more short, `rate[1]` one short, `rate[2]`
+/// exactly enough, `rate[3]` one more; two or more more makes always. Real declarers fall short
+/// of double dummy near the line (`tuning.slam.make`, docs/TRICK-COUNTER.md section 18). With
+/// `played` off, `apply` returns the odds untouched, bit for bit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MakeRates {
+    pub played: bool,
+    /// Percent.
+    pub rate: [i32; 4],
+}
+
+impl Default for MakeRates {
+    /// Off, with the experts' rates (an internal deal database, bridge-solver, 2026-12-21).
+    fn default() -> Self {
+        MakeRates {
+            played: false,
+            rate: [5, 21, 84, 97],
+        }
+    }
+}
+
+impl MakeRates {
+    /// The identity: every double-dummy make is a make.
+    pub fn identity() -> MakeRates {
+        MakeRates {
+            played: true,
+            rate: [0, 0, 100, 100],
+        }
+    }
+
+    /// One layout's chance of making a contract that needs `need` tricks when double dummy
+    /// takes `tricks`.
+    pub fn at(&self, tricks: i32, need: i32) -> f64 {
+        match tricks - need {
+            ..=-2 => f64::from(self.rate[0]) / 100.0,
+            -1 => f64::from(self.rate[1]) / 100.0,
+            0 => f64::from(self.rate[2]) / 100.0,
+            1 => f64::from(self.rate[3]) / 100.0,
+            _ => 1.0,
+        }
+    }
+
+    /// The chances of making five (11), six (12) and seven (13) as played, from the chances of
+    /// 11+, 12+ and 13 double-dummy tricks. Six and seven are the rates over the margin, the
+    /// tricks below eleven lumped with eleven for seven and with ten for six (the odds hold
+    /// no finer count; the rate there is the `m2` one either way). Five is not measured and
+    /// stays double dummy, floored at six so a six never makes more often than a five.
+    pub fn played_chances(&self, p11: f64, p12: f64, p13: f64) -> (f64, f64, f64) {
+        if !self.played {
+            return (p11, p12, p13);
+        }
+        let [m2, m1, m0, p1] = self.rate.map(|r| f64::from(r) / 100.0);
+        let q12 = m2 * (1.0 - p11) + m1 * (p11 - p12) + m0 * (p12 - p13) + p1 * p13;
+        let q13 = (m2 * (1.0 - p12) + m1 * (p12 - p13) + m0 * p13).min(q12);
+        (p11.max(q12), q12, q13)
+    }
+
+    /// The odds as played: `p11`, `p12`, `p13`, and each keycard class's.
+    pub fn apply(&self, o: &Odds) -> Odds {
+        if !self.played {
+            return *o;
+        }
+        let (p11, p12, p13) = self.played_chances(o.p11, o.p12, o.p13);
+        let mut by_missing = o.by_missing;
+        for m in &mut by_missing {
+            (m.p11, m.p12, m.p13) = self.played_chances(m.p11, m.p12, m.p13);
+        }
+        Odds {
+            p11,
+            p12,
+            p13,
+            n: o.n,
+            by_missing,
+        }
+    }
+}
+
 pub fn odds(mine: &Facts, trump: usize, p: &PartnerView, kcw: [f64; 4]) -> Option<Odds> {
     let mut p11 = 0.0;
     let mut p12 = 0.0;
@@ -731,6 +809,49 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 100, "{seen} cells");
+    }
+
+    /// `tuning.slam.make` (docs/TRICK-COUNTER.md section 18): off is the odds untouched; the
+    /// identity rates (0, 0, 100, 100) give the same chances back; the experts' rates lower a
+    /// slam that is only just there and keep the order 11 >= 12 >= 13.
+    #[test]
+    fn make_rates_turn_margins_into_chances() {
+        let o = Odds {
+            p11: 0.9,
+            p12: 0.6,
+            p13: 0.2,
+            n: 10,
+            by_missing: [Missing {
+                w: 1.0,
+                p11: 0.9,
+                p12: 0.6,
+                p13: 0.2,
+            }; 3],
+        };
+        let off = MakeRates::default();
+        assert!(!off.played);
+        assert_eq!(off.apply(&o).p12, o.p12);
+        let id = MakeRates::identity().apply(&o);
+        assert!((id.p11 - o.p11).abs() < 1e-12);
+        assert!((id.p12 - o.p12).abs() < 1e-12);
+        assert!((id.p13 - o.p13).abs() < 1e-12);
+        let ex = MakeRates {
+            played: true,
+            ..MakeRates::default()
+        };
+        // A sure twelve and no more makes 84 in a hundred; a sure thirteen 97 as a small slam
+        // and 84 as a grand.
+        let (_, p12, _) = ex.played_chances(1.0, 1.0, 0.0);
+        assert!((p12 - 0.84).abs() < 1e-12);
+        let (_, p12, p13) = ex.played_chances(1.0, 1.0, 1.0);
+        assert!((p12 - 0.97).abs() < 1e-12 && (p13 - 0.84).abs() < 1e-12);
+        let a = ex.apply(&o);
+        assert!(a.p11 >= a.p12 && a.p12 >= a.p13);
+        assert!(a.p12 < o.p12 + 0.2 && a.p13 < o.p13 + 0.3);
+        // One layout: twelve tricks double dummy for a small slam is 84 in a hundred.
+        assert!((ex.at(12, 12) - 0.84).abs() < 1e-12);
+        assert!((ex.at(11, 12) - 0.21).abs() < 1e-12);
+        assert_eq!(ex.at(14, 12), 1.0);
     }
 
     fn missing(w: f64, p11: f64, p12: f64, p13: f64) -> Missing {
