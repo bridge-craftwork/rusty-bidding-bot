@@ -148,7 +148,7 @@ pub fn exact_lengths(r: &HandRanges) -> Option<[usize; 4]> {
     (len.iter().sum::<usize>() == 13).then_some(len)
 }
 
-/// `n` choose `k` for the small numbers a suit's spots give (at most 9 choose 4).
+/// `n` choose `k` for the numbers a suit's cards give (at most 13 choose 6).
 fn choose(n: usize, k: usize) -> u64 {
     if k > n {
         return 0;
@@ -310,74 +310,120 @@ impl Exact {
     }
 }
 
-/// Draw partner's hand from the cards `me` does not hold, meeting `r`. Exact or narrow
-/// lengths are drawn suit by suit (the honours the ranges place are put in or kept out
-/// first), then the hand is kept if it passes `admits` (HCP band, keycards, controls);
-/// `None` after 400 tries. Uniform over the hands that fit (version 1, as the grey).
+/// Per suit, the honours the ranges place (`forced`: put in) and deny (`forbidden`: kept
+/// out), as rank masks, and the count of other unseen cards the suit's remaining places are
+/// drawn from. `None` when a placed honour is not among the unseen cards.
+fn suit_pools(unseen: &Suits, r: &HandRanges) -> Option<[(u16, u16, Vec<u16>); 4]> {
+    let hf = &r.honours;
+    let mut out: [(u16, u16, Vec<u16>); 4] = Default::default();
+    for s in 0..4 {
+        // Honours of this suit: bit 4*s + (A 0, K 1, Q 2, J 3), rank 12 - i.
+        let mut forced = 0u16;
+        let mut forbidden = 0u16;
+        for i in 0..4 {
+            let bit = 1u16 << (12 - i);
+            if hf.held >> (4 * s + i) & 1 == 1 {
+                forced |= bit;
+            }
+            if hf.denied >> (4 * s + i) & 1 == 1 {
+                forbidden |= bit;
+            }
+        }
+        if forced & !unseen[s] != 0 {
+            return None;
+        }
+        let free: Vec<u16> = (0..13)
+            .map(|b| 1u16 << b)
+            .filter(|b| unseen[s] & b != 0 && forced & b == 0 && forbidden & b == 0)
+            .collect();
+        out[s] = (forced, forbidden, free);
+    }
+    Some(out)
+}
+
+/// The length vectors the ranges allow (each suit within its range and the unseen cards,
+/// the four summing to 13), each with its weight: the product over suits of the ways to
+/// choose the suit's cards from the unseen ones (`C(free, length - honours placed)`). A
+/// hand drawn uniformly from the cards `me` does not hold meets a vector with exactly this
+/// frequency, so drawing a vector by weight and then the cards at random is natural
+/// frequency: after 1H-2H an 8-3-1-1 is as rare as it is at the table, and a 4-3-3-3
+/// common (docs/PATTERN-KNOWLEDGE.md, stage 2). Freak vectors are in, at their weight (a
+/// few in a thousand at most), not cut as the knowledge's `is_freak` reading cuts them: a
+/// range that allows a freak gets it at its real rarity. The order is fixed (clubs
+/// outermost, spades innermost), so a seed always draws the same vector.
+pub fn length_weights(unseen: &Suits, r: &HandRanges) -> Option<Vec<([usize; 4], u64)>> {
+    let pools = suit_pools(unseen, r)?;
+    // Per suit, the lengths allowed and what each one weighs.
+    let mut ways: [Vec<(usize, u64)>; 4] = Default::default();
+    for s in 0..4 {
+        let (forced, _, free) = &pools[s];
+        let f = forced.count_ones() as usize;
+        let (lo, hi) = r.len[s];
+        let hi = hi.min(unseen[s].count_ones() as i32);
+        let lo = lo.max(f as i32).max(0);
+        for l in lo..=hi {
+            let w = choose(free.len(), l as usize - f);
+            if w > 0 {
+                ways[s].push((l as usize, w));
+            }
+        }
+        if ways[s].is_empty() {
+            return None;
+        }
+    }
+    let mut out = Vec::new();
+    for &(c, wc) in &ways[0] {
+        for &(d, wd) in &ways[1] {
+            if c + d > 13 {
+                continue;
+            }
+            for &(h, wh) in &ways[2] {
+                if c + d + h > 13 {
+                    continue;
+                }
+                let sp = 13 - (c + d + h);
+                if let Some(&(_, ws)) = ways[3].iter().find(|&&(l, _)| l == sp) {
+                    out.push(([c, d, h, sp], wc * wd * wh * ws));
+                }
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Draw partner's hand from the cards `me` does not hold, meeting `r`, at natural
+/// frequency among the hands that fit: the length vector by its weight (`length_weights`),
+/// then each suit's cards at random (the honours the ranges place put in or kept out
+/// first), kept if it passes `admits` (HCP band, keycards, controls, what he has shown);
+/// `None` after 400 tries. Uniform over the hands that fit, as the grey, and as rejection from
+/// random hands, without its misses.
 pub fn sample_partner(me: &Suits, r: &HandRanges, rng: &mut Rng) -> Option<Suits> {
     let unseen: Suits = std::array::from_fn(|s| !me[s] & FULL);
+    let pools = suit_pools(&unseen, r)?;
+    let vecs = length_weights(&unseen, r)?;
+    let total: u64 = vecs.iter().map(|v| v.1).sum();
     for _ in 0..400 {
-        // Lengths: uniform within each suit's range, rejected unless the total is 13.
-        let mut len = [0usize; 4];
-        let mut ok = false;
-        for _ in 0..50 {
-            let mut tot = 0;
-            for s in 0..4 {
-                let (lo, hi) = r.len[s];
-                let hi = hi.min(unseen[s].count_ones() as i32);
-                if hi < lo {
-                    return None;
-                }
-                len[s] = (lo + rng.below((hi - lo + 1) as usize) as i32) as usize;
-                tot += len[s];
-            }
-            if tot == 13 {
-                ok = true;
+        let mut x = rng.next() % total;
+        let mut len = vecs[0].0;
+        for &(v, w) in &vecs {
+            if x < w {
+                len = v;
                 break;
             }
-        }
-        if !ok {
-            continue;
+            x -= w;
         }
         let mut h = [0u16; 4];
-        let mut fail = false;
         for s in 0..4 {
-            let hf = &r.honours;
-            // Honours of this suit: bit 4*s + (A 0, K 1, Q 2, J 3), rank 12 - i.
-            let mut forced = 0u16;
-            let mut forbidden = 0u16;
-            for i in 0..4 {
-                let bit = 1u16 << (12 - i);
-                if hf.held >> (4 * s + i) & 1 == 1 {
-                    forced |= bit;
-                }
-                if hf.denied >> (4 * s + i) & 1 == 1 {
-                    forbidden |= bit;
-                }
-            }
-            if forced & !unseen[s] != 0 {
-                return None;
-            }
-            let need = len[s] as i32 - forced.count_ones() as i32;
-            let free: Vec<u16> = (0..13)
-                .map(|b| 1u16 << b)
-                .filter(|b| unseen[s] & b != 0 && forced & b == 0 && forbidden & b == 0)
-                .collect();
-            if need < 0 || need as usize > free.len() {
-                fail = true;
-                break;
-            }
+            let (forced, _, free) = &pools[s];
+            let need = len[s] - forced.count_ones() as usize;
             // Choose `need` of the free cards uniformly.
-            let mut pool = free;
-            let mut pick = forced;
+            let mut pool = free.clone();
+            let mut pick = *forced;
             for _ in 0..need {
                 let i = rng.below(pool.len());
                 pick |= pool.swap_remove(i);
             }
             h[s] = pick;
-        }
-        if fail {
-            continue;
         }
         if admits(r, &h) {
             return Some(h);
@@ -431,6 +477,117 @@ mod tests {
         }
         // The shape check: the real partner hand has the ranges' lengths.
         assert_eq!(len_of(&suits_of(&partner)), [3, 4, 3, 3]);
+    }
+
+    /// The sampler's length vectors follow the natural distribution: after a 1H-2H-like
+    /// reading (three or four hearts, the other suits open), each vector turns up at the share
+    /// of the hands from the unseen cards that have it, computed here by an independent route
+    /// (products of binomials over C(39,13)), and the freaks come out at their real rarity.
+    #[test]
+    fn partner_lengths_follow_natural_frequency() {
+        let me = suits_of(&facts("AKQ52.KQ5.A83.72"));
+        let unseen: Vec<usize> = (0..4)
+            .map(|s| (!me[s] & FULL).count_ones() as usize)
+            .collect();
+        let mut r = HandRanges::open();
+        r.len[2] = (3, 4);
+        let binom = |n: usize, k: usize| -> f64 {
+            (0..k).fold(1.0f64, |c, i| c * (n - i) as f64 / (i + 1) as f64)
+        };
+        // Expected share per vector, given three or four hearts.
+        let mut want: std::collections::HashMap<[usize; 4], f64> = Default::default();
+        let mut tot = 0.0;
+        for c in 0..=unseen[0].min(13) {
+            for d in 0..=unseen[1].min(13) {
+                for h in 3..=4usize {
+                    if c + d + h > 13 || 13 - c - d - h > unseen[3] || h > unseen[2] {
+                        continue;
+                    }
+                    let sp = 13 - c - d - h;
+                    let w = binom(unseen[0], c)
+                        * binom(unseen[1], d)
+                        * binom(unseen[2], h)
+                        * binom(unseen[3], sp);
+                    want.insert([c, d, h, sp], w);
+                    tot += w;
+                }
+            }
+        }
+        let n = 200_000usize;
+        let mut rng = Rng(fnv("natural-lengths"));
+        let mut got: std::collections::HashMap<[usize; 4], usize> = Default::default();
+        for _ in 0..n {
+            let h = sample_partner(&me, &r, &mut rng).expect("a hand");
+            let l = len_of(&h);
+            *got.entry([l[0] as usize, l[1] as usize, l[2] as usize, l[3] as usize])
+                .or_default() += 1;
+        }
+        let mut worst = 0.0f64;
+        for (v, w) in &want {
+            let p = w / tot;
+            let sd = (n as f64 * p * (1.0 - p)).sqrt().max(1.0);
+            let z = (got.get(v).copied().unwrap_or(0) as f64 - n as f64 * p).abs() / sd;
+            if n as f64 * p > 20.0 {
+                worst = worst.max(z);
+            }
+        }
+        assert!(worst < 5.0, "worst vector {worst:.1} sigma");
+        assert!(got.keys().all(|k| want.contains_key(k)));
+        // Real rarity: a suit of seven or more (spades, clubs or diamonds) is a couple of percent
+        // percent after three or four hearts, an eight-card suit a few in ten thousand; the
+        // uniform-within-range draw gave several in a hundred and more.
+        let long = |m: usize| -> (f64, f64) {
+            let exp: f64 = want
+                .iter()
+                .filter(|(v, _)| v[0].max(v[1]).max(v[3]) >= m)
+                .map(|(_, w)| w / tot)
+                .sum();
+            let seen = got
+                .iter()
+                .filter(|(v, _)| v[0].max(v[1]).max(v[3]) >= m)
+                .map(|(_, &k)| k)
+                .sum::<usize>() as f64
+                / n as f64;
+            (exp, seen)
+        };
+        for m in [6usize, 7, 8] {
+            let (exp, seen) = long(m);
+            let sd = (exp * (1.0 - exp) / n as f64).sqrt().max(1e-6);
+            assert!(
+                (exp - seen).abs() < 5.0 * sd + 2.0 / n as f64,
+                "{m}+ card suit: expected {exp:.5}, drew {seen:.5}"
+            );
+        }
+        let (exp7, _) = long(7);
+        assert!(exp7 < 0.03, "{exp7}");
+        // 4-3-3-3 and 4-4-3-2 patterns are the common ones.
+        let balanced: usize = got
+            .iter()
+            .filter(|(v, _)| v.iter().all(|&x| (2..=4).contains(&x)))
+            .map(|(_, &k)| k)
+            .sum();
+        assert!(balanced as f64 / n as f64 > 0.45);
+    }
+
+    /// With the HCP band and an honour placed too, the draw still meets `admits` and the
+    /// same seed gives the same hands.
+    #[test]
+    fn partner_draw_is_seeded_and_admitted() {
+        let me = suits_of(&facts("AKQ52.KQ5.A83.72"));
+        let mut r = HandRanges::open();
+        r.len[2] = (3, 4);
+        r.hcp = (6, 9);
+        r.honours.held |= 1 << (4 * 2); // the ace of hearts
+        let draw = |seed: u64| -> Vec<Suits> {
+            let mut rng = Rng(seed);
+            (0..40)
+                .map(|_| sample_partner(&me, &r, &mut rng).expect("a hand"))
+                .collect()
+        };
+        let a = draw(11);
+        assert_eq!(a, draw(11));
+        assert_ne!(a, draw(12));
+        assert!(a.iter().all(|h| admits(&r, h)));
     }
 
     /// All the hands with the given lengths from the cards `me` does not hold, by brute force.

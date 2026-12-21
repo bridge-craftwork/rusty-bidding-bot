@@ -42,6 +42,35 @@ pub enum TricksCommand {
     /// are the pair). Stdout, a line each in the same order: `[[plan, dd], ...]` by strain, the
     /// longer trump hand declaring.
     PlanBatch(PlanBatchArgs),
+    /// Partner's hands as the engine's sampler draws them from ranges (docs/PATTERN-KNOWLEDGE.md,
+    /// stage 2): a line of JSON a hand, then (to stderr) the pattern tally. For comparing the
+    /// sampler with real hands (probes/tools/understanding_check.py), read-only.
+    ///
+    /// Stdout: `{"hand": "S.H.D.C", "len": [S, H, D, C]}` a hand; the cards are the ones `ME`
+    /// does not hold, the ranges `--len` (`S=0-8,H=3-4`; absent suits open) and `--hcp`
+    /// (`6-9`), the seed `--seed`; `--odds` draws as `we.slam` and `we.worth_ask` do (rejection from
+    /// random hands first, the ranges' sampler after 3,000 misses), not the ranges' sampler alone.
+    ///
+    /// Example: rbb tricks layouts AKQ52.KQ5.A83.72 --len H=3-4 --hcp 6-9 -n 1000
+    Layouts(LayoutsArgs),
+}
+
+#[derive(ClapArgs, Debug)]
+pub struct LayoutsArgs {
+    /// My hand, S.H.D.C.
+    me: String,
+    /// Partner's length ranges, `S=0-8,H=3-4` (a single number is exact).
+    #[arg(long, default_value = "")]
+    len: String,
+    /// Partner's HCP range, `6-9`.
+    #[arg(long)]
+    hcp: Option<String>,
+    #[arg(short, default_value_t = 1000)]
+    n: usize,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    #[arg(long)]
+    odds: bool,
 }
 
 #[derive(ClapArgs, Debug)]
@@ -113,6 +142,7 @@ pub fn run(cmd: TricksCommand) -> Result<()> {
         TricksCommand::Count(a) => count(a),
         TricksCommand::Plan(a) => plan_one(a),
         TricksCommand::PlanBatch(a) => plan_batch(a),
+        TricksCommand::Layouts(a) => layouts(a),
     }
 }
 
@@ -453,6 +483,85 @@ fn plan_batch(a: PlanBatchArgs) -> Result<()> {
     let mut w = std::io::BufWriter::new(std::io::stdout().lock());
     for l in out.iter().flatten() {
         writeln!(w, "{l}")?;
+    }
+    Ok(())
+}
+
+/// `lo-hi` or `n`.
+fn parse_range(t: &str) -> Result<(i32, i32)> {
+    let (lo, hi) = t.split_once('-').unwrap_or((t, t));
+    Ok((lo.trim().parse()?, hi.trim().parse()?))
+}
+
+fn layouts(a: LayoutsArgs) -> Result<()> {
+    use rbb_engine::grey::HandRanges;
+    use std::collections::BTreeMap;
+    use std::io::Write;
+    let me = suits_of(&Facts::new(
+        &Hand::from_pbn(&a.me).ok_or("me is not a hand")?,
+    ));
+    let mut r = HandRanges::open();
+    // Suits in the sampler's order: clubs 0 .. spades 3.
+    for part in a.len.split(',').filter(|p| !p.trim().is_empty()) {
+        let (k, v) = part.split_once('=').ok_or("--len: S=0-8,H=3-4")?;
+        let s = match k.trim().to_ascii_uppercase().as_str() {
+            "C" => 0,
+            "D" => 1,
+            "H" => 2,
+            "S" => 3,
+            _ => return Err("--len: suits S H D C".into()),
+        };
+        r.len[s] = parse_range(v)?;
+    }
+    if let Some(h) = &a.hcp {
+        r.hcp = parse_range(h)?;
+    }
+    let mut rng = Rng(a.seed);
+    let (mut tally, mut failed) = (BTreeMap::<[i32; 4], usize>::new(), 0usize);
+    let mut out = std::io::stdout().lock();
+    for _ in 0..a.n {
+        let h = if a.odds {
+            tricks::odds::draw_partner(&me, &r, &mut rng)
+        } else {
+            tricks::deal::sample_partner(&me, &r, &mut rng)
+        };
+        let Some(h) = h else {
+            failed += 1;
+            continue;
+        };
+        let text: Vec<String> = [3, 2, 1, 0]
+            .iter()
+            .map(|&s| {
+                (0..13)
+                    .rev()
+                    .filter(|&b| h[s] >> b & 1 == 1)
+                    .map(|b| b"23456789TJQKA"[b] as char)
+                    .collect::<String>()
+            })
+            .collect();
+        let l = tricks::deal::len_of(&h);
+        let len = [l[3], l[2], l[1], l[0]];
+        writeln!(out, "{}", json!({"hand": text.join("."), "len": len}))?;
+        let mut sorted = len;
+        sorted.sort_by(|x, y| y.cmp(x));
+        *tally.entry(sorted).or_default() += 1;
+    }
+    let mut rows: Vec<_> = tally.into_iter().collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1));
+    eprintln!(
+        "pattern tally of {} hands ({} failed):",
+        a.n - failed,
+        failed
+    );
+    for (p, k) in rows {
+        eprintln!(
+            "  {}{}{}{}  {:6.2}%",
+            p[0],
+            p[1],
+            p[2],
+            p[3],
+            100.0 * k as f64 / (a.n - failed).max(1) as f64
+        );
     }
     Ok(())
 }

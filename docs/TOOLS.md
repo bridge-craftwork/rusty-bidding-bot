@@ -514,6 +514,18 @@ budget.
   become registered results (6.3) that go stale when their inputs
   change.
 
+### Partner layouts from the in-engine sampler (2026-12-20)
+
+`rbb tricks layouts ME --len H=3-4,S=0-8 --hcp 6-9 -n 1000 [--seed N] [--odds]` prints the
+hands the engine's own sampler (`tricks::deal::sample_partner`, the one under `we.place`, the
+counter's ranged levels and `draw_partner`'s fallback) draws for partner from the cards `ME`
+(`S.H.D.C`) does not hold: JSON lines `{"hand": "S.H.D.C", "len": [S, H, D, C]}` on stdout,
+the pattern tally (sorted shape, share) on stderr. `--odds` draws as `we.slam` and
+`we.worth_ask` do (rejection from random hands first, the sampler after 3,000 misses).
+Read-only, deterministic in `--seed`. It exists to compare the sampler's lengths with real
+hands (probes/tools/understanding_check.py, rbb PR #251) and to see the natural frequency of
+patterns inside a range (docs/PATTERN-KNOWLEDGE.md, stage 2).
+
 ### Likely ranges (Rick, 2026-12-05)
 
 A shown range is not a uniform one. After a 1C opening showing 12-21,

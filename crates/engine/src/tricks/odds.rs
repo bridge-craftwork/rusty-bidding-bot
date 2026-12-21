@@ -86,11 +86,10 @@ pub fn hand_ranges(t: usize, p: &PartnerRanges) -> HandRanges {
 
 /// Draw partner's hand with the frequency a hand has among those the ranges admit: random
 /// thirteen-card hands from the cards I do not hold, kept when `deal::admits` takes them.
-/// `deal::sample_partner` draws each suit's length uniformly within its range, which is right
-/// for the benchmark's exact lengths but over-weights voids and long suits when the ranges are
-/// wide (the engine's are): that inflated slam chances. Falls back on it for ranges so tight
-/// that rejection finds nothing.
-fn draw_partner(me: &Suits, r: &HandRanges, rng: &mut Rng) -> Option<Suits> {
+/// Falls back on `deal::sample_partner` (the length vector by its natural weight, then the
+/// cards) for ranges so tight that rejection finds nothing; that fallback once drew each
+/// suit's length uniformly within its range, which over-weighted voids and long suits.
+pub fn draw_partner(me: &Suits, r: &HandRanges, rng: &mut Rng) -> Option<Suits> {
     let mut cards: Vec<(usize, u16)> = Vec::with_capacity(39);
     for s in 0..4 {
         for b in 0..13 {
