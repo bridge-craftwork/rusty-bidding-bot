@@ -1830,3 +1830,31 @@ a change among them is more likely to lose. The grand of asker:56 makes 83%: the
 close enough to the price that an ask looks worth it. Room:35 is 3NT against 4H, level within 5 boards in a
 hundred under either count and tied before; what is off there is notrump. Signoff:10 is a spade suit of 3-5
 whose ten tricks (86%) the count still gives only 69% (57% before).
+
+## 17. The counter against CardBot and double dummy (2026-12-21)
+
+2,000 whole deals from the slam benchmark's cases (`slam-bench-runs/r1`; the pair is always N/S),
+one strain each (the 8+ fit's suit, else notrump), the fixed declarer, contract 6 of the strain.
+Stratified (strain class x fit 8/9/10+/none x combined-points band x the counter's own 11/12/13
+band), so every rate below is of the sample, not of deals. The counter is `plan-batch`'s
+`declarer` plan in dd mode on the deal; CardBot is BEN's CardBot 0.9.0.8 (arm64 image) in all four
+seats, the auction `6X` by declarer as dealer then three passes, IMPs, nobody vulnerable.
+Tools: `probes/tools/counter_cardbot_{sample,report}.py`, `cardbot_play.py`.
+
+| | n | counter - DD | SD | CardBot - DD | SD | DD 12+ | counter 12+ | CardBot 12+ |
+|---|---|---|---|---|---|---|---|---|
+| all | 2000 | +0.04 | 0.56 | -0.08 | 0.76 | 45% | 52% | 47% |
+| fit 8 | 563 | +0.14 | 0.59 | -0.21 | 0.79 | 39% | 52% | 39% |
+| fit 9 | 593 | +0.02 | 0.46 | -0.09 | 0.71 | 47% | 52% | 50% |
+| fit 10+ | 591 | -0.01 | 0.37 | -0.01 | 0.57 | 53% | 55% | 58% |
+| notrump | 253 | +0.01 | 0.92 | +0.08 | 1.06 | 38% | 42% | 36% |
+
+Played against DD, by the DD margin (DD tricks - 12), P(CardBot makes 12+): -1: 0.18, 0: 0.79,
++1: 0.97, <= -2: 0.07 (notrump at 0: 0.64). Even/odd halves agree within 0.05 in every cell.
+Where the counter says 12 (a count of 12 to 12.5), CardBot makes 12 in 70% against DD's 77%; the
+counter is highest against CardBot at fit 8 (+0.35 tricks). CardBot's own errors dominate the
+largest counter-CardBot differences (a 6C with 13 tricks DD played for 9), so read the played
+rates as a bound on a weak single-dummy player, not of experts. The arm64 and amd64 images
+play identically on 91% of 140 deals (the rest differ by a card from some point on, trick
+differences symmetric, mean -0.01); the arm64 image is deterministic against itself. The
+runs are in `.rbb-cache/counter-cardbot/2026-12-21/` (not committed).
