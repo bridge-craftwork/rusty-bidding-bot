@@ -602,3 +602,64 @@ other cards unchanged.
 
 **The setting.** The engine's defaults stay at 1 and 1. The pack's `tuning/common.toml` has to declare `place.ask_depth` and
 `place.ask_depth_level`; 3 and 6 is the pair measured here.
+
+## 11. The keycard asks on the answer lists (design note, 2026-12-20)
+
+Section 9's order: 4NT first (this note), then Minorwood, then Kickback, one PR each; mini-roman later.
+
+**The lists.** Four answer lists (schema 2) in the pack, next to the convention they belong to:
+`conventions/bidding_conventions/roman_keycard/rkc_1430`, `rkc_0314`, `rkc_1430_q10`, `rkc_0314_q10`
+(`.scheme.toml`). The first step is "1 or 4" or "0 or 3"; then 2 or 5 without the queen, 2 or 5 with
+it. Four, not two, because the rules count ten trumps between us as the queen only where the 5♠
+answer does not pass five of trumps: spades and clubs after 4NT, every Minorwood and Kickback ask
+(Rick 2026-12-09, rkcb-1430.bid). `_q10` sets `queen_from_length = 10`. A list's queen by length
+counts the asker's trumps and partner's in each layout; the teller's rule counts his own and what
+the asker has shown (`we.fit(t).min`), so the two can still part on the rare layout where the asker
+holds more trumps than he has shown. Known, not fixed.
+
+**Which list.** No engine setting: the card picks it through the rules' own define. 1430 or 0314
+(`roman_keycard:style`) and the 1430 cards' `minor_0314` already decide the answering rules'
+order (`kc_first_14(t)`, dopi-ropi.bid); the asker's define reads the same and names the list:
+
+```
+define kc_ask_4n(t) = (kc_first_14(t), t is S | t is C, we.worth_ask(rkc_1430_q10, 4N, t, !4N, !5N)) | ...
+```
+
+`!4N`: the ask is no contract now; `!5N`: after an answer 5NT is the king ask.
+
+**The answering rules keep their calls** (section 9's "answers identical first"). Reading `shows` from
+a list would be an engine change and a rule-language bump for no change in any call. Instead the
+pack checks that the two agree: `scripts/gen_keycard_list_tests.py` writes
+`rules/slam/keycard-lists.test` from the list files (every start, trump suit and card setting; a
+teller hand for each keycard count with and without the queen, and one with ten trumps and no
+queen; the expected call is the list's step above the ask), `bid test` runs it, and CI fails when
+the file is not what the lists write (`--check`). An edit to a list or to an answering rule that is
+not matched on the other side fails CI. That is the smallest path that makes the asker's judgment
+and the teller's answers impossible to disagree without anyone noticing; the `shows`-from-list
+engine change can come with the DOPI/ROPI schemes, if ever.
+
+**The gates.** `kc_safe(t)`, the hand-written "every answer leaves a contract we can stand" of
+2026-12-09, is the only place the old rules guess what the answers do; the `we.worth_ask(6, x, 0)`
+uses do not know the answers at all. Where the list says nothing (fewer than seven trumps for
+certain, too few layouts) the old count test decides (`kc_ask_open`). The six-of-a-minor fallback
+(`kc_no_room`, "out of room: bid the slam") is named so an arm can change it in one place.
+
+**Measured** (self A/B against the pack's merge base, rbb 0.32.0, `compare --rules-at`, 21GF-DEFAULT, double
+dummy; 2,000 Pavlicek deals with an eight-card minor fit and no major fit, 2,000 with a major fit, NS 29-35
+HCP; each at IMPs and matchpoints; IMPs to NS on changed boards, SE of the total; the full table is in the
+pack's rkcb-1430.notes.md, "The ask judged on its answers"):
+
+| Arm | Minor set, IMPs | Minor set, MP better/worse | Major set, IMPs |
+|---|---|---|---|
+| **Minors: the list gates 4NT, six wherever it is not asked (adopted)** | +81 (73), halves +89/-8 | 21/23 | +46 (17) on 9 boards |
+| Minors, six only where the count test said no room | -158 (96) | 27/46 | |
+| Every suit, six beside the ask in a major too | +78 (73) | | -66 (59); 4NT 241 to 6 on changed boards |
+| Every suit, no six in a major | +76 (75) | | -990 (143) |
+
+In a major the list almost never finds the ask worth more than the best contract now, so the ask
+either disappears (and with it the slams) or becomes six direct, which loses. Not explained yet;
+one candidate is that `place` scores each answer's group at its own best contract, while the rules
+after the answer bid six with four keycards (the 1x-1M-4M finding, rkcb-1430.notes.md 2026-12-12),
+so asking and placing are not valued on the same continuation. Minorwood and Kickback come next on the
+same lists (their answers stay below five of the minor; `kickback.bid`, `minorwood.bid`), then
+`ask_contract`.

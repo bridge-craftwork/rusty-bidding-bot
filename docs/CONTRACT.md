@@ -567,8 +567,10 @@ when we.worth_ask(rkc_1430, 4S, H)            # Kickback: 4N 5C 5D 5H
 when we.worth_ask(rkc_1430, 4D, D, 4H)        # 4S 4N 5C 5D, 4H stepped over
 ```
 
-The rules that give the answers do not read the list: keep the two in step. The
-snapshot carries the lists with the relay schemes under `relay_schemes`.
+The rules that give the answers do not read the list: keep the two in step (the
+pack checks its keycard lists against their answering rules with generated `.test`
+cases, `scripts/gen_keycard_list_tests.py`). The snapshot carries the lists with the
+relay schemes under `relay_schemes`.
 
 ### Explanations: `known()` (rule language 11)
 
