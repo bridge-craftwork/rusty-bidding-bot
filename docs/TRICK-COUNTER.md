@@ -2165,3 +2165,27 @@ neutral): the gain is the counter against the table, not the plan.
 
 Not run: `slam.make = played` on the counter arm (offsets stay `dd`, Rick), the Brill card, the
 captain-survey sequences.
+
+### 18.5 The make-rate offsets on top of counter odds (Rick, 2026-12-21)
+
+Base `slam.odds = counter, slam.make = dd`, variant `slam.make = played`, the same binary (this
+branch), North-South play the variant, scored as in 18.3 (contract errors p-weighted; halves
+even / odd; distance from par on the changed boards; MP boards won-lost-tied). Rates: 5/21/84/97
+on 21GF-DEFAULT, 7/18/81/97 (the `brill` profile, CardBot's) on Brill-GIB-BBO (both sides).
+
+| set | deals | boards changed | verdict (IMPs) | halves | distance from par (closer by) | MP | small slams bid-made base / variant |
+|---|---|---|---|---|---|---|---|
+| 21GF-DEFAULT, A / B / C | 3 x 2,000 | 3 / 2 / 4 | -4 / 0 / -13 | | | | |
+| 21GF-DEFAULT pooled | 6,000 | 9 | -17 (as doubled -17) | -17 / 0 | -17 | 1-2-6 | 1152-887 / 1155-888 |
+| Brill-GIB-BBO, A / B / C | 3 x 2,000 | 2 / 3 / 7 | +11 / -12 / -31 | | | | |
+| Brill-GIB-BBO pooled | 6,000 | 12 | -32 (as doubled -33) | -20 / -12 | -29 | 2-4-6 | 1155-882 / 1161-884 |
+| captain-survey, IMP | 2,832 | 48 | +120 (as doubled +117) | +30 / +90 | +124 | 23-13-12 | 715-538 / 747-559 |
+| captain-survey, MP | 2,832 | 50 | +105 (as doubled +102) | +37 / +68 | +109 | 21-14-15 | 713-537 / 741-555 |
+
+Grands: 44-38 and 53-43 in the random-slam-zone sets (unchanged), 5-5 to 7-6 in the captain-survey
+sets. **How often the offsets change a decision:** 9 and 12 boards in 6,000 (0.15% and 0.2%) in
+the slam-zone selections; 48 and 50 in 2,832 (1.7%) in the captain-survey sets, whose boards
+are chosen to reach the slam-asking sequences. Where it matters the offsets bid more small
+slams (+32 and +28 in the captain-survey sets, 21 made of 32) and gain; on the random selections
+too few boards change to read (verdicts neutral, Brill's -32 on 12 boards "leans loss" at z -1.3,
+halves agree in sign, so the CardBot rates on Brill's card are not confirmed there).
