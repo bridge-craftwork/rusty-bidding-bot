@@ -73,6 +73,9 @@ pub struct Knobs {
     pub slow_leads: bool,
     /// The other hand's long suit is cashed for discards only with an entry to it.
     pub discard_entries: bool,
+    /// A ruff the over-ruffer could beat is made with a trump above his top (taken out of the
+    /// trump suit's winners), not with the lowest.
+    pub ruff_card: bool,
 }
 
 impl Default for Knobs {
@@ -97,6 +100,7 @@ impl Default for Knobs {
             forced: true,
             slow_leads: true,
             discard_entries: true,
+            ruff_card: true,
         }
     }
 }
@@ -139,6 +143,7 @@ impl DeclarerPlan {
                 "noforced" => k.forced = false,
                 "noslowleads" => k.slow_leads = false,
                 "nodiscent" => k.discard_entries = false,
+                "noruffcard" => k.ruff_card = false,
                 _ => return None,
             }
         }
@@ -747,6 +752,13 @@ fn suit_count(
                 .collect();
             removal[usize::from(danger)] = Some(Box::new(Removal::new(&sides)));
         }
+        // Ruffs in rounds the over-ruffer follows suit in cannot be over-ruffed; the others need a
+        // trump above his top.
+        let safe_all: i32 = (0..4)
+            .filter(|&s| s != t && ss[s].ruffable > 0)
+            .map(|s| (v.l(xr, s) - v.l(os, s)).clamp(0, ss[s].ruffable))
+            .sum();
+        let guard = k.ruff_card && xr_left > 0 && !danger;
         for nk in 0..=cap.min(rf + rs) {
             // Ruffs beyond the side returns use the master's trump entries, each costing a
             // trump of the other hand.
@@ -763,7 +775,23 @@ fn suit_count(
             } else {
                 0
             };
-            let th2 = drop_low(drop_low(th, os, nk), hs, fr);
+            let mut tos = th;
+            if guard && nk > safe_all {
+                // The ruffs beyond the safe ones are made with the lowest trumps above his top.
+                let high = nk - safe_all;
+                let mut above = th[os] & !(((1u32 << (x_top + 1)) - 1) as u16);
+                let mut taken = 0;
+                while taken < high && above != 0 {
+                    let low = above & above.wrapping_neg();
+                    tos[os] &= !low;
+                    above &= !low;
+                    taken += 1;
+                }
+                tos = drop_low(tos, os, nk - high);
+            } else {
+                tos = drop_low(tos, os, nk);
+            }
+            let th2 = drop_low(tos, hs, fr);
             let ht2 = ht - fr;
             let tw = ours_capped(sv, v, th2, ht2, None);
             let ttot = ours_capped(sv, v, th2, 13, None);
@@ -1254,6 +1282,16 @@ mod tests {
                 "noforced",
                 "J7.9874.J7532.64 K65.Q3.KQT64.753 AQ983.AKJ5..AQJ9 T42.T62.A98.KT82",
                 2,
+                2,
+                11,
+                12,
+            ),
+            // A ruff the over-ruffer could beat is made with a trump above his, which is then
+            // no longer a trump winner.
+            (
+                "noruffcard",
+                ".K6543.KT83.QJ42 Q95.97.QJ965.KT5 A8432.A82.A2.A87 KJT76.QJT.74.963",
+                0,
                 2,
                 11,
                 12,

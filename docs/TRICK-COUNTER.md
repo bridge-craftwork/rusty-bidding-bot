@@ -2013,3 +2013,155 @@ a case the test file itself calls narrow ("6NT 56% double dummy"); it flips with
 addition (`declarer-noforced` restores it) and with nothing else. Rust tests: `./dev-build.sh test
 --workspace` all pass, with the new `slam::tests::make_rates_turn_margins_into_chances` and
 `eval::term_tests::the_make_switch_is_identity_off_and_lowers_the_line`.
+
+### 18.4 Follow-up (Rick, 2026-12-21): a ruff-line model, and where each odds source wins
+
+**The ruff-line search that was asked for was not built; one principled correction was.**
+What the ablations of the 180 eight-card layouts whose plan ruffs say (plan minus DD, one trick
+= 1.0):
+
+- The error rises with the plan's own count: plan 11 is +0.04, plan 12 +0.56, plan 13 +0.49,
+  plan 10 or less negative. With a discard in the plan it is +0.39 (one) to +0.49 (two), without
+  one -0.13. That is the shape of a best-of-many-lines maximum over estimates that each leave
+  something out.
+- The transport count does bind, but crudely. Dropping the side entries from `returns` takes the
+  bias from +0.34 to +0.17 but changes 29 layouts, 12 to right and 17 to wrong; dropping the free
+  "+1" 7 right and 8 wrong; both -0.20, 37 right and 51 wrong. (`declarer-noentries`, which
+  makes the count unlimited, changes no layout, so the count rarely binds as it is.) The
+  trump-lead pricing changes nothing on these 180 (`declarer-notl` changes no layout): with 3 or
+  4 trumps in the ruffing hand a single defensive lead never exhausts them.
+- Where the transport count is wrong is not a function of any plan field (`ret`, `L`, `fix`,
+  `tl`, `disc`, trump split: no field separates the over-counted from the right layouts), so a
+  count of entries cannot be tuned into a model. A model that searches needs the cross-suit
+  position (which cards are on lead, which entries are spent) and not the per-suit counts
+  `suit_count` works from; that is a different plan layer (a small cross-suit solver for the ruff
+  suits and trumps), not an addition to this one. Not built.
+
+What was found and built, `declarer-noruffcard` switch (`Knobs::ruff_card`): a ruff the
+over-ruffer could beat was assumed made with the lowest trump and checked against his top, so a
+high trump in the ruffing hand both made the ruff safe (the check) and kept its trick as a trump
+winner (the count). Now the ruffs in rounds where the over-ruffer follows suit (`safe_all`) are
+made low, the rest with the lowest trumps above his top, which then leave the trump suit's
+winners. It is correct but rare: it changes 5 of the 2,000 layouts (3 toward double dummy, 2
+away), so it is a small part of the table below, not the cure.
+
+Calibration, the 2,000 layouts, plan before (main's) and after (this branch: forced ruffs, slow
+leads, discard entries, ruff card), counter minus DD in tricks, then the counter's 12+ rate; the
+ruffs are the plan's own count, so a layout moves between rows when the plan changes (even / odd
+halves after the all-layouts bias):
+
+| stratum | n | DD 12+ | bias before > after | even before > after | odd before > after | 12+ before > after |
+|---|---|---|---|---|---|---|
+| all | 2000 | 45% | +0.042 > +0.025 | +0.050 > +0.027 | +0.033 > +0.022 | 52% > 51% |
+| fit 8 | 563 | 39% | +0.144 > +0.117 | +0.141 > +0.108 | +0.147 > +0.126 | 52% > 51% |
+| fit 9 | 593 | 47% | +0.015 > -0.007 | +0.029 > -0.010 | +0.000 > -0.004 | 52% > 51% |
+| fit 10+ | 591 | 53% | -0.014 > -0.025 | +0.010 > +0.000 | -0.037 > -0.051 | 55% > 54% |
+| notrump | 253 | 38% | +0.008 > +0.008 | +0.000 > +0.000 | +0.016 > +0.016 | 42% > 42% |
+| 25-27 points | 474 | 32% | +0.105 > +0.084 | +0.129 > +0.105 | +0.080 > +0.062 | 43% > 42% |
+| 28-30 | 557 | 49% | +0.059 > +0.045 | +0.043 > +0.014 | +0.076 > +0.076 | 54% > 53% |
+| 31+ | 630 | 66% | -0.013 > -0.021 | -0.022 > -0.031 | -0.003 > -0.010 | 67% > 66% |
+| <25 | 339 | 20% | +0.027 > -0.009 | +0.089 > +0.045 | -0.027 > -0.055 | 34% > 31% |
+| fit 8, plan with 0 ruffs | 379 | 39% | +0.042 > +0.021 | +0.000 > -0.027 | +0.082 > +0.066 | 45% > 43% |
+| fit 8, 1 ruff | 120 | 40% | +0.233 > +0.267 | +0.316 > +0.357 | +0.159 > +0.183 | 62% > 65% |
+| fit 8, 2+ ruffs | 64 | 38% | +0.578 > +0.429 | +0.600 > +0.455 | +0.552 > +0.400 | 75% > 71% |
+
+**The target (eight-card bias near 0) is not met:** +0.144 to +0.117, the 12+ rate 52% to 51% against
+39% DD. The 9-card and 10+ and 31+ strata did not worsen beyond 0.01 to 0.02 low (fit 10+ odd
+half -0.037 to -0.051). Exact matches are unchanged (fit 8 0.71, all 0.78). The one-ruff row
+rises because layouts the older plan counted as two ruffs are now one. Decision time: 2,000
+layouts take 0.13 s in both plans (`plan-batch --no-dd`, one thread, 0.065 ms a layout), so no
+change in the 30 to 50 ms a decision; `cargo check -p rbb-wasm --target wasm32-unknown-unknown`
+passes. `kk-relay-signoff.test:45` still fails (the forced-ruff addition, not this one).
+
+#### 18.4.1 Table against counter, by stratum
+
+Two measurements, both against double dummy.
+
+1. **The slam benchmark** (r1, 16,935 cases, 33,870 primary decisions, E/W silent, truth from 100
+   shuffles each; weights cell x min(1/P11, 10)). Regret in IMPs a decision (imp_nv) of the
+   table's menu-best at the same information (`A1.L4`: partner's band, exact shape, keycards and
+   queen known; `A1.L5`: every honour placed) against the counter's (`T.L4.dd`: partner
+   sampled; `T.L6.dd`: partner's hand known), the counter with main's plan and with this
+   branch's (both halves: even / odd):
+
+| stratum | table L4 | counter L4, main plan | counter L4, new | table L5 | counter L6, main | counter L6, new |
+|---|---|---|---|---|---|---|
+| all | 0.63 (0.64/0.63) | 0.28 (0.29/0.28) | 0.27 (0.28/0.27) | 0.63 | 0.21 (0.20/0.22) | 0.20 (0.19/0.21) |
+| fit 8 | 0.50 | 0.32 | 0.31 | 0.50 | 0.26 | 0.24 |
+| fit 9 | 0.88 | 0.33 | 0.32 | 0.88 | 0.22 | 0.21 |
+| fit 10+ | 1.44 | 0.31 | 0.31 | 1.44 | 0.16 | 0.15 |
+| no fit (notrump) | 0.37 | 0.14 | 0.14 | 0.37 | 0.12 | 0.12 |
+| 25-27 points | 0.08 | 0.07 | 0.07 | 0.08 | 0.08 | 0.07 |
+| 28-30 | 0.66 | 0.34 | 0.32 | 0.66 | 0.27 | 0.26 |
+| 31+ | 1.46 | 0.52 | 0.52 | 1.46 | 0.32 | 0.32 |
+| shortness | 0.80 | 0.35 | 0.34 | 0.80 | 0.27 | 0.26 |
+| flat | 0.55 | 0.27 | 0.26 | 0.55 | 0.17 | 0.15 |
+
+   The counter is lower in every stratum and in both halves (e.g. fit 8 L4: even 0.32/0.31,
+   odd 0.33/0.31; 31+ L6: even 0.29, odd 0.35 and 0.34); the table's menu does not win anywhere,
+   including the eight-card fit (0.50 against 0.31). A table level above L5 does not exist (no
+   information the cell can read).
+
+2. **Chances against the truth's chances** (the benchmark's primary decisions; the table is
+   the pair cell at the cards' combined count, fit, shortness and queen, keycards unknown, read
+   from `slam_table.rs`; the counter at L6, partner known). Bias of P(12+) and mean squared error
+   (the Brier score against the truth's probability) of P(12+) and P(13), table | counter main
+   plan | counter new plan:
+
+| stratum | bias P(12+) | MSE P(12+) | bias P(13) | MSE P(13) |
+|---|---|---|---|---|
+| all | -0.011 / +0.014 / +0.007 | 0.087 / 0.021 / 0.020 | +0.008 / +0.003 / 0.000 | 0.042 / 0.006 / 0.006 |
+| fit 8 | -0.016 / +0.037 / +0.024 | 0.069 / 0.026 / 0.024 | +0.006 / +0.013 / +0.006 | 0.029 / 0.008 / 0.007 |
+| fit 9 | -0.017 / +0.010 / +0.003 | 0.088 / 0.020 / 0.019 | +0.004 / +0.002 / 0.000 | 0.044 / 0.005 / 0.005 |
+| fit 10+ | +0.005 / -0.005 / -0.007 | 0.116 / 0.015 / 0.015 | +0.016 / -0.004 / -0.005 | 0.062 / 0.004 / 0.005 |
+| notrump | n/a / -0.018 / -0.018 | n/a / 0.019 / 0.019 | n/a / -0.013 / -0.013 | n/a / 0.003 / 0.003 |
+| 25-27 points | -0.048 / +0.028 / +0.021 | 0.054 / 0.020 / 0.018 | +0.001 / +0.001 / 0.000 | 0.006 / 0.001 / 0.001 |
+| 28-30 | -0.025 / +0.019 / +0.010 | 0.085 / 0.025 / 0.023 | +0.005 / +0.005 / +0.003 | 0.016 / 0.005 / 0.005 |
+| 31+ | +0.027 / +0.002 / -0.004 | 0.113 / 0.019 / 0.018 | +0.015 / +0.003 / -0.004 | 0.092 / 0.010 / 0.010 |
+| shortness | -0.033 / +0.026 / +0.017 | 0.094 / 0.023 / 0.022 | +0.003 / +0.009 / +0.004 | 0.047 / 0.007 / 0.007 |
+| flat | +0.049 / -0.006 / -0.012 | 0.067 / 0.016 / 0.015 | +0.020 / -0.006 / -0.007 | 0.030 / 0.002 / 0.003 |
+
+   The table's P(12+) is the less biased (by 0.01 to 0.03) in a few strata (all, fit 10+, 31+ against
+   the new plan) and the more biased in others (flat +0.049, 25-27 points -0.048), and the
+   counter's mean square error is a quarter to a fifth of the table's in every stratum; the
+   halves agree throughout (even and odd differ by 0.006 at most). The table's input is the cell and so it carries less information than the
+   counter's at L6 (the layout); that gap is the whole point of the counter, and the regret
+   rows at equal information (table L5 against counter L6) say the same.
+
+3. **The 2,000 calibration layouts** (a stratified sample, its deals not the benchmark's E/W
+   silent ones): the table's cell mean sits 0.12 below the double-dummy 12+ rate here (the
+   cells' deals are Pavlicek's unconditioned ones, these are not), so its bias there is not a
+   property of the table and no split is read from it; the counter's own 12+ rate, by stratum, is
+   the section 18.2 table. The unit of that table, the layout's own double-dummy tricks, has no
+   table equivalent.
+
+**A hybrid is not built.** There is no stratum (fit length, points band, notrump, shortness) where
+the table's regret or square error is lower, in either half, with either plan, so
+`slam.odds = hybrid` has nothing to split on and is not added; "table for eight-card fits, counter
+for nine and up" is the split the numbers argue against (fit 8 regret 0.50 against 0.31).
+The ruff count is the one stratum of the plan that cannot be cut on the benchmark's rows (they
+carry no plan); on the calibration layouts it is where the counter's bias is (plan with two or
+more ruffs +0.19, fit 8 with two or more +0.43), and the table cannot answer there either (it
+reads no ruffs).
+
+#### 18.4.2 A/B, table against the counter on real auctions
+
+Selections A, B and C (2,000 deals each), North-South play the variant, 21GF-DEFAULT, base the
+exact merge base (b2a6d04), offsets `dd`; variant `--ns-set tuning.slam.odds=counter` on this
+branch (new plan). The same score as 18.3 (contract errors p-weighted; distance from par on the
+changed boards; MP boards won-lost-tied):
+
+| selection | boards changed | verdict (IMPs) | halves | distance from par (closer by) | NS IMPs | MP | small slams bid-made base / variant |
+|---|---|---|---|---|---|---|---|
+| A | 39 | +83 | +40 / +43 | +72 | +131 | 21-9-9 | 349-262 / 362-274 |
+| B | 26 | -2 | +3 / -5 | +6 | +5 | 10-10-6 | 389-308 / 396-312 |
+| C | 40 | +105 | +37 / +68 | +113 | +110 | 19-10-11 | 382-290 / 394-301 |
+| **pooled (6,000)** | 105 | **+186** (as doubled +178) | +80 / +106 | +191 | +246 | 50-29-26 | 1120-860 / 1152-887 |
+
+Grands 44-38 in both. z +2.2, "gains" by `self_ab.py`'s rule, both halves positive; selection B
+alone is neutral. The plan changes in this section move the counter by 2, 4 and 3 boards
+against the previous plan on the three selections (pooled +2 IMPs, 9 boards, halves +15 and -13,
+neutral): the gain is the counter against the table, not the plan.
+
+Not run: `slam.make = played` on the counter arm (offsets stay `dd`, Rick), the Brill card, the
+captain-survey sequences.
