@@ -48,6 +48,48 @@ the public service stays their default.
   and 300 re-asked match positions were identical: Brill is
   deterministic.
 
+### 1.1 Brill replay, several cards (2026-12-22)
+
+`brill_replay.py` replays the dailies with today's Rusty and any number of
+cards in one run, so the net gain or loss of each card is read off the same
+boards:
+
+    ./cpu-gate.sh -c 4 probes/tools/brill_replay.py --last 7 \
+        --cards "Brill-GIB-BBO;21GF-DEFAULT;Standard-Modern-Precision-KK" \
+        --brill-url http://localhost:5200
+
+- **Cards:** `--cards` (`;` or `,` separated, repeatable) or `--variants
+  FILE.toml` (`[[variant]]`: `name`, `card`, `ew_card`, `tuning`, `set`).
+  A variant is `CARD[+tuning=P][+path=value]...`; `--tuning` and `--set`
+  apply to all. A card field is set on a copy of the card JSON (a path the
+  card lacks is refused). Stock cards come from this checkout's pack.
+- **Boards:** `--since`, `--until`, `--last N`, `--events
+  imp,mp,imp-sh,mp-sh`. Declare-only and defend-only events have no bidding
+  and are skipped. Data is the main checkout's `.rbb-cache/brill` merged by
+  day and file with the daily job's copy (`~/Library/Application
+  Support/launchd-jobs/brill-daily/repo/.rbb-cache/brill`, read only), the
+  larger file winning; `--brill-dir` replaces both. The report lists which
+  directory each file came from.
+- **Seats:** in the dailies Rusty is `[South]`, partner and opponents are
+  Brill, also in the strongest-hand events (South holds the strongest hand);
+  the report counts the seats by name and by the `Rusty:` notes to confirm
+  it. A table where we hold both North and South replays both; one with an
+  East-West seat is listed and skipped.
+- **Brill is told nothing about the card**: it reads our calls by its own
+  system, as live. Engine: `--rbb`, else the newest release build among the
+  main checkout's and its worktrees (check it is the one you mean: a
+  worktree build may hold unmerged work); its version and rules are in the
+  report.
+- **Output:** `replay-<card>.md/.json` per card (week, by event type, per
+  day and event, origin of the first changed call, best and worst boards),
+  and with several cards `replay-cards.md/.json`: overall and per event type
+  per card (boards, auctions changed, net, change a board with 95% interval,
+  even/odd board halves), the paired card-against-card table, and the
+  biggest swings per card. Change = replayed minus actual DD score against
+  the field; IMP events in cross-IMPs, MP events in MP% points, the overall
+  row in IMPs with MP% x 0.12 (approximate). It measures bidding with DD
+  play, with Brill's today's answers (see the determinism check).
+
 ## 2. Yardsticks
 
 
