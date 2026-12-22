@@ -605,6 +605,60 @@ The PBS fragments (`../Practice-Bidding-Scenarios/script/`) generate the
 earlier calls of an auction cheaply, for example 1D openers and their
 responses.
 
+### Auction understanding check (Rick, 2026-12-20)
+
+A small curated set of positions, `probes/understanding/positions.toml`
+(slam auctions with control bids, keycard asks and answers, Jacoby 2NT,
+splinters, Gerber, two KK Relay positions, uncontested constructive and
+competitive ones), scored by `probes/tools/understanding_check.py`. It
+measures two things apart, so that a fix to one shows up on its own:
+
+- **Part A, understanding.** What `explain-auction --json` knows about each
+  judged seat after the prefix, against real hands: loose deals (each
+  seat's HCP range widened by 3, plus the position's `gen` steering) bid
+  call by call by `rbb call --batch`, kept while they follow the prefix.
+  *Soundness*: the share of real hands the knowledge admits (ranges in
+  Python, `shown` clauses in dealer3 through sim_script.py's translator),
+  with the culprit call for the rest (readings_check.py's `analyse`).
+  *Sharpness*: the known HCP and length ranges against the real hands'
+  5th-95th percentiles (slack at each end), and what the real hands hold in
+  aces, kings and per-suit controls, which the knowledge row does not
+  carry.
+- **Part B, the search string.** The simulator's own script (`rbb sim
+  --print-script`) dealt by `rbb deal run`: the share of dealt hands
+  inside the knowledge's ranges, the translator's account of the `shown`
+  clauses, the share of real hands the seat's part of the script admits,
+  and the distance between dealt and real hands (HCP, lengths, controls
+  per suit; the script predeals one decider hand while the real hands come
+  with many, so the per-suit figures carry that difference too). A perfect script from poor knowledge still deals the wrong
+  hands; Part B separates what the script loses from what the knowledge
+  never had. The in-engine sampler (`tricks::odds::layouts`, what
+  `we.worth_ask` counts on) has no CLI and is not measured yet.
+- **Control-bid statistics** (`controls`): over self-played deals, what
+  the bidder of a control bid holds in the suit (ace, king, void,
+  singleton, none) by rule block, first or later, trump and suit, its
+  HCP, and whether the suits it skipped really lack the control.
+
+```
+./cpu-gate.sh -c 6 probes/tools/understanding_check.py run --out DIR --workers 6
+probes/tools/understanding_check.py controls --out DIR --pool deals.jsonl   # bid-pbn --json files
+probes/tools/understanding_check.py report --out DIR    # DIR/report.md, DIR/summary.json
+```
+
+The HTML report (`DIR/report.html`, one file, opens from disk) draws each
+position's example deals as a bridge-gallery console (C1, 4-up: the
+sibling checkout's `../bridge-gallery/dist` bundle inlined; plain tables
+without it), with a table per judged seat beside them: what the engine
+knows, the real hands' 5th-95th percentiles or shares, and each example's
+hand, vague readings and hands outside the knowledge marked.
+
+`run` is resumable (one JSON a position under `DIR/pos/`, the real deals
+under `DIR/real/`; `--fresh` redoes them). Rerun all three after a fix to
+the rules' `shows` or to the engine's reading: same positions, same seeds,
+a before/after yardstick. Positions with few real hands need a `gen`
+condition (keep it looser than the rules: Part A cannot see the hands it
+cuts) or a larger `--max-deals`.
+
 ## 5. Complexity report
 
 A tool (`probes/tools/pack_complexity.py`, to write) reports per module
