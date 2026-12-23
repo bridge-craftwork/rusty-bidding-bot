@@ -58,6 +58,11 @@ pub const ENGINE_TUNING: &[&str] = &[
     ASK_TOP_SLICES,
     SLAM_ODDS,
     SLAM_WORTH,
+    SLAM_MAKE,
+    SLAM_MAKE_M2,
+    SLAM_MAKE_M1,
+    SLAM_MAKE_M0,
+    SLAM_MAKE_P1,
     PLACE_TIE,
     PLACE_ASK_MARGIN,
     PLACE_ASK_DEPTH,
@@ -91,6 +96,21 @@ pub const SLAM_ODDS: &str = "slam.odds";
 /// (`slam::worth`), or the menu's expected value over the trick distribution
 /// (`menu::worth`, docs/TRICK-COUNTER.md section 14). Without the key, `break_even`.
 pub const SLAM_WORTH: &str = "slam.worth";
+
+/// `slam.make` (an enum, `dd` or `played`): whether the slam and grand chances Layer 1 forms
+/// (`we.slam`, `we.grand`, `we.worth_*`, the ask's expected value) are double-dummy chances
+/// (`dd`, today) or chances that the contract makes as played, a double-dummy margin turned
+/// into a make rate by `slam.make_rate.*` (`played`; `slam::MakeRates`, docs/TRICK-COUNTER.md
+/// section 18). Without the key, `dd`.
+pub const SLAM_MAKE: &str = "slam.make";
+/// `slam.make_rate.m2`, `.m1`, `.m0`, `.p1` (percent): the chance a slam or grand makes as played
+/// when double dummy takes two or more tricks too few (`m2`), one too few (`m1`), exactly enough
+/// (`m0`) or one more than enough (`p1`); two or more more always makes. Read only under
+/// `slam.make = played`. Without the keys, 5, 21, 84 and 97 (experts).
+pub const SLAM_MAKE_M2: &str = "slam.make_rate.m2";
+pub const SLAM_MAKE_M1: &str = "slam.make_rate.m1";
+pub const SLAM_MAKE_M0: &str = "slam.make_rate.m0";
+pub const SLAM_MAKE_P1: &str = "slam.make_rate.p1";
 
 /// `slam.place.tie` and `slam.place.ask_margin` (hundredths of an IMP; docs/PRIMITIVES.md 5.6):
 /// the contracts `we.place` counts as equal to the best, and what an ask must gain over the
@@ -129,7 +149,7 @@ pub fn ask_top_slices_skipped(tuning: &SideTuning) -> bool {
 pub fn engine_kind(name: &str) -> Kind {
     match name {
         COMPETE_ENFORCE => Kind::Bool,
-        ASK_TOP_SLICES | SLAM_ODDS | SLAM_WORTH => Kind::Enum,
+        ASK_TOP_SLICES | SLAM_ODDS | SLAM_WORTH | SLAM_MAKE => Kind::Enum,
         _ => Kind::Int,
     }
 }

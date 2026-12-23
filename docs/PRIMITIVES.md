@@ -643,6 +643,24 @@ slams said 77% made 76%. Small slams on eight-card fits are still 5 points high,
 it miscounts. `rbb tricks plan-batch` compares the count with double dummy on any deals, and
 `--plan declarer-no<part>` switches a rule off.
 
+**As played (`tuning.slam.make`, docs/TRICK-COUNTER.md section 18).** Both sources estimate
+double-dummy (DD) tricks, and real declarers fall short of DD near the line. `slam.make = played`
+(default `dd`: today, bit for bit) turns the DD chances into chances that the contract makes
+as played, by the DD margin (tricks double dummy takes minus tricks needed), with the rates
+`slam.make_rate.m2` (margin -2 or worse), `.m1` (-1), `.m0` (0) and `.p1` (+1), in percent; two
+or more over always makes. The common file has the experts' (5, 21, 84, 97), the `brill` profile
+CardBot's (7, 18, 81, 97). One place does it, `MakeRates::apply` (`slam.rs:338`), called by
+`Ctx::slam_odds` (the terms `we.slam` and `we.grand`) and by `worth_of`'s break-even (`worth_*`
+and the ask's expected value), so the table and the counter both read it: the odds hold the
+chances of 11+, 12+ and 13 tricks, which give the margin's mass exactly (a small slam: P(10 or
+fewer) = 1 - p11 at margin -2, P(11) = p11 - p12 at -1, P(12) = p12 - p13 at 0, P(13) = p13 at
++1; a grand: P(11 or fewer) = 1 - p12, P(12) = p12 - p13, P(13) = p13). Each keycard class
+(`by_missing`) and the odds at partner's top are turned the same way. The five-level chance is not
+measured and stays DD, floored at the six's so a six never makes more often than a five. The
+menu (`slam.worth = menu`) reads the counter's layouts, not these odds, and is DD under either
+setting for now. Notrump has no row: these odds are for a suit, and no notrump consumer reads them
+(the measured NT rows, experts 80 and CardBot 75 at margin 0, wait for one).
+
 **Code.** `slam::sums` `slam.rs:75`, `slam::odds` `slam.rs:222`,
 `PartnerView` `slam.rs:16`; the assembly `Ctx::slam_odds` `eval.rs:1837`; the
 terms `eval.rs:2211`; the table `slam_table.rs:8` (`SLAM_CELLS`),
@@ -1145,7 +1163,8 @@ the `tuning.` prefix: `valuation.nt_length_points`,
 `valuation.invite_points.*`, `valuation.slam_points`, `valuation.power_majority`,
 `valuation.hand_quality.*`, `valuation.good_hand.*`,
 `valuation.hand_quality.fitted.<table>` (`FITTED_PREFIX`), `compete.*` and
-`slam.odds` (an enum, `table` or `counter`; 5.3) and
+`slam.odds` (an enum, `table` or `counter`; 5.3), `slam.make` (an enum, `dd` or `played`) with
+`slam.make_rate.{m2,m1,m0,p1}` (5.3) and
 `reading.ask_top_slices` (an enum, `deny` or `skip`; section 8). A name the pack does not declare falls back to the built-in default
 (`Valuation::default` `facts.rs:153`); the pack today declares the
 `nt_length`, `game`, `invite`, `slam_points`, `hand_quality` and `good_hand`

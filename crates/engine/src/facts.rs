@@ -53,6 +53,8 @@ pub struct Valuation {
     pub slam_odds: SlamOdds,
     /// How `we.worth_*` decides (`tuning::SLAM_WORTH`).
     pub slam_worth: SlamWorth,
+    /// Double-dummy chances, or chances of making as played (`tuning::SLAM_MAKE`).
+    pub make_rate: crate::slam::MakeRates,
     /// `we.place`: contracts this near the best count as equal, hundredths of an IMP
     /// (`tuning::PLACE_TIE`; a tenth of that in boards at matchpoints, `place::threshold`).
     pub place_tie: i32,
@@ -198,6 +200,7 @@ impl Default for Valuation {
             fitted: None,
             slam_odds: SlamOdds::Table,
             slam_worth: SlamWorth::BreakEven,
+            make_rate: crate::slam::MakeRates::default(),
             place_tie: 30,
             place_ask_margin: 0,
             place_ask_depth: 1,
@@ -305,6 +308,19 @@ impl Valuation {
             } else {
                 SlamWorth::BreakEven
             };
+        }
+        if let Some(bridge_card::Value::Text(s)) = tuning.get(t::SLAM_MAKE) {
+            v.make_rate.played = s == "played";
+        }
+        for (key, slot) in [
+            (t::SLAM_MAKE_M2, 0),
+            (t::SLAM_MAKE_M1, 1),
+            (t::SLAM_MAKE_M0, 2),
+            (t::SLAM_MAKE_P1, 3),
+        ] {
+            if let Some(bridge_card::Value::Int(n)) = tuning.get(key) {
+                v.make_rate.rate[slot] = (*n as i32).clamp(0, 100);
+            }
         }
         for (key, slot) in [
             (t::PLACE_TIE, &mut v.place_tie),
