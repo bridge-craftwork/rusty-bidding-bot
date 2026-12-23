@@ -15,6 +15,7 @@
 //! ("no 4-card major", read as a maximum) is read for what it certainly
 //! says and no more.
 
+use super::expr;
 use crate::knowledge::Range;
 use crate::position::Forcing;
 use bridge_types::{Call, Strain};
@@ -489,6 +490,44 @@ pub fn parse(text: &str, call: Option<&Call>) -> Parsed {
     if let Some(p) = parse_standard(text) {
         return p;
     }
+    // "<description> - <standard line>": the standard line after the
+    // separator (the BBO alert form of the same robots).
+    for sep in [" - ", " — ", " -- "] {
+        if let Some((_, tail)) = text.split_once(sep) {
+            if let Some(p) = parse_standard(tail) {
+                let head = parse_prose(text.split_once(sep).map_or("", |(h, _)| h), call);
+                let mut out = expr::and(&head, &p);
+                out.artificial = head.artificial || p.artificial;
+                out.forcing = if p.forcing != Forcing::None {
+                    p.forcing
+                } else {
+                    head.forcing
+                };
+                return out;
+            }
+        }
+    }
+    // Brill's predicate style: an expression after a separator, in `[..]`
+    // or the whole text (meanings/expr.rs). The ranges are the prose
+    // part's with the expression's; the flags are the whole text's, as
+    // they were.
+    let (prose, exprs) = expr::split(text);
+    if exprs.is_empty() {
+        return parse_prose(text, call);
+    }
+    let whole = parse_prose(text, call);
+    let mut out = parse_prose(&prose, call);
+    for e in &exprs {
+        out = expr::and(&out, &expr::parse_expression(e));
+    }
+    out.artificial = whole.artificial;
+    out.forcing = whole.forcing;
+    out
+}
+
+/// The heuristic reading of free text (`parse` without the standard line
+/// and the predicate style).
+pub(super) fn parse_prose(text: &str, call: Option<&Call>) -> Parsed {
     let mut p = Parsed::default();
     let mut conflict = [false; 6];
     let mut explicit_len = [false; 4];
@@ -1209,5 +1248,102 @@ mod tests {
         assert_eq!(conds("5+ ♠; 11-21 HCP"), c(&["hcp=11..21", "S>=5"]));
         // Two or fewer keys in free text is not a line.
         assert!(parse_standard("HCP=15-17, Total=12+").is_none());
+    }
+
+    // Brill's predicate style (2026-12-22 daily): excerpts of the texts.
+    #[test]
+    fn predicate_conjunction() {
+        // The weak jump shift 2S over 1H X.
+        assert_eq!(
+            conds("Preemptive - twicerebiddable('S') and hcp <= 7"),
+            c(&["hcp<=7", "S>=6"])
+        );
+        assert_eq!(conds("C >= 5, HCP >= 4"), c(&["hcp>=4", "C>=5"]));
+        assert_eq!(
+            conds("[H_Points >= 6 and H >= 4 and hcp >= 4]"),
+            c(&["hcp>=4", "H>=4"])
+        );
+    }
+
+    #[test]
+    fn predicate_disjunction_is_the_hull() {
+        let t = "(HCP >= 7, S >= 3, HCP <= 11) or (HCP >= 7, Stopper in S, HCP <= 10)";
+        // S is open in the second alternative.
+        assert_eq!(conds(t), c(&["hcp=7..11"]));
+        assert_eq!(
+            conds("(C >= 5, HCP <= 16) or (C >= 6, HCP <= 15)"),
+            c(&["hcp<=16", "C>=5"])
+        );
+        // An unknown predicate alternative opens the whole or.
+        let t = "5+ hearts - (shapeopenings and hcp<= 21 and Opening1H) / ((HCP >= 12 and hcp<= 21) and Opening1H) / (lightmajoropening('H'))";
+        assert_eq!(conds(t), c(&["H>=5"]));
+        let t = "5+ hearts - (shapeopenings and hcp<= 21 and Opening1H) / ((HCP >= 12 and hcp<= 21) and Opening1H)";
+        assert_eq!(conds(t), c(&["hcp<=21", "H>=5"]));
+    }
+
+    #[test]
+    fn predicate_unknown_and_not_say_nothing() {
+        assert!(conds("(Losers <= 6, controls >= 5) or (NOT Rebiddable(S), H >= S)").is_empty());
+        assert!(conds("A, B or C").is_empty());
+        // `not` is never read as its operand.
+        assert_eq!(conds("hcp >= 10 and not hcp >= 15"), c(&["hcp>=10"]));
+        assert_eq!(
+            conds("[(rebiddable('S') and not game) | (spades > 5 and hcp<= 15)]"),
+            c(&["S>=5"])
+        );
+    }
+
+    #[test]
+    fn natural_and_or_text() {
+        assert_eq!(
+            conds("No opening bid — fewer than 12 HCP and not shapeopenings"),
+            c(&["hcp<=11"])
+        );
+        assert_eq!(
+            conds("Nat — 12-17 HCP and 3+ !S and max 3 !C or 12-17 HCP and 4+ !S"),
+            c(&["hcp=12..17", "S>=3"])
+        );
+        // A range is not an or.
+        assert_eq!(
+            conds("Nat — 4 or 5 hearts and 12-14 HCP"),
+            c(&["hcp=12..14", "H=4..5"])
+        );
+    }
+
+    #[test]
+    fn description_then_standard_line() {
+        let p = parse(
+            "4+ !D, 4+ !C, 8-11 HCP [responsivedouble] - S=0+,H=0+,D=4+,C=4+,HCP=8-11,Total=8+",
+            None,
+        );
+        assert_eq!(p.hcp, Some(Range::new(8, 11)));
+        assert_eq!(p.len[1], Some(Range::new(4, 13)));
+    }
+
+    /// An `or` is never narrower than any alternative read alone.
+    #[test]
+    fn or_never_narrower_than_an_alternative() {
+        let alts = [
+            "hcp >= 12 and hcp <= 14",
+            "hcp >= 15, S >= 5",
+            "H >= 4 and hcp <= 9",
+            "S >= 6",
+            "foo(1)",
+        ];
+        for a in alts {
+            for b in alts {
+                let alone = parse(a, None);
+                let both = parse(&format!("({a}) or ({b})"), None);
+                let wider = |x: Option<Range>, y: Option<Range>| match (x, y) {
+                    (_, None) => true,
+                    (Some(x), Some(y)) => y.lo <= x.lo && y.hi >= x.hi,
+                    (None, Some(_)) => false,
+                };
+                assert!(wider(alone.hcp, both.hcp), "{a} or {b}");
+                for s in 0..4 {
+                    assert!(wider(alone.len[s], both.len[s]), "{a} or {b}");
+                }
+            }
+        }
     }
 }

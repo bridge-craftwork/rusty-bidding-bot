@@ -221,6 +221,25 @@ entry given). For each opponent's text:
   the caller's knowledge, so later rules (`partner.*`, `lho.*`, the
   opponents' terms) see it; a text that parses to nothing changes nothing.
 
+- **Brill's predicate style** (2026-12-22, `meanings/expr.rs`): a text
+  may carry an expression over the hand, after a ` :: `, ` - ` or
+  ` — `, in `[..]`, or as the whole text: `Preemptive - twicerebiddable('S')
+  and hcp <= 7`, `(HCP >= 7, S >= 3, HCP <= 11) or (...)`, `Nat — 12-17
+  HCP and 4+ !S or ...`. It is split into `and` / `,` / `&`, `or` / `|` /
+  ` / ` and `not`, and each leaf read for what it certainly says: `hcp`,
+  `tp`, suit lengths (`S`, `hearts`) compared with a number;
+  `twicerebiddable('S')` as 6+ in the suit; `rebiddable('S')` as 5+ (a
+  quality predicate, so only the least); `balanced`; other leaves as
+  prose (`4+ !S`, `max 3 !C`). An `and` keeps what each part says and
+  drops what it cannot read; an `or` is the hull of its alternatives,
+  and a quantity an alternative leaves open (an unknown predicate:
+  `Opening1H`, `shapeopenings`, `Takeout(H, -1)`, `bestsuit`) is open for
+  the whole `or`; `not` reads nothing; a level mixing `,` with `or` reads
+  nothing. The expression's ranges are intersected with the prose
+  before the separator; the flags are the whole text's. A text
+  `<description> - <robot standard line>` reads the standard line.
+  `probes/tools/brill_meanings_survey.py` counts what is read.
+
 Rick's rulings (2026-11-20) on how a text is read:
 
 - **Points are HCP.** "15-17 points" is `hcp=15..17`; only points
