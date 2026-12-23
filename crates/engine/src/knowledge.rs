@@ -130,6 +130,44 @@ pub fn intern_expr(e: &Expr) -> u32 {
     *m.entry(key).or_insert(next)
 }
 
+/// Why a line of `SeatKnowledge::shown` is there: which call of the
+/// auction it came from and in what role. Provenance for readers of the
+/// lines (the sim's dealer3 script names its definitions by it); it never
+/// changes what is known, so two seats that know the same compare equal.
+#[derive(Debug, Clone, Default)]
+pub struct ShownSrc {
+    /// The index of the call in the auction (0 = the dealer's first).
+    pub call: Option<usize>,
+    /// The call as written ("1D", "Pass").
+    pub call_text: String,
+    /// What the rule making the call says it means.
+    pub meaning: String,
+    pub kind: ShownKind,
+}
+
+impl PartialEq for ShownSrc {
+    fn eq(&self, _: &ShownSrc) -> bool {
+        true
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum ShownKind {
+    /// What the call shows (the union of the rules that make it).
+    Shows,
+    /// What the rule making the call says it denies.
+    Denies,
+    /// The caller would have made `call`, had the hand qualified: its
+    /// shows, denied. `meaning` is that call's text.
+    Not { call: String, meaning: String },
+    /// A pass's denial under `we.compete`.
+    PassDenial,
+    /// An unread natural suit bid of three or higher: five cards.
+    Unread,
+    #[default]
+    Other,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SeatKnowledge {
     pub hcp: Range,
@@ -198,6 +236,13 @@ pub struct SeatKnowledge {
     /// can convert an earlier one (`converts`, `without_meaning_of`).
     #[serde(skip)]
     pub meanings: Vec<(usize, usize)>,
+    /// Where each line of `shown` came from, line for line.
+    #[serde(skip)]
+    pub shown_src: Vec<ShownSrc>,
+    /// The source the next `add` records (set by the engine around the
+    /// adds of one call, cleared after).
+    #[serde(skip)]
+    pub src_next: Option<ShownSrc>,
 }
 
 impl Default for SeatKnowledge {
@@ -227,6 +272,8 @@ impl SeatKnowledge {
             constraints: Vec::new(),
             constraint_ids: Vec::new(),
             meanings: Vec::new(),
+            shown_src: Vec::new(),
+            src_next: None,
         }
     }
 }
@@ -494,6 +541,7 @@ impl SeatKnowledge {
         k.constraints = self.constraints.clone();
         k.constraint_ids = self.constraint_ids.clone();
         k.meanings = self.meanings.clone();
+        k.shown_src = self.shown_src.clone();
         if k.is_contradiction() {
             return self.clone();
         }
@@ -677,6 +725,8 @@ impl SeatKnowledge {
         match self.added(&e) {
             Some(b) => {
                 self.shown.push(e.to_string());
+                self.shown_src
+                    .push(self.src_next.clone().unwrap_or_default());
                 self.constraints.push(e);
                 self.constraint_ids.push(id);
                 self.set_bounds(b);
@@ -842,7 +892,10 @@ impl SeatKnowledge {
                 continue;
             }
             let at = k.constraints.len();
-            if k.add_with_id(c.clone(), self.constraint_ids[i]) {
+            k.src_next = self.shown_src.get(i).cloned();
+            let added = k.add_with_id(c.clone(), self.constraint_ids[i]);
+            k.src_next = None;
+            if added {
                 if let Some((call, _)) = self.meanings.iter().find(|(_, j)| *j == i) {
                     k.meanings.push((*call, at));
                 }

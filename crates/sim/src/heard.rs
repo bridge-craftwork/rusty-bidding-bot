@@ -380,6 +380,7 @@ fn from_texts(calls: &[&HeardCall]) -> SeatInfo {
         len: [(0, 13); 4],
         balanced: None,
         shown: Vec::new(),
+        src: Vec::new(),
     };
     let meet = |a: (i32, i32), lo: i32, hi: i32| (a.0.max(lo), a.1.min(hi));
     for c in calls {

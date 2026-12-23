@@ -16,6 +16,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Position;
+
 /// Seats in index order N, E, S, W (`Direction::to_index`).
 pub const SEAT_WORDS: [&str; 4] = ["north", "east", "south", "west"];
 /// Our suit order, as a hand is written.
@@ -42,6 +44,12 @@ pub struct SeatInfo {
     pub balanced: Option<bool>,
     #[serde(default)]
     pub shown: Vec<String>,
+    /// Where each line of `shown` came from (the call, and whether it is
+    /// what the call shows, denies or a negation of another call), line
+    /// for line; empty or short where the knowledge was given as JSON or a
+    /// line was added afterwards (`script_for` names those `other`).
+    #[serde(skip)]
+    pub src: Vec<rbb_engine::ShownSrc>,
 }
 
 impl Default for SeatInfo {
@@ -51,6 +59,7 @@ impl Default for SeatInfo {
             len: [(0, 13); 4],
             balanced: None,
             shown: Vec::new(),
+            src: Vec::new(),
         }
     }
 }
@@ -66,6 +75,7 @@ impl From<&rbb_engine::SeatKnowledge> for SeatInfo {
                 rbb_engine::Tri::Unknown => None,
             },
             shown: k.shown.clone(),
+            src: k.shown_src.clone(),
         }
     }
 }
@@ -117,6 +127,7 @@ impl SeatInfo {
             len,
             balanced,
             shown,
+            src: Vec::new(),
         })
     }
 }
@@ -201,6 +212,13 @@ pub fn seat_conditions(
 /// The seat's `shown` lines as dealer3 condition parts (sim_script
 /// `seat_shown_condition`).
 pub fn shown_conditions(seat: usize, shown: &[String]) -> (Vec<String>, Translation) {
+    let (lines, rec) = shown_parts(seat, shown);
+    (lines.into_iter().flatten().collect(), rec)
+}
+
+/// Each `shown` line as its dealer3 expression (`None` when nothing is
+/// left of it) and the record of what was translated.
+fn shown_parts(seat: usize, shown: &[String]) -> (Vec<Option<String>>, Translation) {
     let mut tr = Translator::new(seat);
     let mut parts = Vec::new();
     let mut rec = Translation {
@@ -214,9 +232,7 @@ pub fn shown_conditions(seat: usize, shown: &[String]) -> (Vec<String>, Translat
             missing.push("contradiction".to_string());
             expr = "1".to_string();
         }
-        if expr != "1" {
-            parts.push(expr.clone());
-        }
+        parts.push((expr != "1").then(|| expr.clone()));
         if missing.is_empty() {
             rec.translated += 1;
         } else if expr == "1" {
@@ -237,16 +253,72 @@ pub fn translate_clause(seat: usize, text: &str) -> (String, Vec<String>) {
     Translator::new(seat).clause(text)
 }
 
-/// The `predeal` and `condition` of a position's script. `conds` per seat
-/// N E S W (ours is ignored); `extra` text (fragments) goes first.
-pub fn build(
-    hand: &bridge_types::Hand,
-    seat: usize,
-    conds: &[Vec<String>; 4],
-    extra: &str,
-) -> String {
+// ------------------------------------------------------- the named script
+
+/// What `script_for` is asked besides the position and the knowledge.
+#[derive(Debug, Clone, Default)]
+pub struct ScriptOptions {
+    pub mode: ConditionMode,
+    /// dealer3 text ahead of everything (fragments).
+    pub extra: String,
+    /// dealer3 conditions ANDed with a seat's knowledge, by seat N E S W.
+    pub seat_extra: [Vec<String>; 4],
+}
+
+/// The script, and what the sim keeps of how it was made.
+#[derive(Debug, Clone)]
+pub struct ScriptOut {
+    /// The dealer3 script: `predeal`, named definitions per seat, one
+    /// `condition`.
+    pub text: String,
+    /// Each seat's conditions as one flat list (the ranges, the translated
+    /// `shown` lines, `seat_extra`), N E S W; ours is empty. The same
+    /// conditions as the text names, written out (the result JSON's
+    /// `conditions`).
+    pub conditions: Vec<Vec<String>>,
+    /// What became of each seat's `shown` lines (`None` for ours and in
+    /// `Ranges` mode).
+    pub translation: Vec<Option<Translation>>,
+}
+
+/// The dealer3 script for a position: our hand predealt, every other seat
+/// conditioned on what the auction has shown about it (`know`, N E S W,
+/// from `knowledge` or `explain-auction`), the pieces named so the script
+/// reads as the bidding does:
+///
+/// ```text
+/// # North: call 1: 1D (opening)
+/// north_1D_shows = ...
+/// north_1D_not_1NT = ...      (what passing over 1NT denied)
+/// north_1D = north_1D_shows && north_1D_not_1NT && ...
+/// condition north_ranges && north_1D && north_2S && east_... && west_...
+/// ```
+///
+/// Helpers (balanced, length points, shortness and support points with a
+/// suit as trump) are defined once a seat. No dealing and no solving: the
+/// text alone. `Simulation::new` and `rbb sim --print-script` both come
+/// here.
+pub fn script_for(pos: &Position, know: &[SeatInfo; 4], opts: &ScriptOptions) -> ScriptOut {
+    let seat = pos.seat.to_index();
     let us = SEAT_WORDS[seat];
-    let pbn = hand.to_pbn();
+    let mut conditions: Vec<Vec<String>> = vec![Vec::new(); 4];
+    let mut translation: Vec<Option<Translation>> = vec![None; 4];
+    let mut lines: Vec<String> = Vec::new();
+    if !opts.extra.trim().is_empty() {
+        lines.push(opts.extra.trim_end().to_string());
+        lines.push(String::new());
+    }
+    let calls: Vec<String> = pos.calls.iter().map(|c| c.to_string()).collect();
+    lines.push(format!(
+        "# Dealer {}, auction: {}",
+        direction_word(pos.dealer),
+        if calls.is_empty() {
+            "(no calls)".to_string()
+        } else {
+            comment_text(&calls.join(" "))
+        }
+    ));
+    let pbn = pos.hand.to_pbn();
     let holdings: Vec<&str> = pbn.split('.').collect();
     let held: Vec<String> = SUITS
         .iter()
@@ -254,33 +326,557 @@ pub fn build(
         .filter(|(_, h)| !h.is_empty())
         .map(|(s, h)| format!("{s}{h}"))
         .collect();
-    let mut lines = Vec::new();
-    if !extra.trim().is_empty() {
-        lines.push(extra.trim_end().to_string());
-        lines.push(String::new());
-    }
     lines.push(format!("predeal {us} {}", held.join(", ")));
-    let mut parts = Vec::new();
+    let mut cond: Vec<String> = Vec::new();
     for (s, h) in SUITS.iter().zip(&holdings) {
         // a void: predeal leaves it open, so pin our lengths
         if h.is_empty() {
-            parts.push(format!("{}({us}) == 0", suit_word(*s)));
+            cond.push(format!("{}({us}) == 0", suit_word(*s)));
         }
     }
-    for (i, c) in conds.iter().enumerate() {
-        if i != seat && !c.is_empty() {
-            parts.push(format!("({})", c.join(" and ")));
+    for i in 0..4 {
+        if i == seat {
+            continue;
         }
+        let (mut flat, rec) = seat_conditions(i, &know[i], opts.mode);
+        flat.extend(opts.seat_extra[i].iter().map(|e| format!("({e})")));
+        translation[i] = rec;
+        let block = seat_block(pos, i, &know[i], opts);
+        if !block.names.is_empty() {
+            lines.push(String::new());
+            lines.extend(block.lines);
+            cond.push(block.names.join(" && "));
+        }
+        conditions[i] = flat;
     }
+    lines.push(String::new());
     lines.push(format!(
         "condition {}",
-        if parts.is_empty() {
+        if cond.is_empty() {
             "1".to_string()
         } else {
-            parts.join("\n    and ")
+            cond.join("\n    && ")
         }
     ));
-    lines.join("\n") + "\n"
+    ScriptOut {
+        text: lines.join("\n") + "\n",
+        conditions,
+        translation,
+    }
+}
+
+fn direction_word(d: bridge_types::Direction) -> &'static str {
+    ["North", "East", "South", "West"][d.to_index()]
+}
+
+/// A comment's text on one line, ASCII only (the browser's dealer3 reads
+/// a script as typed): suit symbols as letters.
+fn comment_text(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '\u{2660}' => out.push('S'),
+            '\u{2665}' => out.push('H'),
+            '\u{2666}' => out.push('D'),
+            '\u{2663}' => out.push('C'),
+            '\u{2265}' => out.push_str(">="),
+            '\u{2264}' => out.push_str("<="),
+            '\u{2013}' | '\u{2014}' => out.push('-'),
+            '\n' | '\r' | '\t' => out.push(' '),
+            c if c.is_ascii() => out.push(c),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A call as a name: `1D`, `pass`, `dbl`, `redbl`.
+fn call_name(call: &str) -> String {
+    match call {
+        "Pass" => "pass".into(),
+        "X" => "dbl".into(),
+        "XX" => "redbl".into(),
+        c => comment_text(c)
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect(),
+    }
+}
+
+/// One seat's helper definitions: a name, its dealer3 text, a comment.
+struct Helper {
+    name: String,
+    text: String,
+    def: String,
+    comment: &'static str,
+}
+
+fn helpers(seat: usize) -> Vec<Helper> {
+    let t = Translator::new(seat);
+    let w = SEAT_WORDS[seat];
+    let mut out = vec![
+        Helper {
+            name: format!("{w}_bal"),
+            text: format!("shape({w}, {BAL_SHAPES})"),
+            def: format!("shape({w}, {BAL_SHAPES})"),
+            comment: "balanced: 4333, 4432 or 5332",
+        },
+        Helper {
+            name: format!("{w}_len_pts"),
+            text: t.lp(),
+            def: t.lp(),
+            comment: "length points: a point for each card beyond four in a suit",
+        },
+    ];
+    for s in SUITS {
+        let short = t.shortness(s);
+        let name = format!("{w}_short_pts_{s}");
+        out.push(Helper {
+            name: name.clone(),
+            text: short.clone(),
+            def: short.clone(),
+            comment: "",
+        });
+        let tp = t.tp(s);
+        out.push(Helper {
+            name: format!("{w}_sup_pts_{s}"),
+            def: tp.replace(&short, &name),
+            text: tp,
+            comment: "",
+        });
+    }
+    out
+}
+
+fn helper_comment(h: &Helper) -> String {
+    if !h.comment.is_empty() {
+        return h.comment.to_string();
+    }
+    let suit = h.name.rsplit('_').next().unwrap_or("");
+    let sw = SUITS
+        .iter()
+        .find(|s| s.to_string() == suit)
+        .map(|s| suit_word(*s))
+        .unwrap_or("?");
+    if h.name.contains("_short_pts_") {
+        format!("shortness points outside {sw}: void 5, singleton 3, doubleton 1")
+    } else {
+        format!("support points with {sw} as trump: HCP + shortness, at most the {sw} held")
+    }
+}
+
+/// How a group of one call's definitions is told apart.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Role {
+    Shows,
+    Denies,
+    Not(String),
+    PassDenial,
+    Unread,
+    Other,
+}
+
+struct Group {
+    role: Role,
+    /// For a `Not`: the meaning of the call not made.
+    meaning: String,
+    parts: Vec<String>,
+    name: String,
+}
+
+struct CallBlock {
+    call: Option<usize>,
+    call_text: String,
+    meaning: String,
+    groups: Vec<Group>,
+    name: String,
+}
+
+struct SeatBlock {
+    lines: Vec<String>,
+    /// What the `condition` ANDs for this seat.
+    names: Vec<String>,
+}
+
+/// A definition, its parts on lines of their own, a long part broken at
+/// its own `||`, `&&` or `+` (`wrap`).
+fn define(name: &str, parts: &[String]) -> String {
+    let parts: Vec<String> = parts.iter().map(|p| wrap(p, 4)).collect();
+    format!("{name} = {}", parts.join("\n    && "))
+}
+
+/// Lines are kept under this where an operator allows a break.
+const WIDTH: usize = 100;
+
+/// `expr` laid out over lines (dealer3 reads a newline as a space): a
+/// parenthesized group too long for a line is broken at its top-level `||`,
+/// else `&&`, else `+`, each piece a line `indent + 4` in with the
+/// operator leading it, and each piece too long laid out the same. Only
+/// whitespace changes.
+fn wrap(expr: &str, indent: usize) -> String {
+    if indent + expr.len() <= WIDTH {
+        return expr.to_string();
+    }
+    let (neg, rest) = match expr.strip_prefix('!') {
+        Some(r) => ("!", r),
+        None => ("", expr),
+    };
+    let (open, inner, close) = match rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
+        Some(i) if balanced_inside(i) => ("(", i, ")"),
+        _ => ("", rest, ""),
+    };
+    for op in ["||", "&&", " + "] {
+        let parts = split_top(inner, op);
+        if parts.len() < 2 {
+            continue;
+        }
+        let pad = " ".repeat(indent + 4);
+        let lead = op.trim();
+        let mut out = format!("{neg}{open}\n");
+        for (i, p) in parts.iter().enumerate() {
+            let text = wrap(p.trim(), indent + 4 + lead.len() + 1);
+            if i == 0 {
+                out += &format!("{pad}{text}");
+            } else {
+                out += &format!("\n{pad}{lead} {text}");
+            }
+        }
+        return out + close;
+    }
+    if !open.is_empty() {
+        // a group wrapped in a group: look inside
+        return format!("{neg}{open}{}{close}", wrap(inner, indent));
+    }
+    expr.to_string()
+}
+
+/// Does `s` (the inside of a pair of parentheses) never close below zero?
+fn balanced_inside(s: &str) -> bool {
+    let mut d = 0i32;
+    for c in s.chars() {
+        match c {
+            '(' => d += 1,
+            ')' => {
+                d -= 1;
+                if d < 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    d == 0
+}
+
+/// `s` split at `op` where parenthesis depth is zero.
+fn split_top(s: &str, op: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0i32, 0usize);
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ if depth == 0 && s[i..].starts_with(op) => {
+                out.push(s[start..i].to_string());
+                i += op.len();
+                start = i;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push(s[start..].to_string());
+    out
+}
+
+fn seat_block(pos: &Position, seat: usize, k: &SeatInfo, opts: &ScriptOptions) -> SeatBlock {
+    let w = SEAT_WORDS[seat];
+    let who = ["North", "East", "South", "West"][seat];
+    let shown_mode = opts.mode == ConditionMode::Shown;
+    // The ranges, then each `shown` line in its call's group.
+    let ranges: Vec<String> = range_conditions(seat, k)
+        .into_iter()
+        .map(|c| match c.strip_prefix("not ") {
+            Some(rest) => format!("!{rest}"),
+            None => c,
+        })
+        .collect();
+    let mut blocks: Vec<CallBlock> = Vec::new();
+    if shown_mode {
+        let (exprs, _) = shown_parts(seat, &k.shown);
+        for (i, expr) in exprs.into_iter().enumerate() {
+            let Some(expr) = expr else { continue };
+            let src = k.src.get(i).cloned().unwrap_or_default();
+            let (call, role, meaning, call_text, call_meaning) = match &src.kind {
+                rbb_engine::ShownKind::Shows => (
+                    src.call,
+                    Role::Shows,
+                    String::new(),
+                    src.call_text.clone(),
+                    src.meaning.clone(),
+                ),
+                rbb_engine::ShownKind::Denies => (
+                    src.call,
+                    Role::Denies,
+                    String::new(),
+                    src.call_text.clone(),
+                    src.meaning.clone(),
+                ),
+                rbb_engine::ShownKind::Not { call: c, meaning } => (
+                    src.call,
+                    Role::Not(c.clone()),
+                    meaning.clone(),
+                    src.call_text.clone(),
+                    src.meaning.clone(),
+                ),
+                rbb_engine::ShownKind::PassDenial => (
+                    src.call,
+                    Role::PassDenial,
+                    String::new(),
+                    src.call_text.clone(),
+                    src.meaning.clone(),
+                ),
+                rbb_engine::ShownKind::Unread => (
+                    src.call,
+                    Role::Unread,
+                    String::new(),
+                    src.call_text.clone(),
+                    src.meaning.clone(),
+                ),
+                rbb_engine::ShownKind::Other => (
+                    None,
+                    Role::Other,
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ),
+            };
+            let at = match blocks
+                .iter()
+                .position(|b| b.call == call && (call.is_some() || b.call_text.is_empty()))
+            {
+                Some(at) => at,
+                None => {
+                    blocks.push(CallBlock {
+                        call,
+                        call_text,
+                        meaning: call_meaning,
+                        groups: Vec::new(),
+                        name: String::new(),
+                    });
+                    blocks.len() - 1
+                }
+            };
+            let b = &mut blocks[at];
+            let g = match b.groups.iter().position(|g| g.role == role) {
+                Some(g) => g,
+                None => {
+                    b.groups.push(Group {
+                        role,
+                        meaning,
+                        parts: Vec::new(),
+                        name: String::new(),
+                    });
+                    b.groups.len() - 1
+                }
+            };
+            b.groups[g].parts.push(expr);
+        }
+    }
+    let extra: Vec<String> = opts.seat_extra[seat]
+        .iter()
+        .map(|e| format!("({e})"))
+        .collect();
+
+    // Helpers: every text a definition would repeat becomes a name.
+    let table = helpers(seat);
+    let mut order: Vec<usize> = (0..table.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(table[i].text.len()));
+    let mut used = vec![false; table.len()];
+    let mut apply = |part: &mut String| {
+        for &i in &order {
+            if part.contains(&table[i].text) {
+                used[i] = true;
+                *part = part.replace(&table[i].text, &table[i].name);
+            }
+        }
+    };
+    let mut ranges = ranges;
+    ranges.iter_mut().for_each(&mut apply);
+    for b in &mut blocks {
+        for g in &mut b.groups {
+            g.parts.iter_mut().for_each(&mut apply);
+        }
+    }
+    // A support-points helper is defined from the shortness one.
+    for i in 0..table.len() {
+        if used[i] && table[i].def.contains("_short_pts_") {
+            if let Some(j) = table
+                .iter()
+                .position(|h| table[i].def.contains(&h.name) && h.name != table[i].name)
+            {
+                used[j] = true;
+            }
+        }
+    }
+    // Names. A call's name repeats (two passes): a number tells them apart.
+    let mut taken: BTreeMap<String, usize> = BTreeMap::new();
+    let mut unique = |base: String| -> String {
+        let n = taken.entry(base.clone()).or_insert(0);
+        *n += 1;
+        if *n == 1 {
+            base
+        } else {
+            format!("{base}_{n}")
+        }
+    };
+    for b in &mut blocks {
+        b.groups.iter_mut().for_each(|g| {
+            let mut seen = Vec::new();
+            g.parts.retain(|p| {
+                let new = !seen.contains(p);
+                seen.push(p.clone());
+                new
+            });
+        });
+        b.groups.retain(|g| !g.parts.is_empty());
+        if b.call.is_none() {
+            b.name = unique(format!("{w}_other"));
+        } else {
+            b.name = unique(format!("{w}_{}", call_name(&b.call_text)));
+        }
+        let single = b.groups.len() == 1;
+        let base = b.name.clone();
+        for g in &mut b.groups {
+            g.name = if single {
+                base.clone()
+            } else {
+                match &g.role {
+                    Role::Shows => unique(format!("{base}_shows")),
+                    Role::Denies => unique(format!("{base}_denies")),
+                    Role::Not(c) => unique(format!("{base}_not_{}", call_name(c))),
+                    Role::PassDenial => unique(format!("{base}_pass_denial")),
+                    Role::Unread => unique(format!("{base}_unread")),
+                    Role::Other => unique(format!("{base}_other")),
+                }
+            };
+        }
+    }
+    blocks.retain(|b| !b.groups.is_empty());
+
+    // Clauses that two groups both carry are defined once.
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    {
+        let mut tally = |parts: &[String]| {
+            let mut seen: Vec<&String> = Vec::new();
+            for p in parts {
+                if !seen.contains(&p) {
+                    seen.push(p);
+                    *count.entry(p.clone()).or_insert(0) += 1;
+                }
+            }
+        };
+        tally(&ranges);
+        for b in &blocks {
+            for g in &b.groups {
+                tally(&g.parts);
+            }
+        }
+    }
+    let mut shared: Vec<(String, String)> = Vec::new();
+    let mut share = |part: &mut String, shared: &mut Vec<(String, String)>| {
+        if count.get(part.as_str()).copied().unwrap_or(0) < 2 {
+            return;
+        }
+        let name = match shared.iter().find(|(_, t)| t == part) {
+            Some((n, _)) => n.clone(),
+            None => {
+                let n = format!("{w}_shared{}", shared.len() + 1);
+                shared.push((n.clone(), part.clone()));
+                n
+            }
+        };
+        *part = name;
+    };
+    ranges.iter_mut().for_each(|p| share(p, &mut shared));
+    for b in &mut blocks {
+        for g in &mut b.groups {
+            g.parts.iter_mut().for_each(|p| share(p, &mut shared));
+        }
+    }
+
+    // Written out.
+    let mut lines = vec![format!("# ==== {who} ====")];
+    let mut names: Vec<String> = Vec::new();
+    let helper_idx: Vec<usize> = (0..table.len()).filter(|&i| used[i]).collect();
+    if !helper_idx.is_empty() {
+        lines.push(format!("# {who}: helpers"));
+        for i in helper_idx {
+            lines.push(format!("# {}", helper_comment(&table[i])));
+            lines.push(define(&table[i].name, &[table[i].def.clone()]));
+        }
+    }
+    if !shared.is_empty() {
+        lines.push(format!("# {who}: clauses several calls carry"));
+        for (n, t) in &shared {
+            lines.push(define(n, std::slice::from_ref(t)));
+        }
+    }
+    if !ranges.is_empty() {
+        let ranges_name = format!("{w}_ranges");
+        lines.push(format!("# {who}: HCP and suit lengths known so far"));
+        lines.push(define(&ranges_name, &ranges));
+        names.push(ranges_name.clone());
+    }
+    for b in &blocks {
+        let head = match b.call {
+            Some(c) => {
+                let caller = direction_word(crate::seat_at(pos.dealer, c));
+                format!(
+                    "# {caller}, call {} ({}): {}",
+                    c + 1,
+                    comment_text(&b.call_text),
+                    comment_text(&b.meaning)
+                )
+            }
+            None => format!(
+                "# {who}: lines with no call recorded (given knowledge or announced explanations)"
+            ),
+        };
+        lines.push(head.trim_end().trim_end_matches(':').to_string());
+        for g in &b.groups {
+            let what = match &g.role {
+                Role::Shows => "what the call shows".to_string(),
+                Role::Denies => "what the call denies".to_string(),
+                Role::Not(c) => format!(
+                    "not {}: the hand did not qualify for it ({})",
+                    comment_text(c),
+                    comment_text(&g.meaning)
+                ),
+                Role::PassDenial => "what the pass denies".to_string(),
+                Role::Unread => "five or more in an unread suit bid".to_string(),
+                Role::Other => "other".to_string(),
+            };
+            if b.groups.len() > 1 {
+                lines.push(format!("#   {what}"));
+            }
+            lines.push(define(&g.name, &g.parts));
+        }
+        if b.groups.len() > 1 {
+            let all: Vec<String> = b.groups.iter().map(|g| g.name.clone()).collect();
+            lines.push(define(&b.name, &all));
+        }
+        names.push(b.name.clone());
+    }
+    if !extra.is_empty() {
+        lines.push(format!("# {who}: --seat-extra"));
+        lines.push(define(&format!("{w}_extra"), &extra));
+        names.push(format!("{w}_extra"));
+    }
+    SeatBlock { lines, names }
 }
 
 // ---------------------------------------------------------------- parsing
@@ -602,6 +1198,26 @@ impl Translator {
         format!("({})", parts.join(" + "))
     }
 
+    /// Shortness points (5/3/1 for a void/singleton/doubleton) in the
+    /// suits other than `trump`, as one parenthesized sum.
+    fn shortness(&self, trump: char) -> String {
+        let sh: Vec<String> = SUITS
+            .iter()
+            .filter(|&&s| s != trump)
+            .map(|&s| {
+                let l = self.len(s);
+                format!("({l} == 0 ? 5 : ({l} == 1 ? 3 : ({l} == 2 ? 1 : 0)))")
+            })
+            .collect();
+        format!("({})", sh.join(" + "))
+    }
+
+    /// HCP + shortness capped by the trumps held, `trump` the suit.
+    fn tp(&self, trump: char) -> String {
+        let (w, sh, lx) = (self.w, self.shortness(trump), self.len(trump));
+        format!("(hcp({w}) + ({sh} < {lx} ? {sh} : {lx}))")
+    }
+
     fn count_ge(&self, k: i64) -> String {
         let parts: Vec<String> = SUITS
             .iter()
@@ -647,20 +1263,7 @@ impl Translator {
                         // A, K, Q held
                         "quality" => return Ok(format!("top3({w}, {sw})")),
                         // HCP + shortness (5/3/1) capped by the trumps held
-                        "tp" => {
-                            let xs = x.chars().next().unwrap();
-                            let sh: Vec<String> = SUITS
-                                .iter()
-                                .filter(|&&s| s != xs)
-                                .map(|&s| {
-                                    let l = self.len(s);
-                                    format!("({l} == 0 ? 5 : ({l} == 1 ? 3 : ({l} == 2 ? 1 : 0)))")
-                                })
-                                .collect();
-                            let sh = sh.join(" + ");
-                            let lx = self.len(xs);
-                            return Ok(format!("(hcp({w}) + (({sh}) < {lx} ? ({sh}) : {lx}))"));
-                        }
+                        "tp" => return Ok(self.tp(x.chars().next().unwrap())),
                         _ => {}
                     }
                 }
@@ -943,6 +1546,7 @@ mod tests {
             len: [(2, 5), (2, 5), (2, 4), (2, 4)],
             balanced: Some(true),
             shown: vec![],
+            src: vec![],
         };
         assert_eq!(
             range_conditions(0, &k),
@@ -959,18 +1563,6 @@ mod tests {
                 "clubs(north) <= 5",
                 "shape(north, any 4333 + any 4432 + any 5332)",
             ]
-        );
-    }
-
-    #[test]
-    fn the_script_predeals_our_hand_and_pins_a_void() {
-        let hand = bridge_types::Hand::from_pbn("AKJ32.-.AQ54.K932").unwrap();
-        let mut conds: [Vec<String>; 4] = Default::default();
-        conds[2] = vec!["hcp(south) >= 6".into()];
-        let s = build(&hand, 0, &conds, "");
-        assert_eq!(
-            s,
-            "predeal north SAKJ32, DAQ54, CK932\ncondition hearts(north) == 0\n    and (hcp(south) >= 6)\n"
         );
     }
 }
