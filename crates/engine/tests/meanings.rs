@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use bridge_card::Card;
 use bridge_types::{Call, Direction, Hand, ScoringMethod, Vulnerability};
-use rbb_engine::{meanings, AnnouncedNames, Engine, HeardRead, Meanings, RuleSet};
+use rbb_engine::{meanings, AnnouncedNames, Engine, Forcing, HeardRead, Meanings, RuleSet};
 
 fn root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -660,4 +660,40 @@ fn an_unannounced_runout_is_natural() {
     let r = e.interpret_with(Direction::North, NV, IMP, &b, &heard_by_south(&["", ""]));
     let p = e.interpret(Direction::North, NV, IMP, &b);
     assert_eq!(r.steps[1].artificial, p.steps[1].artificial);
+}
+
+#[test]
+fn a_text_silent_on_flags_replaces_only_the_ranges() {
+    // Brill daily 2026-12-18, board 7: East's strong 2C, announced with an
+    // expression whose hull is 16+ HCP (our rule: 19+). The text replaces
+    // the range, but it says nothing about natural, artificial or forcing,
+    // so 2C stays artificial and forcing (Rick, 2026-12-23).
+    let a = calls("P P P 2C");
+    let plain = engine().interpret(Direction::South, NV, IMP, &a);
+    let m = heard_by_south(&[
+        "",
+        "",
+        "",
+        "Strong - 18+ HCP and 6+ !C and aces >= 2 or losers <= 1 and 16+ HCP or 22+ HCP and losers <= 5",
+    ]);
+    let read = engine().interpret_with(Direction::South, NV, IMP, &a, &m);
+    let s = &read.steps[3];
+    let h = s.heard.as_ref().unwrap();
+    assert_eq!(h.read, HeardRead::Replaced, "{:?}", s.warnings);
+    assert_eq!(s.knowledge.hcp.lo, 16, "the text's floor");
+    assert!(plain.steps[3].artificial);
+    assert!(s.artificial, "our rule's flag stays");
+    let ew = |r: &rbb_engine::Interpretation| {
+        r.position.sides[rbb_engine::side(Direction::East)].forcing
+    };
+    assert_eq!(ew(&read), ew(&plain), "forcing stays");
+    assert_ne!(ew(&read), Forcing::None);
+}
+
+#[test]
+fn a_text_that_says_natural_still_wins_the_flags() {
+    let a = calls("P P P 2C");
+    let m = heard_by_south(&["", "", "", "Natural, 6+ clubs, 5-9 HCP"]);
+    let read = engine().interpret_with(Direction::South, NV, IMP, &a, &m);
+    assert!(!read.steps[3].artificial);
 }

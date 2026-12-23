@@ -496,22 +496,35 @@ impl Engine {
                     "announced {text:?} replaces our reading of {call} ({why})"
                 ));
                 let s = side(caller);
+                // A text that says nothing about natural, artificial or
+                // forcing leaves our rule's flags and side state as they
+                // were; only the ranges are replaced (Rick, 2026-12-23).
+                let silent = !parsed.artificial
+                    && parsed.forcing == Forcing::None
+                    && !text
+                        .to_lowercase()
+                        .split(|c: char| !c.is_alphabetic())
+                        .any(|w| matches!(w, "natural" | "nat"));
                 pos.knowledge = knowledge0.clone();
                 pos.knowledge[caller.to_index()] = r.clone();
                 pos.apply_deck_hcp();
                 step.knowledge = pos.knowledge(caller).clone();
-                pos.sides[s] = sides0[s].clone();
+                if !silent {
+                    pos.sides[s] = sides0[s].clone();
+                }
                 // The other side's state keeps what the call did to it
                 // (an opponent acted).
-                step.artificial = parsed.artificial;
-                if let Some(a) = pos.artificial.get_mut(at) {
-                    *a = parsed.artificial;
+                if !silent {
+                    step.artificial = parsed.artificial;
+                    if let Some(a) = pos.artificial.get_mut(at) {
+                        *a = parsed.artificial;
+                    }
+                    // Our rule's alert and ask went with its reading.
+                    if let Some(a) = pos.alerted.get_mut(at) {
+                        *a = parsed.artificial;
+                    }
+                    heard.artificial = parsed.artificial;
                 }
-                // Our rule's alert and ask went with its reading.
-                if let Some(a) = pos.alerted.get_mut(at) {
-                    *a = parsed.artificial;
-                }
-                heard.artificial = parsed.artificial;
                 if parsed.forcing != Forcing::None {
                     heard.forcing = parsed.forcing;
                     let st = &mut pos.sides[s];

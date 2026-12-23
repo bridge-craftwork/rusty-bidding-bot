@@ -12,6 +12,7 @@
 //! Partner's announcements are never read: they are unauthorised
 //! information (`Meanings::listener`).
 
+mod expr;
 mod parse;
 
 pub use parse::{parse, Parsed};
