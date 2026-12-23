@@ -269,6 +269,12 @@ Rick's rulings (2026-11-20) on how a text is read:
   Replaced, the caller shows what it showed before the call plus the
   text; the call's artificial and forcing flags are the text's, and the
   caller's side state (agreed suit, force, ask) is as before the call.
+  **Refinement (Rick, 2026-12-23):** a replacing text that says nothing
+  about natural, artificial or forcing (no flag word, no `natural` or
+  `nat`) replaces the ranges only: our rule's artificial, alert and
+  forcing flags and the side state it set stay. A text that states a flag
+  still wins it, as above. (Brill's strong 2C announced as an expression
+  with a 16+ floor stays artificial and forcing, with 16+ HCP.)
   The opponents' own words are the authority on their agreement; a text
   that only adds detail still narrows. Only when the text cannot stand
   with what the caller showed before the call is it ignored
