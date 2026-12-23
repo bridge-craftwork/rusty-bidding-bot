@@ -43,6 +43,39 @@ gives a side one card, so South and partner share it); `--ew-card` reads
 the opponents with another (default: the same). The plan for the dailies is
 `--card Brill`: Rusty plays Brill's card.
 Build first: `./dev-build.sh --ci build --release -p rbb-cli`.
+
+Several cards at once (the net gain or loss of each, same boards):
+
+    ./cpu-gate.sh -c 4 probes/tools/brill_replay.py --last 7 \\
+        --cards "Brill-GIB-BBO;21GF-DEFAULT;Standard-Modern-Precision-KK" \\
+        --brill-url http://localhost:5200
+
+`--cards` takes stock names or card files, separated by `;` (or `,`),
+repeatable. A variant is `CARD[+tuning=P][+path=value]...`: `--tuning P`
+for that card, and a card field set on a copy of its JSON (dotted path,
+the value read as JSON, else text; a path the card lacks is an error).
+`--variants FILE.toml` names variants: `[[variant]]` with `name`, `card`,
+optional `ew_card`, `tuning`, `set = ["path=value"]`. `--tuning` and
+`--set` on the command line apply to every card. Each card writes its own
+`replay-<name>.md/.json`; more than one also writes `replay-cards.md/json`:
+per card and event type (daily IMP, MP, and the strongest-hand events) and
+overall, the boards replayed, those whose auction changed, the net change
+against our actual result (IMPs, MP%) with a 95% interval and even/odd
+board halves, the biggest swings, and a paired card-against-card table.
+
+Selection: `--since`, `--until` (YYYY-MM-DD), `--last N` days, `--events
+imp,mp,imp-sh,mp-sh` (the declare-only and defend-only events have no
+bidding and are skipped). Data: the main checkout's `.rbb-cache/brill` and
+the daily job's copy (`~/Library/Application Support/launchd-jobs/
+brill-daily/repo/.rbb-cache/brill`, read only) merged by day, the larger
+file of a name winning; `--brill-dir` (repeatable) names others instead.
+Engine: `--rbb` or the newest release binary found (highest version, then
+newest build) among the main checkout's and its worktrees'; the report
+gives its version and rules. In the dailies we bid South only, Brill is
+partner and opponents (the PBN's `Rusty:`-prefixed notes confirm it, and
+the report counts the seats); a table where we hold other seats of one side
+is replayed for all of them, one where we hold both sides is skipped.
+No card is told to Brill: it reads our calls by its own system, as live.
 """
 
 import argparse
@@ -51,9 +84,11 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -195,10 +230,12 @@ def rule_id(rule):
 
 
 class Engine:
-    def __init__(self, args, card, ew_card=None):
+    def __init__(self, args, card, ew_card=None, tuning=None):
         self.rbb, self.card = args.rbb, card
         self.meanings = args.meanings
         self.ew = ["--ew-card", ew_card] if ew_card else []
+        if tuning:
+            self.ew += ["--tuning", tuning]
         # The rules: compiled in unless --rules (a pack checkout), at
         # --rules-at when given.
         self.rules = (["--rules", args.rules] if args.rules else []) + (
@@ -252,13 +289,15 @@ def replay(t, scoring, eng, brill):
     calls, div, change = [], None, None
     heard = []
 
+    mine = t.get("our_seats") or "S"
+
     def hear(i, text):
-        # South hears East and West only.
+        # We bid North-South only: we hear East and West.
         heard.append(text if seat_at(first, i) in ("E", "W") else "")
 
     for i, c in enumerate(actual):
-        if seat_at(first, i) == "S":
-            e = eng.call(t["hands"]["S"], calls, first, t["vul"], scoring, heard)
+        if seat_at(first, i) in mine:
+            e = eng.call(t["hands"][seat_at(first, i)], calls, first, t["vul"], scoring, heard)
             if e["call"] != c:
                 div, change = i, {**e, "was": c, "index": i, "prefix": " ".join(calls)}
                 calls.append(e["call"])
@@ -273,8 +312,8 @@ def replay(t, scoring, eng, brill):
             raise RuntimeError("auction did not end")
         s = seat_at(first, len(calls))
         i = len(calls)
-        if s == "S":
-            calls.append(eng.call(t["hands"]["S"], calls, first, t["vul"], scoring, heard)["call"])
+        if s in mine:
+            calls.append(eng.call(t["hands"][s], calls, first, t["vul"], scoring, heard)["call"])
             hear(i, "")
         else:
             ctx = ctx_of(calls)
@@ -289,7 +328,7 @@ def determinism(t, scoring, brill):
     out = []
     for i, c in enumerate(actual):
         s = seat_at(t["first"], i)
-        if s == "S":
+        if s in (t.get("our_seats") or "S"):
             continue
         got = brill.bid(t["hands"][s], actual[:i], t["first"], s, t["vul"], scoring)
         out.append({"i": i, "seat": s, "pbn": c, "now": got, "prefix": " ".join(actual[:i])})
@@ -319,58 +358,233 @@ def mean_se(xs):
     return m, sd / math.sqrt(len(xs))
 
 
+# ------------------------------------------------------------ selection
+
+DAILY_JOB = os.path.expanduser("~/Library/Application Support/launchd-jobs/brill-daily/repo/"
+                               ".rbb-cache/brill")
+KINDS = {"imp": "imp", "mp": "mp", "imp-strongest-hand": "imp-sh", "mp-strongest-hand": "mp-sh"}
+KIND_NAME = {"imp": "Daily IMP", "mp": "Daily MP", "imp-sh": "IMP strongest hand",
+             "mp-sh": "MP strongest hand"}
+FILE_RE = re.compile(r"^daily-(.+?)-(\d{4}-\d\d-\d\d)-field\.pbn$")
+
+
+def kind_of_event(name):
+    """The event type of an `[Event]` name, None for declare/defend only."""
+    n = name.lower()
+    if "declare only" in n or "defend only" in n:
+        return None
+    sh = "strongest" in n
+    imp = "imp" in n
+    return ("imp" if imp else "mp") + ("-sh" if sh else "")
+
+
+def discover(dirs):
+    """{(date, kind): (path, source dir)} over the directories'
+    `<day>/daily-*-field.pbn`, the larger file of a name winning (a partial
+    save of the same mail is smaller)."""
+    found, skipped = {}, Counter()
+    for d in dirs:
+        for p in glob.glob(os.path.join(d, "*", "daily-*-field.pbn")):
+            m = FILE_RE.match(os.path.basename(p))
+            if not m:
+                continue
+            raw, date = m.groups()
+            kind = KINDS.get(raw)
+            if kind is None:
+                skipped[raw] += 1
+                continue
+            k = (date, kind)
+            if k not in found or os.path.getsize(p) > os.path.getsize(found[k][0]):
+                found[k] = (p, d)
+    return found, skipped
+
+
+def select(found, args):
+    dates = sorted({d for d, _ in found})
+    if args.since:
+        dates = [d for d in dates if d >= args.since]
+    if args.until:
+        dates = [d for d in dates if d <= args.until]
+    if args.last:
+        dates = dates[-args.last:]
+    kinds = {k.strip() for k in args.events.split(",") if k.strip()}
+    bad = kinds - set(KIND_NAME)
+    if bad:
+        raise SystemExit(f"--events: unknown {sorted(bad)}; known {sorted(KIND_NAME)}")
+    return [(k, v) for k, v in sorted(found.items()) if k[0] in dates and k[1] in kinds]
+
+
 def load_tables(paths, us):
+    """Tables of the files; each gets `kind` (event type, None for declare
+    or defend only) and `our_seats` (the seats named `us`)."""
     games = []
     for p in paths:
         with open(p, encoding="utf-8", errors="replace") as f:
             games.extend(br.parse_pbn(f.read()))
     tables, bad = br.tables_of(games, us)
+    usre = re.compile(us, re.I)
+    for t in tables:
+        t["kind"] = kind_of_event(t["event"])
+        seats = "".join(s for s, k in (("N", "north"), ("E", "east"), ("S", "south"),
+                                       ("W", "west")) if usre.fullmatch(t[k]))
+        t["our_seats"] = seats
+        t["ours"] = bool(seats)
     return tables, bad
 
 
-def run(args):
-    card = find_card(args.card)
-    if card is None:
-        print(f"card {args.card!r} not found (a stock card or a path): skipped",
-              file=sys.stderr)
-        return 2
-    paths = args.pbn or sorted(glob.glob(os.path.join(CACHE, "brill", "*", "daily-*-field.pbn")))
-    if not paths:
-        raise SystemExit("no field PBN files")
-    tables, warnings = load_tables(paths, args.us)
-    dd = br.dd_tables(tables, args.rbb, args.dd_cache)
-    ew_card = None
-    if args.ew_card:
-        ew_card = find_card(args.ew_card)
-        if ew_card is None:
-            print(f"card {args.ew_card!r} not found (a stock card or a path): skipped",
-                  file=sys.stderr)
-            return 2
-    eng = Engine(args, card, ew_card)
-    brill = Brill(args)
+# --------------------------------------------------------- engine, cards
 
-    # boards: (event, date, board) -> tables with the deal of ours
-    boards = defaultdict(list)
-    for t in tables:
-        boards[(t["event"], t["date"], t["board"])].append(t)
-    ev_scoring = {}
-    for (ev, date, _), ts in boards.items():
-        ev_scoring.setdefault((ev, date), [])
-        ev_scoring[(ev, date)].extend(ts)
-    ev_scoring = {k: br.event_scoring(v, "MP") for k, v in ev_scoring.items()}
+def rbb_version(path):
+    try:
+        out = subprocess.run([path, "--version"], capture_output=True, text=True,
+                             timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"rbb (\d+)\.(\d+)\.(\d+).*?rule language (\d+)", out)
+    return (tuple(int(x) for x in m.groups()), out.strip()) if m else None
 
-    ours = []
-    for key in sorted(boards, key=lambda k: (k[1], k[0], int(k[2]) if k[2].isdigit() else 0)):
-        bt = boards[key]
-        us = [t for t in bt if t["ours"]]
-        if not us:
+
+def newest_rbb():
+    """The newest release binary: highest version, then newest build, among
+    the main checkout's and its worktrees' `target/release/rbb`."""
+    cands = {br.RBB, os.path.join(MAIN, "target", "release", "rbb")}
+    cands |= set(glob.glob(os.path.join(os.path.dirname(MAIN), "rbb-worktrees", "*",
+                                        "target", "release", "rbb")))
+    best = None
+    for c in cands:
+        if not os.access(c, os.X_OK):
             continue
-        t = us[0]
-        field = [o for o in bt if o is not t and o["deal"] == t["deal"]]
-        ours.append((key, t, field))
-    print(f"{len(paths)} files, {len(ours)} of our boards, card {os.path.relpath(card, ROOT)}",
-          flush=True)
+        v = rbb_version(c)
+        if v:
+            key = (v[0], os.path.getmtime(c))
+            if best is None or key > best[0]:
+                best = (key, c)
+    if not best:
+        raise SystemExit("no rbb binary found: build one or pass --rbb")
+    return best[1]
 
+
+def engine_info(args):
+    v = rbb_version(args.rbb)
+    info = {"rbb": args.rbb, "version": v[1] if v else "?",
+            "built": time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(args.rbb))),
+            "auto": args.rbb_auto}
+    if args.rules:
+        info["rules"] = args.rules + (f" at {args.rules_at}" if args.rules_at else "")
+    else:
+        try:
+            ref = subprocess.run([args.rbb, "bid", "reference"], capture_output=True, text=True,
+                                 timeout=120).stdout.splitlines()
+            info["rules"] = next((ln.lstrip("# ") for ln in ref[:4] if "rules" in ln),
+                                 "compiled in")
+        except (OSError, subprocess.SubprocessError):
+            info["rules"] = "compiled in"
+    return info
+
+
+def slug(text):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", text).strip("_")[:80] or "card"
+
+
+def parse_cards(args):
+    """The variants: [{label, card, ew_card, tuning, set: [path=value]}]."""
+    out = []
+    for spec in args.cards or []:
+        for item in (spec.split(";") if ";" in spec else spec.split(",")):
+            item = item.strip()
+            if not item:
+                continue
+            name, *mods = item.split("+")
+            v = {"label": item, "card": name.strip(), "ew_card": args.ew_card,
+                 "tuning": args.tuning, "set": list(args.set or [])}
+            for m in mods:
+                k, eq, val = m.partition("=")
+                if not eq:
+                    raise SystemExit(f"--cards {item!r}: modifier {m!r} is not key=value")
+                if k.strip() == "tuning":
+                    v["tuning"] = val.strip()
+                else:
+                    v["set"].append(m.strip())
+            out.append(v)
+    if args.variants:
+        with open(args.variants, "rb") as f:
+            for e in tomllib.load(f).get("variant", []):
+                out.append({"label": e["name"], "card": e["card"],
+                            "ew_card": e.get("ew_card", args.ew_card),
+                            "tuning": e.get("tuning", args.tuning),
+                            "set": list(args.set or []) + list(e.get("set", []))})
+    if not out:
+        out.append({"label": args.card, "card": args.card, "ew_card": args.ew_card,
+                    "tuning": args.tuning, "set": list(args.set or [])})
+    labels = [v["label"] for v in out]
+    if len(set(labels)) != len(labels):
+        raise SystemExit("--cards: duplicate variants")
+    return out
+
+
+def card_with_sets(path, sets, rbb, label):
+    """A copy of the card JSON with `path=value` set, in the cache."""
+    if path.endswith(".bbsa"):
+        card = br.run_json([rbb, "card", "import-bbsa", path])
+    else:
+        with open(path) as f:
+            card = json.load(f)
+    for item in sets:
+        k, _, val = item.partition("=")
+        if k.startswith("tuning."):
+            raise SystemExit(f"--set {item}: tuning values are not settable here; use +tuning=P")
+        try:
+            val = json.loads(val)
+        except ValueError:
+            pass
+        node, parts = card, k.split(".")
+        for q in parts[:-1]:
+            if not isinstance(node, dict) or q not in node:
+                raise SystemExit(f"--set {item}: the card has no {k!r}")
+            node = node[q]
+        if not isinstance(node, dict) or parts[-1] not in node:
+            raise SystemExit(f"--set {item}: the card has no {k!r}")
+        node[parts[-1]] = val
+    d = os.path.join(CACHE, "replay-cards")
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, slug(label) + "-" + hashlib.sha1(
+        json.dumps([path, sets]).encode()).hexdigest()[:8] + ".json")
+    with open(out, "w") as f:
+        json.dump(card, f, indent=1)
+    return out
+
+
+# ----------------------------------------------------------------- run
+
+def seat_check(tables, us):
+    """Which seats we hold by the names, and which seats' calls carry our
+    `Rusty:` notes (explanations written by us)."""
+    prefix = (re.sub(r"[^A-Za-z0-9 _-]", "", us) or "Rusty") + ":"
+    named, noted = Counter(), Counter()
+    for t in tables:
+        if not t["ours"] or t["kind"] is None:
+            continue
+        named[(t["kind"], t["our_seats"])] += 1
+        seats = "".join(sorted({seat_at(t["first"], i) for i, (_, n) in enumerate(t["calls"])
+                                if n and str(n).startswith(prefix)}))
+        noted[(t["kind"], seats)] += 1
+    return named, noted
+
+
+def replay_card(var, ours, args, brill, dd, ev_scoring):
+    """Replay every board for one variant: (records, missing)."""
+    card = find_card(var["card"])
+    if card is None:
+        print(f"card {var['card']!r} not found (a stock card or a path): skipped",
+              file=sys.stderr)
+        return None, None
+    if var["set"]:
+        card = card_with_sets(card, var["set"], args.rbb, var["label"])
+    ew = find_card(var["ew_card"]) if var["ew_card"] else None
+    if var["ew_card"] and ew is None:
+        print(f"card {var['ew_card']!r} not found: skipped", file=sys.stderr)
+        return None, None
+    eng = Engine(args, card, ew, var["tuning"])
     records, missing = [], []
     for n, ((ev, date, bno), t, field) in enumerate(ours, 1):
         scoring = ev_scoring[(ev, date)]
@@ -391,8 +605,8 @@ def run(args):
         others = [score_dd(o["contract"], row, o["vul"])[0] for o in field]
         fn = br.mp_percent if scoring == "MP" else br.cross_imps
         rec = {
-            "event": ev, "date": date, "board": bno, "scoring": scoring, "dealer": t["first"],
-            "vul": t["vul"], "hands": t["hands"], "deal": t["deal"],
+            "event": ev, "kind": t["kind"], "date": date, "board": bno, "scoring": scoring,
+            "dealer": t["first"], "vul": t["vul"], "hands": t["hands"], "deal": t["deal"],
             "actual": actual, "replay": calls, "diverge": div, "change": change,
             "actual_contract": ca, "replay_contract": cr, "actual_dd_tricks": a_tr,
             "replay_dd_tricks": r_tr, "actual_ns_dd": a_ns, "replay_ns_dd": r_ns,
@@ -404,38 +618,140 @@ def run(args):
             rec["delta"] = rec["replay_score"] - rec["actual_score"]
         records.append(rec)
         if div is not None:
-            print(f"[{n}/{len(ours)}] {date} {ev} b{bno}: S {change['was']} -> {change['call']} "
-                  f"({change['rule']}); {br.fmt_contract(ca)} -> {br.fmt_contract(cr)}; "
-                  f"{scoring} {rec.get('delta', 0):+.1f}", flush=True)
+            print(f"[{var['label']} {n}/{len(ours)}] {date} {ev} b{bno}: S {change['was']} -> "
+                  f"{change['call']} ({change['rule']}); {br.fmt_contract(ca)} -> "
+                  f"{br.fmt_contract(cr)}; {scoring} {rec.get('delta', 0):+.1f}", flush=True)
+    return records, missing
 
-    # determinism check on unchanged boards, spread over the week
-    unchanged = {(r["event"], r["date"], r["board"]) for r in records if r["diverge"] is None}
-    same = [(t, ev_scoring[k[:2]]) for (k, t, _) in ours if k in unchanged]
-    step = max(1, len(same) // args.check) if args.check else 0
-    picked = same[::step][:args.check] if step else []
-    det = []
-    for t, scoring in picked:
-        try:
-            det.append({"event": t["event"], "board": t["board"],
-                        "calls": determinism(t, scoring, brill)})
-        except LookupError as e:
-            missing.append(f"determinism {t['event']} board {t['board']}: {e}")
 
-    report = summarize(records, det, args, card, missing, warnings, brill)
+def run(args):
+    variants = parse_cards(args)
+    args.rbb_auto = args.rbb is None
+    args.rbb = args.rbb or newest_rbb()
+    info = engine_info(args)
+    print(f"engine {info['version']} ({args.rbb}, built {info['built']}); rules {info['rules']}",
+          flush=True)
+
+    # data
+    skipped = Counter()
+    if args.pbn:
+        paths, sources = args.pbn, {"files given": len(args.pbn)}
+    else:
+        dirs = args.brill_dir or [os.path.join(CACHE, "brill"), DAILY_JOB]
+        dirs = [d for d in dirs if os.path.isdir(d)]
+        found, skipped = discover(dirs)
+        chosen = select(found, args)
+        paths = [v[0] for _, v in chosen]
+        sources = dict(Counter(v[1] for _, v in chosen))
+    if not paths:
+        raise SystemExit("no field PBN files selected")
+    tables, warnings = load_tables(paths, args.us)
+    named, noted = seat_check(tables, args.us)
+    dd = br.dd_tables(tables, args.rbb, args.dd_cache)
+
+    brill = Brill(args)
+    boards = defaultdict(list)
+    for t in tables:
+        boards[(t["event"], t["date"], t["board"])].append(t)
+    ev_tables = defaultdict(list)
+    for (ev, date, _), ts in boards.items():
+        ev_tables[(ev, date)].extend(ts)
+    ev_scoring = {k: br.event_scoring(v, "MP") for k, v in ev_tables.items()}
+
+    ours, unsupported = [], []
+    for key in sorted(boards, key=lambda k: (k[1], k[0], int(k[2]) if k[2].isdigit() else 0)):
+        bt = boards[key]
+        us = [t for t in bt if t["ours"]]
+        if not us:
+            continue
+        t = us[0]
+        if t["kind"] is None:
+            continue
+        if not t["our_seats"] or set(t["our_seats"]) - set("NS"):
+            unsupported.append(f"{key[0]} board {key[2]}: we hold {t['our_seats']} "
+                               "(only North and/or South supported)")
+            continue
+        field = [o for o in bt if o is not t and o["deal"] == t["deal"]]
+        ours.append((key, t, field))
+    days = sorted({k[1] for k, _, _ in ours})
+    print(f"{len(paths)} files, {len(ours)} of our boards, {len(days)} days "
+          f"({days[0] if days else '-'} .. {days[-1] if days else '-'}), "
+          f"{len(variants)} card(s)", flush=True)
+
+    data = {"files": len(paths), "boards": len(ours), "days": days, "sources": sources,
+            "skipped_events": dict(skipped), "unsupported": unsupported,
+            "seats_named": {f"{k[0]} {k[1]}": v for k, v in sorted(named.items(), key=str)},
+            "seats_noted": {f"{k[0]} {k[1] or '-'}": v for k, v in sorted(noted.items(), key=str)}}
+    results = []
     os.makedirs(args.out_dir, exist_ok=True)
-    stem = os.path.join(args.out_dir, f"replay-{os.path.splitext(os.path.basename(card))[0]}")
-    with open(stem + ".json", "w") as f:
-        json.dump(report, f, ensure_ascii=False, indent=1, default=list)
-    with open(stem + ".md", "w") as f:
-        f.write(render(report))
-    print(f"Brill: {brill.fetched} fetched, {brill.hits} cached, {brill.errors} errors\n"
-          f"-> {stem}.md\n-> {stem}.json", flush=True)
+    for var in variants:
+        records, missing = replay_card(var, ours, args, brill, dd, ev_scoring)
+        if records is not None:
+            results.append((var, records, missing))
+    if not results:
+        return 2
+
+    # determinism check on boards unchanged under the first card
+    det = []
+    if args.check:
+        unchanged = {(r["event"], r["date"], r["board"]) for r in results[0][1]
+                     if r["diverge"] is None}
+        same = [(t, ev_scoring[k[:2]]) for (k, t, _) in ours if k in unchanged]
+        step = max(1, len(same) // args.check)
+        for t, scoring in same[::step][:args.check]:
+            try:
+                det.append({"event": t["event"], "board": t["board"],
+                            "calls": determinism(t, scoring, brill)})
+            except LookupError as e:
+                results[0][2].append(f"determinism {t['event']} board {t['board']}: {e}")
+
+    outs = []
+    for var, records, missing in results:
+        cardpath = find_card(var["card"])
+        report = summarize(records, det, args, cardpath, missing, warnings, brill)
+        report.update({"variant": var, "engine": info, "data": data})
+        plain = len(variants) == 1 and not var["set"] and not var["tuning"]
+        stem = os.path.join(args.out_dir, "replay-" + (
+            os.path.splitext(os.path.basename(cardpath))[0] if plain else slug(var["label"])))
+        with open(stem + ".json", "w") as f:
+            json.dump(report, f, ensure_ascii=False, indent=1, default=list)
+        with open(stem + ".md", "w") as f:
+            f.write(render(report))
+        outs.append(stem)
+    if len(results) > 1:
+        multi = multi_summary(results, info, data, args)
+        stem = os.path.join(args.out_dir, "replay-cards")
+        with open(stem + ".json", "w") as f:
+            json.dump(multi, f, ensure_ascii=False, indent=1, default=list)
+        with open(stem + ".md", "w") as f:
+            f.write(render_multi(multi))
+        outs.append(stem)
+        print(render_multi(multi, brief=True))
+    print(f"Brill: {brill.fetched} fetched, {brill.hits} cached, {brill.errors} errors")
+    for o in outs:
+        print(f"-> {o}.md")
     return 0
 
 
 # ---------------------------------------------------------------- report
 
-def agg(recs):
+def mean_ci(xs):
+    """(mean, 95% half-width, n) of xs."""
+    m, se = mean_se(xs)
+    return m, (1.96 * se if se is not None else None), len(xs)
+
+
+def norm_delta(r):
+    """A board's change in IMPs: MP% points x 0.12 (a top is about 12 IMPs)
+    for ranking and pooling the two kinds of event only."""
+    return r["delta"] * 0.12 if r["scoring"] == "MP" else r["delta"]
+
+
+def board_parity(r):
+    return int(r["board"]) % 2 if str(r["board"]).isdigit() else 0
+
+
+def agg(recs, f=lambda r: r["delta"]):
     out = {"boards": len(recs), "changed": sum(1 for r in recs if r["diverge"] is not None),
            "contract_changed": sum(1 for r in recs if r["replay_contract"] != r["actual_contract"])}
     sc = [r for r in recs if r.get("delta") is not None]
@@ -443,8 +759,33 @@ def agg(recs):
         out["scored"] = len(sc)
         out["actual"], out["actual_se"] = mean_se([r["actual_score"] for r in sc])
         out["replay"], out["replay_se"] = mean_se([r["replay_score"] for r in sc])
-        out["delta"], out["delta_se"] = mean_se([r["delta"] for r in sc])
+        d = [f(r) for r in sc]
+        out["delta"], out["delta_se"] = mean_se(d)
+        out["ci95"] = 1.96 * out["delta_se"] if out["delta_se"] is not None else None
+        out["net"] = sum(d)
+        out["even"] = mean_se([f(r) for r in sc if board_parity(r) == 0])[0]
+        out["odd"] = mean_se([f(r) for r in sc if board_parity(r) == 1])[0]
     return out
+
+
+KIND_ORDER = ["imp", "mp", "imp-sh", "mp-sh"]
+
+
+def by_kind(records):
+    """Rows (label, is_mp, agg, in_native_units) per event type present, the
+    IMP and MP events together, and everything in IMPs (MP% x 0.12)."""
+    rows = []
+    for k in KIND_ORDER:
+        rs = [r for r in records if r["kind"] == k]
+        if rs:
+            rows.append((KIND_NAME[k], k.startswith("mp"), agg(rs)))
+    imp = [r for r in records if r["scoring"] == "IMP"]
+    mp = [r for r in records if r["scoring"] == "MP"]
+    if imp and mp:
+        rows.append(("All IMP events", False, agg(imp)))
+        rows.append(("All MP events", True, agg(mp)))
+    rows.append(("**Overall (IMP-equivalent; MP% x 0.12)**", False, agg(records, norm_delta)))
+    return rows
 
 
 def summarize(records, det, args, card, missing, warnings, brill):
@@ -466,6 +807,7 @@ def summarize(records, det, args, card, missing, warnings, brill):
                  for s, rs in sorted(by_day[d].items())],
         "totals": {s: agg(rs) for s, rs in sorted(by_type.items())},
         "all": agg(records),
+        "by_kind": [{"label": lb, "mp": mp, **a} for lb, mp, a in by_kind(records)],
         "origin_rule": origin.most_common(), "origin_module": origin_mod.most_common(),
         "determinism": {"boards": len(det), "calls": len(dcalls),
                         "match": sum(1 for c in dcalls if c["pbn"] == c["now"]),
@@ -513,14 +855,61 @@ def auction_line(calls, first, div=None):
     return " ".join(out)
 
 
+def type_table(rows):
+    """Per event type: boards, changes, and the net change with its 95%
+    interval and the even/odd board halves (IMPs a board; MP% points a board
+    in MP events)."""
+    L = ["| event type | boards | auction changed | contract changed | net | change a board "
+         "(95%) | even | odd |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for r in rows:
+        a = r if isinstance(r, dict) and "boards" in r else r[2]
+        label = r["label"] if isinstance(r, dict) else r[0]
+        mp = r["mp"] if isinstance(r, dict) else r[1]
+        if "scored" not in a:
+            L.append(f"| {label} | {a['boards']} | {a['changed']} | {a['contract_changed']} "
+                     "| - | - | - | - |")
+            continue
+        u = "" if mp else ""
+        ci = f" ± {a['ci95']:.2f}" if a.get("ci95") is not None else ""
+        L.append(f"| {label} | {a['boards']} | {a['changed']} | {a['contract_changed']} "
+                 f"| {a['net']:+.1f}{' MP%' if mp else ' IMP'} | {a['delta']:+.2f}{ci}{u} "
+                 f"| {fmt_half(a['even'])} | {fmt_half(a['odd'])} |")
+    return L
+
+
+def fmt_half(x):
+    return "-" if x is None else f"{x:+.2f}"
+
+
 def render(o):
+    eng = o.get("engine") or {}
+    data = o.get("data") or {}
     L = [f"# Brill dailies replayed with today's engine ({o['card']}, {o['commit']})\n",
+         f"Engine: {eng.get('version', '?')} at `{eng.get('rbb', '?')}` (built "
+         f"{eng.get('built', '?')}{', newest found' if eng.get('auto') else ''}); rules "
+         f"{eng.get('rules', '?')}. Data: {data.get('files', '?')} field files, "
+         f"{len(data.get('days') or [])} days "
+         f"({(data.get('days') or ['-'])[0]} .. {(data.get('days') or ['-'])[-1]}), from "
+         + (", ".join(f"`{k}` ({v})" for k, v in (data.get("sources") or {}).items()) or "?")
+         + ". Variant: " + json.dumps(o.get("variant", {})) + ".\n",
          f"Generated {o['generated']}. Every one of our tables: the actual auction up to the first "
          "South call today's engine makes differently, then South from our engine and the other "
          "three seats from Brill's public `/bid` service, to the end. Both contracts scored at "
          "double dummy against every other table's contract at double dummy (bidding only, no "
          "play): MP% in MP events, cross-IMPs a board in IMP events. ± is one standard error "
          "over boards.\n"]
+    if data:
+        L.append("## Which seats we bid\n")
+        L.append("By the PBN's seat names (`[South]` is the entrant) and by the seats whose calls "
+                 "carry our `Rusty:` notes, boards per event type: "
+                 + "; ".join(f"named {k}: {v}" for k, v in data["seats_named"].items()) + ". Notes: "
+                 + "; ".join(f"{k}: {v}" for k, v in data["seats_noted"].items()) + ". ")
+        if data.get("skipped_events"):
+            L.append("Events skipped (no bidding): " + ", ".join(
+                f"{k} ({v} days)" for k, v in data["skipped_events"].items()) + ".")
+        if data.get("unsupported"):
+            L.append("\nNot replayed (seats): " + "; ".join(data["unsupported"]))
+        L.append("")
     d = o["determinism"]
     rate = d["match"] / d["calls"] if d["calls"] else None
     L.append("## Determinism check\n")
@@ -544,6 +933,8 @@ def render(o):
     L.append("|---|---:|---:|---:|---:|---:|---:|")
     for s, a in o["totals"].items():
         L.append(fmt_row(f"**{s}**", a, s == "MP"))
+    L.append("\n## By event type\n")
+    L.extend(type_table(o["by_kind"]))
     L.append(f"\nAll boards: {o['all']['boards']}, auctions changed {o['all']['changed']}, "
              f"contracts changed {o['all']['contract_changed']}.\n")
     L.append("## Per day\n")
@@ -595,12 +986,141 @@ def render(o):
     return "\n".join(L) + "\n"
 
 
+# ------------------------------------------------------ several cards
+
+def key_of(r):
+    return (r["date"], r["event"], r["board"])
+
+
+def pair_stats(ra, rb):
+    """B against A on the boards both scored: mean change a board (95%),
+    boards where they differ."""
+    ma = {key_of(r): r for r in ra if r.get("delta") is not None}
+    common = [(ma[key_of(r)], r) for r in rb if r.get("delta") is not None and key_of(r) in ma]
+    d = [norm_delta(b) - norm_delta(a) for a, b in common]
+    m, ci, n = mean_ci(d)
+    diff = sum(1 for a, b in common if a["replay_contract"] != b["replay_contract"])
+    return {"boards": n, "differ": diff, "mean": m, "ci95": ci, "net": sum(d),
+            "even": mean_se([norm_delta(b) - norm_delta(a) for a, b in common
+                             if board_parity(a) == 0])[0],
+            "odd": mean_se([norm_delta(b) - norm_delta(a) for a, b in common
+                            if board_parity(a) == 1])[0]}
+
+
+def swings(records, n=5):
+    ch = [r for r in records if r.get("delta") is not None and r["diverge"] is not None
+          and norm_delta(r) != 0]
+    ch.sort(key=norm_delta)
+    keep = ("date", "event", "board", "scoring", "actual_contract", "replay_contract", "delta",
+            "actual_score", "replay_score", "actual_ns_dd", "replay_ns_dd")
+    out = lambda rs: [{k: r[k] for k in keep} | {"was": r["change"]["was"], "call": r["change"]["call"],
+                                                  "rule": r["change"]["rule"]} for r in rs]
+    return {"gains": out([r for r in reversed(ch) if norm_delta(r) > 0][:n]),
+            "losses": out([r for r in ch if norm_delta(r) < 0][:n])}
+
+
+def multi_summary(results, info, data, args):
+    cards = []
+    for var, records, missing in results:
+        cards.append({"label": var["label"], "variant": var, "by_kind": [
+            {"label": lb, "mp": mp, **a} for lb, mp, a in by_kind(records)],
+            "swings": swings(records), "missing": len(missing), "boards": len(records)})
+    pairs = []
+    for i in range(len(results)):
+        for j in range(i + 1, len(results)):
+            pairs.append({"a": results[i][0]["label"], "b": results[j][0]["label"],
+                          **pair_stats(results[i][1], results[j][1])})
+    return {"generated": time.strftime("%Y-%m-%d %H:%M"), "commit": git_head(), "engine": info,
+            "data": data, "cards": cards, "pairs": pairs}
+
+
+def render_multi(m, brief=False):
+    eng, data = m["engine"], m["data"]
+    L = [f"# Brill dailies replayed with several cards ({m['commit']}, {m['generated']})\n",
+         f"Engine: {eng['version']} at `{eng['rbb']}` (built {eng['built']}"
+         f"{', newest found' if eng.get('auto') else ''}); rules {eng['rules']}.\n",
+         f"Data: {data['files']} field files, {len(data['days'])} days "
+         f"({data['days'][0] if data['days'] else '-'} .. {data['days'][-1] if data['days'] else '-'}), "
+         f"{data['boards']} of our boards, from "
+         + ", ".join(f"`{k}` ({v} files)" for k, v in data["sources"].items())
+         + ". Seats we bid (by name): " + "; ".join(f"{k}: {v}" for k, v in data["seats_named"].items())
+         + "; by `Rusty:` notes: " + "; ".join(f"{k}: {v}" for k, v in data["seats_noted"].items())
+         + ". Each card replays the same boards: our actual auction up to the first South call "
+         "the card's engine makes differently, then South from the engine and North, East, West "
+         "from Brill; both contracts at double dummy against the field's. Change = replayed "
+         "minus actual; unchanged boards count 0. IMP events: cross-IMPs a board; MP events: "
+         "MP% points a board; the overall row converts MP% x 0.12 (approximate). Intervals are "
+         "95% over boards; even/odd are the board-number halves.\n"]
+    L.append("## Overall\n")
+    L.append("| card | boards | auction changed | contract changed | net IMP-eq | change a board "
+             "(95%) | even | odd |\n|---|---:|---:|---:|---:|---:|---:|---:|")
+    for c in m["cards"]:
+        a = next(r for r in c["by_kind"] if r["label"].startswith("**Overall"))
+        if "scored" not in a:
+            L.append(f"| {c['label']} | {a['boards']} | {a['changed']} | - | - | - | - | - |")
+            continue
+        L.append(f"| {c['label']} | {a['boards']} | {a['changed']} | {a['contract_changed']} "
+                 f"| {a['net']:+.1f} | {a['delta']:+.3f} ± {a['ci95'] or 0:.3f} "
+                 f"| {fmt_half(a['even'])} | {fmt_half(a['odd'])} |")
+    L.append("\n## By card and event type\n")
+    L.append("| card | event type | boards | auction changed | contract changed | net | change a "
+             "board (95%) | even | odd |\n|---|---|---:|---:|---:|---:|---:|---:|---:|")
+    for c in m["cards"]:
+        for a in c["by_kind"]:
+            if a["label"].startswith("**Overall"):
+                continue
+            if "scored" not in a:
+                continue
+            ci = f" ± {a['ci95']:.2f}" if a.get("ci95") is not None else ""
+            L.append(f"| {c['label']} | {a['label']} | {a['boards']} | {a['changed']} | "
+                     f"{a['contract_changed']} | {a['net']:+.1f}{' MP%' if a['mp'] else ' IMP'} "
+                     f"| {a['delta']:+.2f}{ci} | {fmt_half(a['even'])} | {fmt_half(a['odd'])} |")
+    if m["pairs"]:
+        L.append("\n## Card against card (paired, same boards, IMP-equivalent)\n")
+        L.append("| B | minus A | boards | contracts differ | net | per board (95%) | even | odd |"
+                 "\n|---|---|---:|---:|---:|---:|---:|---:|")
+        for p in m["pairs"]:
+            ci = f" ± {p['ci95']:.3f}" if p["ci95"] is not None else ""
+            L.append(f"| {p['b']} | {p['a']} | {p['boards']} | {p['differ']} | {p['net']:+.1f} "
+                     f"| {p['mean'] or 0:+.3f}{ci} | {fmt_half(p['even'])} | {fmt_half(p['odd'])} |")
+    if not brief:
+        for c in m["cards"]:
+            for title, key in (("gained most", "gains"), ("lost most", "losses")):
+                rs = c["swings"][key]
+                if not rs:
+                    continue
+                L.append(f"\n## {c['label']}: boards that {title}\n")
+                L.append("| date | event | board | actual | replayed | first change | change |"
+                         "\n|---|---|---:|---|---|---|---:|")
+                for r in rs:
+                    L.append(f"| {r['date']} | {r['event']} | {r['board']} | "
+                             f"{br.fmt_contract(r['actual_contract'])} | "
+                             f"{br.fmt_contract(r['replay_contract'])} | S {r['was']} -> "
+                             f"{r['call']} `{r['rule']}` | {r['delta']:+.1f}"
+                             f"{' MP%' if r['scoring'] == 'MP' else ' IMP'} |")
+    return "\n".join(L) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pbn", nargs="*", help="field PBN files (default: the main checkout's "
                     ".rbb-cache/brill/*/daily-*-field.pbn)")
     ap.add_argument("--card", default="21GF-GIB", help="North-South's card: stock name or file")
+    ap.add_argument("--cards", action="append", help="several cards to replay and compare: stock "
+                    "names or files separated by ; (or ,), repeatable; CARD[+tuning=P][+path=value]")
+    ap.add_argument("--variants", help="TOML of named card variants: [[variant]] name, card, "
+                    "ew_card, tuning, set = [\"path=value\"]")
+    ap.add_argument("--tuning", help="tuning profile for every card (--cards: +tuning=P per card)")
+    ap.add_argument("--set", action="append", help="path=value set on every card's JSON copy")
+    ap.add_argument("--since", help="first day, YYYY-MM-DD")
+    ap.add_argument("--until", help="last day, YYYY-MM-DD")
+    ap.add_argument("--last", type=int, help="the last N days available")
+    ap.add_argument("--events", default="imp,mp,imp-sh,mp-sh",
+                    help="event types: imp, mp, imp-sh, mp-sh (strongest hand)")
+    ap.add_argument("--brill-dir", action="append", help="a directory of <day>/daily-*-field.pbn "
+                    "(repeatable; default: the main checkout's .rbb-cache/brill merged with the "
+                    "daily job's copy, the larger file of a name winning)")
     ap.add_argument("--ew-card", help="East-West's card (default: --card)")
     ap.add_argument("--us", default="Rusty")
     ap.add_argument("--check", type=int, default=10, help="boards for the determinism check")
@@ -615,7 +1135,7 @@ def main():
                     help="pass East-West's explanations to our engine as the seat service does "
                          "(the PBN notes, Brill's answers): none, the readable part, or as given")
     ap.add_argument("--out-dir", default=os.path.join(CACHE, "brill"))
-    ap.add_argument("--rbb", default=br.RBB)
+    ap.add_argument("--rbb", help="the rbb binary (default: the newest release build found)")
     ap.add_argument("--dd-cache", default=os.path.join(CACHE, "dd.jsonl"))
     args = ap.parse_args()
     sys.exit(run(args))

@@ -453,7 +453,18 @@ local checkouts").
   `.rbb-cache/brill-service/bid/`, `--offline`), both contracts at DD
   against the field's at DD (MP% / cross-IMPs). A determinism check
   (`--check 10`) asks Brill again along unchanged auctions. Writes
-  `.rbb-cache/brill/replay-<card>.md` and `.json`.
+  `.rbb-cache/brill/replay-<card>.md` and `.json`. **Several cards, one
+  run** (Rick, 2026-12-22): `--cards "Brill-GIB-BBO;21GF-DEFAULT+tuning=P"`
+  (also `--variants FILE.toml`, `--set path=value`) replays every card on
+  the same boards and writes `replay-cards.md/.json`: per card and event
+  type (daily IMP/MP, strongest hand) the boards, auctions changed, net
+  change against our actual result with a 95% interval and even/odd
+  halves, the biggest swings, and a paired card-against-card table.
+  `--since/--until/--last N`, `--events imp,mp,imp-sh,mp-sh`; data from
+  the main checkout's cache merged with the daily job's
+  (`--brill-dir`); `--rbb` or the newest release build found, its
+  version and rules in the report. docs/TOOLS.md "Brill replay, several
+  cards".
 - **Local Brill** (Thorvald's private image, pull access for our testing
   only: never redistribute, push or publish it): `scripts/brill-local.sh
   start|stop|status` runs it in Colima on demand at
