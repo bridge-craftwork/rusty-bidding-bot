@@ -13,6 +13,7 @@ fn game_try() -> (Position, [SeatInfo; 4]) {
         len: [(0, 6), (0, 6), (0, 5), (3, 4)],
         balanced: None,
         shown: vec!["hcp=6..10".into(), "S>=3".into()],
+        src: vec![],
     };
     (p, k)
 }
@@ -283,6 +284,7 @@ fn their_explanations_replace_an_ignored_reading() {
         len: [(0, 13), (0, 13), (5, 13), (0, 13)],
         balanced: None,
         shown: vec!["H>=5".into()],
+        src: vec![],
     };
     let mut rep = HeardReport::test_one(
         1,
@@ -370,4 +372,102 @@ fn tolerance_table_loads() {
     let brill = Tolerance::load(&path, "brill").unwrap();
     assert_eq!((brill.hcp, brill.length), (0, 0));
     assert!(Tolerance::load(&path, "gib").is_err());
+}
+
+fn src(
+    call: usize,
+    call_text: &str,
+    meaning: &str,
+    kind: rbb_engine::ShownKind,
+) -> rbb_engine::ShownSrc {
+    rbb_engine::ShownSrc {
+        call: Some(call),
+        call_text: call_text.into(),
+        meaning: meaning.into(),
+        kind,
+    }
+}
+
+#[test]
+fn the_script_predeals_our_hand_and_pins_a_void() {
+    let p = pos("AKJ32.-.AQ54.K932", "", "N", "None");
+    let mut k: [SeatInfo; 4] = Default::default();
+    k[2].hcp = (6, 37);
+    let out = script::script_for(&p, &k, &script::ScriptOptions::default());
+    assert!(
+        out.text.contains("predeal north SAKJ32, DAQ54, CK932\n"),
+        "{}",
+        out.text
+    );
+    assert!(
+        out.text
+            .contains("condition hearts(north) == 0\n    && south_ranges\n"),
+        "{}",
+        out.text
+    );
+    assert!(
+        out.text.contains("south_ranges = hcp(south) >= 6\n"),
+        "{}",
+        out.text
+    );
+    assert_eq!(out.conditions[2], vec!["hcp(south) >= 6"]);
+}
+
+#[test]
+fn the_script_names_each_call_and_the_helpers_once() {
+    use rbb_engine::ShownKind as K;
+    let p = pos("AQT94.JT5..AK432", "1D P 1S P 2S P", "N", "None");
+    let mut k: [SeatInfo; 4] = Default::default();
+    k[0] = SeatInfo {
+        hcp: (10, 15),
+        len: [(0, 4), (3, 7), (0, 4), (4, 5)],
+        balanced: None,
+        shown: vec![
+            "hcp>=10".into(),
+            "!(balanced, hcp=15..17)".into(),
+            "tp(S)<=15".into(),
+            "!(hcp>=16)".into(),
+        ],
+        src: vec![
+            src(0, "1D", "opening", K::Shows),
+            src(
+                0,
+                "1D",
+                "opening",
+                K::Not {
+                    call: "1NT".into(),
+                    meaning: "15-17 balanced".into(),
+                },
+            ),
+            src(4, "2S", "minimum raise", K::Shows),
+            src(
+                0,
+                "1D",
+                "opening",
+                K::Not {
+                    call: "2C".into(),
+                    meaning: "strong".into(),
+                },
+            ),
+        ],
+    };
+    let out = script::script_for(&p, &k, &script::ScriptOptions::default());
+    let t = &out.text;
+    for want in [
+        "# North, call 1 (1D): opening",
+        "north_1D_shows = (hcp(north) >= 10)",
+        "north_1D_not_1NT = !((north_bal && (hcp(north) >= 15 && hcp(north) <= 17)))",
+        "north_1D_not_2C = ",
+        "north_1D = north_1D_shows\n    && north_1D_not_1NT\n    && north_1D_not_2C",
+        "# North, call 5 (2S): minimum raise",
+        "north_2S = (north_sup_pts_S <= 15)",
+        "north_bal = shape(north, any 4333 + any 4432 + any 5332)",
+        "    && north_ranges && north_1D && north_2S",
+    ] {
+        assert!(t.contains(want), "missing {want:?} in\n{t}");
+    }
+    // each helper once, and the long text is nowhere else
+    assert_eq!(t.matches("north_sup_pts_S = ").count(), 1, "{t}");
+    assert_eq!(t.matches("(spades(north) == 0 ? 5").count(), 0, "{t}");
+    assert!(t.is_ascii(), "{t}");
 }

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, PrivateCache, Val};
 use crate::facts::{Facts, Valuation};
-use crate::knowledge::{Range, SeatKnowledge, Tri};
+use crate::knowledge::{Range, SeatKnowledge, ShownKind, ShownSrc, Tri};
 use crate::lru::{base_cap, LruMap};
 use crate::macros::Alt;
 use crate::position::{side, Ask, Forcing, Position, SideState};
@@ -1408,6 +1408,7 @@ impl Engine {
             compete: None,
         };
         let best = matching.first().copied();
+        let mut told_text = String::new();
         // What the table is told the call is: every rule that reads it
         // agrees (`common_description`), not the first one's text.
         let mut told = String::new();
@@ -1428,6 +1429,7 @@ impl Engine {
             let mut b = best.b.clone();
             step.rule = Some(entry.source.clone());
             step.explanation = Some(ctx.interpolate(&entry.rule.explanation, &mut b));
+            told_text = step.explanation.clone().unwrap_or_default();
             // On a copy of the bindings: filling in the text must not
             // change what the rest of this step resolves. The regulator
             // decides how the table is told (`alerts.toml`).
@@ -1509,9 +1511,11 @@ impl Engine {
                 } else {
                     Expr::Or { any: meanings }
                 };
+                k.src_next = Some(src(pos, call, &told_text, ShownKind::Shows));
                 if !k.add_meaning(meaning, pos.calls.len()) {
                     warnings.push(format!("{call} contradicts what {caller:?} showed before"));
                 }
+                k.src_next = None;
                 if let Some(hm) = honour_meanings.filter(|hm| hm.len() == matching.len()) {
                     k.add_honours(if hm.len() == 1 {
                         hm.into_iter().next().unwrap()
@@ -1529,9 +1533,11 @@ impl Engine {
                     }
                 }
                 if !is_const(&denied) {
+                    k.src_next = Some(src(pos, call, &told_text, ShownKind::Denies));
                     k.add(Expr::Not {
                         expr: Box::new(denied),
                     });
+                    k.src_next = None;
                 }
             }
             // `reading.ask_top_slices = skip`: an artificial forcing call
@@ -1586,9 +1592,20 @@ impl Engine {
                     }
                 }
                 if !is_const(&resolved) {
+                    let meaning = ctx.interpolate(&e.rule.explanation, &mut other.b.clone());
+                    k.src_next = Some(src(
+                        pos,
+                        call,
+                        &told_text,
+                        ShownKind::Not {
+                            call: other.call.to_string(),
+                            meaning,
+                        },
+                    ));
                     k.add(Expr::Not {
                         expr: Box::new(resolved),
                     });
+                    k.src_next = None;
                 }
             }
         }
@@ -1601,7 +1618,9 @@ impl Engine {
         // their own reading. The call stays `unread` for the rules.
         if best.is_none() {
             if let Some(e) = unread_natural_five(pos, caller, call, &k) {
+                k.src_next = Some(src(pos, call, &told_text, ShownKind::Unread));
                 k.add(e);
+                k.src_next = None;
             }
         }
         // A pass where an enforced `we.compete` scope holds also denies
@@ -1609,9 +1628,11 @@ impl Engine {
         // call that admits the hand, double with a double that does.
         if call.is_pass() {
             if let Some(denial) = self.compete_pass_denial(pos, caller, cands) {
+                k.src_next = Some(src(pos, call, &told_text, ShownKind::PassDenial));
                 k.add(Expr::Not {
                     expr: Box::new(denial.clone()),
                 });
+                k.src_next = None;
                 step.compete = Some(format!("pass denies {denial}"));
             }
         }
@@ -3128,6 +3149,16 @@ fn ctx_relay_scheme(ctx: &Ctx) -> Option<(u16, Arc<crate::relay::Scheme>)> {
 /// or higher (`advance_from`): five or more cards, unless the caller's
 /// opponents have named the suit (a cue bid) or the caller cannot hold
 /// five.
+/// The source a line added while reading the next call of `pos` records.
+fn src(pos: &Position, call: &Call, meaning: &str, kind: ShownKind) -> ShownSrc {
+    ShownSrc {
+        call: Some(pos.calls.len()),
+        call_text: call.to_string(),
+        meaning: meaning.to_string(),
+        kind,
+    }
+}
+
 fn unread_natural_five(
     pos: &Position,
     caller: Direction,

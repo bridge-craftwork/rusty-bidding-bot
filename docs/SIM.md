@@ -45,6 +45,37 @@ our hand, then one condition per other seat. This is a Rust port of
   translated or fell back, and which terms (`translation`);
 - `ranges` mode uses the ranges alone.
 
+**The script reads as the bidding does.** `script::script_for(&Position,
+&[SeatInfo; 4], &ScriptOptions)` is the one place the text is made
+(`Simulation::new` and `rbb sim --print-script` both call it; no dealing,
+no solving). The conditions are the same as above, but named:
+
+- one block a seat (`# ==== North ====`), a `#` comment naming each call
+  (its position in the auction, the call, the rule's meaning text) above
+  the definitions it produced;
+- per call, `north_1D_shows` (what the rule shows), `north_1D_denies`,
+  one `north_1D_not_1NT` for each call it passed over (the hand would
+  have made that call had it qualified), and `north_1D`, their
+  conjunction; a call with one definition only is named for the call
+  (`north_2S`). A call made twice gets `_2`;
+- helpers defined once a seat and referenced: `north_bal`,
+  `north_len_pts`, `north_short_pts_S`, `north_sup_pts_S` (support
+  points with spades as trump); a clause two groups both carry is
+  `north_shared1`; the HCP and length ranges are `north_ranges`;
+- one `condition`: the void pins of our hand and each seat's names.
+
+Each name is a dealer3 variable, evaluated per deal and defined before it
+is used (dealer3 `FILTER_LANGUAGE_STATUS.md`, "Variables"); comments are
+ASCII `#` lines (suit symbols as letters). A definition is a line per
+clause. The provenance of each `shown` line (call, role, the other call's
+name and meaning) is `SeatKnowledge::shown_src` in the engine; knowledge
+given as JSON has none and its lines go under `north_other`. Paste the
+output into the dealer3 web page to read, deal and tally it.
+The deals are the same as the old flat condition's (the same truth value
+on every deal), so seeds and results did not move. `probes/tools/sim_script.py`
+still writes the flat form; `sim_parity.py` compares the conditions list
+(unchanged in the JSON), not the text.
+
 The script is dealt **in process by dealer3's own engine**
 (`dealer_run`, the crate `rbb deal run` uses). Sampling is rejection:
 dealer3 deals at random and keeps the deals that meet the condition, up

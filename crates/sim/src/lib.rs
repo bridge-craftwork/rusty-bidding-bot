@@ -637,18 +637,16 @@ impl Simulation {
                 cands.len()
             ));
         }
-        let mut conds: [Vec<String>; 4] = Default::default();
-        let mut translation = vec![None; 4];
-        for i in 0..4 {
-            if i == pos.seat.to_index() {
-                continue;
-            }
-            let (c, t) = script::seat_conditions(i, &know[i], opts.mode);
-            conds[i] = c;
-            conds[i].extend(opts.seat_extra[i].iter().map(|e| format!("({e})")));
-            translation[i] = t;
-        }
-        let text = script::build(&pos.hand, pos.seat.to_index(), &conds, &opts.extra);
+        let out = script::script_for(
+            &pos,
+            know,
+            &script::ScriptOptions {
+                mode: opts.mode,
+                extra: opts.extra.clone(),
+                seat_extra: opts.seat_extra.clone(),
+            },
+        );
+        let (text, conds, translation) = (out.text, out.conditions, out.translation);
         let threads = if opts.threads == 0 {
             threads_from_env()
         } else {
@@ -668,7 +666,7 @@ impl Simulation {
             cands,
             opts,
             script: text,
-            conditions: conds.to_vec(),
+            conditions: conds,
             translation,
             seed,
             pool,

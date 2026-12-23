@@ -66,7 +66,7 @@ pub use engine::{
 pub use engine::{oracle, set_oracle};
 pub use explain::Audience;
 pub use facts::{Facts, Valuation};
-pub use knowledge::{Range, SeatKnowledge, Tri};
+pub use knowledge::{Range, SeatKnowledge, ShownKind, ShownSrc, Tri};
 pub use position::{side, Ask, Forcing, Position, SideState};
 pub use review::{
     heard_text, is_slam_try, knowledge_full, knowledge_parts, review_text, side_text,
