@@ -31,6 +31,11 @@ a board is table 1's North-South score minus table 2's.
 - `ben`: BEN through `ben_bid.py --worker` answering single positions,
   `config=` (default GIB-BBO), `fast` (no search), `set=section.key=value`
   (repeatable, `;`-separated).
+- `mixed:SPEC1+SPEC2`: a partnership of two different robots, SPEC1 in the
+  North or East seat and SPEC2 in South or West, each call asked of the
+  robot in that seat (`mixed:brill:url=local,system=GIB-BBO+rusty:card=Brill-GIB-BBO,meanings`);
+  each call's record carries `who`. Gaps between partners:
+  `brill_partner_gaps.py`.
 - `rustyadv`: Rusty with BEN as an adviser (ben-adviser-study, 2026-12-10;
   measurement only): the `rusty` options plus `adviser=` (BEN config,
   default BEN-21GF), `mode=edge` and `gap=`; see RustyAdvised.
@@ -898,7 +903,44 @@ def warm_cache(robot, spec, scoring, runs):
     return len(conflicts)
 
 
+class Mixed(Robot):
+    """A partnership of two different robots (brill-partner-gaps, 2026-12-24):
+    `mixed:SPEC1+SPEC2`, SPEC1 sitting North or East and SPEC2 South or West,
+    each call asked of the robot in that seat. A deterministic member is
+    cached as usual. Each call's record says which robot made it (`who`)."""
+    kind = "mixed"
+    deterministic = False
+
+    def __init__(self, specs, args):
+        super().__init__({}, args)
+        self.subs = [with_cache(make_robot(s, args), args.no_cache) for s in specs]
+        self.pool = _HttpPool()
+
+    @property
+    def name(self):
+        return "mixed " + " + ".join(r.name for r in self.subs)
+
+    def start(self, workers, log_dir, threads=None):
+        for r in self.subs:
+            r.start(workers, log_dir)
+
+    def call(self, pos):
+        i = 0 if pos_seat(pos) in "NE" else 1
+        r = self.subs[i].call(pos)
+        r["who"] = self.subs[i].kind
+        return r
+
+    def stop(self):
+        for r in self.subs:
+            r.stop()
+
+    def startup(self):
+        return {"workers_s": [], "restarts": 0}
+
+
 def make_robot(spec, args):
+    if spec.startswith("mixed:"):
+        return Mixed(spec[6:].split("+"), args)
     kind, _, rest = spec.partition(":")
     if kind not in ROBOTS:
         sys.exit(f"unknown robot {kind!r} (known: {', '.join(ROBOTS)})")
@@ -1046,6 +1088,8 @@ def play_table(hands, deal, robots, scoring):
             m["rule"] = r["rule"]
         if r.get("cached"):
             m["cached"] = True
+        if r.get("who"):
+            m["who"] = r["who"]
         if "adv" in r:  # ben-adviser-study: the adviser's record
             m["adv"] = r["adv"]
             if "was" in r:
