@@ -34,7 +34,7 @@ def pat(calls):
 def role(calls, i):
     first = next((k for k, c in enumerate(calls) if c != "Pass"), None)
     if first is None or i < first:
-        return "opener#1" if i == first else "pass-out"
+        return "opener#1" if i == first else "before the opening"
     r = (i - first) % 4
     nth = sum(1 for k in range(first, i) if (k - first) % 4 == r and calls[k] != "Pass")
     return ["opener", "left-hand opp", "responder", "right-hand opp"][r] + f"#{min(nth + 1, 3)}"
@@ -105,9 +105,9 @@ def main():
     L += [f"Precision sequences (1C/1D/2C/2D opened): {sum(ptot.values())} calls: {cls_line(ptot)}",
           f"Other: {sum(gtot.values())} calls: {cls_line(gtot)}", ""]
     g = reading_groups(rows)
-    ranked = sorted(g.items(), key=lambda kv: -(kv[1]["n"] - kv[1]["cls"]["agrees"]
-                                                 + 2 * kv[1]["cls"]["contradicts"] + 2 * kv[1]["cls"]["no rule"]
-                                                 + kv[1]["cls"]["shifted"]))
+    W = {"contradicts": 4, "no rule": 3, "shifted": 2, "wider": 1, "narrower": 0.2}
+    ranked = sorted(g.items(), key=lambda kv: -sum(W.get(c, 0) * n for c, n in kv[1]["cls"].items()))
+    L += ["ranked by severity: contradicts 4, no rule 3, shifted 2, wider (we show less than BBA) 1, narrower (we show more) 0.2 per call", ""]
     L += ["| role | pattern | prec | calls | classes | dims | example (board, our means / BBA's) |", "|---|---|---|---|---|---|---|"]
     for (rl, pt), d in ranked[: a.top]:
         ex = ""
@@ -139,6 +139,19 @@ def main():
         L.append(f'| {rl} | {pt} | {bc} | {oc} | {"Y" if d["prec"] else ""} | {d["n"]} | {d["rule"].most_common(1)[0][0]} '
                  f'| b{e["board"]} {e["hand"]} ({e["bba_means"][:70]}) |')
     L.append("")
+    tot_dp, dif_dp = Counter(), defaultdict(Counter)
+    for c in calls:
+        tot_dp[(c["role"], c["pattern"])] += 1
+        if not c["same"]:
+            dif_dp[(c["role"], c["pattern"])][f'{c["bba"]}/{c["ours"]}'] += 1
+    L += ["### Coverage by decision point (the auction before; BBA/ours)", "",
+          "| role | auction before | prec | positions | differ | rate | main differences (BBA/ours) |", "|---|---|---|---|---|---|---|"]
+    for k, dc in sorted(dif_dp.items(), key=lambda kv: -sum(kv[1].values()))[: a.top]:
+        n, d = tot_dp[k], sum(dc.values())
+        pr = any(c["prec"] for c in calls if (c["role"], c["pattern"]) == k) if False else k[1][:2] in ("1C", "1D", "2C", "2D") or k[1].startswith(("Pass-1C", "Pass-1D"))
+        L.append(f"| {k[0]} | {k[1]} | {'Y' if pr else ''} | {n} | {d} | {100 * d / n:.0f}% | "
+                 + ", ".join(f"{x} {v}" for x, v in dc.most_common(4)) + " |")
+    L.append("")
     for spec in a.match:
         run, _, label = spec.partition("=")
         mg, boards = match_groups(run)
@@ -151,6 +164,19 @@ def main():
             e = d["ex"]
             L.append(f'| {rl} | {pt} | {ca} | {cb} | {"Y" if d["prec"] else ""} | {d["n"]} | {-d["err"]:+.1f} | {d["imps"]:+.0f} '
                      f'| b{e["board"]} {e["deal"]} |')
+        L.append("")
+        dp = defaultdict(lambda: {"n": 0, "err": 0.0, "imps": 0.0, "calls": Counter()})
+        for (rl, pt, ca, cb), d in mg.items():
+            x = dp[(rl, pt)]
+            x["n"] += d["n"]
+            x["err"] += d["err"]
+            x["imps"] += d["imps"]
+            x["calls"][f"{ca}/{cb}"] += d["n"]
+        L += [f"### Match {label or run}: by decision point (the auction before, any call)", "",
+              "| role | auction before | boards | lost at the call | board IMPs | main differences (Rusty/BBA) |", "|---|---|---|---|---|---|"]
+        for (rl, pt), x in sorted(dp.items(), key=lambda kv: kv[1]["err"])[: a.top]:
+            L.append(f'| {rl} | {pt} | {x["n"]} | {-x["err"]:+.1f} | {x["imps"]:+.0f} | '
+                     + ", ".join(f"{k} {v}" for k, v in x["calls"].most_common(4)) + " |")
         L.append("")
     open(a.out, "w").write("\n".join(L) + "\n")
     print(f"wrote {a.out}", file=sys.stderr)

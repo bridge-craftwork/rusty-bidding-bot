@@ -193,7 +193,7 @@ def role_of(calls, i, dealer):
     calls the seat has made (passes aside)."""
     first = next((k for k, c in enumerate(calls) if c != "Pass"), None)
     if first is None or i < first:
-        return "pass-out"
+        return "before the opening"
     rel_seat = (i - first) % 4
     nth = sum(1 for k in range(first, i) if (k - first) % 4 == rel_seat and calls[k] != "Pass")
     name = ["opener", "left-hand opp", "responder", "right-hand opp"][rel_seat]
@@ -285,7 +285,7 @@ def call_diffs(rbb, card, rules, boards, deals, workers):
 
 def rbb_call_str(c):
     if isinstance(c, str):
-        return c
+        return {"Double": "X", "Redouble": "XX"}.get(c, c)
     if "Bid" in c:
         return f'{c["Bid"]["level"]}{ {"Clubs": "C", "Diamonds": "D", "Hearts": "H", "Spades": "S", "NoTrump": "N"}[c["Bid"]["strain"]] }'
     return {"Pass": "Pass", "Double": "X", "Redouble": "XX"}.get(next(iter(c)) if isinstance(c, dict) else c, str(c))
