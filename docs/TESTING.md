@@ -1,0 +1,194 @@
+# Testing and probing: what we have and when to use each
+
+A map of every way we test or probe the engine and the rules, ordered from
+cheapest to most expensive, with the question each one answers and when we
+reach for it. The details of each tool are in CLAUDE.md ("Commands"),
+docs/TOOLS.md (yardsticks, costs, simulation), docs/ADOPT.md (the adoption
+rule) and docs/WORKFLOW.md (how a change moves through them). Times are on
+this Mac through `cpu-gate.sh`.
+
+Written 2026-12-24, at Rick's request.
+
+## The short version
+
+| Situation | Run |
+|---|---|
+| "Why did we bid that?" | `rbb call`, `bid rules`, `explain-auction` (seconds) |
+| Writing or changing a rule | `.test` cases, `bid test <module>`, `bid check` |
+| A convention (fast lane) | `.test` cases, `compare <scenario> --limit 50`, full `bid test`, `compare --limit 50` tripwire |
+| A narrow judgment change | `rbb select` ~2k deals that reach the sequence, paired before/after |
+| A broad judgment change | `rbb adopt` (bid test, tripwire, 100k sets, BEN check) |
+| Choosing between two cards or systems | `match.py` Rusty vs Rusty, 10k deals, paired |
+| A bad board from Brill or a ticket | `explain-auction`, `rbb call`, then the fix's own tests |
+| A release | the ~3 minute tripwire only; nothing adopted is re-measured |
+
+## 1. Asking the engine (seconds, any time)
+
+These answer "what do we do here, and why". Use them first, before reading
+rule files and before any run.
+
+- **`rbb call <hand> -a <auction>`**: our call and every candidate with the
+  reason it lost. `--batch` asks thousands of positions with one engine
+  (~5 ms each). Use for one board, or for any study that asks "what would
+  we bid with these hands".
+- **`rbb bid rules -a <auction>`**: which rules can make the next call,
+  their priority and what each shows; `--rule file:line` says why one rule
+  did or did not fire; `--all` lists the failures. Use this, not grep, to
+  find the rule behind a call.
+- **`rbb explain-auction`**: what every call shows and what is known about
+  each seat after it, with each hand's own view when given `--deal`. Use
+  to check a reading (how partner and the opponents understand our calls).
+- **`rbb bid alerts`**: alerts.toml against what the engine alerts. Use
+  after changing alert flags or the alert table.
+- **`rbb tuning show / diff`**: what each tuning profile plays. Use when a
+  card or robot profile behaves differently from expected.
+- **The workbench** and its knowledge view: the same questions in a GUI,
+  over BBA's corpus; tickets are filed from it.
+
+## 2. Correctness checks (seconds to minutes, on every change)
+
+These say whether the code and rules are still right as written. They
+are pass/fail and carry no IMP verdict.
+
+- **`.test` cases and `rbb bid test`** (pack): `seat hand | auction |
+  expect | why` lines next to each module. The pack's regression suite
+  (about 6,800 cases, ~4 min whole; `bid test <module>` for one). Every
+  rule change adds cases; call expectations live here, not in Rust tests.
+- **`rbb bid check`**: parses and checks the `.bid` files (unknown terms,
+  syntax). Runs inside `bid test` and the pack CI.
+- **Pack scripts**: `scripts/check.py` (soundness), `desc_lint.py` (meaning
+  texts), `conv_priority_sweep.py --check` (a generic rule outranking a
+  convention's own follow-ups; `--check` is its CI mode). The pack CI runs
+  the first two.
+- **`./dev-build.sh test --workspace`** (engine): Rust unit and
+  integration tests, including the doc checks (`bid terms --doc`). Run on
+  every engine change; the engine CI runs it on Linux, the full OS matrix
+  at release.
+- **`rbb deal check`**: dealer scripts read as dealer3 reads them.
+- **Web contract**: `node web/scripts/test.mjs web/dist` after
+  `web/build.sh`, for any change to the WASM API or the site.
+- **Parity checks**: `sim_parity.py --check` (the simulator against the
+  offline tools), `rbb slam-check` and `rbb tricks` checks (the slam layers
+  and the trick counter without an auction).
+
+## 3. Probes: how one decision varies (seconds to minutes)
+
+A probe makes hands to see what a decision turns on, instead of searching
+for boards (Rick, 2026-09-24). Use while designing a rule or a threshold.
+
+- **`rbb grid probes/<name>.toml`**: one decision over a list of hands, a
+  survey (single-card swaps) or a morph, against BBA's call, by
+  vulnerability and scoring (~0.5 s). `gen_hands.py`, `grid_tally.py`,
+  `grid_diff.py` for bulk hands and tallies.
+- **`rbb probe`**: ask bba-cli how it bids chosen hands.
+- **`rbb simulate`** and **`rbb sim`**: double-dummy yardstick for a
+  decision: deal the hidden hands from what the auction showed, solve them,
+  score candidate contracts. Use when the question is "which contract is
+  better from here" (slam tries, competitive decisions, NT vs suit).
+- **dealer3 scripts** (`rbb deal run`, or dealer3 in the browser) with
+  `action average`/`frequency`: quick DD statistics for a hand type, such
+  as how often a slam makes or how often partner has a control.
+- **`dd_auction_test.py`**: DD tally of a fixed auction's contracts over a
+  spec of hands.
+- **Other robots, one position at a time**: BEN (`ben_bid.py`), local Brill
+  (`localhost:5200`), the GIB tree (`gib_tree.py`, archived answers),
+  WBridge5 (by hand). Use for "what does another robot do here"; ask single
+  positions, not matches. Public Brill and BBO only with approval.
+
+## 4. Tripwires: did anything else change? (minutes, on every rules change)
+
+- **`compare --limit 50` over all scenarios** (17,205 boards), before
+  (`--rules-at origin/main`) and after with one binary, then
+  **`tripwire.py`** (which boards changed and at which call) and
+  **`errors_diff.py`** (the acting side's contract errors, p-weighted, with
+  halves). Use on every pack PR: changes outside the PR's own sequences are
+  questions to explain. The release tripwire is this run (~3 min).
+- **`compare <scenario> --limit 50`**: the convention's own scenario
+  against BBA; read the divergences at the convention's calls (bug, BBA
+  style, don't care).
+
+## 5. Measuring a change (minutes to hours)
+
+These give an IMP verdict. Which one depends on the kind of change
+(CLAUDE.md "Pace" and "Judging a change").
+
+- **Targeted paired test** (`rbb select` from the hand index, ~2k deals
+  that reach the touched sequence; both arms bid with `bid-pbn`, scored by
+  `errors_diff.py` or `rbb rescore`). The default for a narrow change
+  (Rick, 2026-12-12): no hours-long runs for one sequence.
+- **`compare` against BBA's corpus** (342 scenarios, ~45 s; `--by-imps`,
+  `--par`, `--par-all`): the "vs BBA, errors" score, the work queue of
+  divergence points, and the status page's numbers.
+- **`self_ab.py`**: a convention BBA does not play, the same deals with
+  the card field off and on, judged against ourselves; both halves must
+  agree.
+- **`conv_ab.py`**: a convention BBA plays, its convention score (Rusty's
+  gain minus BBA's) on the boards either auction changed.
+- **100k random deals** (`compare` on Random_Pavlicek): net gain in the
+  acting side's errors on random deals; part of the periodic batch and of
+  `rbb adopt`, not every change.
+- **`rbb adopt`**: the adoption rule in one command (bid test, tripwire,
+  100k before/after, halves, BEN paired check) with a `VERDICT:` line. Use
+  before adopting a broad judgment change.
+- **`rbb rescore`**: the same paired runs under several yardsticks (p
+  models, DD IMPs, par, expected IMPs under the expert trick offsets). Use
+  when the verdict might depend on the yardstick.
+
+## 6. Matches: robot against robot (an hour to several hours)
+
+`match.py`: a two-table IMP match, seats swapped, at double dummy, with a
+95% interval, halves, matchpoints, the boards by kind of difference, each
+side's errors and the first differing call.
+
+- **Rusty vs Rusty, two cards** (for example Standard-Modern-Precision-KK
+  against 21GF-DEFAULT, 10,000 Pavlicek deals, ~3 h at 6 workers). Use to
+  choose a card or system, and as a paired before/after of a pack change
+  on the same deals (`analyze_p3.py`: the change by board, by gap). Our
+  bots read the opponents' explanations (`meanings`).
+- **Rusty vs BEN**: head to head against the strongest neural bidder,
+  paired with the last run, BEN's answers cached (~3–4 min for 10k). A
+  development check only, never a gate (Rick, 2026-12-12).
+- **Rusty vs local Brill** (`--b brill:url=local`): against the robots of
+  the dailies (~14 s for 200 boards). One Brill job at a time.
+- **Card-play studies**: DD after a real opening lead (CardBot leads, then
+  bridge-solver), as in the 2026-12-23 lead study, when the question is
+  whether DD flatters an auction.
+
+## 7. Against the real world (daily, and on demand)
+
+- **Brill dailies**: `brill_fetch.py` / the `brill-daily` job pulls the
+  results mail; `brill_report.py` (per board: bidding vs play, errors,
+  flags, what today's engine bids) and the dashboard (`web/brill.html`).
+  Use every day to find bad boards; each one gets a bin (system loss,
+  missing convention, judgment, gap).
+- **`brill_replay.py`**: our past Brill tables replayed with today's engine
+  up to the first changed South call. A development forecast, not a gate.
+- **`brill_probe.py`**: where our reading of auctions differs from Brill's
+  `/explain`. Use after reading changes and to find misreadings.
+- **Expert corpus** (bridge_deals_db, internal only): our calls against
+  experts' at the same positions (for example the 2026-12-24 strong-club
+  check), expert doubling, DD vs played results. Use to find gaps and to
+  calibrate, never as a published number.
+- **Tickets** (workbench Report…): Rick's flagged boards; diagnose from
+  `ticket.md` and `context.json`, then fix with the tests above.
+
+## 8. Benchmarks for a single function
+
+- **`rbb slam-bench`**: the slam-odds functions against DD truth (E/W
+  dealt again). Use when changing slam odds or make-rate values.
+- **`rbb tricks`**: the trick counter's table and its check.
+- **Survey scripts** (`keycard_survey.py`, `fit_survey.py`,
+  `slam_count.py`, the doubling studies): one-off measurements behind a
+  ruling; cite the run from the module's notes.
+
+## Rules that apply to all of them
+
+- Heavy work goes through `cpu-gate.sh` (builds 10 tokens, checks 4,
+  studies 6). Nothing long runs in an interactive session.
+- Judge a bidding change on the acting side's contract errors (p-weighted)
+  and a doubling change on its doubling errors; both halves must agree.
+- Par decides where BBA and par disagree.
+- A gate that changes our own calls must not change how we read partner:
+  self-play cannot see that, so check it against BBA's corpus or Brill.
+- Results with expert or book data stay in `.rbb-cache/`; never commit
+  them.
