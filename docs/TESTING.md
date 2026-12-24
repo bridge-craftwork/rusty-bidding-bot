@@ -11,16 +11,21 @@ Written 2026-12-24, at Rick's request.
 
 ## The short version
 
-| Situation | Run |
-|---|---|
-| "Why did we bid that?" | `rbb call`, `bid rules`, `explain-auction` (seconds) |
-| Writing or changing a rule | `.test` cases, `bid test <module>`, `bid check` |
-| A convention (fast lane) | `.test` cases, `compare <scenario> --limit 50`, full `bid test`, `compare --limit 50` tripwire |
-| A narrow judgment change | `rbb select` ~2k deals that reach the sequence, paired before/after |
-| A broad judgment change | `rbb adopt` (bid test, tripwire, 100k sets, BEN check) |
-| Choosing between two cards or systems | `match.py` Rusty vs Rusty, 10k deals, paired |
-| A bad board from Brill or a ticket | `explain-auction`, `rbb call`, then the fix's own tests |
-| A release | the ~3 minute tripwire only; nothing adopted is re-measured |
+| Situation | Run | Run time |
+|---|---|---|
+| "Why did we bid that?" | `rbb call`, `bid rules`, `explain-auction` | seconds |
+| Writing or changing a rule | `.test` cases, `bid test <module>`, `bid check` | seconds |
+| A convention (fast lane) | `.test` cases, `compare <scenario> --limit 50`, full `bid test`, `compare --limit 50` tripwire | ~10 min |
+| A narrow judgment change | `rbb select` ~2k deals that reach the sequence, paired before/after | ~10–30 min |
+| A broad judgment change | `rbb adopt` (bid test, tripwire, 100k sets, BEN check) | ~30–60 min |
+| Choosing between two cards or systems | `match.py` Rusty vs Rusty, 10k deals, paired | ~3 h an arm at 6 workers |
+| A bad board from Brill or a ticket | `explain-auction`, `rbb call`, then the fix's own tests | minutes |
+| How we did in the dailies | the `brill-daily` job (automatic), then `brill_report.py` or a quick parse of the day's field PBNs | nightly; seconds to read |
+| A release | the tripwire only; nothing adopted is re-measured | ~3 min |
+
+Run times are wall time through `cpu-gate.sh` with the gate free; a busy
+gate adds the wait. The full `bid test` alone is ~4–6 min (about 6,800
+cases).
 
 ## 1. Asking the engine (seconds, any time)
 
@@ -156,11 +161,31 @@ side's errors and the first differing call.
 
 ## 7. Against the real world (daily, and on demand)
 
-- **Brill dailies**: `brill_fetch.py` / the `brill-daily` job pulls the
-  results mail; `brill_report.py` (per board: bidding vs play, errors,
-  flags, what today's engine bids) and the dashboard (`web/brill.html`).
-  Use every day to find bad boards; each one gets a bin (system loss,
-  missing convention, judgment, gap).
+- **Brill dailies, collected every night.** Brill mails a results report
+  with the field PBNs as attachments. An Apps Script in Rick's Google
+  account (`probes/tools/brill-drive-saver.gs`) saves each mail's
+  attachments to Drive. The launchd job `~/bin/brill-daily` (its own clone
+  on the internal drive; log `~/Library/Logs/brill-daily.log`, a Pushover
+  notice only on failure) then runs:
+  `brill_fetch.py` (new days into `.rbb-cache/brill/<day>/`: the field
+  PBNs per event and `mail.txt`), `brill_deployments.py` (which seat
+  version played), `brill_dd_data.py`, `brill_field.py` (every entrant
+  ranked by its bidding at DD) and `brill_times.py` (response times), and
+  pushes the dashboard data (`web/brill.html`).
+- **Parsing a day's results.** The field PBN holds every table of every
+  board: the entrant in `[South]` (ours is `Rusty`), `[Contract]`,
+  `[Declarer]`, `[Result]`, the auction with each call's explanation as
+  `[Note]`s (ours prefixed `Rusty:`, with Brill's reading beside it), and
+  the play. `mail.txt` has the placings and the boards where the points
+  went, with handviewer links. Tools that read them:
+  `brill_report.py` (per board: our auction, score against the field,
+  bidding vs play, par and errors, flags, what today's engine bids),
+  `brill_regret.py` (regret of every South call, summed by rule),
+  `brill_field.py`, `brill_times.py`, and `brill_to_normalized.py` (a day
+  as Bridge Classroom's Game Analysis JSON). For a one-off question (for
+  example "which doubled contracts made, and who doubled") a short script
+  over the PBN tags answers in seconds. Use every day to find bad boards;
+  each gets a bin (system loss, missing convention, judgment, gap).
 - **`brill_replay.py`**: our past Brill tables replayed with today's engine
   up to the first changed South call. A development forecast, not a gate.
 - **`brill_probe.py`**: where our reading of auctions differs from Brill's
