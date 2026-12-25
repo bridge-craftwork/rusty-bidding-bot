@@ -90,7 +90,7 @@ pub(super) fn and(a: &Parsed, b: &Parsed) -> Parsed {
 }
 
 /// One of the two holds: the hull, and only what both say something about.
-fn or(a: &Parsed, b: &Parsed) -> Parsed {
+pub(super) fn or(a: &Parsed, b: &Parsed) -> Parsed {
     let mut out = top();
     out.hcp = join(a.hcp, b.hcp);
     out.points = join(a.points, b.points);

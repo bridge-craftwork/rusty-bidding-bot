@@ -11,9 +11,14 @@
 //! with a trailing dash, "11- HCP" and "6-!H"; that is read too.
 //!
 //! Soundness over coverage: a clause that asks ("asks for a 4-card
-//! major"), offers a choice ("22+ HCP or 9+ playing tricks") or denies
-//! ("no 4-card major", read as a maximum) is read for what it certainly
-//! says and no more.
+//! major") says nothing; a choice ("22+ HCP or 9+ playing tricks", "11-13
+//! balanced or 10-12 unbalanced", "..., or balanced 11-13") is read as the
+//! hull of its alternatives, so only what holds either way; a denial ("no
+//! 4-card major", "under three spades") is a maximum; one count of two
+//! suits ("five or more hearts and clubs") is each suit's; and a range
+//! that is partner's ("opposite the 18-19 2NT rebid", "raise of partner's
+//! 5+ hearts") or a suit's points ("10+ pts in !S") is not read as the
+//! caller's (gap hunt 2026-12-24).
 
 use super::expr;
 use crate::knowledge::Range;
@@ -127,6 +132,16 @@ fn number_word(w: &str) -> Option<i32> {
         "eight" => 8,
         "nine" => 9,
         "ten" => 10,
+        "eleven" => 11,
+        "twelve" => 12,
+        "thirteen" => 13,
+        "fourteen" => 14,
+        "fifteen" => 15,
+        "sixteen" => 16,
+        "seventeen" => 17,
+        "eighteen" => 18,
+        "nineteen" => 19,
+        "twenty" => 20,
         _ => return None,
     })
 }
@@ -199,6 +214,7 @@ fn clauses(text: &str) -> Vec<String> {
             '≥' => s.push_str(" >= "),
             '≤' => s.push_str(" <= "),
             '&' => s.push_str(" and "),
+            '’' => s.push('\''),
             c => s.extend(c.to_lowercase()),
         }
     }
@@ -303,7 +319,8 @@ fn quantity(toks: &[Tok], i: usize) -> Option<(Range, bool, usize)> {
         Some(Tok::Num(v)) => Some(*v),
         _ => None,
     };
-    // Prefixed bounds: max 9, at most 9, up to 9, <= 9, less than 10.
+    // Prefixed bounds: max 9, at most 9, up to 9, <= 9, less than 10,
+    // under 10.
     let prefixed = match (toks.get(i), w(i), w(i + 1)) {
         (Some(Tok::Le), _, _) => Some((1, false, false)),
         (Some(Tok::Lt), _, _) => Some((1, false, true)),
@@ -315,6 +332,8 @@ fn quantity(toks: &[Tok], i: usize) -> Option<(Range, bool, usize)> {
         (_, Some("at"), Some("least")) => Some((2, true, false)),
         (_, Some("up"), Some("to")) => Some((2, false, false)),
         (_, Some("less" | "fewer"), Some("than")) => Some((2, false, true)),
+        // "under 10 points", "below 12 HCP": a top, not the number.
+        (_, Some("under" | "below"), _) => Some((1, false, true)),
         (_, Some("more"), Some("than")) => Some((2, true, true)),
         _ => None,
     };
@@ -375,6 +394,8 @@ fn unit(toks: &[Tok], mut j: usize, written_as_length: bool) -> (Unit, usize) {
         // Plain "points" are high-card points unless qualified (total,
         // support, dummy, playing; Rick, 2026-11-20): "15-17 points" is
         // the HCP most players mean by it.
+        // Brill's "17+ pts in !S": points counted in one suit.
+        Some("points" | "pts" | "pt" | "point") if w(j + 1) == Some("in") => (Unit::Other, j + 1),
         Some("points" | "pts" | "pt" | "point") if !card => (Unit::Hcp, j + 1),
         Some("majors" | "major") if w(j) == Some("majors") => (Unit::Majors, j + 1),
         Some("minors") => (Unit::Minors, j + 1),
@@ -534,13 +555,10 @@ pub(super) fn parse_prose(text: &str, call: Option<&Call>) -> Parsed {
     let mut transfer: Option<usize> = None;
     let mut natural = false;
     let clauses = clauses(text);
-    // "2-3 hearts, or a minimum 3=4=3=3": a clause that starts with `or`
-    // is the other half of a choice, and so is the one before it.
-    let starts_or = |c: &str| c == "or" || c.starts_with("or ");
-    let uncertain: Vec<bool> = (0..clauses.len())
-        .map(|k| starts_or(&clauses[k]) || clauses.get(k + 1).is_some_and(|n| starts_or(n)))
-        .collect();
-    for (ci, clause) in clauses.iter().enumerate() {
+    // What each clause says about the hand (ranges and shape), read
+    // alone; a question reads as nothing.
+    let mut reads: Vec<Read> = Vec::with_capacity(clauses.len());
+    for clause in &clauses {
         let toks = tokens(clause);
         let words: Vec<&str> = toks
             .iter()
@@ -614,154 +632,45 @@ pub(super) fn parse_prose(text: &str, call: Option<&Call>) -> Parsed {
                 transfer = transfer_from_call(call);
             }
         }
-        // Shape words.
-        if has("balanced") && !negates(&words) {
-            p.balanced = Some(true);
-        }
-        if has("unbalanced")
-            || (has("balanced") && negates(&words))
-            || words.iter().any(|w| {
-                matches!(
-                    *w,
-                    "suited" | "suiter" | "onesuited" | "twosuited" | "threesuited"
-                )
-            })
-        {
-            p.balanced = Some(false);
-        }
-        let asking = asks(&words);
-        let negated = negates(&words);
-        // A choice inside the clause ("22+ HCP or 9+ playing tricks"):
-        // neither half is certain. "4 or 5 hearts" is a range, read
-        // below as one quantity, so `or` counts only between quantities.
-        if asking || uncertain[ci] || or_between_quantities(&toks) {
+        if asks(&words) {
+            reads.push(Read::default());
             continue;
         }
-        // Shortness: "short in spades", "singleton heart", "void in clubs".
-        for (k, t) in toks.iter().enumerate() {
-            if let Tok::Word(w) = t {
-                let short = matches!(
-                    w.as_str(),
-                    "short" | "shortness" | "singleton" | "splinter" | "void"
-                );
-                if !short || negated {
-                    continue;
-                }
-                let mut j = k + 1;
-                while matches!(word(toks.get(j)), Some("in" | "a" | "the")) {
-                    j += 1;
-                }
-                if let Some(s) = word(toks.get(j)).and_then(suit_word) {
-                    let r = if w == "void" {
-                        Range::point(0)
-                    } else {
-                        Range::new(0, 1)
-                    };
-                    Parsed::narrow(&mut p.len[s], r, &mut conflict[2 + s]);
-                    explicit_len[s] = true;
-                }
-            }
+        // A choice inside the clause ("22+ HCP or 9+ playing tricks",
+        // "11-13 balanced or 10-12 unbalanced"): the hull of what its
+        // alternatives say, so only what holds either way.
+        let mut alts = choices(&toks).into_iter().map(read_stretch);
+        let first = alts.next().unwrap_or_default();
+        reads.push(alts.fold(first, |a, b| a.or(&b)));
+    }
+    // "2-3 hearts, or a minimum 3=4=3=3": a clause that starts with `or`
+    // is the other half of a choice with the one before it; the choice
+    // reads as the hull of its halves.
+    let starts_or = |c: &str| c == "or" || c.starts_with("or ");
+    let mut k = 0;
+    while k < reads.len() {
+        let mut r = std::mem::take(&mut reads[k]);
+        let mut j = k + 1;
+        while j < reads.len() && starts_or(&clauses[j]) {
+            r = r.or(&reads[j]);
+            j += 1;
         }
-        // "both majors", "the minors" with no number: four or more in each.
-        let pair_unnumbered =
-            |name: &str| words.contains(&name) && !toks.iter().any(|t| matches!(t, Tok::Num(_)));
-        if !negated {
-            for (name, suits) in [("majors", [2, 3]), ("minors", [0, 1])] {
-                if pair_unnumbered(name) {
-                    for s in suits {
-                        Parsed::narrow(&mut p.len[s], Range::new(4, 13), &mut conflict[2 + s]);
-                        explicit_len[s] = true;
-                    }
-                }
-            }
+        if let Some(h) = r.p.hcp {
+            Parsed::narrow(&mut p.hcp, h, &mut conflict[0]);
         }
-        // Quantities.
-        let mut i = 0;
-        while i < toks.len() {
-            let Some((r, as_length, end)) = quantity(&toks, i) else {
-                i += 1;
-                continue;
-            };
-            // "5-5 majors", "5-4 in the minors": the shorter of the two
-            // in each.
-            let shape = match (toks.get(i + 1), toks.get(i + 2)) {
-                (Some(Tok::Dash), Some(Tok::Num(b))) => Some(r.lo.min(*b).max(0)),
-                _ => None,
-            };
-            let (u, after) = unit(&toks, end, as_length);
-            match u {
-                Unit::Hcp if !negated => {
-                    let r = Range::new(r.lo.max(0), r.hi.min(MAX_HCP));
-                    Parsed::narrow(&mut p.hcp, r, &mut conflict[0]);
-                }
-                Unit::Points if !negated => {
-                    let r = Range::new(r.lo.max(0), r.hi.min(MAX_HCP + 13));
-                    Parsed::narrow(&mut p.points, r, &mut conflict[1]);
-                }
-                Unit::Suit(s) => {
-                    // A plain count ("five spades", "a 5-card suit") is a
-                    // floor, as bridge prose means it, unless "exactly".
-                    let exactly = i > 0 && word(toks.get(i - 1)) == Some("exactly");
-                    let r = if !as_length && r.lo == r.hi && !exactly && !negated {
-                        Range::new(r.lo, 13)
-                    } else {
-                        r
-                    };
-                    let r = if negated {
-                        // "no 4-card spade suit", "denies 4 hearts".
-                        (r.lo >= 1).then(|| Range::new(0, r.lo - 1))
-                    } else {
-                        Some(Range::new(r.lo.max(0), r.hi.min(13)))
-                    };
-                    if let Some(r) = r {
-                        Parsed::narrow(&mut p.len[s], r, &mut conflict[2 + s]);
-                        explicit_len[s] = true;
-                    }
-                }
-                Unit::Majors | Unit::Minors => {
-                    let suits = if u == Unit::Majors { [2, 3] } else { [0, 1] };
-                    let r = if negated {
-                        (r.lo >= 1).then(|| Range::new(0, r.lo - 1))
-                    } else {
-                        let lo = shape.unwrap_or(r.lo).max(0);
-                        Some(Range::new(lo, 13))
-                    };
-                    if let Some(r) = r {
-                        for s in suits {
-                            Parsed::narrow(&mut p.len[s], r, &mut conflict[2 + s]);
-                            explicit_len[s] = true;
-                        }
-                    }
-                }
-                Unit::None if !negated => {
-                    // A bare range: HCP if it reads as one ("15-17"), the
-                    // clause names no other unit, and no length follows.
-                    let bare = toks.get(i + 1) == Some(&Tok::Dash)
-                        && r.lo >= 6
-                        && r.hi <= MAX_HCP
-                        && r.hi > r.lo
-                        && r.hi - r.lo <= 12
-                        && !words.iter().any(|w| {
-                            suit_word(w).is_some()
-                                || matches!(
-                                    *w,
-                                    "hcp"
-                                        | "points"
-                                        | "pts"
-                                        | "card"
-                                        | "cards"
-                                        | "majors"
-                                        | "minors"
-                                )
-                        });
-                    if bare {
-                        Parsed::narrow(&mut p.hcp, r, &mut conflict[0]);
-                    }
-                }
-                _ => {}
-            }
-            i = after.max(end).max(i + 1);
+        if let Some(t) = r.p.points {
+            Parsed::narrow(&mut p.points, t, &mut conflict[1]);
         }
+        for s in 0..4 {
+            if let Some(l) = r.p.len[s] {
+                Parsed::narrow(&mut p.len[s], l, &mut conflict[2 + s]);
+            }
+            explicit_len[s] |= r.explicit_len[s];
+        }
+        if r.p.balanced.is_some() {
+            p.balanced = r.p.balanced;
+        }
+        k = j;
     }
     if let Some(t) = transfer {
         if !explicit_len[t] && !natural {
@@ -784,6 +693,283 @@ pub(super) fn parse_prose(text: &str, call: Option<&Call>) -> Parsed {
         }
     }
     p
+}
+
+/// What a stretch of a clause says about the hand: ranges and shape, and
+/// the suits it names a length of.
+#[derive(Debug, Clone, Default)]
+struct Read {
+    p: Parsed,
+    explicit_len: [bool; 4],
+}
+
+impl Read {
+    /// One of the two holds: the hull of each quantity both read, and a
+    /// shape only when both say the same.
+    fn or(&self, o: &Read) -> Read {
+        let mut explicit_len = self.explicit_len;
+        for (e, x) in explicit_len.iter_mut().zip(o.explicit_len) {
+            *e |= x;
+        }
+        Read {
+            p: super::expr::or(&self.p, &o.p),
+            explicit_len,
+        }
+    }
+}
+
+/// Words after which a clause speaks of partner's hand or of the auction
+/// so far, not of the caller's ("game values opposite the 18-19 2NT
+/// rebid", "facing partner's 15-17 notrump", "raise of partner's 5+
+/// hearts"): the quantity right after one is someone else's and not read.
+fn describes_other(w: &str) -> bool {
+    matches!(
+        w,
+        "opposite"
+            | "facing"
+            | "partner's"
+            | "partners"
+            | "opener's"
+            | "responder's"
+            | "overcaller's"
+            | "advancer's"
+    )
+}
+
+/// The alternatives of a clause: split at each `or` between two quantities
+/// ("22+ HCP or 9+ playing tricks"). "4 or 5 hearts" is a range, so an
+/// `or` right after a number does not split.
+fn choices(toks: &[Tok]) -> Vec<&[Tok]> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (k, t) in toks.iter().enumerate() {
+        if *t == Tok::Word("or".into())
+            && k > from
+            && !matches!(toks[k - 1], Tok::Num(_))
+            && toks[from..k].iter().any(|t| matches!(t, Tok::Num(_)))
+            && toks[k + 1..].iter().any(|t| matches!(t, Tok::Num(_)))
+        {
+            out.push(&toks[from..k]);
+            from = k + 1;
+        }
+    }
+    out.push(&toks[from..]);
+    out
+}
+
+/// Read one alternative of a clause (the whole clause when it offers no
+/// choice).
+fn read_stretch(toks: &[Tok]) -> Read {
+    // Where a quantity that is someone else's starts: right after
+    // `opposite`, `partner's` (and the like), past articles and
+    // possessives.
+    let others: Vec<usize> = toks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| matches!(t, Tok::Word(w) if describes_other(w)))
+        .map(|(k, _)| {
+            let mut j = k + 1;
+            while matches!(
+                word(toks.get(j)),
+                Some("the" | "a" | "an" | "his" | "her" | "their") | Some("partner's" | "partners")
+            ) {
+                j += 1;
+            }
+            j
+        })
+        .collect();
+    let words: Vec<&str> = toks
+        .iter()
+        .filter_map(|t| match t {
+            Tok::Word(w) => Some(w.as_str()),
+            _ => None,
+        })
+        .collect();
+    let has = |w: &str| words.contains(&w);
+    let mut p = Parsed::default();
+    let mut conflict = [false; 6];
+    let mut explicit_len = [false; 4];
+    let negated = negates(&words);
+    // Shape words.
+    if has("balanced") && !negated {
+        p.balanced = Some(true);
+    }
+    if has("unbalanced")
+        || (has("balanced") && negated)
+        || words.iter().any(|w| {
+            matches!(
+                *w,
+                "suited" | "suiter" | "onesuited" | "twosuited" | "threesuited"
+            )
+        })
+    {
+        p.balanced = Some(false);
+    }
+    // Shortness: "short in spades", "singleton heart", "void in clubs".
+    for (k, t) in toks.iter().enumerate() {
+        if let Tok::Word(w) = t {
+            let short = matches!(
+                w.as_str(),
+                "short" | "shortness" | "singleton" | "splinter" | "void"
+            );
+            if !short || negated {
+                continue;
+            }
+            let mut j = k + 1;
+            while matches!(word(toks.get(j)), Some("in" | "a" | "the")) {
+                j += 1;
+            }
+            if let Some(s) = word(toks.get(j)).and_then(suit_word) {
+                let r = if w == "void" {
+                    Range::point(0)
+                } else {
+                    Range::new(0, 1)
+                };
+                Parsed::narrow(&mut p.len[s], r, &mut conflict[2 + s]);
+                explicit_len[s] = true;
+            }
+        }
+    }
+    // "both majors", "the minors" with no number: four or more in each.
+    let pair_unnumbered =
+        |name: &str| words.contains(&name) && !toks.iter().any(|t| matches!(t, Tok::Num(_)));
+    if !negated {
+        for (name, suits) in [("majors", [2, 3]), ("minors", [0, 1])] {
+            if pair_unnumbered(name) {
+                for s in suits {
+                    Parsed::narrow(&mut p.len[s], Range::new(4, 13), &mut conflict[2 + s]);
+                    explicit_len[s] = true;
+                }
+            }
+        }
+    }
+    // Quantities.
+    let mut i = 0;
+    while i < toks.len() {
+        let Some((r, as_length, end)) = quantity(toks, i) else {
+            i += 1;
+            continue;
+        };
+        if others.contains(&i) {
+            // Partner's range, or the auction's: not the caller's.
+            let (_, after) = unit(toks, end, as_length);
+            i = after.max(end).max(i + 1);
+            continue;
+        }
+        // "5-5 majors", "5-4 in the minors": the shorter of the two
+        // in each.
+        let shape = match (toks.get(i + 1), toks.get(i + 2)) {
+            (Some(Tok::Dash), Some(Tok::Num(b))) => Some(r.lo.min(*b).max(0)),
+            _ => None,
+        };
+        let (u, mut after) = unit(toks, end, as_length);
+        match u {
+            Unit::Hcp if !negated => {
+                let r = Range::new(r.lo.max(0), r.hi.min(MAX_HCP));
+                Parsed::narrow(&mut p.hcp, r, &mut conflict[0]);
+            }
+            Unit::Points if !negated => {
+                let r = Range::new(r.lo.max(0), r.hi.min(MAX_HCP + 13));
+                Parsed::narrow(&mut p.points, r, &mut conflict[1]);
+            }
+            Unit::Suit(s) => {
+                // "five or more hearts and clubs": the count is each
+                // suit's; "5+ hearts or spades" is a choice, read as
+                // neither.
+                let second = match (word(toks.get(after)), word(toks.get(after + 1))) {
+                    (Some(link @ ("and" | "or")), Some(w)) => suit_word(w)
+                        .filter(|&s2| s2 != s)
+                        .map(|s2| (s2, link == "or")),
+                    _ => None,
+                };
+                if second.is_some() {
+                    after += 2;
+                }
+                // A plain count ("five spades", "a 5-card suit") is a
+                // floor, as bridge prose means it, unless "exactly".
+                let exactly = i > 0 && word(toks.get(i - 1)) == Some("exactly");
+                let r = if !as_length && r.lo == r.hi && !exactly && !negated {
+                    Range::new(r.lo, 13)
+                } else {
+                    r
+                };
+                let r = if negated {
+                    // "no 4-card spade suit", "denies 4 hearts".
+                    (r.lo >= 1).then(|| Range::new(0, r.lo - 1))
+                } else {
+                    Some(Range::new(r.lo.max(0), r.hi.min(13)))
+                };
+                let suits = match second {
+                    None => vec![s],
+                    // A choice, or a denial of two suits (neither, or
+                    // not both?): nothing certain.
+                    Some((_, true)) => vec![],
+                    Some(_) if negated => vec![],
+                    Some((s2, false)) => vec![s, s2],
+                };
+                // "5-5 in hearts and clubs": five or more in each.
+                let r = match (second, shape, r) {
+                    (Some(_), Some(lo), Some(_)) => Some(Range::new(lo, 13)),
+                    _ => r,
+                };
+                if let Some(r) = r {
+                    for s in suits {
+                        Parsed::narrow(&mut p.len[s], r, &mut conflict[2 + s]);
+                        explicit_len[s] = true;
+                    }
+                }
+            }
+            Unit::Majors | Unit::Minors => {
+                let suits = if u == Unit::Majors { [2, 3] } else { [0, 1] };
+                let r = if negated {
+                    (r.lo >= 1).then(|| Range::new(0, r.lo - 1))
+                } else {
+                    let lo = shape.unwrap_or(r.lo).max(0);
+                    Some(Range::new(lo, 13))
+                };
+                if let Some(r) = r {
+                    for s in suits {
+                        Parsed::narrow(&mut p.len[s], r, &mut conflict[2 + s]);
+                        explicit_len[s] = true;
+                    }
+                }
+            }
+            Unit::None if !negated => {
+                // A bare range: HCP if it reads as one ("15-17"), the
+                // clause names no other unit, and no length follows.
+                let bare = toks.get(i + 1) == Some(&Tok::Dash)
+                    && r.lo >= 6
+                    && r.hi <= MAX_HCP
+                    && r.hi > r.lo
+                    && r.hi - r.lo <= 12
+                    && !words.iter().any(|w| {
+                        suit_word(w).is_some()
+                            || matches!(
+                                *w,
+                                "hcp" | "points" | "pts" | "card" | "cards" | "majors" | "minors"
+                            )
+                    });
+                if bare {
+                    Parsed::narrow(&mut p.hcp, r, &mut conflict[0]);
+                }
+            }
+            _ => {}
+        }
+        i = after.max(end).max(i + 1);
+    }
+    if conflict[0] {
+        p.hcp = None;
+    }
+    if conflict[1] {
+        p.points = None;
+    }
+    for s in 0..4 {
+        if conflict[2 + s] {
+            p.len[s] = None;
+            explicit_len[s] = true;
+        }
+    }
+    Read { p, explicit_len }
 }
 
 /// A key's value as a hard range: `(14)15-17` is 14-17, `15-17(18)` is
@@ -885,18 +1071,6 @@ fn parse_standard(text: &str) -> Option<Parsed> {
         }
     }
     (keys >= 3).then_some(p)
-}
-
-/// `or` between two quantities with their units ("22+ HCP or 9+ playing
-/// tricks", "5+ hearts or 6+ clubs"): a choice.
-fn or_between_quantities(toks: &[Tok]) -> bool {
-    toks.iter().enumerate().any(|(k, t)| {
-        *t == Tok::Word("or".into())
-            && k > 0
-            && !matches!(toks[k - 1], Tok::Num(_))
-            && toks[..k].iter().any(|t| matches!(t, Tok::Num(_)))
-            && toks[k + 1..].iter().any(|t| matches!(t, Tok::Num(_)))
-    })
 }
 
 #[cfg(test)]
@@ -1318,6 +1492,92 @@ mod tests {
         );
         assert_eq!(p.hcp, Some(Range::new(8, 11)));
         assert_eq!(p.len[1], Some(Range::new(4, 13)));
+    }
+
+    // Misreads found by the gap hunt of 2026-12-24 (dailies report).
+
+    #[test]
+    fn a_count_of_two_suits_is_each_suits() {
+        assert_eq!(
+            conds("Unusual 2NT: five or more hearts and clubs"),
+            c(&["H>=5", "C>=5"])
+        );
+        assert_eq!(conds("5+ spades and hearts"), c(&["S>=5", "H>=5"]));
+        assert_eq!(conds("5-5 in hearts and clubs"), c(&["H>=5", "C>=5"]));
+        assert_eq!(conds("5-4 in spades & diamonds"), c(&["S>=4", "D>=4"]));
+        // Still each its own count when both are written.
+        assert_eq!(conds("5+ hearts and 4+ clubs"), c(&["H>=5", "C>=4"]));
+        // A choice of suits is neither.
+        assert!(conds("5+ hearts or spades").is_empty());
+        // A denial of two suits is not read.
+        assert!(conds("denies 4 hearts and spades").is_empty());
+    }
+
+    #[test]
+    fn points_in_a_suit_are_not_hcp() {
+        assert!(conds("17+ pts in !S").is_empty());
+        assert!(conds("max 16 HCP or max 16 pts in !S").is_empty());
+    }
+
+    #[test]
+    fn under_and_fewer_than_are_tops() {
+        assert_eq!(conds("preemptive raise, under 10 points"), c(&["hcp<=9"]));
+        assert_eq!(conds("below 12 HCP"), c(&["hcp<=11"]));
+        assert_eq!(conds("fewer than 10 total points"), c(&["points<=9"]));
+        assert_eq!(conds("fewer than twelve HCP"), c(&["hcp<=11"]));
+        assert_eq!(conds("less than 6 points"), c(&["hcp<=5"]));
+        // Brill's "under three spades": fewer than three.
+        assert_eq!(
+            conds("6-7 HCP, no fit, under three spades, under five hearts"),
+            c(&["hcp=6..7", "S<=2", "H<=4"])
+        );
+    }
+
+    #[test]
+    fn a_choice_is_the_hull_never_one_half() {
+        // Inside a clause.
+        assert_eq!(
+            conds("11-13 balanced or 10-12 unbalanced"),
+            c(&["hcp=10..13"])
+        );
+        // Across clauses: the clause that starts with `or` and the one
+        // before it.
+        assert_eq!(
+            conds("4+ diamonds, unbalanced, or balanced 11-13"),
+            c(&["D>=4"])
+        );
+        assert_eq!(conds("5+ hearts, or 4 hearts and 4+ clubs"), c(&["H>=4"]));
+        // A half that says nothing about a quantity leaves it open.
+        let p = parse("Game-forcing, 22+ HCP or 9+ playing tricks", None);
+        assert!(p.hcp.is_none(), "{p:?}");
+        // The same text in either order reads the same.
+        assert_eq!(
+            conds("10-12 unbalanced or 11-13 balanced"),
+            conds("11-13 balanced or 10-12 unbalanced")
+        );
+    }
+
+    #[test]
+    fn partners_range_is_not_the_callers() {
+        assert_eq!(
+            conds("Balanced game values opposite the 18-19 2N rebid"),
+            c(&["balanced"])
+        );
+        assert_eq!(
+            conds("invitational, facing partner's 15-17 notrump"),
+            Vec::<String>::new()
+        );
+        assert_eq!(conds("8-9 HCP opposite a 15-17 1NT"), c(&["hcp=8..9"]));
+        assert!(conds("raise of partner’s 5+ hearts").is_empty());
+        // Only the quantity after it: the rest of the clause is the caller's.
+        assert_eq!(
+            conds("preference to partner's suit with 11-12"),
+            c(&["hcp=11..12"])
+        );
+        assert_eq!(
+            conds("game opposite a 15-17 notrump with two or more hearts"),
+            c(&["H>=2"])
+        );
     }
 
     /// An `or` is never narrower than any alternative read alone.
