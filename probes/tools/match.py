@@ -31,6 +31,9 @@ a board is table 1's North-South score minus table 2's.
 - `ben`: BEN through `ben_bid.py --worker` answering single positions,
   `config=` (default GIB-BBO), `fast` (no search), `set=section.key=value`
   (repeatable, `;`-separated).
+- `bba`: BBA (EPBot) through `bba-cli`, a process a call (~50 ms) with the
+  calls so far as `--auction-prefix`; `card=` a .bbsa (cards/bbsa/NAME or a path), `their=`
+  the opponents', `cards=` a pack checkout, `cli=`; cached by the .bbsa bytes and the binary's version.
 - `rustyadv`: Rusty with BEN as an adviser (ben-adviser-study, 2026-12-10;
   measurement only): the `rusty` options plus `adviser=` (BEN config,
   default BEN-21GF), `mode=edge` and `gap=`; see RustyAdvised.
@@ -601,6 +604,114 @@ class Brill(Robot):
                 "explanation": d.get("explanation"), "rule": d.get("ruleSet"), "secs": secs}
 
 
+class Bba(Robot):
+    """BBA (EPBot) through `bba-cli`, a black box. One process a call (~50 ms):
+    the deal as a one-board PBN, `--auction-prefix` the calls so far (EPBot
+    resumes normal bidding after it), `--all-meanings`; the answer is the
+    call after the prefix and its note. Options: `card=` a .bbsa (a stock
+    name in cards/bbsa/ or a path; default 21GF-DEFAULT), `their=` the
+    opponents' .bbsa (default the same), `cards=` a pack checkout to find them in, `cli=` the binary (default the
+    installed /Applications/Bridge Utilities/bba-cli). The explanation is
+    EPBot's meaning of the call as its note gives it ("short | ranges");
+    a call counts as alerted when it has a short meaning that is not just an
+    HCP range. Deterministic: cached by card, opponents' card and the binary."""
+    kind = "bba"
+    deterministic = True
+    CLI = "/Applications/Bridge Utilities/bba-cli"
+
+    def _cli(self):
+        return self.opts.get("cli") or self.CLI
+
+    def _card(self, name):
+        # a name: cards/bbsa/NAME.bbsa of `cards=` (a pack checkout), this
+        # checkout, the main one, or the sibling pack; else a path
+        roots = [self.opts["cards"]] if self.opts.get("cards") else []
+        roots += [ROOT, MAIN, os.path.join(GITHUB, "bridge-common-conventions")]
+        for d in dict.fromkeys(roots):
+            p = os.path.join(d, "cards", "bbsa", name + ".bbsa")
+            if os.path.exists(p):
+                return p
+        return os.path.abspath(name)
+
+    def cache_ident(self):
+        mine = self._card(self.opts.get("card", "21GF-DEFAULT"))
+        their = self._card(self.opts.get("their") or self.opts.get("card", "21GF-DEFAULT"))
+
+        def sha(p):
+            with open(p, "rb") as f:
+                return hashlib.sha1(f.read()).hexdigest()[:12]
+        ver = subprocess.run([self._cli(), "--version"], capture_output=True, text=True).stdout.strip()
+        ident = {"robot": "bba", "cli": ver, "card": sha(mine), "their": sha(their)}
+        rid = "bba-" + os.path.basename(mine)[:-5] + "-" + ident["card"][:6] \
+            + ("" if their == mine else "-vs-" + ident["their"][:6])
+        return rid, ident
+
+    @property
+    def name(self):
+        return f"BBA {self.opts.get('card', '21GF-DEFAULT')}" + (
+            f" vs {self.opts['their']}" if self.opts.get("their") else "")
+
+    def start(self, workers, log_dir, threads=None):
+        self.mine = self._card(self.opts.get("card", "21GF-DEFAULT"))
+        self.their = self._card(self.opts.get("their") or self.opts.get("card", "21GF-DEFAULT"))
+        for c in (self.mine, self.their):
+            if not os.path.exists(c):
+                raise RuntimeError(f"no card {c}")
+        if not os.path.exists(self._cli()):
+            raise RuntimeError(f"no bba-cli at {self._cli()}")
+        self.pool = _HttpPool()
+        self.sem = threading.Semaphore(workers)
+        self.tmp = os.path.join(log_dir, "bba-tmp")
+        os.makedirs(self.tmp, exist_ok=True)
+
+    def call(self, pos):
+        import tempfile
+        n = len(pos["calls"])
+        seat = (SEATS.index(pos["dealer"]) + n) % 4
+        ns, ew = (self.mine, self.their) if seat % 2 == 0 else (self.their, self.mine)
+        # the table's cards by side: our card for the side that is asking
+        vul = {"NS": "NS", "EW": "EW", "All": "Both"}.get(pos["vul"], "None")
+        with self.sem, tempfile.TemporaryDirectory(dir=self.tmp) as d:
+            inp, out = os.path.join(d, "in.pbn"), os.path.join(d, "out.pbn")
+            with open(inp, "w") as f:
+                f.write(f'[Event ""]\n[Board "1"]\n[Dealer "{pos["dealer"]}"]\n'
+                        f'[Vulnerable "{vul}"]\n[Deal "{pos["deal"]}"]\n')
+            argv = [self._cli(), "-i", inp, "-o", out, "--ns-conventions", ns, "--ew-conventions", ew,
+                    "--all-meanings", "-j", "1", "--scoring", pos["scoring"]]
+            if n:
+                argv += ["--auction-prefix", " ".join(c + "T" if len(c) == 2 and c[1] == "N" else c
+                                                        for c in pos["calls"])]
+            t = time.perf_counter()
+            r = subprocess.run(argv, capture_output=True, text=True)
+            secs = time.perf_counter() - t
+            if r.returncode or not os.path.exists(out):
+                return {"error": f"bba-cli: {r.stderr.strip()[-200:]}", "secs": secs}
+            text = open(out).read()
+        return self.parse(text, n, secs)
+
+    @staticmethod
+    def parse(text, n, secs):
+        import re
+        lines = text.splitlines()
+        i = next((k for k, l in enumerate(lines) if l.startswith("[Auction ")), None)
+        if i is None:
+            return {"error": "bba-cli: no auction", "secs": secs}
+        toks = []
+        for l in lines[i + 1:]:
+            if l.startswith("["):
+                break
+            toks += re.findall(r"(\S+)\s+=(\d+)=", l)
+        if len(toks) <= n:
+            return {"error": f"bba-cli: auction ended after {len(toks)} calls", "secs": secs}
+        call, idx = toks[n]
+        call = {"Pass": "Pass", "X": "X", "XX": "XX"}.get(call, call)
+        note = next((l[len('[Note "'):-2].partition(":")[2] for l in lines
+                     if l.startswith(f'[Note "{idx}:')), None)
+        short = (note or "").partition(" | ")[0]
+        alert = bool(note and " | " in note and short and not re.match(r"^[\d+\- ]+(HCP|total points)", short))
+        return {"call": call, "alert": alert, "explanation": note, "secs": secs}
+
+
 def call_str(c):
     """rbb's JSON call -> Pass, X, XX, 1C..7N."""
     if isinstance(c, dict):
@@ -694,7 +805,7 @@ class RustyAdvised(Rusty):
         return out
 
 
-ROBOTS = {"rusty": Rusty, "ben": Ben, "brill": Brill, "rustyadv": RustyAdvised}
+ROBOTS = {"rusty": Rusty, "ben": Ben, "brill": Brill, "rustyadv": RustyAdvised, "bba": Bba}
 
 ANSWERS = os.environ.get("RBB_MATCH_ANSWERS") or os.path.join(MAIN, ".rbb-cache", "match", "answers")
 
