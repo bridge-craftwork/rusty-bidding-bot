@@ -705,6 +705,34 @@ of 10 tokens, every core but two.
 Two checks run side by side; a build still has the machine. Give
 `match.py` no more `--workers` than its grant.
 
+**Memory (2026-12-25).** A 6-worker `match.py` run (24 `rbb call
+--batch` engines, each growing to 2-3 GB) ran the 48 GB Mac out of
+memory. The cause: the suit solver's memo (`tricks::SuitOracle`), trimmed
+only on one path, grew without bound on the paths the declarer plans
+take (`SuitOracle::solver`): one hash table of 557 MB after 500 match
+positions, 1.1 GB after 5,000. Fixes:
+- The memo is trimmed on every path (`memo_cap`, 4 million states in
+  the engine's per-thread oracle), in two generations so a trim keeps
+  what was used lately (`tricks::suit::Memo`). On 12,000 match positions
+  (Precision KK, meanings) one engine levels off near 1 GB resident
+  where it reached 2.3 GB and still grew, with the same 12,000 calls; it runs about 8%
+  slower than with the unbounded memo (18% with a 1 million cap).
+- Each engine's caches (candidate lists, consistent sets, verdicts,
+  descriptiveness; its variant engines' too) share one byte budget,
+  `RBB_CACHE_MB` (default 512): past it, the cache inserting drops its
+  least recently used quarter (`crates/engine/src/lru.rs`). Evicted
+  entries are worked out again, the same, so answers do not change.
+  `RBB_CACHE_STATS=N` prints the caches' bytes every N `call --batch`
+  answers.
+- `cpu-gate.sh -c N -m GB <command>` declares a job's memory. It is
+  admitted when the holders' declared memory plus its own fits the
+  budget (`RBB_MEM_BUDGET_GB`, default physical memory less
+  `RBB_MEM_RESERVE` = 25%) and `vm_stat` shows that much available with
+  no memory pressure. Undeclared jobs are admitted on tokens alone.
+  `match.py` declares itself: with no `-m`, the gate runs the same
+  command with `--mem-estimate` (engines × (`RBB_CACHE_MB` + 1 GB);
+  BEN 2 GB a worker). Declarations are in `~/.cache/rbb/mem/<pid>`.
+
 What's running is in `~/.cache/rbb/holders/<pid>`, which the roadmap
 chart shows. `~/.cache/rbb/ledger.tsv` gets a line per job: start,
 grant, pid, directory, command.

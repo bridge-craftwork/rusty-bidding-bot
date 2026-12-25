@@ -34,9 +34,11 @@ const TOP_SHARE: usize = 2;
 /// Random hands tried for one partner sample before the suit-by-suit sampler is used.
 const TRIES: usize = 3000;
 
-/// The suit solver's memo (per thread) is dropped at this many entries: the engine runs for
-/// hours in a server, the benchmark's 3 million is for one batch.
-const MEMO_CAP: usize = 1_000_000;
+/// The suit solver's memo (per thread) is aged at this many entries (`suit::Memo`, about
+/// 70 MB at most): the engine runs for hours in a server. 2026-12-25: the declarer plans'
+/// path never trimmed it (1.1 GB after 5,000 match positions); at 1 million a match ran
+/// about 15% slower than with no cap, so 4 million.
+const MEMO_CAP: usize = 4_000_000;
 
 /// Entries kept in the answer cache before it is dropped.
 const CACHE_CAP: usize = 4096;

@@ -54,7 +54,40 @@ impl std::hash::Hasher for MixHasher {
     }
 }
 
-type Memo = HashMap<u64, u8, std::hash::BuildHasherDefault<MixHasher>>;
+type Map = HashMap<u64, u8, std::hash::BuildHasherDefault<MixHasher>>;
+
+/// A memo in two generations: a value is looked up in the new one, then
+/// the old (and moved up when found there); `age` drops the old one and
+/// makes the new one old. So a trimmed memo keeps what was used lately
+/// instead of starting empty (clearing it all cost ~12% of a match's
+/// time, 2026-12-25).
+#[derive(Default)]
+struct Memo {
+    new: Map,
+    old: Map,
+}
+
+impl Memo {
+    fn get(&mut self, k: &u64) -> Option<&u8> {
+        if !self.new.contains_key(k) {
+            let v = self.old.remove(k)?;
+            self.new.insert(*k, v);
+        }
+        self.new.get(k)
+    }
+
+    fn insert(&mut self, k: u64, v: u8) {
+        self.new.insert(k, v);
+    }
+
+    fn len(&self) -> usize {
+        self.new.len() + self.old.len()
+    }
+
+    fn age(&mut self) {
+        self.old = std::mem::take(&mut self.new);
+    }
+}
 
 /// The ranks nobody holds are removed, so equal positions share one key.
 fn compact(h: Hands) -> Hands {
@@ -149,11 +182,13 @@ impl Solver {
         Solver::default()
     }
 
-    /// Drop the memo when it has grown past `max` states.
+    /// Age the memo when its new generation has grown past half of `max`
+    /// states: what was not used since the last time is dropped (`Memo`),
+    /// so the two generations together hold about `max` at most.
     pub fn trim(&mut self, max: usize) {
-        if self.memo.len() + self.memo_k.len() > max {
-            self.memo.clear();
-            self.memo_k.clear();
+        if self.memo.new.len() + self.memo_k.new.len() > max / 2 {
+            self.memo.age();
+            self.memo_k.age();
         }
     }
 
