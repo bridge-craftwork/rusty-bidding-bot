@@ -173,7 +173,8 @@ def classify(rec, who):
         if k in bp.INFO_KINDS:
             continue
         if k in ("ours-no-rule", "brill-no-rule"):
-            items.append(("rule", "no rule", "Rusty has no rule" if k == "ours-no-rule" else "Brill has no rule"))
+            items.append(("Rusty-no-rule" if k == "ours-no-rule" else "Brill-no-rule", "no rule",
+                          "Rusty has no rule" if k == "ours-no-rule" else "Brill has no rule"))
         elif k == "artificial":
             items.append(("artificial", "contradicts", f"artificial: Rusty {d['ours']}, Brill {d['brill']}"))
         elif k.startswith("hcp"):
@@ -345,10 +346,14 @@ def diagnose(g):
     """A first-guess one-liner; the person reading the report refines it."""
     ex = g["example"]
     gap = g["gap"]
-    if "no rule" in gap:
+    if "Rusty-no-rule" in gap:
         if g["direction"] == "brill>rusty":
-            return "our rule missing: Rusty has no rule for Brill's call here (read by fallback)"
-        return "Brill has no rule for our call: check it is a call to keep (don't care if rare)"
+            return "our rule missing: Rusty has no rule for its partner Brill's call here (read by fallback)"
+        return "our own call came from no rule (a fallback pass or call): a rule is missing"
+    if "Brill-no-rule" in gap:
+        if g["direction"] == "brill>rusty":
+            return "Brill's own call has no system rule (Brill fallback); nothing to read: don't care"
+        return "Brill has no rule for our call (reads it by inference): fine if rare, else our call is off-system"
     if "artificial" in gap:
         return "artificial vs natural: one side treats the call as a convention the other plays naturally"
     if "contradicts" in gap:
