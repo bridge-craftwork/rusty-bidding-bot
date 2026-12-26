@@ -297,13 +297,15 @@ impl Engine {
             rules: self.rules.clone(),
             variants: Mutex::new(crate::lru::LruMap::with_cap(VARIANT_LIMIT)),
             pool: self.pool.clone(),
-            consistent: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
-            interned: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
+            consistent: Mutex::new(LruMap::with_budget(variant_cap(), &self.budget)),
+            interned: Mutex::new(LruMap::with_budget(variant_cap(), &self.budget)),
             next_serial: Default::default(),
-            atoms: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
-            shows_verdicts: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
-            descriptiveness: Mutex::new(crate::lru::LruMap::with_cap(variant_cap() * 4)),
-            cands: Mutex::new(crate::lru::LruMap::with_cap(variant_cap())),
+            atoms: Mutex::new(LruMap::with_budget(variant_cap(), &self.budget)),
+            shows_verdicts: Mutex::new(LruMap::with_budget(variant_cap(), &self.budget)),
+            descriptiveness: Mutex::new(LruMap::with_budget(variant_cap() * 4, &self.budget)),
+            cands: Mutex::new(LruMap::with_budget(variant_cap(), &self.budget)),
+            // One budget for an engine and its variants.
+            budget: self.budget.clone(),
         });
         self.variants.lock().unwrap().insert(key, v.clone());
         (v, warnings)

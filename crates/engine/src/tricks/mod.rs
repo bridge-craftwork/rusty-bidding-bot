@@ -131,7 +131,14 @@ impl SuitOracle {
         }
     }
 
+    /// The suit solver, its memo dropped first when it has grown past
+    /// `memo_cap` (as `tricks` does): the plans use it directly, and a
+    /// memo nothing trimmed grew without bound (2026-12-25: a 557 MB table
+    /// after 500 match positions, in one `call --batch` engine).
     pub fn solver(&mut self) -> &mut Solver {
+        if self.solver.memo_len() > self.memo_cap {
+            self.solver.trim(0);
+        }
         &mut self.solver
     }
 
@@ -319,6 +326,38 @@ mod tests {
         let n = f("AKQ52.KQ5.A83.72");
         let s = f("J43.AJ7.KQ54.AK3");
         (deal::suits_of(&n), deal::suits_of(&s), n, s)
+    }
+
+    #[test]
+    fn the_solver_memo_is_trimmed_when_handed_out() {
+        // The plans take the solver itself (`solver()`), not `tricks`:
+        // its memo must stay near the cap that way too.
+        let cap = 30;
+        let mut o = SuitOracle {
+            memo_cap: cap,
+            ..SuitOracle::default()
+        };
+        let mut grown = 0;
+        let mut most = 0;
+        // Every way to split nine cards of a suit 4-3-2 among three hands,
+        // the fourth hand void: many distinct states.
+        for m in 0u16..(1 << 9) {
+            if m.count_ones() != 4 {
+                continue;
+            }
+            let rest: Vec<u16> = (0..9).map(|b| 1 << b).filter(|b| m & b == 0).collect();
+            let h: suit::Hands = [m, rest[0] | rest[1] | rest[2], rest[3] | rest[4], 0];
+            let before = o.solver().memo_len();
+            o.solver().dd(h, 0);
+            let after = o.solver.memo_len();
+            grown += after - before;
+            most = most.max(after);
+        }
+        assert!(
+            grown > 4 * cap,
+            "the test should overflow the memo: {grown}"
+        );
+        assert!(most <= 2 * cap, "{most}");
     }
 
     #[test]
