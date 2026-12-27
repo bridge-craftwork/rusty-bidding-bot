@@ -19,6 +19,8 @@ Written 2026-12-24, at Rick's request.
 | A narrow judgment change | `rbb select` ~2k deals that reach the sequence, paired before/after | ~10–30 min |
 | A broad judgment change | `rbb adopt` (bid test, tripwire, 100k sets, BEN check) | ~30–60 min |
 | Choosing between two cards or systems | `match.py` Rusty vs Rusty, 10k deals, paired | ~3 h an arm at 6 workers |
+| "Would game make, given what the auction shows?" | `rbb sim` (deals from the engine's knowledge, real-play referee or DD) | ~1 s for 1000 deals |
+| "Would game make on these two hands?" (zero grey) | `probes/tools/two_hand_survey.py` (both hands known, random layouts of the rest, DD; explorer link) | ~5 s for 1000 deals |
 | A bad board from Brill or a ticket | `explain-auction`, `rbb call`, then the fix's own tests | minutes |
 | How we did in the dailies | the `brill-daily` job (automatic), then `brill_report.py` or a quick parse of the day's field PBNs | nightly; seconds to read |
 | A release | the tripwire only; nothing adopted is re-measured | ~3 min |
@@ -90,6 +92,30 @@ for boards (Rick, 2026-09-24). Use while designing a rule or a threshold.
   decision: deal the hidden hands from what the auction showed, solve them,
   score candidate contracts. Use when the question is "which contract is
   better from here" (slam tries, competitive decisions, NT vs suit).
+- **`rbb sim`**, the question "would game make, given what the auction
+  shows": the hidden hands are dealt from the engine's knowledge of the
+  auction, solved at double dummy and scored by the referee (DD plus the
+  real-play spread, or plain DD with `--referee dd`). Example, Daily IMP
+  strongest hand 2026-12-26 board 5 (2H P 2S P 3H P P P, NS vul): 4S makes
+  28% at DD from what the auction shows, and 4S scores +0.85 IMPs against
+  3H with the real-play referee, -0.41 with DD. ~1 s for 1000 deals.
+- **`probes/tools/two_hand_survey.py`**, the question "would game make on
+  these two hands" (Rick, 2026-12-27): "zero grey" statistics. Both hands of
+  one partnership are known (a `--deal` string, or a board of a PBN such as
+  a Brill daily field file with `--pbn F --board N`); the other 26 cards are
+  dealt at random, 1000 layouts, solved with `rbb dd`. Prints, per strain
+  and declarer, the make % at every level with its standard error and the
+  trick distribution, the actual contract's make % beside the table's
+  result, the pair's best contract, and with `--split SK` the make % by
+  which opponent holds a named card. It also prints the **auction explorer
+  link** for the actual auction (Brill-GIB-BBO cards by default), so the
+  auction can be stepped back through with "back up one call". Run it next
+  to `rbb sim`: sim reads the auction, the survey values the hands, and the
+  gap between them is the cost of what the auction left unknown. Board 5:
+  4S by South makes 67.6% on the two hands (3S 99.5%, 3NT 96.5%, 3H 41.3%),
+  85-88% with the spade king onside, 45% offside. ~5 s for 1000 deals.
+  `--batch FILE` makes a markdown table over boards (for the boards
+  `brill_report.py` flags).
 - **dealer3 scripts** (`rbb deal run`, or dealer3 in the browser) with
   `action average`/`frequency`: quick DD statistics for a hand type, such
   as how often a slam makes or how often partner has a control.

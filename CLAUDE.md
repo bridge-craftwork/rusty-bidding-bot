@@ -397,6 +397,12 @@ local checkouts").
   distinct deal in PBN files, one JSON line each (tricks by declarer N E S
   W and strain C D H S NT, `par_ns`, `par`, `par_rank`), cached with
   `compare`'s in `.rbb-cache/dd.jsonl`.
+- `probes/tools/two_hand_survey.py --pbn FIELD.pbn --board N [--split SK] [-n 1000]`
+  (or `--deal "N:..." --pair NS`, `--batch FILE`): both hands of a pair
+  known, the make % of every contract over random layouts of the other 26
+  cards at DD (zero grey; ~5 s for 1000), the actual contract, and the
+  auction explorer link to step back through the auction; the counterpart
+  of `sim`, which deals from the auction's knowledge. docs/TESTING.md.
 - `probes/tools/brill_report.py FIELD.pbn... [--out report.md]`: Rusty in
   the Brill dailies (sibling repo `rusty-seat-service`). Input: the field
   PBN of the daily results mail, one game per table, the entrant named
