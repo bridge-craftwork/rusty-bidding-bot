@@ -203,6 +203,8 @@ on 10 of them).
 | BEN, one position (`ben_bid.py`) | What BEN bids here | ~0.3 s, plus model load | match logs | none |
 | Brill `/bid` or `/explain` | Brill's call or reading | 1 s a request (our courtesy limit), cached forever | tool default | Thorvald's server |
 | Local Brill `/bid` or `/explain` | The same, from our container | ~8 ms a call; 466 calls a second at 4 connections | measured | the Colima VM's 4 CPUs |
+| BBA match (`match.py --b bba:card=Standard-Modern-Precision,cards=<pack>`) | Head to head against BBA with a .bbsa card; BBA's meaning of every call is kept as the explanation | ~0.55 s a board at 4 workers (bba-cli a process a call, ~30 ms; Rusty ~200 ms) | measured 2026-12-24 | Rusty |
+| `bba_gap.py` + `bba_gap_report.py` | Where our reading and our calls differ from BBA's, call by call, on BBA's own auctions (both pairs one card); grouped by role and auction pattern | ~36 min for 2,400 boards at 4 workers (explain-auction a process an auction) | measured 2026-12-24 | BBA |
 | Brill match, 200 boards (`match.py --b brill:url=local`) | Head to head against Brill | **14 s** at 4 workers (1,940 Brill calls) | measured | Rusty |
 | `brill_probe.py`, 2,000 auctions | Where our reading of Brill differs | ~35 min first time, minutes after; ~1 min with `--brill-url` (estimate) | CLAUDE.md | Brill, 1 a second |
 | `brill_replay.py` | Forecast in the dailies | ~1 h first run (about 8 Brill calls per changed board), minutes after; one day's tables in 6 s with `--brill-url` | estimate / measured | Brill, 1 a second |
