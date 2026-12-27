@@ -115,7 +115,13 @@ for boards (Rick, 2026-09-24). Use while designing a rule or a threshold.
   4S by South makes 67.6% on the two hands (3S 99.5%, 3NT 96.5%, 3H 41.3%),
   85-88% with the spade king onside, 45% offside. ~5 s for 1000 deals.
   `--batch FILE` makes a markdown table over boards (for the boards
-  `brill_report.py` flags).
+  `brill_report.py` flags). `--compare 4S:N,3NT:N` scores named contracts
+  (level strain:declarer, undoubled duplicate scores, board vulnerability)
+  over the same layouts and reports wins/ties/losses, matchpoint share,
+  mean IMPs and mean score for each pair. Daily MP 2026-12-26 board 8
+  (NS, none vul): 3NT by N beats 4S by N on 67% of layouts, ties 3%, loses
+  30%, 69% of the matchpoints, +3.1 IMPs a layout (mean score 388 against
+  234; 3NT makes 93%, 4S 60%). Not in `--batch`.
 - **dealer3 scripts** (`rbb deal run`, or dealer3 in the browser) with
   `action average`/`frequency`: quick DD statistics for a hand type, such
   as how often a slam makes or how often partner has a control.

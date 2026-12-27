@@ -9,7 +9,8 @@
 
     options: [-n 1000] [--seed 1] [--split SK [--split-contract 4S]] [--json] [--rbb BIN]
              [--ns-card Brill-GIB-BBO] [--ew-card Brill-GIB-BBO]
-             [--scoring IMP|MP] [--no-gate]
+             [--scoring IMP|MP] [--no-gate] [--vul none|NS|EW|all]
+             [--compare 4S:N,3NT:N]
 
 "Zero grey" statistics (Rick, 2026-12-27): with BOTH hands of one
 partnership known, the chance each contract makes, by double dummy over
@@ -51,6 +52,18 @@ Report
   auction (`--ns-card/--ew-card`, default Brill-GIB-BBO, one of the stock
   cards of the published pack; a card name the pack does not know is
   flagged). `--json` prints the numbers as one JSON object.
+
+Compare (Rick, 2026-12-27)
+  --compare 4S:N,3NT:N[,4H:S...]: contracts as LEVEL STRAIN:DECLARER
+  (strain C D H S N or NT; the declarer one of the surveyed pair). Over
+  the same layouts each contract is scored per layout (duplicate scoring,
+  undoubled, the board's vulnerability for the declaring side; `--vul` for
+  a `--deal`), and for every pair A vs B the report gives: the % of
+  layouts where A scores more / ties / less, A's matchpoint share against
+  B (wins + half ties), the mean IMPs to A per layout (standard IMP table
+  on the score difference), and each contract's mean score and make %.
+  `--json` carries it under "compare". In --batch the option is ignored
+  (the batch table has no column for it).
 
 Python standard library only.
 """
@@ -337,6 +350,101 @@ def stock_cards():
         return None
 
 
+# --------------------------------------------------------------- scoring
+
+IMP_TABLE = [(20, 0), (50, 1), (90, 2), (130, 3), (170, 4), (220, 5), (270, 6),
+             (320, 7), (370, 8), (430, 9), (500, 10), (600, 11), (750, 12),
+             (900, 13), (1100, 14), (1300, 15), (1500, 16), (1750, 17),
+             (2000, 18), (2250, 19), (2500, 20), (3000, 21), (3500, 22),
+             (4000, 23)]
+
+
+def imps(diff):
+    """Standard IMP table: signed IMPs for a score difference."""
+    d = abs(diff)
+    v = 24
+    for top, i in IMP_TABLE:
+        if d < top:
+            v = i
+            break
+    return v if diff >= 0 else -v
+
+
+def score(level, st, tricks, vul):
+    """Duplicate score for the declaring side, undoubled (vul: that side)."""
+    need = level + 6
+    if tricks < need:
+        return -(need - tricks) * (100 if vul else 50)
+    per = 20 if st in "CD" else 30
+    trick_pts = level * per + (10 if st == "N" else 0)
+    s = trick_pts + (tricks - need) * per
+    if trick_pts >= 100:
+        s += 500 if vul else 300
+    else:
+        s += 50
+    if level == 6:
+        s += 750 if vul else 500
+    elif level == 7:
+        s += 1500 if vul else 1000
+    return s
+
+
+def parse_compare(text, pair):
+    out = []
+    for item in text.split(","):
+        m = re.match(r"^\s*([1-7])(NT|N|[CDHS])\s*:\s*([NESW])\s*$", item.upper())
+        if not m:
+            sys.exit(f"two_hand_survey: bad --compare contract {item!r} (want e.g. 4S:N)")
+        lv, st, dc = int(m.group(1)), m.group(2)[0], m.group(3)
+        if dc not in pair:
+            sys.exit(f"two_hand_survey: --compare declarer {dc} is not in the surveyed pair {pair}")
+        out.append({"name": f"{lv}{'NT' if st == 'N' else st}:{dc}", "level": lv, "strain": st, "declarer": dc})
+    if len(out) < 2:
+        sys.exit("two_hand_survey: --compare needs at least two contracts")
+    return out
+
+
+def compare(tr, contracts, vul):
+    n = len(tr)
+    per = []
+    for c in contracts:
+        si = STRAINS.index(c["strain"])
+        side_vul = vul == "All" or (vul == "NS" and c["declarer"] in "NS") or (vul == "EW" and c["declarer"] in "EW")
+        tricks = [t[c["declarer"]][si] for t in tr]
+        per.append([score(c["level"], c["strain"], k, side_vul) for k in tricks])
+        c["mean_score"] = sum(per[-1]) / n
+        c["make"] = pct(sum(1 for k in tricks if k >= c["level"] + 6), n)
+        c["vul"] = side_vul
+    pairs = []
+    for i in range(len(contracts)):
+        for j in range(i + 1, len(contracts)):
+            a, b = per[i], per[j]
+            # scores are for different declaring sides possibly: put both on A's side
+            sa = a
+            same = (contracts[i]["declarer"] in "NS") == (contracts[j]["declarer"] in "NS")
+            sb = b if same else [-x for x in b]
+            wins = sum(1 for x, y in zip(sa, sb) if x > y)
+            ties = sum(1 for x, y in zip(sa, sb) if x == y)
+            pairs.append({"a": contracts[i]["name"], "b": contracts[j]["name"],
+                          "a_more": 100 * wins / n, "tie": 100 * ties / n,
+                          "a_less": 100 * (n - wins - ties) / n,
+                          "mp_a": 100 * (wins + ties / 2) / n,
+                          "imps_a": sum(imps(x - y) for x, y in zip(sa, sb)) / n})
+    return {"n": n, "vul": vul, "contracts": contracts, "pairs": pairs}
+
+
+def render_compare(cmp):
+    L = [f"Compare {cmp['n']} layouts, vul {cmp['vul']}, undoubled duplicate scores:"]
+    for c in cmp["contracts"]:
+        L.append(f"  {c['name']:>7}: mean score {c['mean_score']:7.1f}, makes {c['make'][0]:.1f}% ±{c['make'][1]:.1f}")
+    for p in cmp["pairs"]:
+        L.append(f"  {p['a']} vs {p['b']}: {p['a']} scores more {p['a_more']:.1f}%, tie {p['tie']:.1f}%, "
+                 f"less {p['a_less']:.1f}%; matchpoints to {p['a']} {p['mp_a']:.1f}%; "
+                 f"mean IMPs to {p['a']} {p['imps_a']:+.2f} per layout")
+    L.append("")
+    return "\n".join(L)
+
+
 # ------------------------------------------------------------------- main
 
 def run_one(b, args, workdir):
@@ -376,6 +484,8 @@ def run_one(b, args, workdir):
                         "parts": parts, "unknown": unknown}
     if b.get("result") is not None:
         res["result_tricks"] = b["result"]
+    if getattr(args, "compare", None) and not getattr(args, "batch", None):
+        res["compare"] = compare(tr, parse_compare(args.compare, known_seats), b["vul"])
     return res
 
 
@@ -412,6 +522,9 @@ def render(b, res, args):
     bc = res["best_contract"]
     L.append(f"Best contract for the pair (highest level making at least 50%): "
              f"{label(bc['level'], bc['strain'])} by {bc['declarer']}, makes {bc['make']:.1f}%")
+    if res.get("compare"):
+        L.append("")
+        L.append(render_compare(res["compare"]))
     if res.get("split"):
         sp = res["split"]
         L.append("")
@@ -438,7 +551,7 @@ def link_lines(b, args):
 def board_from_args(args):
     if args.deal:
         pair = (args.pair or "NS").upper()
-        return {"deal": args.deal, "dealer": "N", "vul": "None", "scoring": args.scoring or "IMP",
+        return {"deal": args.deal, "dealer": "N", "vul": PBN_VUL.get((args.vul or "none").lower(), "None"), "scoring": args.scoring or "IMP",
                 "calls": [], "contract": None, "declarer": None, "result": None, "board": "-", "pair": pair}
     path = args.pbn
     board = args.board
@@ -506,6 +619,13 @@ def batch(args):
     print(text)
 
 
+def res_tr_stub():
+    # two layouts: NT makes 9 and spades 10; then NT 10 and spades 9
+    def t(nt, sp):
+        return {"N": [0, 0, 0, sp, nt], "S": [0] * 5, "E": [0] * 5, "W": [0] * 5}
+    return [t(9, 10), t(10, 9)]
+
+
 def self_test(args):
     args.deal = "N:62.J97532.K2.AT8 84.KQ64.9864.QJ9 AQJT73.A.AT.7632 K95.T8.QJ753.K54"
     args.pair, args.n, args.json = "NS", 200, False
@@ -524,6 +644,20 @@ def self_test(args):
     sp = res["split"]["parts"]
     assert sp["left"]["make"][0] != sp["right"]["make"][0]
     assert explorer_link(b, DEFAULT_CARD, DEFAULT_CARD).endswith("auction=2H-P-2S-P-3H-P-P-P")
+    # scoring (hand-checked) and the IMP table
+    assert score(4, "S", 10, False) == 420
+    assert score(4, "S", 11, False) == 450
+    assert score(3, "N", 10, False) == 430
+    assert score(3, "N", 8, False) == -50
+    assert score(4, "S", 8, True) == -200
+    assert score(6, "N", 12, True) == 1440
+    assert score(1, "C", 7, False) == 70 and score(2, "H", 8, False) == 110
+    assert score(5, "D", 11, True) == 600 and score(7, "N", 13, False) == 1520
+    assert [imps(d) for d in (0, 10, 20, 40, 50, 100, 420, 1500, 4000, -50, -430)] == \
+        [0, 0, 1, 1, 2, 3, 9, 17, 24, -2, -10]
+    cm = compare(res_tr_stub(), [{"name": "a", "level": 3, "strain": "N", "declarer": "N"},
+                                 {"name": "b", "level": 4, "strain": "S", "declarer": "N"}], "None")
+    assert abs(cm["pairs"][0]["a_more"] - 50) < 1e-9 and abs(cm["pairs"][0]["tie"]) < 1e-9
     print("self-test ok")
 
 
@@ -548,6 +682,8 @@ def main():
     ap.add_argument("--ew-card", default=DEFAULT_CARD)
     ap.add_argument("--rbb", default=os.path.join(ROOT, "target", "release", "rbb"))
     ap.add_argument("--no-gate", action="store_true")
+    ap.add_argument("--vul", help="vulnerability for --deal: none, NS, EW, all")
+    ap.add_argument("--compare", help="contracts to compare, e.g. 4S:N,3NT:N (level strain:declarer)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
