@@ -246,7 +246,7 @@ Register the results that steer later work (baselines, fitted parameters, calibr
 ## 8a. The schedule and how long things take (Rick, 2026-12-05)
 
 Rick follows the work on his phone through a Gantt chart: iCloud Drive,
-folder "Rusty Roadmap", file `roadmap.pdf`. `~/bin/rusty-gantt`
+folder "Claude Roadmaps/rusty", file `roadmap.pdf`. `~/bin/rusty-gantt`
 renders it every 15 minutes (launchd `com.rick.rusty-gantt`), rewriting
 only when something changed. Two files in that folder feed it, and the
 sessions keep both current:
@@ -257,6 +257,16 @@ sessions keep both current:
   `blocked`, `rick` (waiting on Rick) or `wait` (waiting on someone
   else). Update it when a task starts, finishes, slips or blocks, and
   run `~/bin/rusty-gantt` after editing.
+  Name PRs with their repo prefix (`rbb #209`, `pack #328`, `seat #24`,
+  `cc #176`), or give the task `refs = ["rbb#209", "pack#328"]`: a bare
+  `#209` names no repo and the drift check can't follow it.
+  `~/bin/roadmap-check` (master: iCloud `Claude Roadmaps/tools/roadmap_check.py`;
+  `rusty-roadmap-check` is the same file) runs as the sessions' Stop hook
+  and from rusty-gantt; it lists open tasks whose PRs have all merged,
+  recent merges no task mentions, slipped dates and worklog lag. When it
+  blocks a stop, fix what it lists before finishing. Rusty is one of the
+  projects in iCloud `Claude Roadmaps/projects.toml`; the weekly rollup across
+  them is `Roadmaps/this-week.pdf`.
 - **`worklog.jsonl`, how long things actually take.** One line per
   finished piece of work: `type`, `name`, `session`, `start`, `end`,
   `active_h` (working time, not counting waits), `cpu_min` (CPU-gate

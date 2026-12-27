@@ -2852,6 +2852,12 @@ fn call_batch(
     let [dealer, vul, scoring] = defaults;
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
+    // `RBB_CACHE_STATS=N`: the caches' memory on stderr every N answers.
+    let stats_every: u64 = std::env::var("RBB_CACHE_STATS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut answered = 0u64;
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
@@ -2910,6 +2916,20 @@ fn call_batch(
         // Each answer as it is made: a caller over a pipe (match.py, a
         // seat service) waits for it before sending the next position.
         out.flush()?;
+        answered += 1;
+        if stats_every > 0 && answered % stats_every == 0 {
+            let (used, limit, each) = engine.cache_memory();
+            let each: Vec<String> = each
+                .iter()
+                .map(|(n, b, k)| format!("{n} {}KB/{k}", b / 1024))
+                .collect();
+            eprintln!(
+                "cache: {answered} positions, {} of {} MB; {}",
+                used >> 20,
+                limit >> 20,
+                each.join(", ")
+            );
+        }
     }
     Ok(())
 }

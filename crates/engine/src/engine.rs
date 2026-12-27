@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::eval::{strain_of_suit, suit_of_strain, Bindings, Ctx, PrivateCache, Val};
 use crate::facts::{Facts, Valuation};
 use crate::knowledge::{Range, SeatKnowledge, ShownKind, ShownSrc, Tri};
-use crate::lru::{base_cap, LruMap};
+use crate::lru::{base_cap, Budget, LruMap};
 use crate::macros::Alt;
 use crate::position::{side, Ask, Forcing, Position, SideState};
 use crate::sample;
@@ -287,7 +287,39 @@ struct Verdicts {
     value: Vec<u64>,
 }
 
+impl Verdicts {
+    /// What one owns on the heap for a pool of `words` words.
+    fn bytes(words: usize) -> usize {
+        2 * words * 8 + std::mem::size_of::<Mutex<Verdicts>>() + 16
+    }
+}
+
 type VerdictMap<K> = Mutex<LruMap<K, Arc<Mutex<Verdicts>>>>;
+
+/// What a candidate list owns on the heap, near enough to budget the cache
+/// by (`lru::Budget`): the list, each candidate's bindings (a hash map of
+/// names to values) and the warnings.
+fn cand_list_bytes(cands: &[Cand], warnings: &[String]) -> usize {
+    let slot = std::mem::size_of::<(String, Val)>() + 1;
+    cands.len() * std::mem::size_of::<Cand>()
+        + cands
+            .iter()
+            .map(|c| {
+                c.b.capacity() * slot
+                    + c.b
+                        .iter()
+                        .map(|(k, v)| {
+                            k.capacity()
+                                + match v {
+                                    Val::Ask(s, l) => s.capacity() + l.capacity(),
+                                    _ => 0,
+                                }
+                        })
+                        .sum::<usize>()
+            })
+            .sum::<usize>()
+        + warnings.iter().map(|w| w.capacity() + 24).sum::<usize>()
+}
 
 type IndexCache = LruMap<ConsistentKey, Arc<Consistent>>;
 
@@ -376,6 +408,9 @@ pub struct Engine {
     shows_verdicts: VerdictMap<String>,
     descriptiveness: Mutex<LruMap<String, f64>>,
     cands: Mutex<CandCache>,
+    /// The bytes the caches above may hold, shared with the variant
+    /// engines (`RBB_CACHE_MB`; `lru::Budget`).
+    budget: Arc<Budget>,
     /// Who `Step::announcement` is written for.
     audience: crate::explain::Audience,
     /// Whose alerting rules `alert` follows (`alerts.toml`).
@@ -433,6 +468,7 @@ impl Engine {
         };
         let (ns, ns_tuning) = side(ns, &choices[0], "North-South")?;
         let (ew, ew_tuning) = side(ew, &choices[1], "East-West")?;
+        let budget = Budget::from_env();
         Ok(Engine {
             systems: [
                 Arc::new(System::new_with_relay(
@@ -457,13 +493,14 @@ impl Engine {
             rules: Arc::new(rules.clone()),
             variants: Mutex::new(LruMap::with_cap(crate::lru::VARIANT_LIMIT)),
             pool: Arc::new(sample::pool()),
-            consistent: Mutex::new(LruMap::with_cap(base_cap())),
-            interned: Mutex::new(LruMap::with_cap(base_cap())),
+            consistent: Mutex::new(LruMap::with_budget(base_cap(), &budget)),
+            interned: Mutex::new(LruMap::with_budget(base_cap(), &budget)),
             next_serial: Default::default(),
-            atoms: Mutex::new(LruMap::with_cap(base_cap())),
-            shows_verdicts: Mutex::new(LruMap::with_cap(base_cap())),
-            descriptiveness: Mutex::new(LruMap::with_cap(base_cap() * 4)),
-            cands: Mutex::new(LruMap::with_cap(base_cap())),
+            atoms: Mutex::new(LruMap::with_budget(base_cap(), &budget)),
+            shows_verdicts: Mutex::new(LruMap::with_budget(base_cap(), &budget)),
+            descriptiveness: Mutex::new(LruMap::with_budget(base_cap() * 4, &budget)),
+            cands: Mutex::new(LruMap::with_budget(base_cap(), &budget)),
+            budget,
             audience: Default::default(),
             regulator: Default::default(),
         })
@@ -711,11 +748,12 @@ impl Engine {
         }
         let mut warnings = Vec::new();
         let cands = self.candidates(pos, pos.next_caller(), &mut warnings, None);
+        let heap = key.len() + cand_list_bytes(&cands, &warnings);
         let c = Arc::new((cands, warnings));
         self.cands
             .lock()
             .unwrap()
-            .insert(key.to_string(), c.clone());
+            .insert_sized(key.to_string(), c.clone(), heap);
         c
     }
 
@@ -724,6 +762,29 @@ impl Engine {
         let c = self.cands.lock().unwrap();
         let (hits, misses) = c.stats();
         (hits, misses, c.len())
+    }
+
+    /// The bytes the engine's caches (its variants' included) are charged
+    /// now, and their budget (`RBB_CACHE_MB`), with each cache's own and
+    /// its entries: (name, bytes, entries).
+    pub fn cache_memory(&self) -> (usize, usize, Vec<(&'static str, usize, usize)>) {
+        fn one<K: std::hash::Hash + Eq, V: Clone>(
+            name: &'static str,
+            m: &Mutex<LruMap<K, V>>,
+        ) -> (&'static str, usize, usize) {
+            let m = m.lock().unwrap();
+            (name, m.bytes(), m.len())
+        }
+        let each = vec![
+            one("cands", &self.cands),
+            one("consistent", &self.consistent),
+            one("interned", &self.interned),
+            one("atoms", &self.atoms),
+            one("shows_verdicts", &self.shows_verdicts),
+            one("descriptiveness", &self.descriptiveness),
+            one("variants", &self.variants),
+        ];
+        (self.budget.used(), self.budget.limit(), each)
     }
 
     pub fn system(&self, seat: Direction) -> &System {
@@ -938,16 +999,18 @@ impl Engine {
             if bits.iter().all(|&w| w == 0) {
                 break;
             }
-            let atom =
-                self.atoms
-                    .lock()
-                    .unwrap()
-                    .get_or_insert_with((actor.to_index() as u8, id), || {
+            let atom = self.atoms.lock().unwrap().get_or_insert_sized(
+                (actor.to_index() as u8, id),
+                || {
+                    (
                         Arc::new(Mutex::new(Verdicts {
                             computed: vec![0; words],
                             value: vec![0; words],
-                        }))
-                    });
+                        })),
+                        Verdicts::bytes(words),
+                    )
+                },
+            );
             let mut a = atom.lock().unwrap();
             for w in 0..words {
                 let mut need = bits[w] & !a.computed[w];
@@ -987,11 +1050,18 @@ impl Engine {
         }
         let serial = {
             let mut interned = self.interned.lock().unwrap();
-            interned.get_or_insert_with(bits.clone(), || {
-                self.next_serial
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            interned.get_or_insert_sized(bits.clone(), || {
+                (
+                    self.next_serial
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                    bits.len() * 8,
+                )
             })
         };
+        let heap = key.ids.capacity() * 4
+            + ids.capacity() * 4
+            + bits.capacity() * 8
+            + std::mem::size_of::<Consistent>();
         let ids = Arc::new(Consistent {
             ids,
             bits,
@@ -1001,7 +1071,7 @@ impl Engine {
         self.consistent
             .lock()
             .unwrap()
-            .insert(key.clone(), ids.clone());
+            .insert_sized(key.clone(), ids.clone(), heap);
         ids
     }
 
@@ -1121,11 +1191,14 @@ impl Engine {
                 .shows_verdicts
                 .lock()
                 .unwrap()
-                .get_or_insert_with(vk, || {
-                    Arc::new(Mutex::new(Verdicts {
-                        computed: vec![0; words],
-                        value: vec![0; words],
-                    }))
+                .get_or_insert_sized(vk, || {
+                    (
+                        Arc::new(Mutex::new(Verdicts {
+                            computed: vec![0; words],
+                            value: vec![0; words],
+                        })),
+                        Verdicts::bytes(words),
+                    )
                 });
             let mut a = atom.lock().unwrap();
             let mut b = c.b.clone();
@@ -1149,7 +1222,11 @@ impl Engine {
             }
             drop(a);
             let d = 1.0 - pass as f64 / ids.len() as f64;
-            self.descriptiveness.lock().unwrap().insert(key, d);
+            let heap = key.capacity();
+            self.descriptiveness
+                .lock()
+                .unwrap()
+                .insert_sized(key, d, heap);
             return d;
         }
         // A condition counted in arithmetic (`+ doubler_four(x)`) would be
@@ -1180,7 +1257,11 @@ impl Engine {
             }
         }
         let d = 1.0 - pass as f64 / ids.len() as f64;
-        self.descriptiveness.lock().unwrap().insert(key, d);
+        let heap = key.capacity();
+        self.descriptiveness
+            .lock()
+            .unwrap()
+            .insert_sized(key, d, heap);
         d
     }
 

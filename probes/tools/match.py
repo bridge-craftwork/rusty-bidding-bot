@@ -34,6 +34,11 @@ a board is table 1's North-South score minus table 2's.
 - `bba`: BBA (EPBot) through `bba-cli`, a process a call (~50 ms) with the
   calls so far as `--auction-prefix`; `card=` a .bbsa (cards/bbsa/NAME or a path), `their=`
   the opponents', `cards=` a pack checkout, `cli=`; cached by the .bbsa bytes and the binary's version.
+- `mixed:SPEC1+SPEC2`: a partnership of two different robots, SPEC1 in the
+  North or East seat and SPEC2 in South or West, each call asked of the
+  robot in that seat (`mixed:brill:url=local,system=GIB-BBO+rusty:card=Brill-GIB-BBO,meanings`);
+  each call's record carries `who`. Gaps between partners:
+  `brill_partner_gaps.py`.
 - `rustyadv`: Rusty with BEN as an adviser (ben-adviser-study, 2026-12-10;
   measurement only): the `rusty` options plus `adviser=` (BEN config,
   default BEN-21GF), `mode=edge` and `gap=`; see RustyAdvised.
@@ -345,6 +350,11 @@ class Robot:
     def stop(self):
         self.pool.stop()
 
+    def mem_gb(self, workers):
+        """The memory the robot's processes need at most with `workers`
+        (for the CPU gate's memory admission, `--mem-estimate`)."""
+        return 0.0
+
     def startup(self):
         return {"workers_s": self.pool.startup_s, "restarts": self.pool.restarts}
 
@@ -418,6 +428,13 @@ class Rusty(Robot):
             self.pool_ew = Pool("rusty-ew", argv(their, mine, theirs, ours), workers, log_dir, hello)
             self.pool_ew.start()
 
+    def mem_gb(self, workers):
+        # One engine per worker, and a second pool with their card; each
+        # engine levels off at its cache budget (RBB_CACHE_MB) plus its
+        # rules and tables (RUSTY_ENGINE_BASE_GB).
+        engines = workers * (2 if self.opts.get("their") else 1)
+        return engines * rusty_engine_gb()
+
     def stop(self):
         self.pool.stop()
         if self.pool_ew:
@@ -456,6 +473,9 @@ class Rusty(Robot):
 class Ben(Robot):
     kind = "ben"
     deterministic = True  # checked: s7 and s8 agreed on all 101,439 shared positions
+
+    def mem_gb(self, workers):
+        return workers * 2.0  # a TensorFlow worker, estimated
 
     def cache_ident(self):
         sets = ";".join(s for s in (self.opts.get("set") or "").split(";") if s)
@@ -720,6 +740,18 @@ def call_str(c):
     return {"Pass": "Pass", "Double": "X", "Redouble": "XX"}[c]
 
 
+# What one `rbb call --batch` engine holds at most besides its cache budget:
+# the rules, tables, the suit solver's memo, per-thread caches and allocator
+# slack (2026-12-25, 12,000 match positions, Precision KK with meanings:
+# about 1.05 GB resident at most, 0.13 GB of it in the budgeted caches).
+RUSTY_ENGINE_BASE_GB = 1.0
+
+
+def rusty_engine_gb():
+    mb = int(os.environ.get("RBB_CACHE_MB") or 512)
+    return RUSTY_ENGINE_BASE_GB + mb / 1024
+
+
 class RustyAdvised(Rusty):
     """Rusty with BEN as an adviser (measurement only, ben-adviser-study,
     2026-12-10). At each Rusty decision where two or more distinct calls
@@ -750,6 +782,9 @@ class RustyAdvised(Rusty):
     def stop(self):
         super().stop()
         self.ben.stop()
+
+    def mem_gb(self, workers):
+        return super().mem_gb(workers) + Ben({}, self.args).mem_gb(workers)
 
     def raw(self, pos):
         n = len(pos["calls"])
@@ -1009,7 +1044,44 @@ def warm_cache(robot, spec, scoring, runs):
     return len(conflicts)
 
 
+class Mixed(Robot):
+    """A partnership of two different robots (brill-partner-gaps, 2026-12-24):
+    `mixed:SPEC1+SPEC2`, SPEC1 sitting North or East and SPEC2 South or West,
+    each call asked of the robot in that seat. A deterministic member is
+    cached as usual. Each call's record says which robot made it (`who`)."""
+    kind = "mixed"
+    deterministic = False
+
+    def __init__(self, specs, args):
+        super().__init__({}, args)
+        self.subs = [with_cache(make_robot(s, args), args.no_cache) for s in specs]
+        self.pool = _HttpPool()
+
+    @property
+    def name(self):
+        return "mixed " + " + ".join(r.name for r in self.subs)
+
+    def start(self, workers, log_dir, threads=None):
+        for r in self.subs:
+            r.start(workers, log_dir)
+
+    def call(self, pos):
+        i = 0 if pos_seat(pos) in "NE" else 1
+        r = self.subs[i].call(pos)
+        r["who"] = self.subs[i].kind
+        return r
+
+    def stop(self):
+        for r in self.subs:
+            r.stop()
+
+    def startup(self):
+        return {"workers_s": [], "restarts": 0}
+
+
 def make_robot(spec, args):
+    if spec.startswith("mixed:"):
+        return Mixed(spec[6:].split("+"), args)
     kind, _, rest = spec.partition(":")
     if kind not in ROBOTS:
         sys.exit(f"unknown robot {kind!r} (known: {', '.join(ROBOTS)})")
@@ -1157,6 +1229,8 @@ def play_table(hands, deal, robots, scoring):
             m["rule"] = r["rule"]
         if r.get("cached"):
             m["cached"] = True
+        if r.get("who"):
+            m["who"] = r["who"]
         if "adv" in r:  # ben-adviser-study: the adviser's record
             m["adv"] = r["adv"]
             if "was" in r:
@@ -1757,7 +1831,15 @@ def main():
                     help="ask N random cached positions of each cached robot live; nonzero exit on a difference")
     ap.add_argument("--warm-cache", nargs="+", metavar="RUN",
                     help="fill the answer cache from these runs' boards.jsonl (same robot spec and scoring)")
+    ap.add_argument("--mem-estimate", action="store_true",
+                    help="print the GB this run's robots need at most (cpu-gate.sh asks) and exit")
     a = ap.parse_args()
+
+    if a.mem_estimate:
+        # Nothing else is done: the CPU gate runs this before admitting.
+        workers = a.bench_workers if a.bench else a.workers
+        print(f"{sum(make_robot(x, a).mem_gb(workers) for x in (a.a, a.b)):.1f}")
+        return
 
     run = os.path.abspath(a.run)
     os.makedirs(os.path.join(run, "logs"), exist_ok=True)

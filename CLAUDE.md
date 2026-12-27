@@ -4,6 +4,7 @@ Rule-based bridge bidding engine in Rust (native + WASM). Design: docs/DESIGN.md
 the proposed top-down judgment layer (placement, competition, slam entry): docs/JUDGMENT-LAYER.md.
 Decisions on the bidding model (captaincy, floors and tops of ranges, controls) and
 their basis: docs/BIDDING-MODEL.md; add to it when Rick rules or an experiment settles one.
+Which test or probe to use for a question or change, and when: docs/TESTING.md.
 
 ## Hard rules
 
@@ -69,6 +70,16 @@ regression.
   `~/.cache/rbb/ledger.tsv` logs every job. Give `match.py` `--workers`
   no more than its grant. A new worktree seeds `target/` from the main checkout's
   (copy-on-write), so it builds in seconds, not minutes.
+
+  **Memory** (2026-12-25): a job may declare what it needs,
+  `cpu-gate.sh -c N -m GB <command>`; it then also waits until the
+  running jobs' declared memory plus its own fits the budget (physical
+  RAM less 25%, `RBB_MEM_BUDGET_GB`) and the machine has that much free
+  and is not under memory pressure. `match.py` declares its own (the gate
+  asks `match.py ... --mem-estimate`: engines × (cache budget + 1 GB)).
+  Each `rbb` engine's caches stop at `RBB_CACHE_MB` (default 512 MB,
+  shared with its variant engines); `RBB_CACHE_STATS=N` makes `call
+  --batch` print their size every N answers.
 
 ## Related repos (sibling checkouts, `../<repo>`)
 
