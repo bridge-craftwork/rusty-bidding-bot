@@ -4,6 +4,7 @@ Rule-based bridge bidding engine in Rust (native + WASM). Design: docs/DESIGN.md
 the proposed top-down judgment layer (placement, competition, slam entry): docs/JUDGMENT-LAYER.md.
 Decisions on the bidding model (captaincy, floors and tops of ranges, controls) and
 their basis: docs/BIDDING-MODEL.md; add to it when Rick rules or an experiment settles one.
+Which test or probe to use for a question or change, and when: docs/TESTING.md.
 
 ## Hard rules
 
