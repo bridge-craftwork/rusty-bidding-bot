@@ -3,8 +3,14 @@
 
     cpu-gate.sh [-c N] [-m GB] <command> [args...]
 
-The machine's budget is RBB_CPU_TOKENS tokens (default: every core but two;
-Rick, 2026-10-05: keep two free). A job asks for N of them and runs when that
+The machine's budget is RBB_CPU_TOKENS tokens when set; otherwise it goes by
+the clock (Rick, 2026-12-30: all 8 performance cores were busy on a 10-token
+budget): RBB_CPU_DAY_TOKENS (default 6) by day, every core but two at night
+(RBB_CPU_NIGHT, default "23-7", local hours). macOS fills the performance
+cores first, so a day budget under their count leaves some for interactive
+work. A job asks for N tokens; a grant above the budget is cut to it,
+looked at again while the job waits (a build queued at night and still
+waiting at 07:00 runs on the day budget). A job asks for N of them and runs when that
 many are free, with RBB_CPUS=N (and the cargo, Rust test and Rayon thread
 counts set from it) at nice RBB_NICE (default 5). Grants (Rick, 2026-12-05):
 
@@ -39,6 +45,14 @@ own: when the command runs match.py and no -m is given, the gate asks it
 (`match.py ... --mem-estimate`, its engines times the per-engine cap). Each
 declaring holder writes ~/.cache/rbb/mem/<pid> (GB).
 
+Accounting (2026-12-30, after a 6-token test run used about 12 threads: its
+tests started rbb programs that sized their own pools from RBB_CPUS): every
+10 s the gate sums the CPU of the command's whole process tree (ps %cpu).
+Over the grant by more than one core twice running, it warns once on
+stderr. The end ledger line gets an eighth field, `cpu=<mean>/<peak>`: mean
+cores from the children's rusage over the wall time, peak from the samples,
+with ` over` appended when the warning fired.
+
 RBB_CPU_GATE_HELD (set for the command) makes nested calls run straight away;
 RBB_CPU_GATE=off skips the gate. Each job writes two ledger lines
 to ~/.cache/rbb/ledger.tsv: a start (time, grant, pid, directory, command)
@@ -64,6 +78,49 @@ def ncpu():
         return int(subprocess.run(["sysctl", "-n", "hw.ncpu"], capture_output=True, text=True).stdout)
     except Exception:
         return os.cpu_count() or 4
+
+
+def full_budget():
+    n = ncpu()
+    return max(1, n - 2 if n > 3 else 1)
+
+
+def budget(now=None):
+    """Core tokens available now: RBB_CPU_TOKENS, else the day or night budget."""
+    if os.environ.get("RBB_CPU_TOKENS"):
+        return max(1, int(os.environ["RBB_CPU_TOKENS"]))
+    full = full_budget()
+    try:
+        start, end = (int(x) for x in (os.environ.get("RBB_CPU_NIGHT") or "23-7").split("-"))
+    except ValueError:
+        start, end = 23, 7
+    h = (now or time.localtime()).tm_hour
+    night = (h >= start or h < end) if start > end else (start <= h < end)
+    if night:
+        return full
+    return max(1, min(int(os.environ.get("RBB_CPU_DAY_TOKENS") or 6), full))
+
+
+def tree_cpu(root):
+    """Cores used now by `root` and its descendants (sum of ps %cpu / 100)."""
+    try:
+        out = subprocess.run(["ps", "-Ao", "pid=,ppid=,pcpu="], capture_output=True, text=True).stdout
+    except OSError:
+        return 0.0
+    kids, cpu = {}, {}
+    for line in out.splitlines():
+        try:
+            pid, ppid, pc = line.split()
+            kids.setdefault(int(ppid), []).append(int(pid))
+            cpu[int(pid)] = float(pc)
+        except ValueError:
+            pass
+    total, todo = 0.0, [root]
+    while todo:
+        p = todo.pop()
+        total += cpu.get(p, 0.0)
+        todo.extend(kids.get(p, []))
+    return total / 100
 
 
 def legacy_held():
@@ -209,11 +266,12 @@ def main():
     if os.environ.get("RBB_CPU_GATE_HELD") or os.environ.get("RBB_CPU_GATE", "on") == "off":
         run_direct(args)
 
-    total = int(os.environ.get("RBB_CPU_TOKENS") or max(1, ncpu() - 2 if ncpu() > 3 else 1))
+    total = budget()
     if grant is None:
         grant = int(os.environ.get("RBB_CPU_GRANT") or 0) or (
-            total if os.path.basename(args[0]) in BIG else min(4, total))
-    grant = max(1, min(grant, total))
+            full_budget() if os.path.basename(args[0]) in BIG else 4)
+    asked = max(1, grant)
+    grant = min(asked, total)
     if mem is None:
         mem = float(os.environ.get("RBB_MEM_GB") or 0) or match_estimate(args)
     if mem > 0 and mem > mem_budget_gb():
@@ -242,17 +300,26 @@ def main():
                 mem_told = True
             time.sleep(2)
             continue
+        # Tokens are counted over every slot the night budget has, so jobs
+        # holding high-numbered tokens still count against a smaller day
+        # budget; admit when the busy ones plus ours fit the budget now.
+        total = budget()
+        grant = min(asked, total)
         if not legacy_held():
-            for i in range(total):
-                if len(taken) == grant:
-                    break
+            busy = 0
+            for i in range(max(total, full_budget())):
                 fd = os.open(os.path.join(TOK_DIR, f"t{i}"), os.O_RDWR | os.O_CREAT, 0o644)
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    taken.append(fd)
                 except BlockingIOError:
                     os.close(fd)
-            if len(taken) == grant:
+                    busy += 1
+                    continue
+                if len(taken) < grant:
+                    taken.append(fd)
+                else:
+                    os.close(fd)
+            if len(taken) == grant and busy + grant <= total:
                 break
         for fd in taken:  # not enough: give back and wait, keeping our place in line
             os.close(fd)
@@ -292,6 +359,9 @@ def main():
             pass
 
     log([stamp, "start", grant, me, os.getcwd(), " ".join(args)])
+    import resource
+    import threading
+    ru0 = resource.getrusage(resource.RUSAGE_CHILDREN)
     env = dict(os.environ)
     env["RBB_CPU_GATE_HELD"] = "1"
     env["RBB_CPUS"] = str(grant)
@@ -303,9 +373,29 @@ def main():
     child = subprocess.Popen(args, env=env, preexec_fn=lambda: os.nice(nice))
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda s, _f: child.send_signal(s))
+    usage = {"peak": 0.0, "over": False}
+    done = threading.Event()
+
+    def watch():
+        high = 0
+        while not done.wait(10):
+            used = tree_cpu(child.pid)
+            usage["peak"] = max(usage["peak"], used)
+            high = high + 1 if used > grant + 1 else 0
+            if high >= 2 and not usage["over"]:
+                usage["over"] = True
+                print(f"cpu-gate: pid {child.pid} is using {used:.1f} cores on a grant of {grant} "
+                      f"({' '.join(args)[:120]})", file=sys.stderr)
+
+    threading.Thread(target=watch, daemon=True).start()
     rc = child.wait()
-    log([time.strftime("%Y-%m-%d %H:%M:%S"), "end", grant, me, f"rc={rc}", f"{time.time() - start:.0f}s",
-         " ".join(args)])
+    done.set()
+    wall = time.time() - start
+    ru = resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu_s = (ru.ru_utime - ru0.ru_utime) + (ru.ru_stime - ru0.ru_stime)
+    cpu_field = f"cpu={cpu_s / max(wall, 1):.1f}/{usage['peak']:.1f}" + (" over" if usage["over"] else "")
+    log([time.strftime("%Y-%m-%d %H:%M:%S"), "end", grant, me, f"rc={rc}", f"{wall:.0f}s",
+         " ".join(args), cpu_field])
     for path in (hold, mem_file):
         try:
             if path:

@@ -57,10 +57,17 @@ regression.
   record the decision and why in the notes, and collect questions for
   his next check-in; he would rather redo a wrong turn than wait.
 - **CPU:** heavy work goes through `cpu-gate.sh [-c N] <command>`,
-  across all checkouts. The budget is every core but two, as 10 core
-  tokens (Rick, 2026-12-05). A job waits in arrival order until its N
-  are free, then runs with `RBB_CPUS=N`, niced. Grants:
-  - builds (`dev-build.sh`, cargo): all 10, by default;
+  across all checkouts. The budget is 6 core tokens by day and 10 (every
+  core but two) from 23:00 to 07:00 (Rick, 2026-12-05 and 2026-12-30: the
+  day budget keeps performance cores free; `RBB_CPU_TOKENS` fixes it). A job
+  waits in arrival order until its N are free, then runs with
+  `RBB_CPUS=N`, niced; a grant above the budget is cut to it. The gate
+  measures each job's real CPU (its whole process tree), warns when it runs
+  over its grant, and logs `cpu=mean/peak` on the ledger's end line. A
+  program must stay within `RBB_CPUS` all told: `dev-build.sh test` gives
+  the grant to test threads and one thread to anything a test starts.
+  Grants:
+  - builds (`dev-build.sh`, cargo): the whole budget, by default;
   - checks (BEN check, 100k compare, `bid test`, probes): 4, the
     default;
   - studies and simulations: `-c 6`.

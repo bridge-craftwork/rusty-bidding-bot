@@ -67,6 +67,15 @@ if [[ -z ${RBB_CPUS:-} ]]; then
 fi
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-$RBB_CPUS}
 export RUST_TEST_THREADS=${RUST_TEST_THREADS:-$RBB_CPUS}
+# A test run spends the grant on test threads, so a program a test starts
+# (rbb bid-pbn, compare) or a pool it builds runs on one thread; otherwise each
+# of N test threads could start an N-thread engine (2026-12-30: a 6-token test
+# run kept about 12 threads busy).
+sub=""
+for a in "$@"; do case $a in -*|+*) ;; *) sub=$a; break ;; esac; done
+if [[ $sub == test || $sub == nextest || $sub == bench ]]; then
+    export RBB_CPUS=1 RAYON_NUM_THREADS=1
+fi
 
 # A new agent worktree has no target/ and would compile everything from
 # scratch. Start it from a copy-on-write clone of the main checkout's

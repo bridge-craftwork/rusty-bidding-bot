@@ -13,8 +13,13 @@
 # studies and simulations pass -c 6. Two checks run side by side; a build
 # still has the machine.
 #
+# Rick (2026-12-30): all 8 performance cores were busy, so the budget goes by
+# the clock: 6 tokens by day, 10 from 23:00 to 07:00 (RBB_CPU_DAY_TOKENS,
+# RBB_CPU_NIGHT); a grant above it is cut to it. The gate also measures each
+# job's real CPU, warns when one runs over its grant and logs cpu=mean/peak.
+#
 # dev-build.sh goes through it by itself. RBB_CPU_GATE=off skips the gate,
-# RBB_NICE sets the priority (default 5), RBB_CPU_TOKENS the budget,
+# RBB_NICE sets the priority (default 5), RBB_CPU_TOKENS a fixed budget,
 # RBB_CPU_GRANT a default grant. The work is scripts/cpu_gate.py (its
 # docstring has the mechanics); what is running: ~/.cache/rbb/holders/,
 # the job ledger: ~/.cache/rbb/ledger.tsv.
