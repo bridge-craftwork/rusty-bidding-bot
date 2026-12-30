@@ -114,7 +114,7 @@ the right call on most hands, and the gap is a hand-by-hand matter (the
 confirmed share is 7-9%). The first non-low rows by visits are slam: `1S P
 3S P 4S P` (77 visits, 5 confirmed, "slam try S", our own 4S passed) and
 `2NT P 3NT P` (40, 14 confirmed, "slam try C"); mid: `1D 1NT` (70) and
-`1C 1NT` (65), "No suitable bid" after our own overcall's partner bid.
+`1C 1NT` (65), "No suitable bid".
 
 Top by confirmed (the better list for work): the four direct-seat
 passes above (72, 57, 54, 49), `1C P 1D` (24), `2D` (20), `2S` (16),
@@ -136,7 +136,7 @@ second pass over their runout or raise was a missed double or competition
 
 ## Not measured
 
-The 100k random set, the Brill dailies and the other 15 Cup matches (the
+The 100k random set, the Brill dailies and the other Cup matches (the
 scan takes `--pbn` of any of them, `--us Rusty`); and a full 50-board
 corpus scan (`--per-scenario` unset). Rerun:
 
