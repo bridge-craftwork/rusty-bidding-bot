@@ -2840,6 +2840,13 @@ impl<'a> Ctx<'a> {
             },
             None => 0.0,
         };
+        self.worth_at(level, t, c)
+    }
+
+    /// `worth_of` for a level, a trump suit and the chance `c` (0 to 1) that
+    /// partner corrects a wrong stop. Also the tier trace's one question
+    /// (`Engine::tier_trace`), so it is asked once a suit, not once an answer.
+    pub(crate) fn worth_at(&self, level: i32, t: usize, c: f64) -> R<Option<crate::slam::Worth>> {
         let Some(l1) = self.slam_layer1(t)? else {
             return Ok(None);
         };

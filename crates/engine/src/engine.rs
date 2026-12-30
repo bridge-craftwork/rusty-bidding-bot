@@ -1290,6 +1290,125 @@ impl Engine {
         ctx.slam_ranges(t).ok().map(|r| r.p)
     }
 
+    /// The side's tier for `hand` at `pos` (docs/RULE-TIERS.md section 3.1):
+    /// each tier primitive's answer and the aim they give. Trace only.
+    pub fn tier_trace(&self, pos: &Position, hand: &Hand) -> crate::tier::TierTrace {
+        use crate::tier::{TierAnswer, TierTrace};
+        let actor = pos.next_caller();
+        let facts = Facts::new(hand);
+        let params = crate::eval::Params::default();
+        let valuation = self.valuation[side(actor)];
+        let ctx = Ctx {
+            pos,
+            actor,
+            hand: Some(&facts),
+            params: &params,
+            valuation,
+            private: None,
+        };
+        let holds = |text: &str| {
+            bidspec::expr::parse_str(text)
+                .ok()
+                .and_then(|e| ctx.cond(&e, &mut Bindings::default()).ok())
+                == Some(Tri::True)
+        };
+        // Strains that can still be a fit: notrump, and each suit where my
+        // length and the most partner can hold reach eight.
+        let pk = pos.knowledge(actor.partner());
+        let suits: Vec<(usize, &'static str)> = [(3, "S"), (2, "H"), (1, "D"), (0, "C")]
+            .into_iter()
+            .filter(|&(s, _)| facts.len[s] + pk.len[s].hi >= 8)
+            .collect();
+        // The first of `answers` (best first) that holds in some strain.
+        let best = |answers: &[(&'static str, &dyn Fn(&str) -> String)],
+                    strains: &[&'static str],
+                    none: &'static str|
+         -> TierAnswer {
+            for (name, f) in answers {
+                if let Some(x) = strains.iter().find(|x| holds(&f(x))) {
+                    return TierAnswer {
+                        answer: name,
+                        strain: Some(x),
+                    };
+                }
+            }
+            TierAnswer {
+                answer: none,
+                strain: None,
+            }
+        };
+        let mut game_strains: Vec<&'static str> = vec!["N"];
+        game_strains.extend(suits.iter().map(|&(_, l)| l));
+        let g = |w: &'static str| move |x: &str| format!("we.game({x}) is {w}");
+        let (gb, gt) = (g("bid"), g("try"));
+        let mut game = best(&[("bid", &gb), ("try", &gt)], &game_strains, "stop");
+        if game.answer == "stop" {
+            game.strain = None;
+        }
+        // Slam: asked once a suit, and only where partner has bid and the
+        // two hands can hold the points (under 25 HCP is no slam).
+        let partner_bid = (0..pos.calls.len())
+            .any(|i| pos.caller(i) == actor.partner() && pos.calls[i] != Call::Pass);
+        let mut slam = TierAnswer {
+            answer: "no",
+            strain: None,
+        };
+        if partner_bid && facts.hcp + pk.hcp.hi >= 25 {
+            let mut best_rank = 0;
+            for &(s, l) in &suits {
+                let rank = match ctx.worth_at(6, s, 0.0) {
+                    Ok(Some(crate::slam::Worth::Yes)) => 3,
+                    Ok(Some(crate::slam::Worth::Ask)) => 2,
+                    Ok(Some(crate::slam::Worth::Try)) => 1,
+                    _ => 0,
+                };
+                if rank > best_rank {
+                    best_rank = rank;
+                    slam = TierAnswer {
+                        answer: ["no", "try", "ask", "yes"][rank],
+                        strain: Some(l),
+                    };
+                }
+            }
+        }
+        let pass_forcing = crate::compete::pass_forcing(pos, actor, valuation.power_majority);
+        let compete = crate::compete::Setting::new(pos, actor, valuation.compete, pass_forcing)
+            .and_then(|s| {
+                s.eval_hand(crate::compete::Hand {
+                    hcp: facts.hcp,
+                    len: facts.len,
+                })
+            })
+            .map(|e| TierAnswer {
+                answer: match e.answer {
+                    crate::compete::Answer::Act => "act",
+                    crate::compete::Answer::Stop => "stop",
+                    crate::compete::Answer::Double => "double",
+                    crate::compete::Answer::Defer => "defer",
+                },
+                strain: Some(e.strain),
+            });
+        let aim = if partner_bid && slam.answer != "no" {
+            "slam"
+        } else if partner_bid && game.answer == "bid" {
+            "game"
+        } else if partner_bid && game.answer == "try" {
+            "mid"
+        } else if matches!(compete.as_ref().map(|c| c.answer), Some("act" | "double")) {
+            "low"
+        } else {
+            "unknown"
+        };
+        TierTrace {
+            aim,
+            compete,
+            game,
+            slam,
+            partner_bid,
+            pass_forcing,
+        }
+    }
+
     /// An empty auction.
     pub fn start(&self, dealer: Direction, vul: Vulnerability, scoring: ScoringMethod) -> Position {
         let mut pos = Position::new(dealer, vul, scoring);

@@ -2900,6 +2900,7 @@ fn call_batch(
             Ok(p) => {
                 let (d, rows) = decide(engine, &p, knowledge);
                 let mut v = serde_json::to_value(&d)?;
+                v["tiers"] = serde_json::to_value(engine.tier_trace(&d.auction.position, &p.hand))?;
                 if told {
                     v["announcement"] = announcement(engine, &p, &d).into();
                 }
@@ -2975,8 +2976,10 @@ fn call(
     p.meanings = meanings.to_vec();
     let (d, rows) = decide(&engine, &p, knowledge);
     let told = audience.map(|_| announcement(&engine, &p, &d));
+    let tiers = engine.tier_trace(&d.auction.position, &p.hand);
     if json {
         let mut v = serde_json::to_value(&d)?;
+        v["tiers"] = serde_json::to_value(&tiers)?;
         if let Some(t) = &told {
             v["announcement"] = t.as_str().into();
         }
@@ -3003,6 +3006,7 @@ fn call(
     if let Some(t) = &told {
         println!("  table: {t}");
     }
+    println!("  tiers: {}", tiers.text());
     println!("\ncandidates (best-ranked first):");
     for c in &d.candidates {
         println!(
