@@ -1,11 +1,13 @@
 # Rule tiers: organising the rules so contested auctions have something to say
 
-Status: **design proposal, 2026-12-30**, for Rick's review. Docs only; no
-rule or engine change. It builds on docs/JUDGMENT-LAYER.md (the top-down
+Status: **design, 2026-12-30; Rick's rulings of the same day are in
+§0a** (questions 1-4, 7 and 8 answered; 5 and 6 open; a new ruling on
+how conventions behave in competition, §3.3). Docs only; no rule or
+engine change. It builds on docs/JUDGMENT-LAYER.md (the top-down
 layer, 2026-09), docs/PRIMITIVES.md (the judgment primitives) and
 docs/BIDDING-MODEL.md (captaincy, ranges). Decisions taken here without a
-ruling are marked **Decided (proposal)** with the reason; Rick can reverse
-any of them. Open questions are in §10.
+ruling were marked **Decided (proposal)**; those Rick has confirmed now
+say **Decided (Rick, 2026-12-30)**. Open questions are in §10.
 
 Measured at rbb 0.33.0, rules 74 (pack `51e397a`, what played the Brill
 Cup), card `Brill-GIB-BBO` unless said otherwise.
@@ -40,7 +42,32 @@ The proposal organises the rules on Rick's two axes:
 The Cup's twelve-board test set (§1) maps onto the matrix in §4: five
 boards are low-tier or convention-interference holes (18, 59, 16, 39,
 57), two are game-tier (22, 49), five are slam-tier (54, 60, 14, 36, and the uncontested 28). The plan
-(§9) is six phases, about 33-45 Claude hours, measurement first.
+(§9) is seven phases, about 44-63 Claude hours, measurement first, with
+each convention's competition declarations (§3.3) as their own phase.
+
+## 0a. Rick's rulings (2026-12-30)
+
+On the first draft (PR #267):
+
+1. **Slam tier above placing calls, below descriptive ones** (§6): yes.
+   The unlimited placements ("13+" 3NT, "Game values") move down.
+2. **Ownership is a term, `we.convention_live`** (§3.2), derived from
+   each convention's declared competition behaviour (§3.3).
+3. **`we.aim` in the trace only**, for now (§3.1).
+4. **Files:** the tiers live in `rules/judgment/{low,mid,game,slam}.bid`.
+5. The double hierarchy for the natural defaults: **open**.
+6. Light action over their weak 2C (bd 39): **open**.
+7. **Enforce `we.compete`**, shadow mode first.
+8. **#394 is merged** (bridge-common-conventions `9508f24`).
+
+And a new ruling, built into §3.3, the matrix and the plan: **"Each
+bidding convention normally describes when it is on and when it is off in
+competition. We should be explicit about this in our convention rules,
+and it won't be the same for all conventions."** His examples: Jacoby
+transfers after 1NT (2D) are normally off, but over a 2C overcall
+normally on; Texas transfers are on in either case; 2/1 is off after an
+overcall, so 1H (1S) 2C is no longer game forcing; our modified Jacoby
+2NT and mini-roman have their own rules for interference.
 
 ## 1. The problem, and the test set
 
@@ -233,7 +260,7 @@ know". Interference enters only as facts the primitives read (their
 suits to stop, their length for the total trumps, their strength for the
 balance of power, the level now reached), never as a pattern.
 
-**Decided (proposal): one aim word for traces, not (yet) for rules.** The
+**Decided (Rick, 2026-12-30): one aim word for traces, not (yet) for rules.** The
 engine computes `we.aim` (`part | invite | game | slam | unknown`) from the
 existing primitives in that order and shows it in `call --json` and the
 knowledge view, with each primitive's answer. Rules keep reading the
@@ -241,14 +268,15 @@ underlying primitive (`we.game(H) is try`), so no new judgment enters the
 engine and nothing reads a composite whose parts it cannot see. Why: the
 gap scan (§8) needs the aim at every position, and today `call --json`
 shows `compete` only; a rule-readable `we.aim` can follow if the tier
-rules turn out to repeat the same four-way test (§10 Q3).
+rules turn out to repeat the same four-way test.
 
 ### 3.2 Convention or natural: who owns what
 
 **Conventions own:**
 - their artificial meanings and their own follow-ups (12-14: a
   convention's follow-ups outrank generic rules in its auctions);
-- **how the convention handles interference**: systems on or off,
+- **how the convention handles interference**, declared in the module
+  (§3.3, Rick 12-30): on, off or modified,
   what a double, a redouble and a pass mean when its auction is
   interrupted, and how the interrupted ask is completed. Today most
   conventions are silent here (bd 57: the 2NT club transfer has no rule
@@ -283,14 +311,108 @@ rules turn out to repeat the same four-way test (§10 Q3).
    because the keycard rule's `when` fails, and nothing else is offered).
 
 While a convention owns the position, the tiers stay out. **Decided
-(proposal): ownership is a public engine term, `we.convention_live`**:
-one of our side's last two calls was made by a rule of a `kind
-convention` module, and that module has a candidate at this position
-(any hand). Public, so the reader computes it the same way; additive (a
-new term, no language bump). Tier contexts carry `!we.convention_live`.
-Why a term and not priorities: the 12-14 sweep (conv_priority_sweep.py)
-found the leaks one by one; a term makes the rule structural, and the
-sweep stays as the check.
+(Rick, 2026-12-30): ownership is a public engine term,
+`we.convention_live`**: one of our side's last two calls was made by a
+rule of a `kind convention` module, and that module's **declared
+competition behaviour** (§3.3) for the interference so far is `on` or
+`modified`. It derives from the declarations, never from ad-hoc gates.
+Public, so the reader computes it the same way. Tier contexts carry
+`!we.convention_live`. Why a term and not priorities: the 12-14 sweep
+(conv_priority_sweep.py) found the leaks one by one; a term makes the
+rule structural, and the sweep stays as the check.
+
+### 3.3 Each convention declares its competition behaviour (Rick, 2026-12-30)
+
+**The ruling.** Every convention says when it is on and when it is off in
+competition, explicitly, in its own module, and the answer differs by
+convention. Today the behaviour is implicit, spread over `after`
+patterns (`(P)` slots switch a rule off silently), `!they.bid` gates,
+the notrump `systems on` declaration and card parameters (`vs_2c`,
+`vs_double`, `nt_overcalls.direct.systems_on`). Nobody can read off a
+module what it does over a double, and a missing case shows up only as
+"no rule" in a match.
+
+**What is declared, per kind of interference:**
+
+| where their call comes | kinds of call |
+|---|---|
+| `before`: over the call that starts the convention (1NT (2C) 2D) | `X`, `XX`, a natural overcall (by level and strain), an artificial overcall, any |
+| `ask`: after our convention call, before the answer (1NT P 2C (X)) | the same |
+| `answer`: after the answer (1NT P 2C P 2D (2S)) | the same |
+
+and for each, one of:
+- **`on`**: the convention's uncontested rules apply as written, as if
+  their call were a pass; calls their bid made illegal or took away drop
+  out (a 2C overcall takes Stayman's 2C: that is `modified`, not `on`,
+  unless the module says how Stayman is shown);
+- **`off`**: the convention stops; its rules are not candidates,
+  `we.convention_live` is false, and the **natural row** owns the
+  auction (§4): 1H (1S) 2C is natural and forcing one round, not a
+  game force; 1NT (2D) 2H is natural to play;
+- **`modified`**: the module's own interference rules apply (its
+  `after` blocks with an opponent's slot): stolen-bid doubles, DOPI and
+  ROPI, mini-roman's and modified Jacoby 2NT's written answers over
+  interference.
+
+A declaration may depend on the card: Rick's examples are the normal
+defaults, and some are card settings (transfers over a 2C overcall,
+systems on over a double of our 1NT, systems after our 1NT overcall).
+The declaration names the card field in a `when`, as rules do.
+
+**Rick's examples as declarations** (illustrative syntax, below):
+
+| module | declarations | today |
+|---|---|---|
+| jacoby-transfers | `before X on when vs_double`; `before 2C on when vs_2c`; `before natural off`; `ask X modified` (the super-accept and completion over a double); `answer any off` | the 2C case is written out (`after 1N (2C) when vs_2c`, jacoby-transfers.bid:419); the module param defaults to false, 21GF-DEFAULT plays it on; **1NT (2D) 2H has no rule at all** (natural 2H is missing, measured with `bid rules` on 21GF-DEFAULT) |
+| texas-transfers | `before natural on` (any level that leaves 4D/4H legal) | on today over 2D (texas-transfers.bid:112 is offered at `1N (2D)`) |
+| 2/1 game force (base/responses.bid, a system module) | `before any off` | off today by pattern (`after 1x (P)`); after-interference.bid:171 bids 2C forcing one round |
+| modified-jacoby-2nt | `ask natural modified`, `ask X modified`, `answer any modified` | written (modified-jacoby-2nt.bid:72-178) |
+| mini-roman | `before X modified`, `before natural modified` | written (mini-roman.bid:47-367) |
+| jacoby-2nt (the plain one on 21GF-DEFAULT) | to decide | **nothing**: `1H P 2NT (3C)` offers opener only the LoTT and base.bid's game |
+
+**Syntax: decided (proposal).** One header form, beside `kind`, `needs`
+and `skill`:
+
+```
+module jacoby-transfers "Jacoby transfers"
+  kind   convention
+  competition before X        on        when vs_double
+  competition before 2C       on        when vs_2c
+  competition before natural  off
+  competition ask    X        modified
+  competition answer any      off
+```
+
+Why a new form and not what the language has: `systems on when` (LANGUAGE.md
+§3) marks only where the *notrump system* starts, for every module at
+once; card params plus `!they.bid` gates are what we have now, and they
+are invisible from outside the rules. The header form is readable by
+tools (`rbb bid skills --json`, the reference the WASM build serves, the
+classroom's convention pages), and the engine can act on it: `on`
+matches the convention's uncontested patterns through the declared call,
+which is what today's hand-written `| 1N (2C)` alternatives do one by
+one. It is grammar a pack must not load on an older engine, so it takes
+a **rule-language version bump**; files without it read as today. Over
+time the hand-written duplicates (`after 1N (2C) 2D (P) when vs_2c`)
+become `on` lines and go.
+
+**Checks.**
+- `rbb bid check` flags a `kind convention` module with no `competition`
+  lines (and, once the inventory is done, refuses it), and a `modified`
+  declaration with no `after` block that has an opponent's slot at that
+  place.
+- Each declaration gets `.test` cases: at least one per line, the
+  convention's call (or the natural call, for `off`) over that kind of
+  interference, and the partner's reading of it (`expect` the meaning).
+- `compare`'s "no rule in a live auction" by module: positions inside a
+  declared `on`/`modified` convention with no candidate are the
+  convention's bugs; positions after an `off` are the natural row's.
+
+**Who owns what when it is off.** The natural row (§3.2, §5.2): an `off`
+declaration is a promise that the natural system has the calls. The
+inventory therefore lists, for each `off`, the natural positions it
+hands over (1NT (2D) 2H, 2S, 3x; 1H (1S) 2C, 2D), and phase 1b writes
+the missing ones.
 
 ## 4. The matrix
 
@@ -299,12 +421,15 @@ there, the file(s) today, and the Cup boards that fell through it.
 
 | | **Low** (partscore) | **Mid** (invite / force below game) | **Game** | **Slam** |
 |---|---|---|---|---|
-| **Convention: artificial meaning and its interference** | Competitive conventions and their runouts: responsive, support and maximal doubles, Lebensohl, Rubensohl, DONT, Cappelletti, Multi-Landy, SOS redouble, transfers after a double. Each must say what happens when interrupted. **Bd 59** (responsive X: no rebid of a long suit), **bd 57** (2NT club transfer over their 3H: no rule for either hand). | Artificial invitations: Drury, Bergen, game tries, NMF / two-way NMF, Stayman and range Stayman invites, mixed raises, Jordan/Truscott. Interference over them: systems on/off. | Artificial game routes: Jacoby 2NT, Texas, Smolen, splinters, 2C-2D, KK relay end-of-line. Their placing calls carry a top from the slam tier. **Bd 28** (inverted-minor "Game values" 3NT, no top). | The how: RKCB 1430 / Blackwood with DOPI/ROPI over interference, control bids, Gerber, exclusion, kickback, minorwood, KK relay asks, pick-a-slam, serious 3NT. Their **asks** are chosen by the slam tier's gate; their **answers** are Q&A and outrank everything. |
+| **Convention: artificial meaning and its interference** (each module's `competition` declarations, §3.3) | Competitive conventions and their runouts: responsive, support and maximal doubles, Lebensohl, Rubensohl, DONT, Cappelletti, Multi-Landy, SOS redouble, transfers after a double. Each must say what happens when interrupted. **Bd 59** (responsive X: no rebid of a long suit), **bd 57** (2NT club transfer over their 3H: no rule for either hand). | Artificial invitations: Drury, Bergen, game tries, NMF / two-way NMF, Stayman and range Stayman invites, mixed raises, Jordan/Truscott. Interference over them: systems on/off. | Artificial game routes: Jacoby 2NT, Texas, Smolen, splinters, 2C-2D, KK relay end-of-line. Their placing calls carry a top from the slam tier. **Bd 28** (inverted-minor "Game values" 3NT, no top). | The how: RKCB 1430 / Blackwood with DOPI/ROPI over interference, control bids, Gerber, exclusion, kickback, minorwood, KK relay asks, pick-a-slam, serious 3NT. Their **asks** are chosen by the slam tier's gate; their **answers** are Q&A and outrank everything. |
 | **Natural: meaning, and the default reading** | Overcalls, advances, raises, new suits, the takeout/penalty double hierarchy, balancing, rescues; the default reading of an unmapped call in a contested auction (§5). **Bds 18, 16, 39, 57 E, 59 E** (natural calls with no rule at the position). | Natural invitations with a top: single and limit raises, 2NT/3NT with a range and their suits stopped, jump rebids, the raise of partner's forced answer. **Bd 22** (opener's raise after the reopening double's answer). | Natural game placement: 4M with a fit, 3NT with their suits stopped, 5m without; the cue of their suit as a game force when the strain is open. **Bds 14, 36** (unlimited 3NT instead of a forcing cue). | Natural slam calls: 6NT/7NT on the count, quantitative 4NT opposite a limited NT, the forcing raise that agrees a suit before keycard (fit vs agreement, Rick 10-02). **Bd 54** (6NT over the contested 2NT), **bd 60** (3H agreeing, then keycard). |
 | **Tier: the choice (top-down, reads a primitive)** | `we.compete(x)` in a `compete` scope over every contested position, enforced after shadow mode: act removes the pass where a natural call admits the hand. LoTT as the level. (Bd 49 N, 5H over their 5D, is the game tier's: `we.compete` at game level.) | `we.game(x) is try` → the cheapest natural invitation; the captain invites, the limited hand accepts or declines. A try with no room below game resolves by the game tier. | `we.game(x) is bid` → place; strain by fit, then stoppers in their suits, then 5m; when the strain is open and the side may be past game, force (cue). `we.compete` at game level for their bid over our game. **Bd 49 S** (4H). | `we.worth_ask/yes/try` by the captain (`may_start_slam`): keycard if a suit is agreed, agree first if the fit is private, quantitative if partner is a limited NT, cue/control bid otherwise. No `!they.bid` gate. **Bds 54, 60, 14, 36** via the natural row. |
 
 The bottom row is the new layer; the top two rows exist today and grow
-the missing cells. A tier rule is always the **natural** meaning of the
+the missing cells. Between the first two rows runs the §3.3 line: where
+a convention declares itself `off`, its cell hands the auction to the
+natural cell below it (transfers off over 1NT (2D): natural 2H to
+play; 2/1 off over an overcall: 2C forcing one round). A tier rule is always the **natural** meaning of the
 call (its `shows`) chosen by the **tier's** gate (its `when`); it never
 invents a meaning.
 
@@ -329,7 +454,8 @@ that reads a hand-dependent primitive without `gate_reader` (a cheap lint,
 Phase 1).
 
 **5.2 The natural default reading, below every real rule.** A system
-module, `natural/contested-defaults.bid` (name open, §10 Q4), holds the
+module, `rules/base/contested-defaults.bid` (the tiers go to
+`rules/judgment/`, Rick 12-30; this is the natural system's), holds the
 natural reading of each kind of call in contested auctions where no rule
 maps it, as reading-only rules (`when read_only`, the rkcb-1430.bid:321
 device) at priority −45, just above silence (−50):
@@ -387,7 +513,7 @@ them.
 | −16 … −45 | keep-alive sign-offs in a force; natural defaults (−45) | base.bid / game-force fallbacks fold into the game tier |
 | ≤ −50 | silence | the −20 silence passes move here, measured (JUDGMENT-LAYER Phase 0 found the move changes 20 calls; it is a rule change of its own) |
 
-**Decided (proposal): the slam tier sits above placements but below
+**Decided (Rick, 2026-12-30): the slam tier sits above placements but below
 descriptions.** Why: over-3nt.notes.md's warning (a slam entry "for every
 uncontested position below game" overrode the notrump modules' own slam
 counting, −11,422 par) is about overriding modules' descriptive calls
@@ -425,9 +551,10 @@ system's contested meanings, not judgment.
 ### 7.2 What conventions keep, and what they must add
 
 Conventions keep their artificial calls, their answers and their slam
-protocols. Each convention module adds an **interference section** (the
-pattern `<convention auction> (their call)`): systems on or off, the
-meaning of X/XX/P, and the completion of an interrupted ask. The Cup's
+protocols. Each convention module adds its **`competition` declarations**
+(§3.3) and, where one says `modified`, the interference rules (the
+pattern `<convention auction> (their call)`): the meaning of X/XX/P and
+the completion of an interrupted ask. The Cup's
 list: minor-transfers.bid over their call after the 2NT transfer (bd 57);
 responsive-doubles.bid's rebid of a six-card suit (bd 59); the weak jump
 overcall doubled is natural-system (advances), not a convention. The
@@ -441,15 +568,15 @@ sections (Phase 2).
 
 ### 7.3 Example: pack PR #394 (slam after a contested 2NT rebid)
 
-#394 (open, held until after the Cup) fixes bd 54 by copying the
+#394 (merged 2026-12-30, bridge-common-conventions `9508f24`) fixes bd 54 by copying the
 uncontested catch-all's 6NT and quantitative 4NT into the contested 2NT
 block at −4, capping the contested 3NT at 31, and letting the over-NT
 Gerber 4C follow `1x P 1y (1z|2z) 2N P`. It is the right fix for today's
 structure, and it shows the pattern this design removes: a second copy of
 a decision because the first copy's context says `!they.bid`.
 
-**Decided (proposal): merge #394 as it is**, keep its 8 `.test` cases,
-and in Phase 4 replace both blocks with the one NT placement of §7.1; the
+**Decided (Rick, 2026-12-30): #394 merged as it is.** Its 8 `.test`
+cases stay, and in Phase 4 both blocks are replaced with the one NT placement of §7.1; the
 cases become the slam tier's tests unchanged (bd 54 bids 6NT, a minimum
 raise still bids 3NT, Gerber, opener's replies). Why: it fixes a real
 loss now, carries no reading risk (its calls are the uncontested ones'),
@@ -519,46 +646,60 @@ with Sources, the yardsticks in §8.2.
 | phase | what | test-set boards | hours |
 |---|---|---|---|
 | **0. Baseline** | `we.aim` and each primitive's answer in `call --json` and the knowledge view (Rust, trace only); `tier_gap_scan.py`; baseline on corpus, 100k, dailies, the Cup | all, as the baseline | 3-4 |
-| **1. Owners and readings** | `we.convention_live` (additive term); the natural default-reading module (§5.2) with sourced notes; one silence per side at ≤ −50 (measured); the `gate_reader` lint; merge #394 | 11, 49 (no rule → silence at worst) | 5-7 |
-| **2. Low tier** | a `compete` scope over contested positions, shadow then enforced; natural calls for the vocabulary gaps (advance of a doubled weak jump overcall, raise of an overcall over their raise, takeout X of a raised weak 2C, a light overcall of their weak 2C, the overcall after `1x P 2y`, balancing after `1x P 1y P P`); convention interference sections (Stayman and transfers interrupted, minor transfers, responsive doubles) and the sweep that lists the rest | 18, 59, 16, 39, 57 | 7-9 |
+| **1. Readings** | the natural default-reading module (§5.2) with sourced notes; one silence per side at ≤ −50 (measured); the `gate_reader` lint; `rules/judgment/` created (#394 already merged) | 11, 49 (no rule → silence at worst) | 4-6 |
+| **1b. Competition declarations** (§3.3) | (a) inventory: every convention module (103) and the system modules with conventional parts (2/1, the NT system), each with its implicit behaviour today (`(P)` slots, `!they.bid` gates, `systems on`, card params, written interference blocks), as a table in the pack; (b) the `competition` header (grammar, `on` matching through the declared call, `we.convention_live` from the declarations, the `bid check` lint, a language bump); (c) the declarations, family by family, with a `.test` case per line, and the natural positions each `off` hands over (1NT (2D) 2H, 1H (1S) 2C); the interference rules where `modified` (Stayman and transfers interrupted, the top of compare's 491 no-rule list; minor transfers, bd 57; responsive doubles, bd 59; plain Jacoby 2NT) | 57, 59 | 14-21 |
+| **2. Low tier** | `we.compete` enforced over contested positions, shadow mode first (Rick 12-30); natural calls for the vocabulary gaps (advance of a doubled weak jump overcall, raise of an overcall over their raise, takeout X of a raised weak 2C, a light overcall of their weak 2C once Q6 is ruled, the overcall after `1x P 2y`, balancing after `1x P 1y P P`) | 18, 16, 39, 57 E, 59 E | 5-7 |
 | **3. Mid and game tiers** | game tier without `rho.last=P` / `!they.bid`, stoppers in their suits; contested placing calls read `we.game`; the try with no room resolved; invitations after a forced answer | 22, 49 | 6-8 |
 | **4. Slam tier** | drop `!they.bid` from over-3nt, the rkcb private-fit routes and Blackwood, and extend the contested keycard route (rkcb-1430:236) to minors (Rick 12-20), with DOPI/ROPI answers; no `ask=signoff` on descriptions in a game force; the cue of their suit as the GF route; agree-then-ask for private fits; tops on placing calls (priority moves of §6) family by family; the NT placement fold (#394's blocks); convention hand-offs (inverted minors) | 54, 60, 14, 36, 28 | 8-11 |
 | **5. Fold and prune** | retire the redundant copies of §7.1; CONTRACT.md bands and PRIMITIVES.md updated; final scan and 100k batch; notes | all | 4-6 |
-| | | **total** | **33-45** |
+| | | **total** | **44-63** |
 
-Order: 0 first (it is the yardstick), then 1 (readings before calls),
-then 2, 3, 4 by loss in the Cup (−71 low/convention, then the slam −52,
+The 1b estimate: inventory 2-3 h (a script over the pack plus `bid rules`
+at each convention's positions with an opponent's call inserted), the
+header and its checks 4-6 h (Rust, Sonnet; Opus reviews the `on`
+matching), the declarations and tests 8-12 h (about 110 modules, most
+`off` or a one-line `on`; the `modified` ones are the work).
+
+Order: 0 first (it is the yardstick), then 1 and 1b (readings and owners
+before calls; 1b can run beside 1), then 2, 3, 4 by loss in the Cup (−71 low/convention, then the slam −52,
 but game before slam because the slam tier's tops need the game tier's
 band). Phases 2-4 each split into family PRs.
 
 ## 10. Open questions for Rick
 
-1. **Tier order and the slam band.** Slam tier above natural placing
-   calls but below every descriptive or forcing call (§6): right? It
-   moves placing calls with no top (after-interference's 3NT "13+",
-   inverted minors' "Game values") down to −4 … −9.
-2. **Ownership as a term** (`we.convention_live`, §3.2) or keep it as
-   priority discipline plus the sweep?
-3. **`we.aim`** as a trace only (proposed) or also a rule term that tier
-   contexts read?
-4. **Where the tiers live.** `rules/judgment/{low,mid,game,slam}.bid`
-   (visible, matches the matrix), or each tier with its subject
-   (`competitive/`, `base/`, `slam/`) as today? (JUDGMENT-LAYER Q10, still
-   open.) I lean to `rules/judgment/`, with the natural defaults in
-   `rules/base/`.
-5. **The double hierarchy** for the natural default (§5.2): the outline
-   there, or the one you teach? (JUDGMENT-LAYER Q6, still open.)
-6. **Light action over their weak 2C** (bd 39 E): a weak jump overcall
+Answered 2026-12-30 (§0a): the slam band, `we.convention_live`, `we.aim`
+in the trace, `rules/judgment/`, enforcing `we.compete` after shadow
+mode, #394. Still open:
+
+1. **The double hierarchy** for the natural defaults (§5.2): the outline
+   there, or the one you teach? (JUDGMENT-LAYER Q6.)
+2. **Light action over their weak 2C** (bd 39 E): a weak jump overcall
    (3S on 6-10) or a light two-level overcall (2S on 8+)? A card field
    either way.
-7. **Enforcing `we.compete`** in every contested position (Phase 2):
-   shadow mode first on the corpus and the 100k, adopt per family?
-8. **Merge #394 now** (§7.3)?
+3. **Transfers over a 2C overcall.** You call them normally on; the
+   module's card parameter (`vs_2c`) defaults to off, and 21GF-DEFAULT
+   turns it on. Should the default become on, so the declaration
+   `before 2C on when vs_2c` reads as the normal case?
+4. **`on` and stolen bids.** Over 1NT (2C), is "transfers on" enough with
+   Stayman simply gone (X then means what: Stayman, or penalty?), or
+   should every convention whose call their bid takes declare `modified`
+   and say so? I lean to the second: the X has to mean something.
+5. **System modules.** Do the system modules with conventional pieces
+   (2/1 in responses.bid, the NT system, Precision's 1C) declare too? I
+   propose yes, with the same header: the lint covers `kind convention`
+   first and the system modules after.
+6. **The plain Jacoby 2NT** (on 21GF-DEFAULT) has no interference rules
+   at all (`1H P 2NT (3C)`): copy modified Jacoby's treatment, or a
+   simpler one (pass forcing, double penalty, bids as without the
+   interference)?
 
 ## Sources
 
 - **Rick's rulings** this design follows: the tiers and the
-  convention/natural axis (2026-12-30, the request for this note); a
+  convention/natural axis (2026-12-30, the request for this note); his
+  answers on PR #267 and each convention declaring its competition
+  behaviour, with the transfer, Texas, 2/1, modified Jacoby 2NT and
+  mini-roman examples (2026-12-30, §0a); a
   convention's follow-ups outrank generic rules (12-14); judgment in
   primitives, rules read words (12-09, 12-12); captain is the partner of
   the first to limit, a limited hand never moves to slam (11-25, 12-20),
