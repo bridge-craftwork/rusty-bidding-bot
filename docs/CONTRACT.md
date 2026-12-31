@@ -737,6 +737,32 @@ close (57%), 1-2 (74%), 2-4 (81%), over 4 clear (97%). Where it appears:
 --json` (a call's `closeness`), and the WASM `bid` (top level) and `bidDeal` /
 `auction` (per call) answers.
 
+#### `tiers`: the side's aim (additive, trace only, no version bump)
+
+`rbb call --json` and `call --batch` add `tiers` beside `decision`'s other
+fields (docs/RULE-TIERS.md section 3.1, phase 0): each tier primitive's answer
+for the hand at the position, and `aim`, the highest tier that says yes. It is
+a trace: no rule term reads it, and no call depends on it. The text trace
+prints it as `tiers: aim slam: compete double (S), game bid (N), slam try (S)`.
+The engine API is `Engine::tier_trace(&Position, &Hand)`; `Engine::bid` is
+unchanged, so `Decision` has no such field.
+
+```json
+{"aim": "slam", "compete": {"answer": "double", "strain": "S"},
+ "game": {"answer": "bid", "strain": "N"},
+ "slam": {"answer": "try", "strain": "S"},
+ "partner_bid": true, "pass_forcing": false}
+```
+
+| Field | |
+|---|---|
+| `aim` | `slam` where `we.worth_yes`, `worth_ask` or `worth_try` (level 6, c 0) holds in a suit; else `game` where `we.game(x) is bid`; else `mid` where it is `try`; else `low` where `we.compete` says `act` or `double`; else `unknown`. `slam`, `game` and `mid` need `partner_bid` |
+| `compete` | `we.compete`: `act`, `stop`, `double` or `defer`, with its strain; absent where it does not arise (their last bid is not a suit bid of theirs) |
+| `game` | `we.game(x)` over notrump and every suit that can still be a fit (my length plus partner's most reaches 8): `bid`, `try`, or `stop` (no strain) |
+| `slam` | `we.worth_*(6, x, 0)` over the same suits: `yes`, `ask`, `try` or `no` |
+| `partner_bid` | partner has made a call other than pass. Without one the game and slam primitives read no shown strength and say `try` for any hand, so `aim` ignores them |
+| `pass_forcing` | the term of the same name |
+
 #### Grey in the review (logging only)
 
 The grey level (docs/PRIMITIVES.md 8.1: how much is known of a hidden

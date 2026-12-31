@@ -36,6 +36,7 @@ pub mod slam;
 mod slam_table;
 pub mod stock;
 mod system;
+pub mod tier;
 pub mod tricks;
 pub mod tuning;
 
@@ -73,6 +74,7 @@ pub use review::{
     strain_symbol, FitView, Flags, Narrowed, OwnView, Part, ReviewRow, Role,
 };
 pub use review_grey::{GreyTriple, RowGrey};
+pub use tier::{TierAnswer, TierTrace};
 
 /// The playing suit of a strain (`None` for notrump).
 pub fn suit_of(strain: bridge_types::Strain) -> Option<bridge_types::Suit> {

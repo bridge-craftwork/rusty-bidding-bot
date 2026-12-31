@@ -1,0 +1,44 @@
+% PBN 2.1
+% Synthetic boards for tier_gap_scan.py --self-test: made up, not from any match.
+
+[Event "Synthetic"]
+[Board "1"]
+[Room "Open"]
+[North "Rusty"]
+[East "Other"]
+[South "Rusty"]
+[West "Other"]
+[Dealer "N"]
+[Vulnerable "None"]
+[Deal "N:AKJ52.KQ3.A84.92 Q4.J95.KQ73.QJ84 T97.T842.JT5.K65 863.A76.962.AT73"]
+[Auction "N"]
+1S Pass 2S Pass
+Pass Pass Pass
+
+[Event "Synthetic"]
+[Board "2"]
+[Room "Closed"]
+[North "Other"]
+[East "Rusty"]
+[South "Other"]
+[West "Rusty"]
+[Dealer "E"]
+[Vulnerable "All"]
+[Deal "N:KQ3.AK3.AQ84.K92 J8652.94.K32.J84 A74.QJ65.J95.AT7 T9.T872.T76.Q653"]
+[Auction "E"]
+1H 2S Pass Pass
+Pass
+
+[Event "Synthetic"]
+[Board "3"]
+[Room "Open"]
+[North "Rusty"]
+[East "Other"]
+[South "Rusty"]
+[West "Other"]
+[Dealer "S"]
+[Vulnerable "NS"]
+[Deal "N:AQ4.K982.KJ5.A73 JT73.Q65.T83.982 K865.AJ.A72.KQT4 92.T743.Q964.J65"]
+[Auction "S"]
+1NT Pass 3NT Pass
+Pass Pass
