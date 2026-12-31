@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "tripwire --limit 50 --rules-at 4e2554fc vs tree; 3,000 selected deals (E 1H, S 2D overcall shape, N 10-14), compare --par-all"
 
 [run]
@@ -30,22 +30,6 @@ repo = "pack"
 track = ""
 at = "c8ee91a343be5a1a6127fedd866c2b8b38552658"
 commit = "c8ee91a343be5a1a6127fedd866c2b8b38552658"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/game-force.notes.md"
-track = ""
-at = "c8ee91a343be5a1a6127fedd866c2b8b38552658"
-sha256 = "6bebeab7bc766dba83c1a5eab62262f006b6e5960f1ceefd30c67482f8c2d850"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/advances.notes.md"
-track = ""
-at = "c8ee91a343be5a1a6127fedd866c2b8b38552658"
-sha256 = "c83684622c8d6a53014d37550e33b2d12de6e946eac79a6437bd3e31f4cd464e"
 
 [[input]]
 kind = "value"

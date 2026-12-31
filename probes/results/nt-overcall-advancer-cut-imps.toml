@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb rescore"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "IMP copies i1/i2 of the random sets, cut 25 vs 24"
 
 [run]
@@ -30,14 +30,6 @@ repo = "pack"
 track = ""
 at = "e31c451d4d2120f1530e8fffcbd416c2ca5a29fe"
 commit = "e31c451d4d2120f1530e8fffcbd416c2ca5a29fe"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/overcalls.notes.md"
-track = ""
-at = "e31c451d4d2120f1530e8fffcbd416c2ca5a29fe"
-sha256 = "712ab490e42c5b6f97ca4bfa31719e917b5d21f08a1fdcedafa4894261c96181"
 
 [[input]]
 kind = "value"

@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "probes/tools/gib_tree.py gaps / rbb compare"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "position-weighted gap scan against GIB's tree (rbb#177); tripwire all 342 scenarios --limit 50"
 
 [run]
@@ -40,22 +40,6 @@ repo = "rbb"
 track = ""
 at = "de458715b5df00d2122909775fe88984f416ba3e"
 commit = "de458715b5df00d2122909775fe88984f416ba3e"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/namyats/namyats.notes.md"
-track = ""
-at = "c446a1c49aefd75a1f5daa2d84fb16b282320a90"
-sha256 = "a5640be4adef7e8b939d6c16ff10f33088ae52fd3e938ef323b4b9fb3335e631"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/pick_a_slam_5nt/pick-a-slam.notes.md"
-track = ""
-at = "c446a1c49aefd75a1f5daa2d84fb16b282320a90"
-sha256 = "0f55566b0f9293e59e70e5b1564cbce620e399425091c39c1f59a2aba8c53392"
 
 [[input]]
 kind = "value"

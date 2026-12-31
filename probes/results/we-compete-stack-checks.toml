@@ -15,7 +15,7 @@ notes = ""
 
 [tool]
 name = "rbb compare / bid test"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "compare of 342 scenarios and both 100k sets and IMP copies, shadow mode with the P1 pack branch; old main ca39696 vs the branch"
 
 [run]

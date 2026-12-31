@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "rbb compare / probes/tools/errors_diff.py / match.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "tripwire --limit 50 --rules-at ce1d2dc4 vs branch; KK-vs-2/1 Rusty-Rusty paired match (10,000 boards, pack ce1d2dc4, pavlicek 8000000)"
 
 [run]
@@ -40,38 +40,6 @@ repo = "pack"
 track = ""
 at = "51e397aafc9d3eeedbd09ddc83fc83233c65090c"
 commit = "51e397aafc9d3eeedbd09ddc83fc83233c65090c"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/kk_relay/kk-relay.notes.md"
-track = ""
-at = "b8e6aa549833883af8722af4d125599e07db1472"
-sha256 = "6cecb8b541a917682b01e093a90664a686e17ed15b6ce8425c898ecda783f81e"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
-track = ""
-at = "b8e6aa549833883af8722af4d125599e07db1472"
-sha256 = "83ce58b9357e29370e00d0548533a8ad392f029b2b6d4f67e3aacdd328525a7e"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
-track = ""
-at = "51e397aafc9d3eeedbd09ddc83fc83233c65090c"
-sha256 = "555272b92005acb30b088692188e238d102afc0b93a7ff21b7bb0e88cfcc212c"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
-track = ""
-at = "51e397aafc9d3eeedbd09ddc83fc83233c65090c"
-sha256 = "e18c805e386cd5e9dc0e0664550b25fe20417d09286e3657d729ab3c8ef7f77f"
 
 [[input]]
 kind = "value"

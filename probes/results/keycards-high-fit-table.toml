@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb compare / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "Slam67 scenarios 10,000 boards each on 21GF-DEFAULT, fresh origin/main vs merged build"
 
 [run]

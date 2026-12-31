@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb adopt / probes/tools/errors_diff.py / match.py --paired"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "rbb adopt c1d2dad, --rules-at d2c821c to bddcb43; BEN paired match 10,000 boards"
 
 [run]
@@ -32,14 +32,6 @@ repo = "pack"
 track = ""
 at = "9ef16b1fabe135cb92b59a9fea2778cfe0a54d78"
 commit = "9ef16b1fabe135cb92b59a9fea2778cfe0a54d78"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/compete-fit.notes.md"
-track = ""
-at = "9ef16b1fabe135cb92b59a9fea2778cfe0a54d78"
-sha256 = "8a45011478f049d533620a146e53942f98c16222add4f72adfcdbf9ab0293f29"
 
 [[input]]
 kind = "value"

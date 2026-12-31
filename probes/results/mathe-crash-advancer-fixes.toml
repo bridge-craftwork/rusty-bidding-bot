@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "self A/B / probes/tools/bba_opp.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "Mathe scenario 500 boards on vs off for NS, EW SMP; crash.pbn 500 deals off vs on against BBA Precision at DD"
 
 [run]
@@ -48,22 +48,6 @@ repo = "pack"
 track = ""
 at = "69264c2e474249312c367e7e7bf1420423eea633"
 commit = "69264c2e474249312c367e7e7bf1420423eea633"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
-track = ""
-at = "3704b763207832fbb46083da2c2fd056514f4609"
-sha256 = "fa4d8c117cc42954aa20877aa8730eb87f67d8af67366d22ba50335651e2bf28"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/competitive_bidding/mathe/mathe.notes.md"
-track = ""
-at = "3704b763207832fbb46083da2c2fd056514f4609"
-sha256 = "ddf2a97518ddbaa4c39d05b620f4c5d9dbd4ba2e363dd31bd8d26f533df88dd0"
 
 [[input]]
 kind = "value"

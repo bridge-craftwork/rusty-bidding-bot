@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb adopt --full / match.py --paired"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "rbb adopt --full, base d8f80ce, --expect After_*_Passes --expect Open_In_Fourth_*; BEN paired 10k"
 
 [run]
@@ -30,14 +30,6 @@ repo = "pack"
 track = ""
 at = "cf28117c3ec7c31fecad9373a0939698b0d4ba0b"
 commit = "cf28117c3ec7c31fecad9373a0939698b0d4ba0b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/responses.notes.md"
-track = ""
-at = "cf28117c3ec7c31fecad9373a0939698b0d4ba0b"
-sha256 = "cbe5324300e78b463f87b3211f04767cc41cae9f39f2aa6636ee64bf744918df"
 
 [[input]]
 kind = "value"

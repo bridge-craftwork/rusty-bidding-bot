@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "bid-pbn --check-readings"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "4,000 deals at IMPs and at matchpoints, 6,132 relay auctions"
 
 [run]
@@ -38,14 +38,6 @@ repo = "rbb"
 track = ""
 at = "c551d9c02048b10dfd1d836bab8c8b728b8d60bd"
 commit = "c551d9c02048b10dfd1d836bab8c8b728b8d60bd"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/kk_relay/kk-relay.notes.md"
-track = ""
-at = "1d6c07fa80b69bedff5917d7a3ca9a7013face26"
-sha256 = "89987e35d4ad8967711d76f538cdc9b553c70f020cf4a8d7ca758523ef9a2b0c"
 
 [[input]]
 kind = "value"

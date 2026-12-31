@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "rbb rescore / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "rbb rescore over the o1/o2/i1/i2 1NT slices, base bottom-review"
 
 [run]
@@ -34,22 +34,6 @@ repo = "pack"
 track = ""
 at = "dfc5c2c91b75fd76d1f0d8db644393fd3d5d67b0"
 commit = "dfc5c2c91b75fd76d1f0d8db644393fd3d5d67b0"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/stayman/stayman.notes.md"
-track = ""
-at = "dfc5c2c91b75fd76d1f0d8db644393fd3d5d67b0"
-sha256 = "a4525f214ee8983d395123cac9f83dcfe5596a6af7130c5097dfc89a1abd02e0"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/notrump/one-nt.notes.md"
-track = ""
-at = "dfc5c2c91b75fd76d1f0d8db644393fd3d5d67b0"
-sha256 = "5d440d72c0886a9d1b87c89f969c57eee074964ed88ba65d154fc59cbd630703"
 
 [[input]]
 kind = "value"

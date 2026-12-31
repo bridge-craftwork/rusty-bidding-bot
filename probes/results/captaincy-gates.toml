@@ -14,7 +14,7 @@ notes = ""
 
 [tool]
 name = "rbb compare / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "one binary from rbb limit-splinter, base bottom-review dafae06; v0.27.0 changed positions --limit 20"
 
 [run]
@@ -57,22 +57,6 @@ repo = "rbb"
 track = ""
 at = "8b9f4ba916f7b469f37945d7faa1a94ad68e11a0"
 commit = "8b9f4ba916f7b469f37945d7faa1a94ad68e11a0"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/slam-entry.notes.md"
-track = ""
-at = "06895be3be866404fafb6380aad538172e3f0300"
-sha256 = "1fd5691947e69e7fc16675635e4979b7b70efd7bd0cbd673b38984547eeef19f"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/slam-entry.notes.md"
-track = ""
-at = "5c77ec3d7361d145b91bddd50077a4354d91a345"
-sha256 = "5d63bd50a4203df6c311a88f8fcd540cf00b21e46faef4fa1299407238916922"
 
 [[input]]
 kind = "value"

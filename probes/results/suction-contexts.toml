@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "self A/B / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "self A/B per context (strong 1C/2C, 2NT, weak NT, rotation, penalty X); 2NT floors 6-14, 9-14, 10-17"
 
 [run]
@@ -48,30 +48,6 @@ repo = "pack"
 track = ""
 at = "ca1a318bb08c53d9c7ef34287912f47cd90fd1e8"
 commit = "ca1a318bb08c53d9c7ef34287912f47cd90fd1e8"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/competitive_bidding/suction/suction.notes.md"
-track = ""
-at = "c6e25ef886179c9fcd87b04e0b084e68509e7ecf"
-sha256 = "23342bde87238365d971247cf81b785b99454e00010477e46d80c86800542329"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/competitive_bidding/suction/suction.notes.md"
-track = ""
-at = "7c852f3f9df5d83d8807c697c505af112b27abbc"
-sha256 = "eade4d9f44cd854742cab33aea60e6eb415627f40878e828484fae80860ff182"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/competitive_bidding/suction/suction.notes.md"
-track = ""
-at = "ca1a318bb08c53d9c7ef34287912f47cd90fd1e8"
-sha256 = "7907631803a019f9c52bd536a9ae60959d16dd0eeaa9642f4f7ee2df8dd54639"
 
 [[input]]
 kind = "value"

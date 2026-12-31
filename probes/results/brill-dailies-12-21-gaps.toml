@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "targeted paired tests (probes/tools/errors_diff.py / rbb rescore)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "rbb 0.32.0, rbb select deals, compare --par-all, actor contract errors p default"
 
 [run]
@@ -30,22 +30,6 @@ repo = "pack"
 track = ""
 at = "e9d102990ba7176a5894dfa5266a21322a07385b"
 commit = "e9d102990ba7176a5894dfa5266a21322a07385b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/ingberman/ingberman.notes.md"
-track = ""
-at = "e9d102990ba7176a5894dfa5266a21322a07385b"
-sha256 = "48bcfef4045caf1ac7b1e9a27af2009a14bf8fb57ad1f64b8d2d568ea3164884"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/preempts.notes.md"
-track = ""
-at = "e9d102990ba7176a5894dfa5266a21322a07385b"
-sha256 = "69fa43092b511bf79c5c0a46dd41fbe3153dcc1a923193a4b9689e2788638d8e"
 
 [[input]]
 kind = "value"

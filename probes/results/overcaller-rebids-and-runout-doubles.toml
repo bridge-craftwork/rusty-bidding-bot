@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py incl. --judge doubling)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "2,000 targeted deals, --rules-at base vs branch"
 
 [run]
@@ -38,22 +38,6 @@ repo = "pack"
 track = ""
 at = "2b687c3429d1934780307084a9fcc58a3a97d0bf"
 commit = "2b687c3429d1934780307084a9fcc58a3a97d0bf"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/advances.notes.md"
-track = ""
-at = "ced42267a5f5943f15706949a401ae1964231865"
-sha256 = "58ef179712ec41f2d0633211625fdc7723640a246bf536288f9e5b07ad73e6b4"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/their-1nt-overcall.notes.md"
-track = ""
-at = "2b687c3429d1934780307084a9fcc58a3a97d0bf"
-sha256 = "031090034102023c853a05f47961f3195fce01f1760e6833d3d5129d2ca13c76"
 
 [[input]]
 kind = "value"

@@ -14,7 +14,7 @@ notes = ""
 
 [tool]
 name = "bid-pbn --json paired, DD scores"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "forced-prefix bid-pbn, SMP vs 21GF-GIB, base --rules-at origin/bottom-review"
 
 [run]
@@ -54,38 +54,6 @@ repo = "pack"
 track = ""
 at = "eff158d105eb17eff1ab77495a10a542403d175c"
 commit = "eff158d105eb17eff1ab77495a10a542403d175c"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
-track = ""
-at = "054500ea0249cf94bc150fca0d02a653a7eeacf6"
-sha256 = "a5d08c3653bcd671b5f7fb6c9c075875bf19f6f1593330906974deb460a834c3"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
-track = ""
-at = "eac69aa74cd707506ed32b665daa79499da43002"
-sha256 = "aa13515c8082e6148f5763f4609e4a3bd933127e9461b0e231393d0ddcbcb26b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/vs-strong-1c-1h.notes.md"
-track = ""
-at = "21635e0e83016367d93e64d3e060ba99d0d8ca7e"
-sha256 = "d16b2db65582b6139e763e67b765734e1c5ea689b8a00c9e7b0667a8d40948c4"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
-track = ""
-at = "eff158d105eb17eff1ab77495a10a542403d175c"
-sha256 = "152ac705b7e35cd472f8a33ed6c9a287718a66a7f09915230b4518254f984974"
 
 [[input]]
 kind = "value"

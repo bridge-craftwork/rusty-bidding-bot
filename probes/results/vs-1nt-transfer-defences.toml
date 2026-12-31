@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "2,000 select deals, base e466c2d vs branch, one binary; tripwire --limit 50"
 
 [run]
@@ -38,22 +38,6 @@ repo = "pack"
 track = ""
 at = "146638447b1258fc561c02cc50b8bd81cafaff81"
 commit = "146638447b1258fc561c02cc50b8bd81cafaff81"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/vs-1nt.notes.md"
-track = ""
-at = "a7569672e191576eeec34525fc90b519c536b4bb"
-sha256 = "edf294f333cfdf00b70155241f3a9d1e0660cbc08e5857612947c891e5720176"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/vs-1nt.notes.md"
-track = ""
-at = "146638447b1258fc561c02cc50b8bd81cafaff81"
-sha256 = "6c21eaced74f8db4eaccc266463e4577d2166d04c30b607cdbe2577f39f51328"
 
 [[input]]
 kind = "value"

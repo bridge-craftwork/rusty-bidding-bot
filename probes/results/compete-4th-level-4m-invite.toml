@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb adopt / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "rbb adopt, one binary at rbb main 97b59ed, --rules-at bd4ec8c vs branch"
 
 [run]
@@ -33,22 +33,6 @@ repo = "pack"
 track = ""
 at = "84b3151dc97344b10e4a48292441e23cfb1faa5b"
 commit = "84b3151dc97344b10e4a48292441e23cfb1faa5b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/advances.notes.md"
-track = ""
-at = "84b3151dc97344b10e4a48292441e23cfb1faa5b"
-sha256 = "1bc18730eb3c5bea2297814c2b35bdb7dead249224897e3ca00fc04593360eb2"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/vs-preempts.notes.md"
-track = ""
-at = "84b3151dc97344b10e4a48292441e23cfb1faa5b"
-sha256 = "cac592d082c835c16d34602e7a26b38f586a45b8f1a0b120cb8c2470ed930360"
 
 [[input]]
 kind = "value"

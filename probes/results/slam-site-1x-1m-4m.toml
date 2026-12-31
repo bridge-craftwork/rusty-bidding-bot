@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "self A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "self A/B, Rusty before vs after, DD, one binary, 2,000 deals selected from the 10M index (opener 14-21, 4+ in responder's major), base d8f80ce"
 
 [run]
@@ -46,22 +46,6 @@ repo = "rbb"
 track = ""
 at = "3ea0ce4846968fbb54883ce18622fbc645ababde"
 commit = "3ea0ce4846968fbb54883ce18622fbc645ababde"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/rebids.notes.md"
-track = ""
-at = "47ea2c4f5ca19717eb9b87d17e70877cc1083322"
-sha256 = "4be3525c1602779c43e609f1d456b3dbc82b0eedda0d3b0893504169b070598b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/rkcb-1430.notes.md"
-track = ""
-at = "47ea2c4f5ca19717eb9b87d17e70877cc1083322"
-sha256 = "da0e57f76fb27f286d15726d7eda1cc5e3c077b07b9f23599909a0cd7bbba6c3"
 
 [[input]]
 kind = "value"

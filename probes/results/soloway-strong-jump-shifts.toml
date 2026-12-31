@@ -14,7 +14,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "S-SJS, 2,000 deals, base e466c2d, one binary, --par-all"
 
 [run]
@@ -43,22 +43,6 @@ repo = "pack"
 track = ""
 at = "42896a4a2ad6d5139290b67e9fb1d97fac6853b4"
 commit = "42896a4a2ad6d5139290b67e9fb1d97fac6853b4"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/responses.notes.md"
-track = ""
-at = "7d3d8cc7e751f81dc9de07acf3c294e9699b32a7"
-sha256 = "5fb33716f2113dde6fdee2cfb825483f8d6dcb516bef9894dc572b11ff3d856c"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/relay-continuations.notes.md"
-track = ""
-at = "42896a4a2ad6d5139290b67e9fb1d97fac6853b4"
-sha256 = "d1e0af6583a3c019dc88cca098036c87c48856d02bfa42092a0e8a590feb25e5"
 
 [[input]]
 kind = "value"

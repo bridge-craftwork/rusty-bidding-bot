@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "arms A = e466c2d, B = 7d3d8cc (#260 alone), C = eb7bca2 (this branch); one binary rbb 3ef4844, compare --par-all, 2,000 deals a set"
 
 [run]
@@ -41,30 +41,6 @@ repo = "pack"
 track = ""
 at = "2b5c1d1813f84f05c72af4d0f89afe9fb434c5c4"
 commit = "2b5c1d1813f84f05c72af4d0f89afe9fb434c5c4"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
-track = ""
-at = "d3ba6ede57d0edaf7b5b362e8be0d3e03ed4d8e3"
-sha256 = "ea9194f1d06df9b603ae168751b8232e88767a440b61a33083998f17148b7e0c"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/fourth-suit-forcing.notes.md"
-track = ""
-at = "d3ba6ede57d0edaf7b5b362e8be0d3e03ed4d8e3"
-sha256 = "e71f686077b1f99e711e41c45670612174f03c9164373d10f525465af8d81b3f"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/relay-continuations.notes.md"
-track = ""
-at = "2b5c1d1813f84f05c72af4d0f89afe9fb434c5c4"
-sha256 = "26437712a9a74b3bb2ad50d440c2e394085c90a6c2245764f1639a9f221b0da5"
 
 [[input]]
 kind = "value"

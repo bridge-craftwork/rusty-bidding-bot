@@ -15,7 +15,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "tripwire --limit 50 plus S-SJS/S-SOLU/S-SOLN sets, --par-all; base 7717321 then #312/#313/#314"
 
 [run]
@@ -64,46 +64,6 @@ repo = "pack"
 track = ""
 at = "a6a21f32b7d786c91962314821b19054935340f9"
 commit = "a6a21f32b7d786c91962314821b19054935340f9"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/slam-entry.notes.md"
-track = ""
-at = "00518cd5c23eda42825ab0108055b5e9ae147b15"
-sha256 = "8710b1c7cb4e32f42fef06b5445f372e9fff1fa521949858d6c8ac063964517f"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/slam-entry.notes.md"
-track = ""
-at = "89e16047aeea7dd57ba7c6777a22b2b51c6b32f1"
-sha256 = "98249c689317ceb2b2efa6cb33cf491591575e2e60f5937394914e85ff901e03"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/slam-entry.notes.md"
-track = ""
-at = "dafae0660d61cb53f5ace71b6e43b472f61a6f10"
-sha256 = "ff58eab7f4a15ababdbbc81b46a0109d53d533420834edf9b5719fe0ccdf1494"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
-track = ""
-at = "97b2a966b68855ef44aa0f45697290262f19a7b5"
-sha256 = "c480fccafa948b142e9f3f9564ef9e2c26da10c54c1fd09689a7386dfe30fa1d"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
-track = ""
-at = "a6a21f32b7d786c91962314821b19054935340f9"
-sha256 = "98568b2030cf3a31cc4ff140ea1943d3ea9b5fc3567cd5377cbccb6070408578"
 
 [[input]]
 kind = "value"

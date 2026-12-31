@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "2,000 Pavlicek deals, no E-W restriction, base 1466384 / d96517b, --rules-at per arm"
 
 [run]
@@ -40,30 +40,6 @@ repo = "pack"
 track = ""
 at = "18318dddc66762f242b21a6d512640835649b484"
 commit = "18318dddc66762f242b21a6d512640835649b484"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
-track = ""
-at = "ba6fe34edc9ef825705617d0f1b54fa202ffd349"
-sha256 = "08a20fc8b17ac277e39ff6fb5cd0d8dc993cfadb92b5c8ac13e0674127ba97b3"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/slam-entry.notes.md"
-track = ""
-at = "ba6fe34edc9ef825705617d0f1b54fa202ffd349"
-sha256 = "fabad2fb3e5b1b3217e053dcca7d64e827ec2cb6a9aff7950e95d45eb66af13c"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
-track = ""
-at = "18318dddc66762f242b21a6d512640835649b484"
-sha256 = "a1b685a4eebb2ed0ddbc966de23a72596ae3b454ccefb518f36ac65b41e2ebdb"
 
 [[input]]
 kind = "value"

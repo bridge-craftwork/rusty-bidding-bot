@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb compare --par-all"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "compare SCS16*, SCS_*, Mathe --limit 50 (1200 boards) vs origin/precision"
 
 [run]
@@ -32,14 +32,6 @@ repo = "pack"
 track = ""
 at = "479b2fb11717501d863570e20fbff7996b54731e"
 commit = "479b2fb11717501d863570e20fbff7996b54731e"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
-track = ""
-at = "479b2fb11717501d863570e20fbff7996b54731e"
-sha256 = "eea92a9de08eb2d02c752f98a8b3fe364b786926b6beb3b07276b6e1df14deba"
 
 [[input]]
 kind = "value"

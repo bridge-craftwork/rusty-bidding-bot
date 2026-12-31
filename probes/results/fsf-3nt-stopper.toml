@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "S-FSF, 2,000 rotated Pavlicek deals, rbb 0.25.0, base a06e3f2, --par-all"
 
 [run]
@@ -32,22 +32,6 @@ repo = "pack"
 track = ""
 at = "ddb8b7cebdb4f08627a11d109c34272d70897337"
 commit = "ddb8b7cebdb4f08627a11d109c34272d70897337"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/fourth-suit-forcing.notes.md"
-track = ""
-at = "ddb8b7cebdb4f08627a11d109c34272d70897337"
-sha256 = "cbaeedae2d3048f77ad251cc2202707e73f1e509facdfb358df42e7abacdbfe3"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/responder-rebids.notes.md"
-track = ""
-at = "ddb8b7cebdb4f08627a11d109c34272d70897337"
-sha256 = "293dd55c13da4b3775e2e7fa63b24c311a1d2aeb1fb7d3056242ce71050854df"
 
 [[input]]
 kind = "value"

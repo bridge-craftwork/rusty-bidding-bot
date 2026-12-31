@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb adopt / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "rbb adopt, rbb main 97b59ed, --rules-at bd4ec8c vs branch"
 
 [run]
@@ -32,14 +32,6 @@ repo = "pack"
 track = ""
 at = "d2c821c52c18b26a0fe628a97ef3a95a02d83e71"
 commit = "d2c821c52c18b26a0fe628a97ef3a95a02d83e71"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/responder-rebids.notes.md"
-track = ""
-at = "d2c821c52c18b26a0fe628a97ef3a95a02d83e71"
-sha256 = "6f51f9aa98679d2ad69222d319c40eb143b9b207850091362f30fc91833ae998"
 
 [[input]]
 kind = "value"

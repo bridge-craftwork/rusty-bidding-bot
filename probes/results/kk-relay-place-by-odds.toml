@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "rbb bid-pbn + DD IMPs to N/S"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "double dummy, IMPs to N/S against pack main 7fd0c9f, engine main 177f4d2; then against #369's rules"
 
 [run]
@@ -48,22 +48,6 @@ repo = "rbb"
 track = ""
 at = "177f4d260351e60f2c376cde481f83625858a6e1"
 commit = "177f4d260351e60f2c376cde481f83625858a6e1"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/kk_relay/kk-relay.notes.md"
-track = ""
-at = "71cfb307c735b58617e4c146e914ce852f9b8809"
-sha256 = "85a91156abff53e4db7ea9091edee47bee81604a42933b5583a70bf09a56a366"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/kk_relay/kk-relay.notes.md"
-track = ""
-at = "4af2ded77a448b4457e642ba91aaa599cc1879cf"
-sha256 = "dab0649e037aa5d1fef164f8809301b92c2f845f59bddfc3164393f10607169c"
 
 [[input]]
 kind = "value"

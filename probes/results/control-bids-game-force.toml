@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb compare / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "rbb v0.32.0, 21GF-DEFAULT, main c8ee91a3 vs branch; sets HSel, CSel"
 
 [run]
@@ -32,22 +32,6 @@ repo = "pack"
 track = ""
 at = "57d8ad1f19fed6a77e1e4769b7cb6bccebf6ae51"
 commit = "57d8ad1f19fed6a77e1e4769b7cb6bccebf6ae51"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
-track = ""
-at = "57d8ad1f19fed6a77e1e4769b7cb6bccebf6ae51"
-sha256 = "f9c9a21579fe1abd11c538153d41ac680b2d89fec580012b378a136ea7a92e8b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/majors/game-tries.notes.md"
-track = ""
-at = "57d8ad1f19fed6a77e1e4769b7cb6bccebf6ae51"
-sha256 = "39bc04a1a8ac89da415abd438e925e9464ace94e19d81a30bf8c56b7a804dc14"
 
 [[input]]
 kind = "value"

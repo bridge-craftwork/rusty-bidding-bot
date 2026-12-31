@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "rbb rescore / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "run with ruling d's pair for each scoring on the 1NT slices, NS only"
 
 [run]
@@ -34,14 +34,6 @@ repo = "pack"
 track = ""
 at = "3fd10b611d1bf2894d36d0a363297d8b3aec84e9"
 commit = "3fd10b611d1bf2894d36d0a363297d8b3aec84e9"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/range_stayman/range-stayman.notes.md"
-track = ""
-at = "3fd10b611d1bf2894d36d0a363297d8b3aec84e9"
-sha256 = "b1ff6596e59525665050dc1c142954371a0288b83be36d40afaccff0789540e1"
 
 [[input]]
 kind = "value"

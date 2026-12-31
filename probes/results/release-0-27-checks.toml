@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "rbb compare --limit 50 / call --batch"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "release check WORKFLOW 5b: v0.26.0 binary vs this build, compiled-in rules, 3 cards 6,885 boards each"
 
 [run]

@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb compare --par-all"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "compare --limit 50, all scenarios, fields on (--set) vs pack without them, par on every board"
 
 [run]
@@ -30,22 +30,6 @@ repo = "pack"
 track = ""
 at = "ca8ee944422c010eba84acf877e9ce6ba8988f7f"
 commit = "ca8ee944422c010eba84acf877e9ce6ba8988f7f"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/lebensohl-after-1m.notes.md"
-track = ""
-at = "ca8ee944422c010eba84acf877e9ce6ba8988f7f"
-sha256 = "1c59ce95aeb6145421dcf31672907ac9ac958d0120313d47d41c45dd532133b1"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/two-suit-takeout.notes.md"
-track = ""
-at = "ca8ee944422c010eba84acf877e9ce6ba8988f7f"
-sha256 = "7cab3f724ea3a044205e6f6b7c1a2ae9b06c2ec8fb55f00314e4e807360859d1"
 
 [[input]]
 kind = "value"

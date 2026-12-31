@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "rbb compare / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "2,832 Pavlicek deals reaching the raises, base origin/main 4e2554fc, --rules-at, one binary v0.32.0; sets KCMaj/KCMin x IMP/MP"
 
 [run]
@@ -41,30 +41,6 @@ repo = "pack"
 track = ""
 at = "1ad4a560139a769ba82e7b35c1694f3b91f4008b"
 commit = "1ad4a560139a769ba82e7b35c1694f3b91f4008b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
-track = ""
-at = "3dab08de679e6c799a374518e91dcb7defe6358c"
-sha256 = "d8b601b441d5857687aa6817d6397c5fcb4849bccb9b25352191b72212e55647"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/rkcb-1430.notes.md"
-track = ""
-at = "3dab08de679e6c799a374518e91dcb7defe6358c"
-sha256 = "ae131aaaaae657989fefa181668de80a781edec3ef8e126455c20c10cb1f08b8"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/relay-continuations.notes.md"
-track = ""
-at = "1ad4a560139a769ba82e7b35c1694f3b91f4008b"
-sha256 = "e0930280c1685b0a62c13288ebcb51642895f32fff0c67acfbf193f9151764ec"
 
 [[input]]
 kind = "value"

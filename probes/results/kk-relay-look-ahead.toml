@@ -16,7 +16,7 @@ notes = ""
 
 [tool]
 name = "DD IMPs to N/S (rbb bid-pbn)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "12,000 fresh KK boards picked for slam values, depth 1 against 3, same deals at both scorings; further paired runs"
 
 [run]
@@ -72,14 +72,6 @@ repo = "rbb"
 track = ""
 at = "51d9ad20432f903aff6272a32e066b07448192d5"
 commit = "51d9ad20432f903aff6272a32e066b07448192d5"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/kk_relay/kk-relay.notes.md"
-track = ""
-at = "9b52eef4787cceb53f577816ffe6595570e3c27b"
-sha256 = "37da1dd9f51ff94debc29057529450c4c1feb0575f0c2bcf59d11b2022f7e60c"
 
 [[input]]
 kind = "value"

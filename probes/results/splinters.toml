@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "S-SPL, S-SPLU (2,000 rbb select deals EW unrestricted) and splinter scenarios; base bottom-review 4314e43 / 98602e1"
 
 [run]
@@ -48,30 +48,6 @@ repo = "pack"
 track = ""
 at = "6ca929d57d0795a47102eb87d725dffa13e71521"
 commit = "6ca929d57d0795a47102eb87d725dffa13e71521"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/splinters/splinters.notes.md"
-track = ""
-at = "98602e11a09769035d3065fb5bdbd3bc8c872ef5"
-sha256 = "3b0165b56bad065b0f845f88fe5f5b56be77590cfb99678b204e8108623d016b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/splinters/splinters.notes.md"
-track = ""
-at = "ab4a19867ad7ea6ab2e52a423d6bca3bc7b47daf"
-sha256 = "3df22472c450e791c4cd0819049467f9773dc7ba141a1c3fd096a09899693589"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/splinters/splinters.notes.md"
-track = ""
-at = "6ca929d57d0795a47102eb87d725dffa13e71521"
-sha256 = "4966cfda1d8851349f1fd60e559c4ded3e8ab912a9900ee916788cf710d5ebdf"
 
 [[input]]
 kind = "value"

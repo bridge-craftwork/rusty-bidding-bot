@@ -13,7 +13,7 @@ notes = ""
 
 [tool]
 name = "rbb rescore, rbb adopt"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "audit1.py vs rbb rescore on the grid pair (i1+i2, slice 1N, by actor vul)"
 
 [run]

@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb compare --limit 50 [--grey]"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "compare --limit 50 all 342 scenarios 17,205 boards, cpu-gate -c 4, base c874f9f vs branch"
 
 [run]

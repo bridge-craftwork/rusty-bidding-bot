@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "pools of selected deals per item, --rules-at base vs branch"
 
 [run]
@@ -32,22 +32,6 @@ repo = "pack"
 track = ""
 at = "4b6ec0750432ed4ab48a5e08a3e85f46cf2aa2a9"
 commit = "4b6ec0750432ed4ab48a5e08a3e85f46cf2aa2a9"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/advances.notes.md"
-track = ""
-at = "4b6ec0750432ed4ab48a5e08a3e85f46cf2aa2a9"
-sha256 = "a9b9fc7051f10e1b5982ac3396ced449d53f14ac8a83d042771d995d753b134b"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/after-interference.notes.md"
-track = ""
-at = "4b6ec0750432ed4ab48a5e08a3e85f46cf2aa2a9"
-sha256 = "b341f9f6d9a5ea91ececdbcd74b6c27fc5e5f02ca2069ada34903ea9eb9485f3"
 
 [[input]]
 kind = "value"

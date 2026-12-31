@@ -14,7 +14,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "2,000 selected deals reaching a 2/1 game force with a major fit, base d3ba6ed; tripwire --limit 50"
 
 [run]
@@ -56,38 +56,6 @@ repo = "rbb"
 track = ""
 at = "31debb21f25ff9563af46d5877b886bd3b749e15"
 commit = "31debb21f25ff9563af46d5877b886bd3b749e15"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/splinters/splinters.notes.md"
-track = ""
-at = "274978126f219a58136bb0e2372610513071d8a3"
-sha256 = "e8a2da20807c01a789ed99dae385e461d446622ab586ec1a740a50483e8cdfb3"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/rebids.notes.md"
-track = ""
-at = "274978126f219a58136bb0e2372610513071d8a3"
-sha256 = "44f683c02071f0cd447f8ebaf0a098fe0504746dfcf8c66789dc63f0d41b3f22"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/responder-rebids.notes.md"
-track = ""
-at = "4b0c704db02e470124e9bb12528559377ac82dcd"
-sha256 = "23bc4897348557b130ceac9ca318a9135ef54fb7af1d04116bacc135f959dea3"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/rebids.notes.md"
-track = ""
-at = "8d08c1be98b71034135214b84eb92068db432357"
-sha256 = "81a858c4fdd8a744d0251e136d320b26755b28bad17335e919f3ccc5a6e575e3"
 
 [[input]]
 kind = "value"

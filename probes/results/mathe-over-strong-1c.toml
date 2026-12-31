@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "probes/tools/self_ab.py / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "self A/B, Mathe scenario, 500 boards, rbb bdb5e33, Precision 1C on for both pairs, defence toggled on NS only"
 
 [run]
@@ -32,14 +32,6 @@ repo = "pack"
 track = ""
 at = "c1562ba37998d6c995b48b2a3d6a7434012e5800"
 commit = "c1562ba37998d6c995b48b2a3d6a7434012e5800"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/competitive_bidding/mathe/mathe.notes.md"
-track = ""
-at = "c1562ba37998d6c995b48b2a3d6a7434012e5800"
-sha256 = "3106fcf9d606dcefa580ee113b506580a9d1e84b64a6f82f892b2d3d99b83cff"
 
 [[input]]
 kind = "value"

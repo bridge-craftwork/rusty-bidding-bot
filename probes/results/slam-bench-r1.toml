@@ -16,7 +16,7 @@ notes = ""
 
 [tool]
 name = "rbb slam-bench cases|truth|score; probes/tools/slam_bench.py report"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "benchmark r1, 16,935 pairs (500-pair subset for BEN), 100-shuffle DD truth; see docs/slam-bench/SCORER.md"
 
 [run]

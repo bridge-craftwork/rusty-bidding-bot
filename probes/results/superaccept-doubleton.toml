@@ -12,7 +12,7 @@ notes = ""
 
 [tool]
 name = "self A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "self A/B on 2,000 boards, base vs branch; #275 extended to doubleton, 1NT side"
 
 [run]
@@ -38,30 +38,6 @@ repo = "pack"
 track = ""
 at = "aa68c71fca6196842e6d51beb4c76932d4fd513d"
 commit = "aa68c71fca6196842e6d51beb4c76932d4fd513d"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/jacoby_transfers/jacoby-transfers.notes.md"
-track = ""
-at = "4314e43400232c2a6356ab44156b6517712f8c74"
-sha256 = "b566d7d6c1ae11a5a6c938a1d6dd32214ac5821e7c0ad0e5658eeb00862dd806"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/notrump/super-accept.notes.md"
-track = ""
-at = "4314e43400232c2a6356ab44156b6517712f8c74"
-sha256 = "f8751e4ea33d3869c62da3f48d633f3b7b924d793bbb58001a3eb421725a55d8"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/notrump/superaccept-doubleton.notes.md"
-track = ""
-at = "aa68c71fca6196842e6d51beb4c76932d4fd513d"
-sha256 = "13a2d7b26a121327d89105410c022da5e37c237386edcbde0e85dee522a0c1cb"
 
 [[input]]
 kind = "value"

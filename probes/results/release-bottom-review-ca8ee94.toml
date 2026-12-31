@@ -14,7 +14,7 @@ notes = ""
 
 [tool]
 name = "rbb adopt --full / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "whole-branch adoption: pack bottom-review ca8ee94 vs main ed9d414 (100 commits)"
 
 [run]
@@ -42,22 +42,6 @@ repo = "rbb"
 track = ""
 at = "1f4ee9072637937c3bfa467d35f29a2544cc460f"
 commit = "1f4ee9072637937c3bfa467d35f29a2544cc460f"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
-track = ""
-at = "1664632e5c05fc7cb5b3d725ac871941a0752d24"
-sha256 = "9ff868d3708544bce6db8c3bbfd21902ae2733932a358343b879760763157ae4"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/flannery/flannery.notes.md"
-track = ""
-at = "1664632e5c05fc7cb5b3d725ac871941a0752d24"
-sha256 = "348f58b6860b3b8fd918af82a35e4b998bfe2347ace9bb496b57b28b3e4a0b29"
 
 [[input]]
 kind = "value"

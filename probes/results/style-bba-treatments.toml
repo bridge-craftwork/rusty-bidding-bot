@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "rbb compare --par-all"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "compare --limit 100 --set general.style=bba, all scenarios, par on every board, before vs after"
 
 [run]
@@ -30,22 +30,6 @@ repo = "pack"
 track = ""
 at = "d8f80cee27628b34a2d42accde8249d1adf62d8d"
 commit = "d8f80cee27628b34a2d42accde8249d1adf62d8d"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/responses.notes.md"
-track = ""
-at = "d8f80cee27628b34a2d42accde8249d1adf62d8d"
-sha256 = "dbc73902ebd78ed60daf11b19ea298590511ae373ca4951eb5b45ed047c66ba7"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/competitive/vs-1nt.notes.md"
-track = ""
-at = "d8f80cee27628b34a2d42accde8249d1adf62d8d"
-sha256 = "e3863caa191688ce0a2e536f3c97d782145b5b553acb7163b905cee1d35a844c"
 
 [[input]]
 kind = "value"

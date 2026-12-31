@@ -14,7 +14,7 @@ notes = ""
 
 [tool]
 name = "targeted A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "S-NMFX, S-SOLU, S-SOLN sets; base 1466384/d96517b/75a7ce1 to branch"
 
 [run]
@@ -56,46 +56,6 @@ repo = "pack"
 track = ""
 at = "370b72b859a395df02c5ed3e7409520439d1b909"
 commit = "370b72b859a395df02c5ed3e7409520439d1b909"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
-track = ""
-at = "56a7abc66f36712374f7ec58a5bd753854bd63ae"
-sha256 = "cf414bd96a13dcf347abe5b49ec258f3c861b2782b30114355fc36c9db369f63"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/base/fourth-suit-forcing.notes.md"
-track = ""
-at = "56a7abc66f36712374f7ec58a5bd753854bd63ae"
-sha256 = "74916c937ba89793bc8dbbe361bc801606ee11dec6a1cf456a3f5a616a5b6eee"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
-track = ""
-at = "5e94073daa516f3e9f4f5cae2e7ce5ec57b34e68"
-sha256 = "f430ec3f17b698cf815ffc9f76bdad9e5e2748e3bd898f59ae2b4e8db305b5ad"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "rules/slam/relay-continuations.notes.md"
-track = ""
-at = "f4e3ac443741fa902cccb3a4e99fee8b2b829ff2"
-sha256 = "22b96931adf949bf2d78190d7bfa9afc242b008209bf14fbd55bcefe4c607125"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
-track = ""
-at = "370b72b859a395df02c5ed3e7409520439d1b909"
-sha256 = "8f04bf567f60a7569cab7720f300b4353055f617bf050b82418926f4e4fe68bd"
 
 [[input]]
 kind = "value"

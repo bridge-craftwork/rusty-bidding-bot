@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "probes/tools/self_ab.py / probes/tools/errors_diff.py"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "self A/B, 500 deals from own dealer script (East 16+, South 6-14 two-suiter or five spades), rbb bdb5e33"
 
 [run]
@@ -32,14 +32,6 @@ repo = "pack"
 track = ""
 at = "78a0b21d34cf4aa90e26c8a49f1c6d06e9c4d266"
 commit = "78a0b21d34cf4aa90e26c8a49f1c6d06e9c4d266"
-
-[[input]]
-kind = "file"
-repo = "pack"
-path = "conventions/competitive_bidding/crash/crash.notes.md"
-track = ""
-at = "78a0b21d34cf4aa90e26c8a49f1c6d06e9c4d266"
-sha256 = "066a95121b7bc43627866c9db7d0d9eac3e16e494eff19f3941415081d1b2b07"
 
 [[input]]
 kind = "value"

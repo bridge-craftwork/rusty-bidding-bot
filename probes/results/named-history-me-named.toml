@@ -11,7 +11,7 @@ notes = ""
 
 [tool]
 name = "self A/B (probes/tools/errors_diff.py)"
-version = "v0.33.0-21-g5129370"
+version = "v0.33.0-22-g4771d2c-dirty"
 command = "two-binary tripwire (6,885 boards per card) and 2,000-deal sets, base origin/main vs branch"
 
 [run]
