@@ -909,7 +909,7 @@ fn read_stretch(toks: &[Tok]) -> Read {
     // Shape words. A shape word that is a statistic ("balanced on 242 of
     // 496 hands") is a rate, not a promise: it is read only when the rate
     // is 90% or more, else the shape claim is dropped and the rest of the
-    // text stands (Lundi's learned tendencies ran 41-49%; 2026 Brill Cup
+    // text stands (learned-tendency texts ran 41-49%; 2026 Brill Cup
     // scan, 102 calls, 29 of the hands had a singleton or void).
     let statistic = shape_statistic(toks);
     let promised = statistic.is_none_or(|(x, y)| y > 0 && x * 10 >= y * 9);

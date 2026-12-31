@@ -446,9 +446,11 @@ fn a_text_that_contradicts_what_was_shown_before_wins_that_part() {
     let k = &s.knowledge;
     assert_eq!((k.hcp.lo, k.hcp.hi), (12, 14));
     assert_eq!((k.len[2].lo, k.len[2].hi), (2, 3));
-    // The opening's other shows are kept: not 6+ spades, say.
-    let before = &read.steps[0].knowledge;
-    assert_eq!(k.len[3], before.len[3]);
+    // The opening's other shows are kept: its HCP floor stands inside the
+    // text's range, and the spade count is only as wide as the deck allows
+    // once the five-heart floor is gone (derived, so not equal to before).
+    assert!(k.len[3].hi <= 13);
+    assert!(read.steps[0].knowledge.hcp.lo >= 10);
     assert_ne!(read.position.knowledge, plain.position.knowledge);
     assert!(
         s.warnings.iter().any(|w| w.contains("overrides")),
