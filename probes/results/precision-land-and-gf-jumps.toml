@@ -1,0 +1,87 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "precision-land-and-gf-jumps"
+title = "Land Precision (P2-P4) in bottom-review; responder after game-forcing jumps over 1C-1D"
+date = "2026-12-15"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#321",
+  "PR bridge-common-conventions#329",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --par-all / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "compare SCS*, Mathe, Weak_NT_* (31 scenarios, 15,500 boards), bottom-review via --rules-at vs branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/prec2-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/prec3-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "cf10c59b8492c7c6855592f8f7145b9ed3276c6c"
+commit = "cf10c59b8492c7c6855592f8f7145b9ed3276c6c"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "1d890ee8d26b065f14bf24970efb601107dda422"
+commit = "1d890ee8d26b065f14bf24970efb601107dda422"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/precision_1c/precision-1c-asking.notes.md"
+track = ""
+at = "cf10c59b8492c7c6855592f8f7145b9ed3276c6c"
+sha256 = "94a59cd054cbdbba84c8b2d2c286e85581867473f1ce8106a7d747a0c5ab0992"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
+track = ""
+at = "cf10c59b8492c7c6855592f8f7145b9ed3276c6c"
+sha256 = "d59c3f6abf655588200bf532143fc73d3da04236bd4d14d5478e6a63cf2a0c9c"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
+track = ""
+at = "1d890ee8d26b065f14bf24970efb601107dda422"
+sha256 = "782c0982d3991713e1b6d4e21d89975ebf3cfb2daa08b5a32c5b9e553bf9613a"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "Standard-Modern-Precision"
+
+[[input]]
+kind = "value"
+label = "#321 vs BBA par -1.17 IMP/bd (par), -0.54 (errors); precision tripwire clean 0 changed on 6,885 boards per card"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#329 104 boards changed; VERDICT +72.2 IMPs (+0.69 per changed board; halves +19.2/+53.0 agree); p"
+value = "1 +47; distance from par +60; agreeing with BBA 77.3% both; errors vs BBA -0.94 IMP/bd both"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folders matched by name (prec2/prec3). Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

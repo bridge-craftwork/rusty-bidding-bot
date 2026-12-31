@@ -1,0 +1,54 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "named-history-me-named"
+title = "me.named(x) and me.opened are public history: 1NT-overcall competitive sets"
+date = "2026-12-13"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#161",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "self A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "two-binary tripwire (6,885 boards per card) and 2,000-deal sets, base origin/main vs branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/named-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "d14a2389d4f95ee7e0d0582baa257adea5c0224d"
+commit = "d14a2389d4f95ee7e0d0582baa257adea5c0224d"
+
+[[input]]
+kind = "value"
+label = "set 1 (1NT, transfer + 6-card overcall) 2,000 deals 15 changed, +52.4 IMPs (+3.49/bd), halves +4.4/+48.0 agree"
+value = ""
+
+[[input]]
+kind = "value"
+label = "set 2 (long-major partner, any 6-card overcall) 2,000 deals 30 changed, +67.6 IMPs (+2.25/bd), halves +21.0/+46.7 agree"
+value = ""
+
+[[input]]
+kind = "value"
+label = "tripwire 21GF-DEFAULT 2 boards, 21GF-GIB 1, Brill 2 changed"
+value = ""
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "no worse"

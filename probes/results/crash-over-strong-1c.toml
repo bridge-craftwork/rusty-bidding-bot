@@ -1,0 +1,62 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "crash-over-strong-1c"
+title = "CRASH over a strong 1C: self A/B on 500 deals from a dealer script"
+date = "2026-12-12"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#213",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/self_ab.py / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "self A/B, 500 deals from own dealer script (East 16+, South 6-14 two-suiter or five spades), rbb bdb5e33"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/sc-def-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "78a0b21d34cf4aa90e26c8a49f1c6d06e9c4d266"
+commit = "78a0b21d34cf4aa90e26c8a49f1c6d06e9c4d266"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/competitive_bidding/crash/crash.notes.md"
+track = ""
+at = "78a0b21d34cf4aa90e26c8a49f1c6d06e9c4d266"
+sha256 = "066a95121b7bc43627866c9db7d0d9eac3e16e494eff19f3941415081d1b2b07"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "500 deals"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "+39.7 IMPs on 475 changed boards (+0.08/bd), halves +19.5/+20.1 agree; p=1 +24, halves +13/+11"
+
+[[input]]
+kind = "value"
+label = "by first call"
+value = "1D +19 (144 boards), 1S +9 (76), 1NT +6 (126), 1H +5 (129)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folder matched by name only. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

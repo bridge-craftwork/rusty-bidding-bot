@@ -1,0 +1,94 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "suction-contexts"
+title = "Suction across contexts: whole-table nets, the good-five clause and the 2NT HCP floor study"
+date = "2026-12-13"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#246",
+  "PR bridge-common-conventions#247",
+  "PR bridge-common-conventions#250",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "self A/B / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "self A/B per context (strong 1C/2C, 2NT, weak NT, rotation, penalty X); 2NT floors 6-14, 9-14, 10-17"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/suction-floor-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "c6e25ef886179c9fcd87b04e0b084e68509e7ecf"
+commit = "c6e25ef886179c9fcd87b04e0b084e68509e7ecf"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "7c852f3f9df5d83d8807c697c505af112b27abbc"
+commit = "7c852f3f9df5d83d8807c697c505af112b27abbc"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ca1a318bb08c53d9c7ef34287912f47cd90fd1e8"
+commit = "ca1a318bb08c53d9c7ef34287912f47cd90fd1e8"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/competitive_bidding/suction/suction.notes.md"
+track = ""
+at = "c6e25ef886179c9fcd87b04e0b084e68509e7ecf"
+sha256 = "23342bde87238365d971247cf81b785b99454e00010477e46d80c86800542329"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/competitive_bidding/suction/suction.notes.md"
+track = ""
+at = "7c852f3f9df5d83d8807c697c505af112b27abbc"
+sha256 = "eade4d9f44cd854742cab33aea60e6eb415627f40878e828484fae80860ff182"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/competitive_bidding/suction/suction.notes.md"
+track = ""
+at = "ca1a318bb08c53d9c7ef34287912f47cd90fd1e8"
+sha256 = "7907631803a019f9c52bd536a9ae60959d16dd0eeaa9642f4f7ee2df8dd54639"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "admitting a good five over 1NT lost 56 IMPs, so the sound tier stays six cards; the loss per board does not change with the 2NT floor, 2NT stays off"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "2,000 deals over 1NT for the old vs new module (identical); weak_nt_double natural: 17,205 boards 0 changed (#250)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Numbers per context are in suction.notes.md. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

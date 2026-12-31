@@ -1,0 +1,55 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "nt-overcall-advancer-cut-imps"
+title = "NT-overcall advancer cut: 25 against 24 at IMPs"
+date = "2026-12-11"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#193",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb rescore"
+version = "v0.33.0-21-g5129370"
+command = "IMP copies i1/i2 of the random sets, cut 25 vs 24"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "e31c451d4d2120f1530e8fffcbd416c2ca5a29fe"
+commit = "e31c451d4d2120f1530e8fffcbd416c2ca5a29fe"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/overcalls.notes.md"
+track = ""
+at = "e31c451d4d2120f1530e8fffcbd416c2ca5a29fe"
+sha256 = "712ab490e42c5b6f97ca4bfa31719e917b5d21f08a1fdcedafa4894261c96181"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "i1, i2 (100k IMP copies of the random sets)"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "same 17 boards change; +21.6 and +18.7 IMPs, halves agree on both; cut stays 25 at both scorings"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only. Run folder not identified."

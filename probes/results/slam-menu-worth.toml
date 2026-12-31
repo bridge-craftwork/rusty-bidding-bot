@@ -1,0 +1,66 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "slam-menu-worth"
+title = "slam.worth = menu: the menu's expected value in the worth gate, v1 and v2"
+date = "2026-12-17"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#352",
+  "PR rusty-bidding-bot#222",
+  "PR rusty-bidding-bot#223",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "A/B on selections A/B/C x 21GF-DEFAULT/GIB, N-S arms vs table + break_even; 12,000 boards"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/menu-ev-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/menu-ev2-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "2c8fc5d43ea2d71f3790256bc7892f63ed41b4f3"
+commit = "2c8fc5d43ea2d71f3790256bc7892f63ed41b4f3"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "36238be0b20a0f1573a0b74724043b34ee2b4acf"
+commit = "36238be0b20a0f1573a0b74724043b34ee2b4acf"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "75c4eacf2406ce7750487e536180f7882a94e1b3"
+commit = "75c4eacf2406ce7750487e536180f7882a94e1b3"
+
+[[input]]
+kind = "value"
+label = "v1 counter + menu +61 IMPs pooled on 172 boards (z +0.5); table + menu -53 on 31 (z -1.1); counter + break_even re-run +45"
+value = ""
+
+[[input]]
+kind = "value"
+label = "v2 (Rick 12-16 rulings) counter + menu +76 IMPs pooled on 158 of 12,000 boards (z +0.7); no negative row"
+value = ""
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "neutral, not adopted (off by default)"

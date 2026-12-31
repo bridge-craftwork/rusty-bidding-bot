@@ -1,0 +1,60 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "brill-meanings-parser-survey"
+title = "Reading Brill's predicate-style explanation texts: share read, and a 7-day replay"
+date = "2026-12-23"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#258",
+  "PR rusty-bidding-bot#262",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/brill_meanings_survey.py / brill_replay.py"
+version = "v0.33.0-21-g5129370"
+command = "survey of 19.7k distinct texts in the daily mails; replay last 7 days Brill-GIB-BBO, local Brill, meanings full, 224 boards"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "3037643ca6822565e1b3fa103d0b0421166b34ca"
+commit = "3037643ca6822565e1b3fa103d0b0421166b34ca"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "21806fe6d553addf02144d61194aa3b6557f4342"
+commit = "21806fe6d553addf02144d61194aa3b6557f4342"
+
+[[input]]
+kind = "value"
+label = "read 50.1% to 69.0% of distinct texts, 40.3% to 70.7% by occurrence (rbb#258)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "replay: main changes 1 South call (+5.6 IMP), branch 3 (-2.2 IMP); -0.02 +/- 0.09 IMP/board, noise"
+value = ""
+
+[[input]]
+kind = "value"
+label = "rbb#262: tripwire 17,205 boards 0 changed; 12,000 match positions with meanings calls identical"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Brill data are not copied here."

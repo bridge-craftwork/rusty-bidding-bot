@@ -1,0 +1,44 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "grey-logging-cost"
+title = "Grey logging: cost of --grey in compare and byte-identity without it"
+date = "2026-12-16"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#205",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --limit 50 [--grey]"
+version = "v0.33.0-21-g5129370"
+command = "compare --limit 50 all 342 scenarios 17,205 boards, cpu-gate -c 4, base c874f9f vs branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/grey-log-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "01be0e04cd83073ab16a3dea36c2915cf0b7f322"
+commit = "01be0e04cd83073ab16a3dea36c2915cf0b7f322"
+
+[[input]]
+kind = "value"
+label = "wall"
+value = "base 505.7 s; branch without --grey 485.7 s; with --grey 1112.5 s (2.3x; JSON 40.4 MB to 68.2 MB)"
+
+[[input]]
+kind = "value"
+label = "identity"
+value = "JSON and stdout byte-identical without --grey"

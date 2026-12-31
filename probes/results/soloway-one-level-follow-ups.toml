@@ -1,0 +1,92 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "soloway-one-level-follow-ups"
+title = "Strong one-level path: slow calls after the relay, and follow-up (d) floors"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#266",
+  "PR bridge-common-conventions#272",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "arms A = e466c2d, B = 7d3d8cc (#260 alone), C = eb7bca2 (this branch); one binary rbb 3ef4844, compare --par-all, 2,000 deals a set"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/onelevel-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/sol1516-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "d3ba6ede57d0edaf7b5b362e8be0d3e03ed4d8e3"
+commit = "d3ba6ede57d0edaf7b5b362e8be0d3e03ed4d8e3"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "2b5c1d1813f84f05c72af4d0f89afe9fb434c5c4"
+commit = "2b5c1d1813f84f05c72af4d0f89afe9fb434c5c4"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
+track = ""
+at = "d3ba6ede57d0edaf7b5b362e8be0d3e03ed4d8e3"
+sha256 = "ea9194f1d06df9b603ae168751b8232e88767a440b61a33083998f17148b7e0c"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/fourth-suit-forcing.notes.md"
+track = ""
+at = "d3ba6ede57d0edaf7b5b362e8be0d3e03ed4d8e3"
+sha256 = "e71f686077b1f99e711e41c45670612174f03c9164373d10f525465af8d81b3f"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/relay-continuations.notes.md"
+track = ""
+at = "2b5c1d1813f84f05c72af4d0f89afe9fb434c5c4"
+sha256 = "26437712a9a74b3bb2ad50d440c2e394085c90a6c2245764f1639a9f221b0da5"
+
+[[input]]
+kind = "value"
+label = "sets"
+value = "S-SJS (2,000), S-SJS2 (1,681), S-SOL-BAL, S-FSF; BBA reference bid once with bba-cli 0.5.0 on 21GF-DEFAULT"
+
+[[input]]
+kind = "value"
+label = "#266 corpus --limit 50 (17,205 boards) C vs B"
+value = "108 boards, +49.9 IMPs (+0.46/bd), halves +7.8/+42.1 agree"
+
+[[input]]
+kind = "value"
+label = "#272 quantitative 4NT after the fourth suit needs 17 HCP: F1 floor 16/17 gives S-SOL-BAL +60/+70, S-FSF +127/+184, S-SJS +22/+13, S-SJS2 +33/+37; corpus 0 changed"
+value = ""
+
+[[input]]
+kind = "value"
+label = "sign-off cap changes 0 boards; passing the capped sign-off unless 33 HCP on his top: -100 (S-SJS), -119 (S-SJS2)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

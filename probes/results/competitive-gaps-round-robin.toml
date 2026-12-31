@@ -1,0 +1,65 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "competitive-gaps-round-robin"
+title = "Competitive gaps: balancing raises, balancing two-level advances, doubles"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#304",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "pools of selected deals per item, --rules-at base vs branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/comp-gaps-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "4b6ec0750432ed4ab48a5e08a3e85f46cf2aa2a9"
+commit = "4b6ec0750432ed4ab48a5e08a3e85f46cf2aa2a9"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/advances.notes.md"
+track = ""
+at = "4b6ec0750432ed4ab48a5e08a3e85f46cf2aa2a9"
+sha256 = "a9b9fc7051f10e1b5982ac3396ced449d53f14ac8a83d042771d995d753b134b"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/after-interference.notes.md"
+track = ""
+at = "4b6ec0750432ed4ab48a5e08a3e85f46cf2aa2a9"
+sha256 = "b341f9f6d9a5ea91ececdbcd74b6c27fc5e5f02ca2069ada34903ea9eb9485f3"
+
+[[input]]
+kind = "value"
+label = "item 2 (1S P P 2H P) pool 1: 130 boards +315.8 IMPs (p"
+value = "1 +279), halves +176.1/+139.7 agree, +2.43 per changed board"
+
+[[input]]
+kind = "value"
+label = "the cue bid (14+) over 1D P P 1H X was tried and dropped"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Other items are in the PR table. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

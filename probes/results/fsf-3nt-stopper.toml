@@ -1,0 +1,65 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "fsf-3nt-stopper"
+title = "3NT after 1m-1M-1M' needs a fourth-suit stopper; 4M raise gets a slam top"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#258",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "S-FSF, 2,000 rotated Pavlicek deals, rbb 0.25.0, base a06e3f2, --par-all"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/fsf-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ddb8b7cebdb4f08627a11d109c34272d70897337"
+commit = "ddb8b7cebdb4f08627a11d109c34272d70897337"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/fourth-suit-forcing.notes.md"
+track = ""
+at = "ddb8b7cebdb4f08627a11d109c34272d70897337"
+sha256 = "cbaeedae2d3048f77ad251cc2202707e73f1e509facdfb358df42e7abacdbfe3"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/responder-rebids.notes.md"
+track = ""
+at = "ddb8b7cebdb4f08627a11d109c34272d70897337"
+sha256 = "293dd55c13da4b3775e2e7fa63b24c311a1d2aeb1fb7d3056242ce71050854df"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "S-FSF 2,000 deals; 124 changed boards (24 gained, 5 lost)"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "+157 IMPs actor's p-weighted contract errors, halves +67/+90 agree; distance from par +157"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

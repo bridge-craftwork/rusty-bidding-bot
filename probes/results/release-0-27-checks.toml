@@ -1,0 +1,61 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "release-0-27-checks"
+title = "Release D2/0.27.0 checks: BBA replay of our calls and no newly unread partner calls"
+date = "2026-12-15"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#195",
+  "PR rusty-bidding-bot#197",
+  "PR rusty-bidding-bot#198",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --limit 50 / call --batch"
+version = "v0.33.0-21-g5129370"
+command = "release check WORKFLOW 5b: v0.26.0 binary vs this build, compiled-in rules, 3 cards 6,885 boards each"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/rel027-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/postrel-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "676ba0592b9e7df025f87c3f8ba5c0021f0f0ec2"
+commit = "676ba0592b9e7df025f87c3f8ba5c0021f0f0ec2"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "f367d2624bf43c0dde2649f0a936c35e21040428"
+commit = "f367d2624bf43c0dde2649f0a936c35e21040428"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "8b9f4ba916f7b469f37945d7faa1a94ad68e11a0"
+commit = "8b9f4ba916f7b469f37945d7faa1a94ad68e11a0"
+
+[[input]]
+kind = "value"
+label = "we.game on the cuts model (#197) identity: 17,205 boards 0 changed, our calls at BBA's 182,642 positions 0 changed"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Mostly identity checks; recorded because rbb#198 turns the foreign-partner check into the release tripwire. wegame-runs holds the #197 identity runs."

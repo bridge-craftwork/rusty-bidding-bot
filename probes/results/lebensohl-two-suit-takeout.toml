@@ -1,0 +1,68 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "lebensohl-two-suit-takeout"
+title = "Lebensohl after 1m and the two-suit takeout double: card fields on against off"
+date = "2026-12-12"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#204",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --par-all"
+version = "v0.33.0-21-g5129370"
+command = "compare --limit 50, all scenarios, fields on (--set) vs pack without them, par on every board"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ca8ee944422c010eba84acf877e9ce6ba8988f7f"
+commit = "ca8ee944422c010eba84acf877e9ce6ba8988f7f"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/lebensohl-after-1m.notes.md"
+track = ""
+at = "ca8ee944422c010eba84acf877e9ce6ba8988f7f"
+sha256 = "1c59ce95aeb6145421dcf31672907ac9ac958d0120313d47d41c45dd532133b1"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/two-suit-takeout.notes.md"
+track = ""
+at = "ca8ee944422c010eba84acf877e9ce6ba8988f7f"
+sha256 = "7cab3f724ea3a044205e6f6b7c1a2ae9b06c2ec8fb55f00314e4e807360859d1"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "all scenarios --limit 50"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "40 boards change (24 Lebensohl or after it, 16 two-suit double); calls agreeing with BBA 147,762 to 147,771; errors vs BBA -6,315 to -6,276 IMPs"
+
+[[input]]
+kind = "value"
+label = "identity"
+value = "fields absent: 0 changed (17,205 boards), bid test 4176 pass"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Run folder not identified. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

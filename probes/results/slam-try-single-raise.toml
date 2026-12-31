@@ -1,0 +1,65 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "slam-try-single-raise"
+title = "Slam try before the keycard ask after a single raise; no 4NT with a void in partner's suit"
+date = "2026-12-23"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#386",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "main 878e140e via --rules-at, rbb slam-make-rate binary (counter odds, played make rates); sets GT1 GT2 HSel CSel"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/slam-try-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "f2dd5df9b0ef7722652c2e7dd2bb4d5d097f8b1f"
+commit = "f2dd5df9b0ef7722652c2e7dd2bb4d5d097f8b1f"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/majors/game-tries.notes.md"
+track = ""
+at = "f2dd5df9b0ef7722652c2e7dd2bb4d5d097f8b1f"
+sha256 = "e48819015b7be7afb6110c3b13f9abd16ad743d2d9e813dcf8aa2a0ec561121c"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/rkcb-1430.notes.md"
+track = ""
+at = "f2dd5df9b0ef7722652c2e7dd2bb4d5d097f8b1f"
+sha256 = "f2ac0e0748a8d6f7a3e2ef7853353eb54a52581d4d78749c6fef2463c10345ad"
+
+[[input]]
+kind = "value"
+label = "rule 2 any void: CSel -256; void in his 3+ suit: CSel -95; void in his 4+ suit (adopted): CSel -12 (+36/-48), GT1 0, GT2 0, HSel 0"
+value = ""
+
+[[input]]
+kind = "value"
+label = "tripwire 2 boards -24 (one half); a latent bug on Rabbis_Rule 30 (Basic-Bridge card, plain Blackwood) found"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

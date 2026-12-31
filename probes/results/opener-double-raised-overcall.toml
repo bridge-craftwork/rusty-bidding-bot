@@ -1,0 +1,68 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "opener-double-raised-overcall"
+title = "Opener's double of a raised overcall is takeout; weak jump shifts 2-3 HCP"
+date = "2026-12-24"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#390",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --par-all / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "compare --limit 50 --par-all, all scenarios (17,205 boards), --rules-at origin/main vs branch, same binary"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ce1d2dc4d1d39bf173aa8f3b9bab45518868e3d0"
+commit = "ce1d2dc4d1d39bf173aa8f3b9bab45518868e3d0"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/after-interference.notes.md"
+track = ""
+at = "ce1d2dc4d1d39bf173aa8f3b9bab45518868e3d0"
+sha256 = "e3650d383317feb605586c471b46251c4b9d10597838fc946f00d6f962a82c14"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/penalty-doubles.notes.md"
+track = ""
+at = "ce1d2dc4d1d39bf173aa8f3b9bab45518868e3d0"
+sha256 = "f4e73a595eea4e3e79439b89da9291e77f782706692edbec2b2942d911147afa"
+
+[[input]]
+kind = "value"
+label = "41 boards changed (halves 21/20); VERDICT +36.9 IMPs (+0.90/bd; halves +26.1/+10.8 agree); p"
+value = "1 +33; distance from par +64"
+
+[[input]]
+kind = "value"
+label = "weak jump shifts about +25 IMPs on about 10 boards (one loss -9)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "two-level raise double measured -8 IMPs on 18 boards (-42 at p"
+value = "1), stays penalty (deferred)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

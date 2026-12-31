@@ -1,0 +1,83 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "precision-p2-scs-compare"
+title = "Precision P2: rebids and second calls after 1C-1D, 1C-1H against BBA (fast lane)"
+date = "2026-12-13"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#225",
+  "PR bridge-common-conventions#226",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --par-all"
+version = "v0.33.0-21-g5129370"
+command = "compare SCS* --limit 50 (23 scenarios, 1150 boards, rbb 0.22.0 rule language 5)"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/p2-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "7e99b6040ccd4d9076320040bc57ddfadeba1a1b"
+commit = "7e99b6040ccd4d9076320040bc57ddfadeba1a1b"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "87cac61c7a5a5eae7faceb8f7cb7e22ff8807740"
+commit = "87cac61c7a5a5eae7faceb8f7cb7e22ff8807740"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
+track = ""
+at = "7e99b6040ccd4d9076320040bc57ddfadeba1a1b"
+sha256 = "94690700596c420a4e84f988051bc703a54e538162c69251539c732d366b9253"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/precision_1c/precision-1c.notes.md"
+track = ""
+at = "87cac61c7a5a5eae7faceb8f7cb7e22ff8807740"
+sha256 = "8107a5ad5944432af099e3948aed9f127180ca511897820ef949dd411cbb3bbb"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "Standard-Modern-Precision (scenario cards)"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "1150 boards (SCS*); 1500 with Weak_NT_*"
+
+[[input]]
+kind = "value"
+label = "result"
+value = "P1 tip: agreeing with BBA 69.7%, vs BBA -1.23 IMP/bd by par, -2.22 by errors; this branch + PR B 72.7% to 73.0%, -0.50 by par, -0.56 by errors; Weak_NT_* unchanged (+27 either way)"
+
+[[input]]
+kind = "value"
+label = "precision_2d:shapes"
+value = "with_4315 on BBA card: agreement up, IMPs neutral (-5 net over 1150)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folder matched by name/date. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

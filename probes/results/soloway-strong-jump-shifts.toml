@@ -1,0 +1,86 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "soloway-strong-jump-shifts"
+title = "Strong jump shifts: Soloway's three types on 21GF-DEFAULT (the jump shifter's errors)"
+date = "2026-12-14"
+steers = [
+  "Weak jump shifts stay the default on 21GF-DEFAULT; Soloway available",
+]
+consumers = [
+  "PR bridge-common-conventions#260",
+  "PR bridge-common-conventions#278",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "S-SJS, 2,000 deals, base e466c2d, one binary, --par-all"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/sol-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/sol1516-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "7d3d8cc7e751f81dc9de07acf3c294e9699b32a7"
+commit = "7d3d8cc7e751f81dc9de07acf3c294e9699b32a7"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "42896a4a2ad6d5139290b67e9fb1d97fac6853b4"
+commit = "42896a4a2ad6d5139290b67e9fb1d97fac6853b4"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/responses.notes.md"
+track = ""
+at = "7d3d8cc7e751f81dc9de07acf3c294e9699b32a7"
+sha256 = "5fb33716f2113dde6fdee2cfb825483f8d6dcb516bef9894dc572b11ff3d856c"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/relay-continuations.notes.md"
+track = ""
+at = "42896a4a2ad6d5139290b67e9fb1d97fac6853b4"
+sha256 = "d1e0af6583a3c019dc88cca098036c87c48856d02bfa42092a0e8a590feb25e5"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "S-SJS 2,000 deals; 1,064 changed boards"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "jump shifter's p-weighted contract errors -437.8 IMPs (-0.41/bd), halves -150/-287 agree (a loss; the rules were then changed as default weak jump shifts, Rick 12-14 final)"
+
+[[input]]
+kind = "value"
+label = "pooled Soloway line"
+value = "about -0.1/bd; third set S-SJS3 in the notes (#278)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folder match by name/date. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

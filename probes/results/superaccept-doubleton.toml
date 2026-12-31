@@ -1,0 +1,79 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "superaccept-doubleton"
+title = "Super-accept doubleton scheme as default, retransfer sign-off; slam rules outrank 4M after the jump"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#269",
+  "PR bridge-common-conventions#275",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "self A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "self A/B on 2,000 boards, base vs branch; #275 extended to doubleton, 1NT side"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "4314e43400232c2a6356ab44156b6517712f8c74"
+commit = "4314e43400232c2a6356ab44156b6517712f8c74"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "aa68c71fca6196842e6d51beb4c76932d4fd513d"
+commit = "aa68c71fca6196842e6d51beb4c76932d4fd513d"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/jacoby_transfers/jacoby-transfers.notes.md"
+track = ""
+at = "4314e43400232c2a6356ab44156b6517712f8c74"
+sha256 = "b566d7d6c1ae11a5a6c938a1d6dd32214ac5821e7c0ad0e5658eeb00862dd806"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/super-accept.notes.md"
+track = ""
+at = "4314e43400232c2a6356ab44156b6517712f8c74"
+sha256 = "f8751e4ea33d3869c62da3f48d633f3b7b924d793bbb58001a3eb421725a55d8"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/superaccept-doubleton.notes.md"
+track = ""
+at = "aa68c71fca6196842e6d51beb4c76932d4fd513d"
+sha256 = "13a2d7b26a121327d89105410c022da5e37c237386edcbde0e85dee522a0c1cb"
+
+[[input]]
+kind = "value"
+label = "#269 verdict"
+value = "+56.6 IMPs actor errors p-weighted, halves +32.5/+24.2 agree; setting-off tripwire 0 changed; default-on 59 boards in the all-scenario limit-50 sample"
+
+[[input]]
+kind = "value"
+label = "#275 first A/B lost -30 on 36 boards (1NT-2H-2NT to 3S) because the 4M rule hid the keycard ask; fixed, then 360 changed, +140.8 IMPs, halves +68.6/+72.2 agree"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Run folders not identified. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

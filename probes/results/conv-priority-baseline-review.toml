@@ -1,0 +1,103 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "conv-priority-baseline-review"
+title = "Conv-priority baseline review: NT slam on the count stays out of the notrump system; Release D combined baseline"
+date = "2026-12-15"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#330",
+  "PR bridge-common-conventions#322",
+  "PR rusty-bidding-bot#184",
+  "PR rusty-bidding-bot#188",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/conv_priority_sweep.py / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "conv_priority_sweep.py --baseline ... --check; 2,000 strong six-card responders A/B; combined main-engine baseline rbb 244cb92"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/conv-priority-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/postrel-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "0e1d0a67f444535101c00cf4b40436714ac52f0c"
+commit = "0e1d0a67f444535101c00cf4b40436714ac52f0c"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "c76f5f09526d0b6b4383d6bb96a0a10730608e26"
+commit = "c76f5f09526d0b6b4383d6bb96a0a10730608e26"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "84e90b5c02e3bc2546b3d7da3795663c570f77c2"
+commit = "84e90b5c02e3bc2546b3d7da3795663c570f77c2"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "46d582470dfb818327468db41c42b5497e292e54"
+commit = "46d582470dfb818327468db41c42b5497e292e54"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/slam-entry.notes.md"
+track = ""
+at = "0e1d0a67f444535101c00cf4b40436714ac52f0c"
+sha256 = "f6a4241e8ab8d163ba4f787535962d38208d3c20423c94bdeeed40d295cf9017"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
+track = ""
+at = "c76f5f09526d0b6b4383d6bb96a0a10730608e26"
+sha256 = "dfd7b420a7aca93f55d94e523550f961a7cc20646f7c61cf38bb2b42980f733b"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/jacoby_transfers/jacoby-transfers.notes.md"
+track = ""
+at = "c76f5f09526d0b6b4383d6bb96a0a10730608e26"
+sha256 = "a0f60f08061e9b245cacedb4d1cda4e38fa4c20fdef00a0c806783bbe4b52ff9"
+
+[[input]]
+kind = "value"
+label = "a six-card-suit gate on the 6NT/4NT lost -31.0 IMPs (-0.30 per changed board, halves agree) on 2,000 strong six-card responders, so overlap kept"
+value = ""
+
+[[input]]
+kind = "value"
+label = "gating the 7NT too cost 13 IMPs on one board"
+value = ""
+
+[[input]]
+kind = "value"
+label = "Release D combined baseline (rbb 244cb92, bottom-review 1466384 vs dafae06, through #314): tripwire +212.8 on 479 changed boards, no halves-agreeing loss on any set (#322)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

@@ -1,0 +1,154 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "round-robin-fixes"
+title = "Round robin fixes: cue yields to a five-card major; convention follow-ups over generic rules; strong takeout double; read-as fixes"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#285",
+  "PR bridge-common-conventions#294",
+  "PR bridge-common-conventions#297",
+  "PR bridge-common-conventions#301",
+  "PR bridge-common-conventions#302",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "pools from rbb select --from pavlicek:1M@5 --rotate; merge base vs branch with --rules-at; tripwire --limit 50"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/rr-bugs-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/rr-overcall-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/rr-strongx-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "de4755f12498093d22497b51d317e9a0a4f60ca4"
+commit = "de4755f12498093d22497b51d317e9a0a4f60ca4"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "99fe8df1635a85e46ef4b927a648173b32ae41e2"
+commit = "99fe8df1635a85e46ef4b927a648173b32ae41e2"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "7fcc36c32528addf78819ea1d00004586d306f75"
+commit = "7fcc36c32528addf78819ea1d00004586d306f75"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "b62256403d03149ae891c162217373b044e84ef9"
+commit = "b62256403d03149ae891c162217373b044e84ef9"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "9796ac7e2e0e906a62acf1ffb729c95fe47f2427"
+commit = "9796ac7e2e0e906a62acf1ffb729c95fe47f2427"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/jacoby_transfers/jacoby-transfers.notes.md"
+track = ""
+at = "de4755f12498093d22497b51d317e9a0a4f60ca4"
+sha256 = "a0f60f08061e9b245cacedb4d1cda4e38fa4c20fdef00a0c806783bbe4b52ff9"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/responder-rebids.notes.md"
+track = ""
+at = "de4755f12498093d22497b51d317e9a0a4f60ca4"
+sha256 = "940eac7a7e9b545fc9c509e3c07e1e1266dbc8faafd4b0a83fc951dc3c8ce088"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/base.notes.md"
+track = ""
+at = "99fe8df1635a85e46ef4b927a648173b32ae41e2"
+sha256 = "b5ace601b0451b1be6c626819111df11b32ebd18c0956ce4944dec4acd9a1e14"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/responder-rebids.notes.md"
+track = ""
+at = "99fe8df1635a85e46ef4b927a648173b32ae41e2"
+sha256 = "fa6fe56f292b7f42da5dad6a3a3a091ac9979e1fee417c1813c2840eed767f14"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/takeout-double.notes.md"
+track = ""
+at = "7fcc36c32528addf78819ea1d00004586d306f75"
+sha256 = "8348cf04ac23389a201d72d6fa727bfcd0c575e82f1b5890f2c6762809205a46"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/rebids.notes.md"
+track = ""
+at = "b62256403d03149ae891c162217373b044e84ef9"
+sha256 = "1c335fd3a07e5f5aa7400e1de1c6e1e8be3c9f5b306f8c7cbe7ccde3f9b9d001"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/rebids.notes.md"
+track = ""
+at = "9796ac7e2e0e906a62acf1ffb729c95fe47f2427"
+sha256 = "80d911e565cfafc49f346154056fdd6f858f3b5c89285b6e10410625050a3b0f"
+
+[[input]]
+kind = "value"
+label = "#285 pools A 1,200 and B 1,000 of 2,200 deals (table in the PR)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#294 tripwire 32 boards +13.3 (p"
+value = "1 +27), halves +23.2/-9.9 differ; the choice change 1S X P 2C to 2H -12 (24 boards), 2D to 2H -10 (18)"
+
+[[input]]
+kind = "value"
+label = "#297 strong takeout: 6 boards, -0.6, halves +6.1/-6.7 differ"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#301 1,000 deals per pool; readas-floor-1nt on a draft branch gains +42.0 IMPs (+0.51 per changed board, halves agree)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#302 four pools, none has a halves-agreeing loss; 10-11 pool leans negative on few boards (P 2N P: P to 3N -14 on 3 boards)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folders matched by date and name (rr = round robin). Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

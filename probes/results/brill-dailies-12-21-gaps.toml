@@ -1,0 +1,68 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "brill-dailies-12-21-gaps"
+title = "Brill dailies 2026-12-21: Ingberman after a double, 1M-1NT-2x-3m, passed-hand 1NT, third item"
+date = "2026-12-23"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#383",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted paired tests (probes/tools/errors_diff.py / rbb rescore)"
+version = "v0.33.0-21-g5129370"
+command = "rbb 0.32.0, rbb select deals, compare --par-all, actor contract errors p default"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "e9d102990ba7176a5894dfa5266a21322a07385b"
+commit = "e9d102990ba7176a5894dfa5266a21322a07385b"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/ingberman/ingberman.notes.md"
+track = ""
+at = "e9d102990ba7176a5894dfa5266a21322a07385b"
+sha256 = "48bcfef4045caf1ac7b1e9a27af2009a14bf8fb57ad1f64b8d2d568ea3164884"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/preempts.notes.md"
+track = ""
+at = "e9d102990ba7176a5894dfa5266a21322a07385b"
+sha256 = "69fa43092b511bf79c5c0a46dd41fbe3153dcc1a923193a4b9689e2788638d8e"
+
+[[input]]
+kind = "value"
+label = "Ingberman 2NT over a takeout double: 198 boards -89.1 IMPs (halves -77.4/-11.6)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "1M-1NT-2x-3m invitational: Brill profile 258 boards -44.2 (-31.0/-13.2); default card -75.4 on 272 boards (-56.2/-19.2); default card stays off"
+value = ""
+
+[[input]]
+kind = "value"
+label = "passed-hand 1NT natural treatment: own 10-12 1NT 324 boards -307.4 (-195.6/-111.8)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Daily board contents are not recorded here. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

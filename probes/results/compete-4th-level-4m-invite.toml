@@ -1,0 +1,71 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "compete-4th-level-4m-invite"
+title = "Competing at the four level: no 4m invitation over a 3m overcall, 3NT with minor support (bba-gap step 2, family 1)"
+date = "2026-12-12"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#200",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb adopt / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "rbb adopt, one binary at rbb main 97b59ed, --rules-at bd4ec8c vs branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/adv-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/brill-b4-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "84b3151dc97344b10e4a48292441e23cfb1faa5b"
+commit = "84b3151dc97344b10e4a48292441e23cfb1faa5b"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/advances.notes.md"
+track = ""
+at = "84b3151dc97344b10e4a48292441e23cfb1faa5b"
+sha256 = "1bc18730eb3c5bea2297814c2b35bdb7dead249224897e3ca00fc04593360eb2"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/competitive/vs-preempts.notes.md"
+track = ""
+at = "84b3151dc97344b10e4a48292441e23cfb1faa5b"
+sha256 = "cac592d082c835c16d34602e7a26b38f586a45b8f1a0b120cb8c2470ed930360"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "BEN paired 10,000 Pavlicek boards (and the adoption sets)"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "BEN paired 131 boards changed, +78 IMPs (+0.008/bd, CI -0.004..+0.02), halves +17/+61"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folder matched by pack branch name (brill-b4-pack) and date only; the PR does not cite a path. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

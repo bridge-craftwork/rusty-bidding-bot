@@ -1,0 +1,63 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "engine-memory-and-caches"
+title = "Engine memory: bounded caches and variant engines, suit-memo trim, cpu-gate memory admission"
+date = "2026-12-26"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#148",
+  "PR rusty-bidding-bot#149",
+  "PR rusty-bidding-bot#263",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "heap / RBB_STATS observation"
+version = "v0.33.0-21-g5129370"
+command = "live seat RSS climb 470 to 649 MB plus 360 MB swapped over 25 boards; 6-worker match with 24 call --batch engines at 2-3 GB each"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "dd9c82149a59c0c75e835d5cb85f94611b491cb0"
+commit = "dd9c82149a59c0c75e835d5cb85f94611b491cb0"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "60aa2e2cf49fde939a0b70c3daea265722503ac9"
+commit = "60aa2e2cf49fde939a0b70c3daea265722503ac9"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "848d0b2b813319598aaad65fe199039739ed02c1"
+commit = "848d0b2b813319598aaad65fe199039739ed02c1"
+
+[[input]]
+kind = "value"
+label = "cause"
+value = "variant engines about 55 MB each, up to 64; suit solver memo 557 MB after 500 positions"
+
+[[input]]
+kind = "value"
+label = "fix"
+value = "byte budget RBB_CACHE_MB default 512 shared by the caches"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "An observation record rather than an A/B; no run folder."

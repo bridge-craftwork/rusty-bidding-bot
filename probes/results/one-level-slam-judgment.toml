@@ -1,0 +1,136 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "one-level-slam-judgment"
+title = "Responder slam judgment on the one-level route: NT slam, minor fit asks, major fit control bid, NMF after 1H-1S-1NT"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#312",
+  "PR bridge-common-conventions#313",
+  "PR bridge-common-conventions#314",
+  "PR bridge-common-conventions#316",
+  "PR bridge-common-conventions#318",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "tripwire --limit 50 plus S-SJS/S-SOLU/S-SOLN sets, --par-all; base 7717321 then #312/#313/#314"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/slamj-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "00518cd5c23eda42825ab0108055b5e9ae147b15"
+commit = "00518cd5c23eda42825ab0108055b5e9ae147b15"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "89e16047aeea7dd57ba7c6777a22b2b51c6b32f1"
+commit = "89e16047aeea7dd57ba7c6777a22b2b51c6b32f1"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "dafae0660d61cb53f5ace71b6e43b472f61a6f10"
+commit = "dafae0660d61cb53f5ace71b6e43b472f61a6f10"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "97b2a966b68855ef44aa0f45697290262f19a7b5"
+commit = "97b2a966b68855ef44aa0f45697290262f19a7b5"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "a6a21f32b7d786c91962314821b19054935340f9"
+commit = "a6a21f32b7d786c91962314821b19054935340f9"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/slam-entry.notes.md"
+track = ""
+at = "00518cd5c23eda42825ab0108055b5e9ae147b15"
+sha256 = "8710b1c7cb4e32f42fef06b5445f372e9fff1fa521949858d6c8ac063964517f"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/slam-entry.notes.md"
+track = ""
+at = "89e16047aeea7dd57ba7c6777a22b2b51c6b32f1"
+sha256 = "98249c689317ceb2b2efa6cb33cf491591575e2e60f5937394914e85ff901e03"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/slam-entry.notes.md"
+track = ""
+at = "dafae0660d61cb53f5ace71b6e43b472f61a6f10"
+sha256 = "ff58eab7f4a15ababdbbc81b46a0109d53d533420834edf9b5719fe0ccdf1494"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
+track = ""
+at = "97b2a966b68855ef44aa0f45697290262f19a7b5"
+sha256 = "c480fccafa948b142e9f3f9564ef9e2c26da10c54c1fd09689a7386dfe30fa1d"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
+track = ""
+at = "a6a21f32b7d786c91962314821b19054935340f9"
+sha256 = "98568b2030cf3a31cc4ff140ea1943d3ea9b5fc3567cd5377cbccb6070408578"
+
+[[input]]
+kind = "value"
+label = "#312 tripwire +113.9 on 37 boards (halves +61.9/+52.0 agree); loss to the strong jump shift by category: minor slams about 390 IMPs gross, major fit with no try 181, major fit never agreed 104, NT slams 93, captaincy 91"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#313 tripwire +56.9 on 16 boards (halves +21.0/+35.9)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#314 minor fit keycards on the slam layer verdict (tables in the PR)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#316 tripwire 0.0 on 3 boards"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#318 NMF after 1H-1S-1NT: 104 IMPs at stake in the private major fit"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

@@ -1,0 +1,112 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "kk-relay-look-ahead"
+title = "KK Relay: how many questions ahead the relay looks (ask_depth), joint holdings, void and trick-counter fixes"
+date = "2026-12-20"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#375",
+  "PR rusty-bidding-bot#240",
+  "PR rusty-bidding-bot#243",
+  "PR rusty-bidding-bot#245",
+  "PR rusty-bidding-bot#247",
+  "PR rusty-bidding-bot#248",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "DD IMPs to N/S (rbb bid-pbn)"
+version = "v0.33.0-21-g5129370"
+command = "12,000 fresh KK boards picked for slam values, depth 1 against 3, same deals at both scorings; further paired runs"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/kk-relay",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "9b52eef4787cceb53f577816ffe6595570e3c27b"
+commit = "9b52eef4787cceb53f577816ffe6595570e3c27b"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "a51ead20468241205aae9e8282f0d83499f54688"
+commit = "a51ead20468241205aae9e8282f0d83499f54688"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "fc9c9233ebfd584348df80a592af9b81409f2c29"
+commit = "fc9c9233ebfd584348df80a592af9b81409f2c29"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "2585e21fef1e5924a9db48c27acee130e697f50a"
+commit = "2585e21fef1e5924a9db48c27acee130e697f50a"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "0737484f5a0717a851e139f5ea58bfa9fd44a4bb"
+commit = "0737484f5a0717a851e139f5ea58bfa9fd44a4bb"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "51d9ad20432f903aff6272a32e066b07448192d5"
+commit = "51d9ad20432f903aff6272a32e066b07448192d5"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/kk_relay/kk-relay.notes.md"
+track = ""
+at = "9b52eef4787cceb53f577816ffe6595570e3c27b"
+sha256 = "37da1dd9f51ff94debc29057529450c4c1feb0575f0c2bcf59d11b2022f7e60c"
+
+[[input]]
+kind = "value"
+label = "#245 depth 1 vs 3: IMPs 1,520 changed +823 (SE 275), halves +443/+380, 375 better/286 worse; MP 1,572 changed +497 (SE 295)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#248 depth 3 +1,909 (SE 294); depth 3 only from a slam (level 6) +1,857 (SE 249), MP +188 boards (SE 25); adopted ask_depth 3, ask_depth_level 6 (Rick 12-20)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#243 KK 1C deals 4,000 boards 695 changed +180 (halves +49/+131, +-324); two-way 2D 6,000 boards 1,362 changed -62 (+-451); scenarios KK off 17,205 boards 25 changed contract errors +40.7"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#247 suit slams were priced too high: KK card 8,000 fresh deals +1,046 IMPs (SE 300, halves +511/+535); count 5.5 high on small slams it chose, 12.8 on grands"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#240 trick count with a void: where it says thirteen, DD agrees on 79.4% (2,194 of 2,763) with an ace missing opposite the void, 17,155 deals"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Per-run files are in .rbb-cache/kk-relay (detail-*.jsonl, part-*.jsonl). Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

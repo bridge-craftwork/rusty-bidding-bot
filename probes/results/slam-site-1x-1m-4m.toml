@@ -1,0 +1,94 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "slam-site-1x-1m-4m"
+title = "Slam site: 1x-1M-4M shows 18+ support points; responder asks on worth_yes (self A/B)"
+date = "2026-12-13"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#220",
+  "PR rusty-bidding-bot#154",
+  "PR rusty-bidding-bot#156",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "self A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "self A/B, Rusty before vs after, DD, one binary, 2,000 deals selected from the 10M index (opener 14-21, 4+ in responder's major), base d8f80ce"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "47ea2c4f5ca19717eb9b87d17e70877cc1083322"
+commit = "47ea2c4f5ca19717eb9b87d17e70877cc1083322"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "9003cc8c14001389b8fc03d9e4cf8faf1f8a26c7"
+commit = "9003cc8c14001389b8fc03d9e4cf8faf1f8a26c7"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "3ea0ce4846968fbb54883ce18622fbc645ababde"
+commit = "3ea0ce4846968fbb54883ce18622fbc645ababde"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/rebids.notes.md"
+track = ""
+at = "47ea2c4f5ca19717eb9b87d17e70877cc1083322"
+sha256 = "4be3525c1602779c43e609f1d456b3dbc82b0eedda0d3b0893504169b070598b"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/rkcb-1430.notes.md"
+track = ""
+at = "47ea2c4f5ca19717eb9b87d17e70877cc1083322"
+sha256 = "da0e57f76fb27f286d15726d7eda1cc5e3c077b07b9f23599909a0cd7bbba6c3"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "2,000 selected deals; 88 changed boards"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "+99.9 IMPs (+1.14/bd; halves +13.8/+86.1, agree); distance from par +92"
+
+[[input]]
+kind = "value"
+label = "with rbb#156 Layer 1 fix"
+value = "+121.9 IMPs (+1.34/bd; halves +3.7/+118.2, agree)"
+
+[[input]]
+kind = "value"
+label = "at the Release B pack (#230)"
+value = "+86.9 IMPs (+1.00/bd; halves +0.8/+86.1)"
+
+[[input]]
+kind = "value"
+label = "275 1x-1M-4M positions: old asks lost 347 IMPs on 78 boards (rbb#156)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Run folder not identified (selected deals under .rbb-cache). Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

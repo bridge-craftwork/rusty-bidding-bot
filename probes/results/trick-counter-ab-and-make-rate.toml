@@ -1,0 +1,78 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "trick-counter-ab-and-make-rate"
+title = "Trick counter and slam make-rate A/Bs: counter vs table odds, partner sampler, ruff plans"
+date = "2026-12-23"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#217",
+  "PR rusty-bidding-bot#247",
+  "PR rusty-bidding-bot#253",
+  "PR rusty-bidding-bot#255",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / probes/tools/errors_diff.py; rbb slam-bench score"
+version = "v0.33.0-21-g5129370"
+command = "three 2,000-board slam-zone selections (rbb select, seeds 3, 7, 11), 21GF-DEFAULT and 21GF-GIB, N-S counter vs table; benchmark regret by arm"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/counter-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "0acf83950127d9d4386fcb5ef27b6c99300d6046"
+commit = "0acf83950127d9d4386fcb5ef27b6c99300d6046"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "0737484f5a0717a851e139f5ea58bfa9fd44a4bb"
+commit = "0737484f5a0717a851e139f5ea58bfa9fd44a4bb"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "399ae4cc2839ec88e26e6a0064aaab32e6edff91"
+commit = "399ae4cc2839ec88e26e6a0064aaab32e6edff91"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "f08c8172dc22502a95919f11057174f1454d7534"
+commit = "f08c8172dc22502a95919f11057174f1454d7534"
+
+[[input]]
+kind = "value"
+label = "#217 pooled +28 IMPs on 77 changed boards (DEFAULT), +17 on 76 (GIB), every row |z| < 1.2: neutral, off by default"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#253 benchmark regret, paired by case: no gain; L5 marginally worse; partner sampler at natural frequency"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#255 8-fit bias +0.144 to +0.123 (gap not closed); regret down about 3-4 percent in both halves; A/B 6,000 deals neutral: arm 1 -5, arm 2 -15, arm 3 +2 IMPs on 7 to 18 boards"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Matched to counter-runs by name."

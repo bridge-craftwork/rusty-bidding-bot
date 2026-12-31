@@ -1,0 +1,85 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "release-bottom-review-ca8ee94"
+title = "Whole-branch check of bottom-review ca8ee94 against main before release (Release A, rules 40)"
+date = "2026-12-12"
+steers = [
+  "Release of bottom-review to main as rules 40",
+]
+consumers = [
+  "PR bridge-common-conventions#206",
+  "PR rusty-bidding-bot#155",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb adopt --full / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "whole-branch adoption: pack bottom-review ca8ee94 vs main ed9d414 (100 commits)"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/wb-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "1664632e5c05fc7cb5b3d725ac871941a0752d24"
+commit = "1664632e5c05fc7cb5b3d725ac871941a0752d24"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "1f4ee9072637937c3bfa467d35f29a2544cc460f"
+commit = "1f4ee9072637937c3bfa467d35f29a2544cc460f"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/control_bids/control-bids.notes.md"
+track = ""
+at = "1664632e5c05fc7cb5b3d725ac871941a0752d24"
+sha256 = "9ff868d3708544bce6db8c3bbfd21902ae2733932a358343b879760763157ae4"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/flannery/flannery.notes.md"
+track = ""
+at = "1664632e5c05fc7cb5b3d725ac871941a0752d24"
+sha256 = "348f58b6860b3b8fd918af82a35e4b998bfe2347ace9bb496b57b28b3e4a0b29"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT and 21GF-GIB"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "KEEP; i1 (100k IMP) 3,258 boards changed +2,357 IMPs, halves +1,179/+1,178, 95% CI +1,837..+2,876 (expert target +2,014)"
+
+[[input]]
+kind = "value"
+label = "21GF-GIB"
+value = "+2,300 to +3,200 IMPs on each 100k set, halves agree (rbb#155)"
+
+[[input]]
+kind = "value"
+label = "BEN 10k"
+value = "+0.025 IMPs a board (rbb#155)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

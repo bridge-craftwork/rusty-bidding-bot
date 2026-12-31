@@ -1,0 +1,123 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "nmf-fsf-continuations"
+title = "Fourth suit and NMF continuations: fast arrival, impossible fit, opener raises 4m; priority sweep"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#290",
+  "PR bridge-common-conventions#298",
+  "PR bridge-common-conventions#307",
+  "PR bridge-common-conventions#311",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "S-NMFX, S-SOLU, S-SOLN sets; base 1466384/d96517b/75a7ce1 to branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/kc-hygiene-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "56a7abc66f36712374f7ec58a5bd753854bd63ae"
+commit = "56a7abc66f36712374f7ec58a5bd753854bd63ae"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "5e94073daa516f3e9f4f5cae2e7ce5ec57b34e68"
+commit = "5e94073daa516f3e9f4f5cae2e7ce5ec57b34e68"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "f4e3ac443741fa902cccb3a4e99fee8b2b829ff2"
+commit = "f4e3ac443741fa902cccb3a4e99fee8b2b829ff2"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "370b72b859a395df02c5ed3e7409520439d1b909"
+commit = "370b72b859a395df02c5ed3e7409520439d1b909"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
+track = ""
+at = "56a7abc66f36712374f7ec58a5bd753854bd63ae"
+sha256 = "cf414bd96a13dcf347abe5b49ec258f3c861b2782b30114355fc36c9db369f63"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/base/fourth-suit-forcing.notes.md"
+track = ""
+at = "56a7abc66f36712374f7ec58a5bd753854bd63ae"
+sha256 = "74916c937ba89793bc8dbbe361bc801606ee11dec6a1cf456a3f5a616a5b6eee"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
+track = ""
+at = "5e94073daa516f3e9f4f5cae2e7ce5ec57b34e68"
+sha256 = "f430ec3f17b698cf815ffc9f76bdad9e5e2748e3bd898f59ae2b4e8db305b5ad"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/slam/relay-continuations.notes.md"
+track = ""
+at = "f4e3ac443741fa902cccb3a4e99fee8b2b829ff2"
+sha256 = "22b96931adf949bf2d78190d7bfa9afc242b008209bf14fbd55bcefe4c607125"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/new_minor_forcing/new-minor-forcing.notes.md"
+track = ""
+at = "370b72b859a395df02c5ed3e7409520439d1b909"
+sha256 = "8f04bf567f60a7569cab7720f300b4353055f617bf050b82418926f4e4fe68bd"
+
+[[input]]
+kind = "value"
+label = "#290 tried and dropped: opener signing off over self-set 3M with a singleton or void -300 IMPs (solid-suit slams)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#298 S-NMFX 2,000 deals: opener 3D +40 on 76 boards, raise of natural 3C +24 on 17; no board used the invitational 2M"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#307 3S to 4S -93 on 106 boards, 3H to 4H -71 on 91, keycard +48 on 212"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#311 S-SOLU 1,333 deals: -162.0 on 53 boards with the release engine (rbb 0.25.0) against only -27.0 with rbb main 46d5824; S-SOLN -36.0 on 28"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "kc-hygiene-runs is the S-KC/S-SJS runs with base 1466384; matched to this group by base commit, not cited. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

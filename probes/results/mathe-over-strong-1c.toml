@@ -1,0 +1,62 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "mathe-over-strong-1c"
+title = "Mathe over a strong 1C: self A/B on the Mathe scenario"
+date = "2026-12-12"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#212",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/self_ab.py / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "self A/B, Mathe scenario, 500 boards, rbb bdb5e33, Precision 1C on for both pairs, defence toggled on NS only"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/sc-def-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "c1562ba37998d6c995b48b2a3d6a7434012e5800"
+commit = "c1562ba37998d6c995b48b2a3d6a7434012e5800"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/competitive_bidding/mathe/mathe.notes.md"
+track = ""
+at = "c1562ba37998d6c995b48b2a3d6a7434012e5800"
+sha256 = "3106fcf9d606dcefa580ee113b506580a9d1e84b64a6f82f892b2d3d99b83cff"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "500 boards"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "+12.4 IMPs on 356 changed boards (+0.03/bd), halves +8.1/+4.3 agree; as doubled (p=1) -8, halves -1/-7"
+
+[[input]]
+kind = "value"
+label = "by first call"
+value = "X +7 (116 boards), 1NT +8 (54), 1D +3 (95), 1H +0 (45), 1S -6 (46)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folder matched by name (sc-def = strong-club defences), not cited. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

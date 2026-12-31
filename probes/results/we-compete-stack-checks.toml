@@ -1,0 +1,81 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "we-compete-stack-checks"
+title = "we.compete stages 1-4: shadow mode and enforced answer, whole-scenario and 100k tables"
+date = "2026-12-11"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#134",
+  "PR rusty-bidding-bot#135",
+  "PR rusty-bidding-bot#136",
+  "PR rusty-bidding-bot#137",
+  "PR rusty-bidding-bot#139",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / bid test"
+version = "v0.33.0-21-g5129370"
+command = "compare of 342 scenarios and both 100k sets and IMP copies, shadow mode with the P1 pack branch; old main ca39696 vs the branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/wc-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "49727392c37a0bc22d520923fc9bece122d05720"
+commit = "49727392c37a0bc22d520923fc9bece122d05720"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "67edc1010c6a457068e0a22e5717d8ca2c0e6fe6"
+commit = "67edc1010c6a457068e0a22e5717d8ca2c0e6fe6"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "3708ef24ff483ebdaa0ab8c6d6c248aefbff20ea"
+commit = "3708ef24ff483ebdaa0ab8c6d6c248aefbff20ea"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "ddda854f20879ef248f3ec1bca92996ee8fafda3"
+commit = "ddda854f20879ef248f3ec1bca92996ee8fafda3"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "c1d2dadbb0e2300825b57088582313bf0d717062"
+commit = "c1d2dadbb0e2300825b57088582313bf0d717062"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "bid test identical 4141/4141 on old main and the stage 1 branch; reading equals the evaluation cell by cell; per-stage tables are in the stack comment on the first PR (not recovered)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "The files in the run folder are all-*.tsv/txt per binary (b2, b7, base, d6...); which line is which table was not matched."

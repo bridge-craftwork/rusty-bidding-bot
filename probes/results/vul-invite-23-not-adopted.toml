@@ -1,0 +1,44 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "vul-invite-23-not-adopted"
+title = "Vulnerable-IMPs invite at 23 against 25 (invite_points.imps_vul), targeted run"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#167",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-21-g5129370"
+command = "targeted run, pack PR #253 (closed)"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/invite-vul-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "676d4c20ee7e6559e87ddbf3d71bc3cb671e71c6"
+commit = "676d4c20ee7e6559e87ddbf3d71bc3cb671e71c6"
+
+[[input]]
+kind = "value"
+label = "result"
+value = "145 boards changed, VERDICT -30 IMPs (halves differ); -257 at p=1 (halves agree); the loss mostly 1x-1y-1NT through responder-rebids; not adopted (Rick 2026-12-13: invite stays 25 over game 24)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Run folder matched by name only."

@@ -1,0 +1,44 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "wegame-g1-identity"
+title = "we.game on the cuts model (Phase C G1): identity evidence on all scenarios"
+date = "2026-12-15"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#197",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --limit 50"
+version = "v0.33.0-21-g5129370"
+command = " v0.27.0 release binary vs the branch, compiled-in rules 46"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/wegame-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "f367d2624bf43c0dde2649f0a936c35e21040428"
+commit = "f367d2624bf43c0dde2649f0a936c35e21040428"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "345 scenarios, 17,205 boards, 182,642 BBA positions replayed"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "0 own auctions changed, 0 calls at BBA positions changed, 0 reading changes"

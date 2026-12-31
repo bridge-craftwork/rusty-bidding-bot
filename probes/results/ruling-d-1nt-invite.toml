@@ -1,0 +1,82 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "ruling-d-1nt-invite"
+title = "Ruling d: 1NT invite floor x accept, tuned by scoring (hand quality), on the 1NT/2NT slices of the random sets"
+date = "2026-12-11"
+steers = [
+  "The 1NT invite/accept defaults by scoring (hand_quality)",
+]
+consumers = [
+  "PR bridge-common-conventions#197",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb rescore / probes/tools/errors_diff.py"
+version = "v0.33.0-21-g5129370"
+command = "rbb rescore over the o1/o2/i1/i2 1NT slices, base bottom-review"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/rd-runs",
+]
+summary = "Floor x answer table per scoring in the PR; defaults adopted by scoring."
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "dfc5c2c91b75fd76d1f0d8db644393fd3d5d67b0"
+commit = "dfc5c2c91b75fd76d1f0d8db644393fd3d5d67b0"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "conventions/bidding_conventions/stayman/stayman.notes.md"
+track = ""
+at = "dfc5c2c91b75fd76d1f0d8db644393fd3d5d67b0"
+sha256 = "a4525f214ee8983d395123cac9f83dcfe5596a6af7130c5097dfc89a1abd02e0"
+
+[[input]]
+kind = "file"
+repo = "pack"
+path = "rules/notrump/one-nt.notes.md"
+track = ""
+at = "dfc5c2c91b75fd76d1f0d8db644393fd3d5d67b0"
+sha256 = "5d440d72c0886a9d1b87c89f969c57eee074964ed88ba65d154fc59cbd630703"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT (21GF-GIB checked)"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "1NT/2NT slices of the 100k random sets o1/o2 (MP) and i1/i2 (IMP copies)"
+
+[[input]]
+kind = "value"
+label = "metric"
+value = "the actor's p-weighted contract errors after a 1NT opening"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "adopted defaults: MP band floor, maximum answer, good_hand.mp 33; IMPs not vulnerable good_eight + maximum; IMPs vulnerable good_eight + top (17 only)"
+
+[[input]]
+kind = "value"
+label = "compare --limit 50 change"
+value = "-3.6 IMPs"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."
