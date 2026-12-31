@@ -81,6 +81,35 @@ impl Parsed {
         out
     }
 
+    /// The ranges widened by `hcp` points (HCP and total points) and `len`
+    /// cards each way: a stated range read as soft (`Engine::
+    /// with_soft_meanings`). An open end stays open. `(0, 0)` changes
+    /// nothing.
+    pub fn widened(mut self, (hcp, len): (i32, i32)) -> Parsed {
+        let widen = |r: Option<Range>, by: i32, max: i32| {
+            r.map(|r| {
+                Range::new(
+                    if r.lo > 0 { (r.lo - by).max(0) } else { 0 },
+                    if r.hi < max {
+                        (r.hi + by).min(max)
+                    } else {
+                        r.hi
+                    },
+                )
+            })
+        };
+        if hcp > 0 {
+            self.hcp = widen(self.hcp, hcp, MAX_HCP);
+            self.points = widen(self.points, hcp, MAX_HCP + 13);
+        }
+        if len > 0 {
+            for s in 0..4 {
+                self.len[s] = widen(self.len[s], len, 13);
+            }
+        }
+        self
+    }
+
     /// The conditions and flags in one line, for a trace.
     pub fn summary(&self) -> String {
         let mut parts = self.conditions();
@@ -387,6 +416,27 @@ fn unit(toks: &[Tok], mut j: usize, written_as_length: bool) -> (Unit, usize) {
     match w(j) {
         Some("hcp" | "hp" | "hcps") => (Unit::Hcp, j + 1),
         Some("high") if matches!(w(j + 1), Some("card" | "cards")) => (Unit::Hcp, j + 3),
+        // "4 total aces, 4 total kings" count cards, not points.
+        Some("total")
+            if matches!(
+                w(j + 1),
+                Some(
+                    "aces"
+                        | "ace"
+                        | "kings"
+                        | "king"
+                        | "queens"
+                        | "queen"
+                        | "keycards"
+                        | "keycard"
+                        | "tricks"
+                        | "losers"
+                        | "controls"
+                )
+            ) =>
+        {
+            (Unit::Other, j + 1)
+        }
         Some("total" | "tp") => (Unit::Points, j + 1),
         Some("support" | "dummy" | "playing") => (Unit::Other, j + 1),
         // "15-17p": the European shorthand counts high cards.
@@ -528,6 +578,55 @@ pub fn parse(text: &str, call: Option<&Call>) -> Parsed {
             }
         }
     }
+    // "<one description>. Alternatively, <another>.": the segments are
+    // alternatives, read as the hull of what each says. The flags are the
+    // whole text's.
+    if let Some(segments) = alternatives(text) {
+        let mut reads = segments.iter().map(|t| parse_segment(t, call));
+        let first = reads.next().unwrap_or_default();
+        let mut out = reads.fold(first, |a, b| expr::or(&a, &b));
+        let whole = parse_prose(text, call);
+        out.artificial = whole.artificial;
+        out.forcing = whole.forcing;
+        return out;
+    }
+    parse_segment(text, call)
+}
+
+/// The text cut at each "Alternatively" (a word, any case), when it has
+/// one with something before and after it.
+fn alternatives(text: &str) -> Option<Vec<&str>> {
+    let lower = text.to_ascii_lowercase();
+    let mut cuts = Vec::new();
+    let mut from = 0;
+    while let Some(k) = lower[from..].find("alternatively") {
+        let at = from + k;
+        let before_ok = at == 0 || !lower.as_bytes()[at - 1].is_ascii_alphabetic();
+        if before_ok {
+            cuts.push(at);
+        }
+        from = at + "alternatively".len();
+    }
+    if cuts.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    for &c in &cuts {
+        out.push(&text[start..c]);
+        start = c + "alternatively".len();
+    }
+    out.push(&text[start..]);
+    let out: Vec<&str> = out
+        .into_iter()
+        .map(|t| t.trim_matches(|c: char| c.is_whitespace() || c == ',' || c == '.'))
+        .filter(|t| !t.is_empty())
+        .collect();
+    (out.len() >= 2).then_some(out)
+}
+
+/// `parse` for one alternative: the predicate style, else prose.
+fn parse_segment(text: &str, call: Option<&Call>) -> Parsed {
     // Brill's predicate style: an expression after a separator, in `[..]`
     // or the whole text (meanings/expr.rs). The ranges are the prose
     // part's with the expression's; the flags are the whole text's, as
@@ -757,6 +856,23 @@ fn choices(toks: &[Tok]) -> Vec<&[Tok]> {
     out
 }
 
+/// The `X of Y` of a shape word given as a statistic: "balanced on 242 of
+/// 496 hands", "unbalanced in 12 of 40 hands". `None` when the shape is
+/// stated plainly.
+fn shape_statistic(toks: &[Tok]) -> Option<(i32, i32)> {
+    let k = toks.iter().position(
+        |t| matches!(t, Tok::Word(w) if matches!(w.as_str(), "balanced" | "unbalanced")),
+    )?;
+    let mut j = k + 1;
+    if matches!(word(toks.get(j)), Some("on" | "in" | "for" | "with")) {
+        j += 1;
+    }
+    match (toks.get(j), word(toks.get(j + 1)), toks.get(j + 2)) {
+        (Some(Tok::Num(x)), Some("of"), Some(Tok::Num(y))) => Some((*x, *y)),
+        _ => None,
+    }
+}
+
 /// Read one alternative of a clause (the whole clause when it offers no
 /// choice).
 fn read_stretch(toks: &[Tok]) -> Read {
@@ -790,20 +906,28 @@ fn read_stretch(toks: &[Tok]) -> Read {
     let mut conflict = [false; 6];
     let mut explicit_len = [false; 4];
     let negated = negates(&words);
-    // Shape words.
-    if has("balanced") && !negated {
-        p.balanced = Some(true);
-    }
-    if has("unbalanced")
-        || (has("balanced") && negated)
-        || words.iter().any(|w| {
-            matches!(
-                *w,
-                "suited" | "suiter" | "onesuited" | "twosuited" | "threesuited"
-            )
-        })
-    {
-        p.balanced = Some(false);
+    // Shape words. A shape word that is a statistic ("balanced on 242 of
+    // 496 hands") is a rate, not a promise: it is read only when the rate
+    // is 90% or more, else the shape claim is dropped and the rest of the
+    // text stands (Lundi's learned tendencies ran 41-49%; 2026 Brill Cup
+    // scan, 102 calls, 29 of the hands had a singleton or void).
+    let statistic = shape_statistic(toks);
+    let promised = statistic.is_none_or(|(x, y)| y > 0 && x * 10 >= y * 9);
+    if promised {
+        if has("balanced") && !negated {
+            p.balanced = Some(true);
+        }
+        if has("unbalanced")
+            || (has("balanced") && negated)
+            || words.iter().any(|w| {
+                matches!(
+                    *w,
+                    "suited" | "suiter" | "onesuited" | "twosuited" | "threesuited"
+                )
+            })
+        {
+            p.balanced = Some(false);
+        }
     }
     // Shortness: "short in spades", "singleton heart", "void in clubs".
     for (k, t) in toks.iter().enumerate() {
@@ -1011,15 +1135,32 @@ fn standard_value(v: &str, max: i32) -> Option<Range> {
 /// the flags straight from the ranges, and the readable text not at all.
 /// `None` when the text is not such a line (fewer than three of the six
 /// keys with values), so free text keeps its heuristic reading. An unknown
-/// key or flag is ignored; an `OR`, `NOT` or bracketed item is not certain
-/// and is skipped; a key with a value that is no range is skipped.
+/// key or flag is ignored; a `NOT` or bracketed item is not certain and is
+/// skipped; a key with a value that is no range is skipped.
+///
+/// A leading `*` (the alert marker, `* S=2-5,...`) is not part of the
+/// line: it is stripped, with or without a space after it. Left in, it
+/// turned the first key into `* S` and the S range was lost with no
+/// warning (2026 Brill Cup scan: 1,338 calls, every robot on the
+/// standard).
+///
+/// An item with `OR` (`H=4+ OR D=4+`, `HCP=11-14 OR HCP=18+`) offers
+/// alternatives. Knowledge holds one range a key, so it is read as the
+/// hull of its alternatives key by key: a key every alternative names
+/// gets the hull of their ranges (and meets the key's plain range); a key
+/// some alternative leaves out, or an alternative that is not a known key
+/// (`KC=1`), is open, so the item then says nothing about it. That is
+/// sound but loses the correlation ("3-4 spades, or 18+ HCP" is not
+/// "3-4 spades").
 fn parse_standard(text: &str) -> Option<Parsed> {
     let line = text.trim();
+    let line = line.strip_prefix('*').map(str::trim_start).unwrap_or(line);
     let line = ["Infos.", "Alert."]
         .iter()
         .find_map(|m| line.strip_prefix(m))
         .unwrap_or(line)
         .trim_start();
+    let line = line.strip_prefix('*').map(str::trim_start).unwrap_or(line);
     let ranges = line.split_once(" :: ").map_or(line, |(r, _)| r);
     let ranges = ranges.trim_end_matches('.');
     // Items at the top level, split on commas outside brackets.
@@ -1038,26 +1179,75 @@ fn parse_standard(text: &str) -> Option<Parsed> {
     }
     items.push(&ranges[start..]);
     let mut p = Parsed::default();
-    let mut keys = 0;
+    // The keys named with a value (a plain item, or an alternative of
+    // one), each once.
+    let mut named = [false; 6];
+    fn slot_of(key: &str) -> Option<(usize, i32)> {
+        Some(match key {
+            "S" => (3, 13),
+            "H" => (2, 13),
+            "D" => (1, 13),
+            "C" => (0, 13),
+            "HCP" => (4, MAX_HCP),
+            "Total" => (5, MAX_HCP + 13),
+            _ => return None,
+        })
+    }
+    fn at(p: &mut Parsed, i: usize) -> &mut Option<Range> {
+        match i {
+            0..=3 => &mut p.len[i],
+            4 => &mut p.hcp,
+            _ => &mut p.points,
+        }
+    }
     for item in items {
         let item = item.trim();
-        if item.contains(" OR ") || item.starts_with("NOT ") {
+        if item.starts_with("NOT ") {
+            continue;
+        }
+        if item.contains(" OR ") {
+            // The hull of the alternatives, by key.
+            let mut hull: Option<(usize, Range)> = None;
+            let mut uniform = true;
+            for alt in item.split(" OR ") {
+                let read = alt.trim().split_once('=').and_then(|(key, value)| {
+                    let (i, max) = slot_of(key.trim())?;
+                    Some((i, standard_value(value.trim(), max)?))
+                });
+                match (read, hull) {
+                    (Some((i, r)), None) => {
+                        named[i] = true;
+                        hull = Some((i, r));
+                    }
+                    (Some((i, r)), Some((j, h))) if i == j => {
+                        hull = Some((i, Range::new(h.lo.min(r.lo), h.hi.max(r.hi))));
+                    }
+                    (Some((i, _)), Some(_)) => {
+                        named[i] = true;
+                        uniform = false;
+                    }
+                    _ => uniform = false,
+                }
+            }
+            if let (true, Some((i, r))) = (uniform, hull) {
+                let slot = at(&mut p, i);
+                *slot = match *slot {
+                    Some(old) if !old.intersect(r).is_empty() => Some(old.intersect(r)),
+                    Some(old) => Some(old),
+                    None => Some(r),
+                };
+            }
             continue;
         }
         if let Some((key, value)) = item.split_once('=') {
-            let (slot, max): (&mut Option<Range>, i32) = match key {
-                "S" => (&mut p.len[3], 13),
-                "H" => (&mut p.len[2], 13),
-                "D" => (&mut p.len[1], 13),
-                "C" => (&mut p.len[0], 13),
-                "HCP" => (&mut p.hcp, MAX_HCP),
-                "Total" => (&mut p.points, MAX_HCP + 13),
-                _ => continue,
+            let Some((i, max)) = slot_of(key) else {
+                continue;
             };
             if let Some(r) = standard_value(value, max) {
+                let slot = at(&mut p, i);
                 if slot.is_none() {
                     *slot = Some(r);
-                    keys += 1;
+                    named[i] = true;
                 }
             }
             continue;
@@ -1070,7 +1260,7 @@ fn parse_standard(text: &str) -> Option<Parsed> {
             _ => {}
         }
     }
-    (keys >= 3).then_some(p)
+    (named.iter().filter(|n| **n).count() >= 3).then_some(p)
 }
 
 #[cfg(test)]
@@ -1605,5 +1795,114 @@ mod tests {
                 }
             }
         }
+    }
+
+    // ── Brill Cup 2026 fixes ─────────────────────────────────────────
+
+    #[test]
+    fn the_alert_marker_is_not_part_of_the_line() {
+        let line = "S=2-5,H=1-3,D=1-5,C=1-5,HCP=11-17,Total=0+,ART :: 11-17 HCP";
+        let plain = std(line);
+        assert_eq!(plain.len[3], Some(Range::new(2, 5)));
+        for marked in [
+            format!("* {line}"),
+            format!("*{line}"),
+            format!("*  {line}"),
+        ] {
+            let p = std(&marked);
+            assert_eq!(p, plain, "{marked}");
+        }
+        assert_eq!(parse(&format!("* {line}"), None), parse(line, None));
+        // After `Infos.`.
+        assert_eq!(std(&format!("Infos. * {line}")), plain);
+    }
+
+    #[test]
+    fn a_statistic_is_not_a_shape_promise() {
+        // Learned tendencies: balanced on 49% of the hands.
+        assert_eq!(
+            conds("Typical 11-19 HCP, balanced on 242 of 496 hands. Learned tendencies only."),
+            c(&["hcp=11..19"])
+        );
+        assert_eq!(
+            conds("Typical 12-14 HCP, balanced on 95 of 100 hands"),
+            c(&["hcp=12..14", "balanced"])
+        );
+        assert_eq!(
+            conds("balanced on 9 of 10 hands"),
+            c(&["balanced"]),
+            "90% is a promise"
+        );
+        assert_eq!(conds("balanced on 8 of 10 hands"), Vec::<String>::new());
+        assert_eq!(conds("unbalanced in 3 of 10 hands"), Vec::<String>::new());
+        // The rest of the clause list still reads.
+        assert_eq!(
+            conds("Typical 13-19 HCP, balanced on 64 of 107 hands, 4-6 diamonds"),
+            c(&["hcp=13..19", "D=4..6"])
+        );
+        // Plain statements are untouched.
+        assert_eq!(conds("15-17 HCP, balanced"), c(&["hcp=15..17", "balanced"]));
+    }
+
+    #[test]
+    fn or_items_are_the_hull_of_their_alternatives() {
+        // Different keys: each key some alternative leaves open stays open.
+        let p = std("S=3-4 OR HCP=18+,H=0-2,D=3-5,C=3-5,HCP=(10)11+,Total=12+");
+        assert_eq!(p.len[3], None, "an OR across keys narrows nothing");
+        assert_eq!(p.len[2], Some(Range::new(0, 2)));
+        assert_eq!(p.hcp, Some(Range::new(10, MAX_HCP)));
+        // The same key: the hull, meeting the plain range.
+        let p = std("S=0-13,H=0-13,D=0-13,C=0-13,HCP=11-14 OR HCP=18+,Total=0+");
+        assert_eq!(p.hcp, Some(Range::new(11, MAX_HCP)));
+        let p = std("S=2-5,H=2-5,D=2-5,C=2-5,HCP=0-40,HCP=11-14 OR HCP=16-17");
+        assert_eq!(p.hcp, Some(Range::new(11, 17)), "met with the plain range");
+        let p = std("HCP=0-40 OR HCP=3,S=2-6,H=2-6,D=0+,C=0+");
+        assert_eq!(p.hcp, Some(Range::new(0, 37)));
+        let p = std("S=4+ OR S=6+,H=0+,D=0+,C=0+,HCP=0+,Total=0+");
+        assert_eq!(p.len[3], Some(Range::new(4, 13)));
+        // An alternative that is no known key is open: nothing is read.
+        let p = std("S=0+,H=0+,D=0+,C=0+,HCP=15-17,Total=0+,H=5+ OR KC=1");
+        assert_eq!(p.len[2], Some(Range::new(0, 13)));
+        // The keys of an OR item count toward being a standard line.
+        assert!(parse_standard("S=3-4 OR HCP=18+,H=0-2 OR HCP=18+,D=3-5 OR HCP=18+").is_some());
+        // `NOT` stays skipped.
+        let p = std("S=0+,H=0+,D=0+,C=0+,HCP=15-17,NOT BAL");
+        assert_eq!(p.balanced, None);
+    }
+
+    #[test]
+    fn soft_ranges_widen_only_when_asked() {
+        let p = parse("11-17 HCP, 2-5 spades, 6+ hearts", None);
+        assert_eq!(p.clone().widened((0, 0)), p);
+        let w = p.widened((2, 1));
+        assert_eq!(w.hcp, Some(Range::new(9, 19)));
+        assert_eq!(w.len[3], Some(Range::new(1, 6)));
+        assert_eq!(w.len[2], Some(Range::new(5, 13)), "an open top stays open");
+    }
+
+    #[test]
+    fn alternatively_is_an_or() {
+        assert_eq!(
+            conds("11-13 HCP, 4+ hearts. Alternatively, 15-17 HCP, 5+ hearts"),
+            c(&["hcp=11..17", "H>=4"])
+        );
+        // An alternative that leaves a quantity open opens it.
+        assert_eq!(
+            conds("10 to 25 total points, 4 total aces. Alternatively, 4 total aces"),
+            Vec::<String>::new()
+        );
+        // Counts of aces and kings are not points.
+        assert_eq!(
+            conds("4 total aces, 4 total kings. Alternatively, 3 total aces, 5 total kings"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            conds("10 to 25 total points, 4 total aces, 4 total kings"),
+            c(&["points=10..25"])
+        );
+        assert_eq!(
+            conds("12-14 HCP. Alternatively, 18+ HCP, balanced"),
+            c(&["hcp>=12"])
+        );
     }
 }

@@ -604,6 +604,13 @@ pub struct Key {
     pub value: String,
     /// The call changed what the line writes for this key.
     pub changed: bool,
+    /// The key's range as an `OR` item (`S=3-4 OR Total=18+`): the range
+    /// holds unless the alternative does (a takeout double's shape, "or
+    /// any 18+"). The line then writes the key plain and open (`S=0+`, the
+    /// hull) among the six, and this item after the flags (the draft's 4.5:
+    /// items after the plain tokens), so a reader of plain tokens only
+    /// still gets a true line. `value` is the plain one.
+    pub alt: Option<String>,
 }
 
 /// One flag of a line.
@@ -637,6 +644,7 @@ impl Standard {
             .map(|k| format!("{}={}", k.key, k.value))
             .collect();
         parts.extend(self.flags.iter().map(|f| f.flag.to_string()));
+        parts.extend(self.keys.iter().filter_map(|k| k.alt.clone()));
         parts.join(",")
     }
 
@@ -664,6 +672,8 @@ impl Serialize for Standard {
             edge_min: Option<i32>,
             edge_max: Option<i32>,
             changed: bool,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            alt: Option<&'a str>,
         }
         #[derive(Serialize)]
         struct F<'a> {
@@ -682,6 +692,7 @@ impl Serialize for Standard {
                 edge_min: k.edge_lo,
                 edge_max: k.edge_hi,
                 changed: k.changed,
+                alt: k.alt.as_deref(),
             })
             .collect();
         let flags: Vec<F> = self
@@ -762,7 +773,27 @@ fn write_key(
         edge_hi,
         value,
         changed: false,
+        alt: None,
     }
+}
+
+/// The floor of an "or any N+" alternative in a rule's own words ("Takeout:
+/// the unbid suits and 12+, or any 18+"): a hand outside the stated shape
+/// that is strong enough. The rules say it in the text only (the
+/// engine's knowledge holds the hull of the shape alone, so the ranges
+/// lied for the strong hand: 7 of Rusty's 16 wrong stated ranges in the
+/// 2026 Brill Cup). Until a rule can mark an alternative itself (a pack
+/// change; PR notes), the text is the source.
+fn or_any_floor(description: &str) -> Option<i32> {
+    let at = description.find("or any ")? + "or any ".len();
+    let digits: String = description[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let n: i32 = digits.parse().ok()?;
+    description[at + digits.len()..]
+        .starts_with('+')
+        .then_some(n)
 }
 
 /// The text after a convention name without the leading words that repeat
@@ -834,6 +865,17 @@ impl Announced {
         for (k, spec) in keys.iter_mut().zip(KEYS) {
             let was = write_key(spec, &self.before, &self.others, kind);
             k.changed = was.value != k.value;
+        }
+        // "..., or any 18+": the suit ranges hold unless the hand is that
+        // strong (D4: an `OR` item). A suit with no range written has
+        // nothing to qualify.
+        if let Some(n) = or_any_floor(&self.description) {
+            for k in keys.iter_mut().take(4) {
+                if !(k.lo == 0 && k.open) {
+                    k.alt = Some(format!("{}={} OR Total={n}+", k.key, k.value));
+                    k.value = "0+".to_string();
+                }
+            }
         }
 
         // Flags (D5), in the fixed order.
@@ -1394,6 +1436,40 @@ mod tests {
         assert_eq!(Audience::ALL.len(), 3);
         let e = "robot".parse::<Audience>().unwrap_err();
         assert!(e.contains("standard"), "{e}");
+    }
+
+    #[test]
+    fn an_or_any_alternative_is_an_or_item() {
+        let before = know((10, 21), ANY);
+        let after = know((10, 37), [(3, 5), (3, 5), (0, 2), (3, 4)]);
+        let a = announced(
+            "Takeout: the unbid suits and 12+, or any 18+",
+            &before,
+            &after,
+        );
+        // The six keys plain (the shape open: the hull), the OR items
+        // after the flags.
+        assert_eq!(
+            ranges(&a),
+            "S=0+,H=0+,D=0+,C=0+,HCP=10+,Total=10+,NAT,\
+             S=3-4 OR Total=18+,H=0-2 OR Total=18+,D=3-5 OR Total=18+,C=3-5 OR Total=18+"
+        );
+        // Our own parser reads it back as a standard line, the shape
+        // open for the hull.
+        let p = crate::meanings::parse(&line(&a), None);
+        assert_eq!(p.len[3], Some(Range::new(0, 13)));
+        assert!(p.hcp.is_some());
+        // A suit with no range written has no alternative.
+        let after = know((10, 37), [(0, 13), (0, 13), (0, 2), (3, 4)]);
+        let a = announced("Takeout: 12+, or any 18+", &before, &after);
+        let r = ranges(&a);
+        assert_eq!(
+            r,
+            "S=0+,H=0+,D=0+,C=0+,HCP=10+,Total=10+,NAT,S=3-4 OR Total=18+,H=0-2 OR Total=18+"
+        );
+        // No alternative in the words, none in the line.
+        let a = announced("Takeout: the unbid suits and 12+", &before, &after);
+        assert!(!ranges(&a).contains(" OR "));
     }
 
     #[test]

@@ -240,6 +240,36 @@ entry given). For each opponent's text:
   `<description> - <robot standard line>` reads the standard line.
   `probes/tools/brill_meanings_survey.py` counts what is read.
 
+- **The shared standard line** (`<ranges> :: <text>`, `parse_standard`):
+  read key by key. A leading alert marker, `* ` or `*`, is stripped (it
+  used to turn the first key into `* S` and lose the S range). An item
+  with `OR` (`H=4+ OR D=4+`, `HCP=11-14 OR HCP=18+`) is the hull of its
+  alternatives, key by key: a key every alternative names gets the hull of
+  their ranges (met with the key's plain item); a key an alternative
+  leaves out, or an alternative that is no known key (`KC=1`), is open, so
+  the item says nothing of it. Knowledge holds one range a key, so the
+  correlation ("3-4 spades, or 18+") is lost; the hull is sound.
+  `NOT` items are skipped. Our own line writes the strong alternative of a
+  takeout double this way: the six keys plain with the shape keys open (`S=0+,H=0+,...`) and, after the flags, `S=3-4 OR Total=18+,...` (`explain.rs`,
+  `or_any_floor`, from the rule's "or any 18+").
+- **Statistics are not promises**: "balanced on 242 of 496 hands" reads
+  `balanced` only at 90% or more, else the shape claim is dropped and the
+  rest of the text stands. "Alternatively" between descriptions is an
+  `or` (the hull).
+- **A text that contradicts what the caller showed wins that part**
+  (2026-12-30, `heard::latest_wins`): a condition that cannot stand with
+  the caller's earlier knowledge replaces the earlier constraints it
+  contradicts (each alone, against the condition); every other earlier
+  constraint and every other condition of the text stand (`Replaced`,
+  with an "overrides" warning). Only a text none of whose conditions can
+  be read is ignored (`contradicts`). On the 2026 Brill Cup the new text
+  fitted the caller's hand on 61% of rejected texts, the earlier reading
+  on 24%.
+- **Soft stated ranges** (off): `Engine::with_soft_meanings(hcp, len)` or
+  `RBB_SOFT_MEANINGS=2,1` widens every stated HCP / total-point range by
+  that many points and every length by that many cards (an open end stays
+  open). For A/B only; not part of any card.
+
 Rick's rulings (2026-11-20) on how a text is read:
 
 - **Points are HCP.** "15-17 points" is `hcp=15..17`; only points
@@ -276,9 +306,11 @@ Rick's rulings (2026-11-20) on how a text is read:
   still wins it, as above. (Brill's strong 2C announced as an expression
   with a 16+ floor stays artificial and forcing, with 16+ HCP.)
   The opponents' own words are the authority on their agreement; a text
-  that only adds detail still narrows. Only when the text cannot stand
-  with what the caller showed before the call is it ignored
-  (`contradicts`, with a warning) and our reading kept. Without a rule
+  that only adds detail still narrows. Where the text cannot stand with
+  what the caller showed before the call, it wins that part (see "A text
+  that contradicts ... wins that part" above); only a text none of whose
+  conditions can be read is ignored (`contradicts`, with a warning) and
+  our reading kept. Without a rule
   reading the call, the text's flags count as well.
 - **An unannounced runout is natural** (Rick, 2026-12-14). When texts are
   given at all (`meanings` present, even every entry blank: the listener
