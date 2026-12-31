@@ -1,0 +1,70 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "splinters"
+title = "Splinters: shared spl_short and singleton treatment, honour counted once, HCP floor only"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#281",
+  "PR bridge-common-conventions#296",
+  "PR bridge-common-conventions#306",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "S-SPL, S-SPLU (2,000 rbb select deals EW unrestricted) and splinter scenarios; base bottom-review 4314e43 / 98602e1"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/spl-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "98602e11a09769035d3065fb5bdbd3bc8c872ef5"
+commit = "98602e11a09769035d3065fb5bdbd3bc8c872ef5"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ab4a19867ad7ea6ab2e52a423d6bca3bc7b47daf"
+commit = "ab4a19867ad7ea6ab2e52a423d6bca3bc7b47daf"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "6ca929d57d0795a47102eb87d725dffa13e71521"
+commit = "6ca929d57d0795a47102eb87d725dffa13e71521"
+
+[[input]]
+kind = "value"
+label = "#281 tripwire any -50.6 (79 boards, halves agree); 1S-4H -84 on 102 boards"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#296 any + fix vs default: S-SPL -11.1 over 710 boards (halves differ), splinter scenarios +301.0 over 469 (+0.64/bd, halves agree); any without the fix -296.8"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#306 splinter scenarios 3,000 boards +137.7 over 73 changed (+1.89/changed, +0.046/bd, halves +45.8/+91.8 agree); S-SPL 1 changed 0.0"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

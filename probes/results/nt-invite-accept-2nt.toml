@@ -1,0 +1,47 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "nt-invite-accept-2nt"
+title = "Accept advancer's 2NT invitation (ask=nt_invite); stoppers in their suits only"
+date = "2026-12-21"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#380",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "tripwire --limit 50 --rules-at 4e2554fc vs tree; 3,000 selected deals (E 1H, S 2D overcall shape, N 10-14), compare --par-all"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "c8ee91a343be5a1a6127fedd866c2b8b38552658"
+commit = "c8ee91a343be5a1a6127fedd866c2b8b38552658"
+
+[[input]]
+kind = "value"
+label = "tripwire"
+value = "11 boards +17.4 IMPs (halves +0.4/+17.0), distance from par +13"
+
+[[input]]
+kind = "value"
+label = "targeted"
+value = "74 boards changed, +255.1 IMPs (+3.45/bd; halves +120.2/+134.8); p=1 +197 (halves +95/+102)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

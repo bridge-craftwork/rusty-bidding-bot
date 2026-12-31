@@ -1,0 +1,49 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "precision-p3-competition"
+title = "Precision P3: interference over 1C, 1D transfers, 2C competition against BBA"
+date = "2026-12-13"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#232",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --par-all"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "compare SCS16*, SCS_*, Mathe --limit 50 (1200 boards) vs origin/precision"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/p3-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "479b2fb11717501d863570e20fbff7996b54731e"
+commit = "479b2fb11717501d863570e20fbff7996b54731e"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "1200 boards"
+
+[[input]]
+kind = "value"
+label = "result"
+value = "call agreement with BBA 73.8% to 75.8%; 1C-side calls after interference agreeing 522 to 784 of 1668; net vs BBA -602 to -556 IMPs"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folder matched by name/date. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

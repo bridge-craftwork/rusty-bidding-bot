@@ -1,0 +1,57 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "bba-smp-gap-match"
+title = "Rusty against BBA's Standard-Modern-Precision: two-table match and reading gaps"
+date = "2026-12-27"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#260",
+  "PR rusty-bidding-bot#261",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/match.py (bba robot), bba_gap.py"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "2,400 Pavlicek boards from 8,000,000, Rusty vs BBA on SMP, both sides on one card"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/gap-hunt/2026-12-24",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "673cd2caa83098b156fb04c1d04d2b5a2e0b68eb"
+commit = "673cd2caa83098b156fb04c1d04d2b5a2e0b68eb"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "6a53b450a75fd571a1141af6c505ddbcc8c29c4f"
+commit = "6a53b450a75fd571a1141af6c505ddbcc8c29c4f"
+
+[[input]]
+kind = "value"
+label = "SMP-KK vs BBA SMP: -0.768 IMPs a board (95% -0.986..-0.551)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "plain SMP: -0.872 (-1.091..-0.652)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "report"
+value = ".rbb-cache/gap-hunt/2026-12-24/bba-smp/report.md (main checkout, gitignored)"

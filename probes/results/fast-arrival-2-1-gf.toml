@@ -1,0 +1,88 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "fast-arrival-2-1-gf"
+title = "Fast arrival in 2/1 game forces; 1S-2D-3C splinter, 3NT top; opener's cut as minimum(tp(H))"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#274",
+  "PR bridge-common-conventions#280",
+  "PR bridge-common-conventions#284",
+  "PR rusty-bidding-bot#183",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "2,000 selected deals reaching a 2/1 game force with a major fit, base d3ba6ed; tripwire --limit 50"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/fast-arrival-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "274978126f219a58136bb0e2372610513071d8a3"
+commit = "274978126f219a58136bb0e2372610513071d8a3"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "4b0c704db02e470124e9bb12528559377ac82dcd"
+commit = "4b0c704db02e470124e9bb12528559377ac82dcd"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "8d08c1be98b71034135214b84eb92068db432357"
+commit = "8d08c1be98b71034135214b84eb92068db432357"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "31debb21f25ff9563af46d5877b886bd3b749e15"
+commit = "31debb21f25ff9563af46d5877b886bd3b749e15"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT, rbb v0.25.0"
+
+[[input]]
+kind = "value"
+label = "#274 selected 2,000 deals"
+value = "+59.4 IMPs over 228 changed boards, halves +24.3/+35.1 agree; a first version that also changed 1M-2x-2NT lost -42.8; 2/1 scenarios 2,000 boards +5.0 on 22 boards (halves differ, noise); tripwire +18.0 on 32 boards halves agree"
+
+[[input]]
+kind = "value"
+label = "#280 tripwire 21 boards +37.0 (halves +6/+31 agree)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#284 call for call identity: tripwire 0 changed"
+value = ""
+
+[[input]]
+kind = "value"
+label = "rbb#183 typical cuts: a bottom-third (14 or less) cut lost -65.1 IMPs (halves agree) on 2,000 selected deals"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

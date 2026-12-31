@@ -1,0 +1,54 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "control-bids-game-force"
+title = "Control bids start at the 3 level in a game force; a new suit after a single raise is a help-suit try"
+date = "2026-12-23"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#382",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / probes/tools/errors_diff.py"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "rbb v0.32.0, 21GF-DEFAULT, main c8ee91a3 vs branch; sets HSel, CSel"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/hsgt-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "57d8ad1f19fed6a77e1e4769b7cb6bccebf6ae51"
+commit = "57d8ad1f19fed6a77e1e4769b7cb6bccebf6ae51"
+
+[[input]]
+kind = "value"
+label = "2,000 deals 1M-2M combined 22-26: +29.9 IMPs (+0.51/bd), halves +12.1/+17.8 agree; games 1,484 to 1,489, games missed 264 to 260"
+value = ""
+
+[[input]]
+kind = "value"
+label = "slams (CSel) -345 IMPs on 124 boards (halves agree), from -424 before the slam route"
+value = ""
+
+[[input]]
+kind = "value"
+label = "2,000 random 1M-2M +2.9 (halves differ); tripwire 58 boards +1.9"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

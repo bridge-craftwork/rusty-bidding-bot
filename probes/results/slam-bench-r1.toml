@@ -1,0 +1,99 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "slam-bench-r1"
+title = "Slam-odds benchmark r1: today's odds against truth, BEN entry (b), grey regret, trick counter arms"
+date = "2026-12-16"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#200",
+  "PR rusty-bidding-bot#206",
+  "PR rusty-bidding-bot#207",
+  "PR rusty-bidding-bot#208",
+  "PR rusty-bidding-bot#209",
+  "PR rusty-bidding-bot#214",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb slam-bench cases|truth|score; probes/tools/slam_bench.py report"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "benchmark r1, 16,935 pairs (500-pair subset for BEN), 100-shuffle DD truth; see docs/slam-bench/SCORER.md"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/slam-bench-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "ab9c5b52ed87e49c8c91c8ad0e633b1ede898980"
+commit = "ab9c5b52ed87e49c8c91c8ad0e633b1ede898980"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "1a835aea2960676756331bf01b3da45683a43335"
+commit = "1a835aea2960676756331bf01b3da45683a43335"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "ebd4644aa39619c7960fc14112f1634f22b7c391"
+commit = "ebd4644aa39619c7960fc14112f1634f22b7c391"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "83fec9530746e0904caefd6df18b84fbefb416b1"
+commit = "83fec9530746e0904caefd6df18b84fbefb416b1"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "22caf1be4985da6c3f17a44e2b844f4add8f8ff9"
+commit = "22caf1be4985da6c3f17a44e2b844f4add8f8ff9"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "2a4ea0900ecd373863301679b121b799779c1d40"
+commit = "2a4ea0900ecd373863301679b121b799779c1d40"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "16,935 cases (primary strain, imp_nv capped)"
+
+[[input]]
+kind = "value"
+label = "trick counter first L6 run"
+value = "T.L6.dd 1.627, T.L6.sd 1.624 against A1.L4 0.778 and W 0.206 (regret IMPs per decision); notrump 0.81 against 0.979 for today's odds"
+
+[[input]]
+kind = "value"
+label = "500-pair subset"
+value = "BEN.L6sd 0.260 (A1.L4 and others in the PR)"
+
+[[input]]
+kind = "value"
+label = "design finding"
+value = "today's odds lose 0.78-0.88 IMP/decision at L4 vs 0.21 with true chances"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "BEN bidding here is a development reference only."

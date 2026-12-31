@@ -1,0 +1,63 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "captain-and-keycard-roles"
+title = "Captain and limited hand by role: the limited hand tells, the captain surveys and asks; keycard asks by set"
+date = "2026-12-21"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#379",
+  "PR bridge-common-conventions#377",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / probes/tools/errors_diff.py"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "2,832 Pavlicek deals reaching the raises, base origin/main 4e2554fc, --rules-at, one binary v0.32.0; sets KCMaj/KCMin x IMP/MP"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/captain-survey-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/keycard-ask-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "3dab08de679e6c799a374518e91dcb7defe6358c"
+commit = "3dab08de679e6c799a374518e91dcb7defe6358c"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "1ad4a560139a769ba82e7b35c1694f3b91f4008b"
+commit = "1ad4a560139a769ba82e7b35c1694f3b91f4008b"
+
+[[input]]
+kind = "value"
+label = "arms (actor errors p default, halves): rulings 1-2 only 166 changed +15.4 (-0.4/+15.8); all, default table odds 777 changed +130.9 (+45.7/+85.2), par +76; all with tuning.slam.odds"
+value = "counter 768 changed +540.8 (+261.0/+279.8), par +460"
+
+[[input]]
+kind = "value"
+label = "MP copy: same auctions (1 and 10 boards differ), same verdicts"
+value = ""
+
+[[input]]
+kind = "value"
+label = "a board re-simulated with rbb sim (400 deals, DD, IMPs): 6S +11.2 over 4S (SE 0.3)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "keycard-ask-runs matched by base commit 4e2554fc. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

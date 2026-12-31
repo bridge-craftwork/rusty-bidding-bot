@@ -1,0 +1,70 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "followups-minors-and-5-5"
+title = "2/1 with five-five minors, five-five minors after 1M-2D, 5-5 repeat rebids"
+date = "2026-12-16"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#331",
+  "PR bridge-common-conventions#334",
+  "PR bridge-common-conventions#337",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "all scenarios 500 boards via --rules-at; scenario sets 2N_and_MSS, BART... 500 boards each; 2,000 selected deals per position"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/followups-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "b51c13e93b231d572eae13c6cdb562143f16aa84"
+commit = "b51c13e93b231d572eae13c6cdb562143f16aa84"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "7919047e99d4e16e3ff2eac2430019360625efee"
+commit = "7919047e99d4e16e3ff2eac2430019360625efee"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "66a32d5c3ceb97f85927d14c273235a6615df04d"
+commit = "66a32d5c3ceb97f85927d14c273235a6615df04d"
+
+[[input]]
+kind = "value"
+label = "#331 376 boards changed, VERDICT -51.5 IMPs (-0.14 per changed board, halves +14.5/-66.0 disagree), read as neutral noise; --limit 50 36 boards -34.0 (halves -21/-13)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#334 17 boards changed, +88.0 IMPs (+5.18 a board, halves +63.0/+25.0 agree); p"
+value = "1 +87; 3NT to 4C over 3C on 10 boards +76"
+
+[[input]]
+kind = "value"
+label = "#337 kept variants +14, +9, +6; out-of-sample fresh 2,000 deals +8.9 IMPs on 23 boards, halves +2.0/+7.0 (agree); 3C with a maximum 3NT to 3C lost 51 over 19 boards"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

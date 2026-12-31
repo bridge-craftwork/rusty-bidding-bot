@@ -1,0 +1,70 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "mathe-crash-advancer-fixes"
+title = "Mathe and CRASH advancer fixes: their double of the minors 1NT; advancer reads their double"
+date = "2026-12-13"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#233",
+  "PR bridge-common-conventions#240",
+  "PR bridge-common-conventions#241",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "self A/B / probes/tools/bba_opp.py"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "Mathe scenario 500 boards on vs off for NS, EW SMP; crash.pbn 500 deals off vs on against BBA Precision at DD"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/sc-def-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "3704b763207832fbb46083da2c2fd056514f4609"
+commit = "3704b763207832fbb46083da2c2fd056514f4609"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "05256c607f43d0f27059d2798d87233a043653ea"
+commit = "05256c607f43d0f27059d2798d87233a043653ea"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "69264c2e474249312c367e7e7bf1420423eea633"
+commit = "69264c2e474249312c367e7e7bf1420423eea633"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "500 boards each"
+
+[[input]]
+kind = "value"
+label = "Mathe verdict (Mathe side contract errors, p-weighted)"
+value = "-38.3 before, -4.7 after (halves -4.1/-0.6); 376 boards change in the off vs on run (#233); 17 of 60 first-call-1NT boards cost -39 of the -41 before the fix"
+
+[[input]]
+kind = "value"
+label = "CRASH DD IMPs to the CRASH side vs BBA Precision"
+value = "-33 before, +63 after (halves -9/-24 before; +44/+19 after)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folder matched by name only. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

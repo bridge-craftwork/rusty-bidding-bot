@@ -1,0 +1,57 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "gib-gap-scan"
+title = "GIB gap scan: high-jump preempts, minor splinters, 4S minors, transfer-defence follow-ups"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#271",
+  "PR rusty-bidding-bot#177",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/gib_tree.py gaps / rbb compare"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "position-weighted gap scan against GIB's tree (rbb#177); tripwire all 342 scenarios --limit 50"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/gib-gap-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "c446a1c49aefd75a1f5daa2d84fb16b282320a90"
+commit = "c446a1c49aefd75a1f5daa2d84fb16b282320a90"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "de458715b5df00d2122909775fe88984f416ba3e"
+commit = "de458715b5df00d2122909775fe88984f416ba3e"
+
+[[input]]
+kind = "value"
+label = "tripwire"
+value = "54 boards changed, all at calls the PR targets"
+
+[[input]]
+kind = "value"
+label = "bid test 4505 passed"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "GIB tree answers are archived in .rbb-cache/gib-tree (never refetched). Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

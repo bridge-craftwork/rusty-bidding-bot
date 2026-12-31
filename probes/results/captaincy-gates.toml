@@ -1,0 +1,79 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "captaincy-gates"
+title = "Captaincy gates: the limited hand never starts a slam move (we.captain), and the reading fix"
+date = "2026-12-15"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#317",
+  "PR bridge-common-conventions#326",
+  "PR rusty-bidding-bot#191",
+  "PR rusty-bidding-bot#198",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / probes/tools/errors_diff.py"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "one binary from rbb limit-splinter, base bottom-review dafae06; v0.27.0 changed positions --limit 20"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/cap-read-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/rel026-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "06895be3be866404fafb6380aad538172e3f0300"
+commit = "06895be3be866404fafb6380aad538172e3f0300"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "5c77ec3d7361d145b91bddd50077a4354d91a345"
+commit = "5c77ec3d7361d145b91bddd50077a4354d91a345"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "a72688762b34c694ca6645925f3f21f11da02743"
+commit = "a72688762b34c694ca6645925f3f21f11da02743"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "8b9f4ba916f7b469f37945d7faa1a94ad68e11a0"
+commit = "8b9f4ba916f7b469f37945d7faa1a94ad68e11a0"
+
+[[input]]
+kind = "value"
+label = "#317 neutral; tripwire -7 on 5 boards accepted by Rick (limited hand never asks keycard); the version also gating inside a game force lost -35.6 on the tripwire (50 boards, halves -19.5/-16.1)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "rbb#191 tripwire 3 changed 0 IMPs; S-RST 6 changed 0"
+value = ""
+
+[[input]]
+kind = "value"
+label = "self-play moved 7 calls but the BBA replay showed 39 changed positions (the hole: gates in a rule's public when hid partner's 4NT from reading); fixed in #326 (classified lists cls-DEFAULT.txt, cls-GIB.txt in cap-read-runs)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

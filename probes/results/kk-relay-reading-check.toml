@@ -1,0 +1,60 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "kk-relay-reading-check"
+title = "KK Relay: each call read as meant (step 7), 4,000 deals at IMPs and MPs"
+date = "2026-12-20"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#372",
+  "PR rusty-bidding-bot#241",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "bid-pbn --check-readings"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "4,000 deals at IMPs and at matchpoints, 6,132 relay auctions"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "1d6c07fa80b69bedff5917d7a3ca9a7013face26"
+commit = "1d6c07fa80b69bedff5917d7a3ca9a7013face26"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "c551d9c02048b10dfd1d836bab8c8b728b8d60bd"
+commit = "c551d9c02048b10dfd1d836bab8c8b728b8d60bd"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "about 65,000 calls"
+
+[[input]]
+kind = "value"
+label = "result"
+value = "placements, sign-offs, puppets and overrides read as meant; four faults fixed (e.g. 4NT over 4H from a six-spade teller read as the queen shortcut, 6 of 8,000 boards; passed-hand teller 24 of 4,000)"
+
+[[input]]
+kind = "value"
+label = "score"
+value = "IMPs +28 (3 boards better, 0 worse); MP 2 better 2 worse; the fixes are for meaning, no gain claimed"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

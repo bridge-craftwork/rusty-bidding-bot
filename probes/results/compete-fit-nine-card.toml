@@ -1,0 +1,49 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "compete-fit-nine-card"
+title = "compete-fit: the defenders' fourth level with a known nine-card fit"
+date = "2026-12-12"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#203",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb adopt / probes/tools/errors_diff.py / match.py --paired"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "rbb adopt c1d2dad, --rules-at d2c821c to bddcb43; BEN paired match 10,000 boards"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/fit9-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "9ef16b1fabe135cb92b59a9fea2778cfe0a54d78"
+commit = "9ef16b1fabe135cb92b59a9fea2778cfe0a54d78"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "adoption sets plus BEN paired 10,000 boards"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "not worse within noise: BEN match -10 IMPs (-0.001/bd, 95% -0.007..0.005), 43 changed boards (-0.23 each); with the old p = 1 reading i1 is -55 and its halves differ; standing verdict is p-weighted"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

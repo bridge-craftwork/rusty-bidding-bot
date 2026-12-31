@@ -1,0 +1,47 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "overcall-four-major-seven-cards"
+title = "Overcalls: four of a major with seven cards and a side suit or extra strength (GIB treatment)"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#282",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "2,000 deals from the 10M index (east 7+ in a major, up to 11 HCP), BBA auctions on 21GF-DEFAULT, --rules-at origin/bottom-review"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "2ad386480b73d3507f4c7d984c1f5ff969f7f292"
+commit = "2ad386480b73d3507f4c7d984c1f5ff969f7f292"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "2,000 deals"
+
+[[input]]
+kind = "value"
+label = "result"
+value = "by losers cut: <=6 -172.8 IMPs on 277 boards (further cuts in the PR)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Run folder not identified. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

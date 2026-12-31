@@ -1,0 +1,39 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "keycards-high-fit-table"
+title = "we.keycards_high / grand_odds read the fit-conditioned table (Slam67)"
+date = "2026-12-13"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#162",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / probes/tools/errors_diff.py"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "Slam67 scenarios 10,000 boards each on 21GF-DEFAULT, fresh origin/main vs merged build"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/slam67",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "7decc2a90886b60f5670fa244f86ad31144f4792"
+commit = "7decc2a90886b60f5670fa244f86ad31144f4792"
+
+[[input]]
+kind = "value"
+label = "grand 10 boards +24.0 IMPs (+2.40/bd, halves +24.0/+0.0 differ); grand_shape +0.0 on 4 (first table), +35.5 on 100 boards (+0.35/bd, halves +18.1/+17.4 agree) in the second"
+value = ""

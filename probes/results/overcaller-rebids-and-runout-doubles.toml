@@ -1,0 +1,60 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "overcaller-rebids-and-runout-doubles"
+title = "Overcaller's rebids after advancer's 1NT/2NT; doubles of the runout after our penalty double of their 1NT overcall"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#291",
+  "PR bridge-common-conventions#292",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py incl. --judge doubling)"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "2,000 targeted deals, --rules-at base vs branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ced42267a5f5943f15706949a401ae1964231865"
+commit = "ced42267a5f5943f15706949a401ae1964231865"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "2b687c3429d1934780307084a9fcc58a3a97d0bf"
+commit = "2b687c3429d1934780307084a9fcc58a3a97d0bf"
+
+[[input]]
+kind = "value"
+label = "#291 2,000 deals 9 changed +7.1 IMPs (halves +5.1/+2.0), +0.79 per changed board; 1H (1S) 2H P P 1,000 deals 3 changed +2.8"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#292 runner plays natural runouts: 85 changed, VERDICT +201 IMPs (+2.36 per changed, +0.10 per board), halves +74/+127 agree; pass-instead-of-pull lost -389 on 388 boards and was dropped"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#292 DD study on a 10.5M index, 5,788 boards: 2H down at DD 62% with three trumps, 85% with four, 96% with five"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Run folders not identified. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

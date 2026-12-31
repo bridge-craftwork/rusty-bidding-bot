@@ -1,0 +1,49 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "fsf-3nt-stopper"
+title = "3NT after 1m-1M-1M' needs a fourth-suit stopper; 4M raise gets a slam top"
+date = "2026-12-14"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#258",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "targeted A/B (probes/tools/errors_diff.py)"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "S-FSF, 2,000 rotated Pavlicek deals, rbb 0.25.0, base a06e3f2, --par-all"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/fsf-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "ddb8b7cebdb4f08627a11d109c34272d70897337"
+commit = "ddb8b7cebdb4f08627a11d109c34272d70897337"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "S-FSF 2,000 deals; 124 changed boards (24 gained, 5 lost)"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "+157 IMPs actor's p-weighted contract errors, halves +67/+90 agree; distance from par +157"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

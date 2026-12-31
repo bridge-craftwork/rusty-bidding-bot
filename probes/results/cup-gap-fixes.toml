@@ -1,0 +1,62 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "cup-gap-fixes"
+title = "Brill Cup gap fixes: KK negative to 8, Precision 2C/1D competition, pass over overcall reads 0-12"
+date = "2026-12-26"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#391",
+  "PR bridge-common-conventions#392",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / probes/tools/errors_diff.py / match.py"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "tripwire --limit 50 --rules-at ce1d2dc4 vs branch; KK-vs-2/1 Rusty-Rusty paired match (10,000 boards, pack ce1d2dc4, pavlicek 8000000)"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/match",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "b8e6aa549833883af8722af4d125599e07db1472"
+commit = "b8e6aa549833883af8722af4d125599e07db1472"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "51e397aafc9d3eeedbd09ddc83fc83233c65090c"
+commit = "51e397aafc9d3eeedbd09ddc83fc83233c65090c"
+
+[[input]]
+kind = "value"
+label = "#391 tripwire 53 boards changed, +157.8 IMPs (+2.98 per changed board), halves +54.9/+102.9 agree"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#392 tripwire 12 boards, +9.2 IMPs (+0.77), halves +8.0/+1.2 agree; NMF -2 net over 10 boards"
+value = ""
+
+[[input]]
+kind = "value"
+label = "tried and dropped: inverted raise off over Precision 1D lost about 29 IMPs on 12 boards of the first 2,400 paired boards"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Match boards are not recorded here. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

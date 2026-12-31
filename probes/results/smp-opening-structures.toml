@@ -1,0 +1,86 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "smp-opening-structures"
+title = "SMP: 1D structure, 1C-1H NT ladder, defence after 1C-1H, 22-24 doubles (forced-prefix paired bid-pbn)"
+date = "2026-12-16"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#340",
+  "PR bridge-common-conventions#345",
+  "PR bridge-common-conventions#346",
+  "PR bridge-common-conventions#347",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "bid-pbn --json paired, DD scores"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "forced-prefix bid-pbn, SMP vs 21GF-GIB, base --rules-at origin/bottom-review"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "054500ea0249cf94bc150fca0d02a653a7eeacf6"
+commit = "054500ea0249cf94bc150fca0d02a653a7eeacf6"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "eac69aa74cd707506ed32b665daa79499da43002"
+commit = "eac69aa74cd707506ed32b665daa79499da43002"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "21635e0e83016367d93e64d3e060ba99d0d8ca7e"
+commit = "21635e0e83016367d93e64d3e060ba99d0d8ca7e"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "eff158d105eb17eff1ab77495a10a542403d175c"
+commit = "eff158d105eb17eff1ab77495a10a542403d175c"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "Standard-Modern-Precision"
+
+[[input]]
+kind = "value"
+label = "#340 2,000 random deals North opens 1D: 280 changed, NS +146 IMPs (84 better, 57 worse, 139 same)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#345 2,532 changed boards, NS contract errors +1,525 IMPs (p"
+value = "1 +1,492), halves +686/+838, 451 better / 154 worse"
+
+[[input]]
+kind = "value"
+label = "#346 3,000 seeded deals 1C P 1H: 392 changed, EW contract errors +42 IMPs (p"
+value = "1 +44)"
+
+[[input]]
+kind = "value"
+label = "#347 1,168 of 1,200 boards changed (four dealer scripts, 300 deals each)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Run folders not identified. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

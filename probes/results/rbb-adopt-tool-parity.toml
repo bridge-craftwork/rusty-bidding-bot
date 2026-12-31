@@ -1,0 +1,66 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "rbb-adopt-tool-parity"
+title = "rbb adopt / rbb rescore parity with the Python tools; screen smoke run"
+date = "2026-12-11"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#141",
+  "PR rusty-bidding-bot#142",
+  "PR rusty-bidding-bot#145",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb rescore, rbb adopt"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "audit1.py vs rbb rescore on the grid pair (i1+i2, slice 1N, by actor vul)"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/rbb-adopt-runs",
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/rd-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "779a62234964074767d377f20de0c98ea73a3863"
+commit = "779a62234964074767d377f20de0c98ea73a3863"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "1d410c789d013e96f3a6042ed169305915ace818"
+commit = "1d410c789d013e96f3a6042ed169305915ace818"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "4e9a252fe8d5cce5a5f5a52fcafe0c968cf35d8f"
+commit = "4e9a252fe8d5cce5a5f5a52fcafe0c968cf35d8f"
+
+[[input]]
+kind = "value"
+label = "parity"
+value = "IMP vul good_eight x top, p default +364.5 exactly, halves [i1 +140 / i2 +225 | +129 / +236], nv +11.4; natural, one, p=0.03, plain DD IMPs and par all identical"
+
+[[input]]
+kind = "value"
+label = "screen smoke run"
+value = "a base 40 commits back gives SCREENED-OUT on the tripwire (752 of 17,205 boards)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "The adoption records the tool writes (adopt-VARIANT-over-BASE) are separate."

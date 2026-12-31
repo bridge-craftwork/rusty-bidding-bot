@@ -1,0 +1,49 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "suction-runout-after-double"
+title = "Suction: runout after their double (SOS, suc_run)"
+date = "2026-12-17"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#353",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / bid-pbn"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "six Suction contexts on 12,000 boards, base vs branch"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/bcc-worktrees/suction-xx-runs",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "fd0780ccb29af37a31e519e77dc3363be79f9440"
+commit = "fd0780ccb29af37a31e519e77dc3363be79f9440"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "12,000 boards (six contexts)"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "0 boards changed in the six contexts (measured identity) with the ruling from 12-16"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Folder matched by name. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

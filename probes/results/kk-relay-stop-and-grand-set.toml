@@ -1,0 +1,64 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "kk-relay-stop-and-grand-set"
+title = "KK Relay: the asker's slam stop; slam-zone and grand sets, SMP-KK vs SMP"
+date = "2026-12-18"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#360",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools (rbb select + bid-pbn), DD"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "slam-zone set 4,000 Pavlicek deals (rbb select, N 16+, S 9+, 28+ together; 1,717 reach KK), N/S SMP-KK vs E/W SMP, DD; grand set 8,987 boards"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/kk-relay",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "81c899ab309f46ea0cd0a419d6891487b24ce60a"
+commit = "81c899ab309f46ea0cd0a419d6891487b24ce60a"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "Standard-Modern-Precision-KK vs Standard-Modern-Precision"
+
+[[input]]
+kind = "value"
+label = "slam-zone verdict"
+value = "+13,143 IMPs to N/S (+3.29/bd), halves +6,548/+6,595; grands bid and failed 1,213 to 112; small slams made 513 to 1,172"
+
+[[input]]
+kind = "value"
+label = "grand set verdict"
+value = "+36,697 IMPs (+4.08/bd), halves +19,264/+17,433; made small slams 647 to 4,837; 2,157 boards where a made grand becomes a made small slam"
+
+[[input]]
+kind = "value"
+label = "scoring"
+value = "DD result, not p-weighted (a failing grand is hardly moved by the doubling model)"
+
+[[input]]
+kind = "value"
+label = "tripwire"
+value = "0 changes on 17,205 boards"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

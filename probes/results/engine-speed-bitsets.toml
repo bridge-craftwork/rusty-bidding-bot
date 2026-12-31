@@ -1,0 +1,42 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "engine-speed-bitsets"
+title = "Engine speed: shared per-hand verdict bitsets for consistent sets and descriptiveness"
+date = "2026-12-12"
+steers = []
+consumers = [
+  "PR rusty-bidding-bot#146",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare / bid-pbn"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "compare all 342 scenarios full --json, before vs after"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "59084879cc38e8bf3c49160bfa869b8d434a9466"
+commit = "59084879cc38e8bf3c49160bfa869b8d434a9466"
+
+[[input]]
+kind = "value"
+label = "result"
+value = "2.0x faster bid-pbn; 171,633 boards 0 changed (auctions, rules, reads, knowledge)"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Timing table in the PR."

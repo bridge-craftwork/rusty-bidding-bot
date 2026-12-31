@@ -1,0 +1,52 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "style-bba-treatments"
+title = "general.style=bba: four treatment alternatives, before and after on all scenarios"
+date = "2026-12-12"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#202",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb compare --par-all"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "compare --limit 100 --set general.style=bba, all scenarios, par on every board, before vs after"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = []
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "d8f80cee27628b34a2d42accde8249d1adf62d8d"
+commit = "d8f80cee27628b34a2d42accde8249d1adf62d8d"
+
+[[input]]
+kind = "value"
+label = "sample"
+value = "34,405 boards (--limit 100, all scenarios)"
+
+[[input]]
+kind = "value"
+label = "verdict"
+value = "164 boards change; calls agreeing with BBA 81.1% to 81.2% (296,390 to 296,468 of 365,290); errors against BBA net -16,432 to -16,383 IMPs (contract -18,274 to -18,177)"
+
+[[input]]
+kind = "value"
+label = "identity"
+value = "default card 0 changed on 17,205 boards and 4,159 bid test cases"
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Run folder not identified. Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."

@@ -1,0 +1,70 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "kk-relay-place-by-odds"
+title = "KK Relay: place the contract by the odds; sign off before the control ask"
+date = "2026-12-19"
+steers = []
+consumers = [
+  "PR bridge-common-conventions#369",
+  "PR bridge-common-conventions#370",
+  "PR rusty-bidding-bot#236",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "rbb bid-pbn + DD IMPs to N/S"
+version = "v0.33.0-22-g4771d2c-dirty"
+command = "double dummy, IMPs to N/S against pack main 7fd0c9f, engine main 177f4d2; then against #369's rules"
+
+[run]
+seeds = "unknown"
+sample = "unknown"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/kk-relay",
+]
+summary = "unknown"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "71cfb307c735b58617e4c146e914ce852f9b8809"
+commit = "71cfb307c735b58617e4c146e914ce852f9b8809"
+
+[[input]]
+kind = "commit"
+repo = "pack"
+track = ""
+at = "4af2ded77a448b4457e642ba91aaa599cc1879cf"
+commit = "4af2ded77a448b4457e642ba91aaa599cc1879cf"
+
+[[input]]
+kind = "commit"
+repo = "rbb"
+track = ""
+at = "177f4d260351e60f2c376cde481f83625858a6e1"
+commit = "177f4d260351e60f2c376cde481f83625858a6e1"
+
+[[input]]
+kind = "value"
+label = "#369 2,000 four SCS_1C scenarios +1,447 (SE 207), 276 better/104 worse; 500 SCS16 any_8plus +595; 1,500 other SCS16 +1,637; 4,000 dealt +6,363 (SE 402); 2,000 dealt bid once with final rules +3,021 (SE 286)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "#370 6,500 tuned-on +978 (SE 135); 2,000 untouched by the tuning +512 (SE 86); 2,000 new +360 (SE 82)"
+value = ""
+
+[[input]]
+kind = "value"
+label = "rbb#236 trial: place once the count is known +1,028 (SE 193) on 2,000 boards, +507 on 500 SCS16; ask while worth it at every ask +1,278 (SE 215), +605"
+value = ""
+
+[[input]]
+kind = "value"
+label = "note"
+value = "Commit is the merge commit of the PR; the measured branch head is not recoverable, so this is provenance only."
