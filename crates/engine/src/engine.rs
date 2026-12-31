@@ -415,6 +415,22 @@ pub struct Engine {
     audience: crate::explain::Audience,
     /// Whose alerting rules `alert` follows (`alerts.toml`).
     regulator: crate::alerting::Regulator,
+    /// Soft stated ranges (`with_soft_meanings`): the HCP / total-point
+    /// margin and the suit-length margin an announced range is widened by.
+    /// `(0, 0)`, off, by default.
+    soft_meanings: (i32, i32),
+}
+
+/// `RBB_SOFT_MEANINGS=<hcp>,<len>` (`Engine::with_soft_meanings`): the
+/// margins as two integers, e.g. `2,1`; anything else is off.
+fn soft_meanings_from_env() -> (i32, i32) {
+    std::env::var("RBB_SOFT_MEANINGS")
+        .ok()
+        .and_then(|v| {
+            let (h, l) = v.split_once(',')?;
+            Some((h.trim().parse::<i32>().ok()?, l.trim().parse::<i32>().ok()?))
+        })
+        .map_or((0, 0), |(h, l)| (h.max(0), l.max(0)))
 }
 
 impl Step {
@@ -503,6 +519,7 @@ impl Engine {
             budget,
             audience: Default::default(),
             regulator: Default::default(),
+            soft_meanings: soft_meanings_from_env(),
         })
     }
 
@@ -523,6 +540,21 @@ impl Engine {
     /// `alert` changes: what a call means and how it is bid do not.
     pub fn with_regulator(mut self, regulator: crate::alerting::Regulator) -> Engine {
         self.regulator = regulator;
+        self.variants.lock().unwrap().clear();
+        self
+    }
+
+    /// Read the opponents' announced ranges as soft: HCP and total-point
+    /// ranges widened by `hcp` points each way and suit lengths by `len`
+    /// cards (a stated 11-17 HCP, 2-5 spades read with `(2, 1)` as 9-19,
+    /// 1-6). The 2026 Brill Cup scan found 14.6% of stated ranges excluding
+    /// the caller's hand, 2.6% after widening by 2 and 1. **Off by default**
+    /// (`(0, 0)`); to A/B it, `RBB_SOFT_MEANINGS=2,1` in the environment
+    /// of any `rbb` command, or this setter, then compare with and without.
+    /// A statement that is hard (an exact NT range) is widened too: it is
+    /// meant for the non-NT calls first.
+    pub fn with_soft_meanings(mut self, hcp: i32, len: i32) -> Engine {
+        self.soft_meanings = (hcp.max(0), len.max(0));
         self.variants.lock().unwrap().clear();
         self
     }

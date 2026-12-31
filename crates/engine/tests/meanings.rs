@@ -428,23 +428,45 @@ fn a_text_that_contradicts_the_rule_replaces_it() {
 }
 
 #[test]
-fn a_text_that_contradicts_what_was_shown_before_is_ignored() {
+fn a_text_that_contradicts_what_was_shown_before_wins_that_part() {
     // East's 2H rebid after 1H: a text of two to three hearts contradicts
-    // the rule and East's own opening, so the rule's reading stands.
+    // the rule and East's own opening (five or more hearts). The newer
+    // text wins that part (the opponents' own words about this call, and
+    // right for the hand on most such calls in the 2026 Brill Cup); what
+    // the text says of other things, and what East showed of them, both
+    // stand.
     let a = calls("1H Pass 1S Pass 2H");
     let plain = engine().interpret(Direction::East, NV, IMP, &a);
-    let m = heard_by_south(&["", "", "", "", "2-3 hearts"]);
+    let m = heard_by_south(&["", "", "", "", "2-3 hearts, 12-14 HCP"]);
     let read = engine().interpret_with(Direction::East, NV, IMP, &a, &m);
     let s = &read.steps[4];
     let h = s.heard.as_ref().unwrap();
-    assert_eq!(h.read, HeardRead::Contradicts);
-    assert!(h.shows.is_empty());
-    assert_eq!(read.position.knowledge, plain.position.knowledge);
+    assert_eq!(h.read, HeardRead::Replaced);
+    assert_eq!(h.shows, texts(&["hcp=12..14", "H=2..3"]));
+    let k = &s.knowledge;
+    assert_eq!((k.hcp.lo, k.hcp.hi), (12, 14));
+    assert_eq!((k.len[2].lo, k.len[2].hi), (2, 3));
+    // The opening's other shows are kept: its HCP floor stands inside the
+    // text's range, and the spade count is only as wide as the deck allows
+    // once the five-heart floor is gone (derived, so not equal to before).
+    assert!(k.len[3].hi <= 13);
+    assert!(read.steps[0].knowledge.hcp.lo >= 10);
+    assert_ne!(read.position.knowledge, plain.position.knowledge);
     assert!(
-        s.warnings.iter().any(|w| w.contains("text ignored")),
+        s.warnings.iter().any(|w| w.contains("overrides")),
         "{:?}",
         s.warnings
     );
+}
+
+#[test]
+fn a_text_none_of_whose_parts_can_be_read_is_ignored() {
+    // A text that says nothing readable leaves the rule's reading.
+    let a = calls("1H Pass 1S Pass 2H");
+    let plain = engine().interpret(Direction::East, NV, IMP, &a);
+    let m = heard_by_south(&["", "", "", "", "see our card"]);
+    let read = engine().interpret_with(Direction::East, NV, IMP, &a, &m);
+    assert_eq!(read.position.knowledge, plain.position.knowledge);
 }
 
 #[test]

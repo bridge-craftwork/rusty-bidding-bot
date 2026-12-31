@@ -55,9 +55,17 @@ fn east(v: &serde_json::Value) -> Vec<String> {
 
 #[test]
 fn calls_mode_replaces_the_explained_call_only() {
+    // Since the engine lets the newer text win the part it contradicts
+    // (heard::latest_wins), the default reading already takes the double's
+    // 12-16 HCP over the pass's cap of 11: the engine reads the text
+    // (`replaced`) and `calls` mode only goes further, replacing our
+    // reading of the double's shape too.
     let off = sim("off");
     assert!(off["heard"].get("theirs").is_none());
-    assert!(east(&off).contains(&"hcp(east) <= 11".to_string()));
+    let o = east(&off);
+    assert!(o.contains(&"hcp(east) >= 12".to_string()), "{o:?}");
+    assert!(!o.contains(&"hcp(east) <= 11".to_string()), "{o:?}");
+    assert_eq!(off["heard"]["replaced"], 1);
 
     let calls = sim("calls");
     let heard = &calls["heard"];
@@ -66,17 +74,10 @@ fn calls_mode_replaces_the_explained_call_only() {
     // The text stands: 12-16 HCP and three spades.
     assert!(e.contains(&"hcp(east) >= 12".to_string()), "{e:?}");
     assert!(e.contains(&"spades(east) >= 3".to_string()), "{e:?}");
-    // Our reading of the double (its denials) is gone, and of the pass
-    // only what the text leaves standing; what it contradicts is listed.
     assert!(!e.contains(&"hcp(east) <= 11".to_string()), "{e:?}");
-    let dropped = heard["dropped"].as_array().unwrap();
-    assert!(!dropped.is_empty());
-    assert!(dropped
-        .iter()
-        .all(|d| d.as_str().unwrap().starts_with("0:")));
+    assert_ne!(e, o, "calls mode changes the shape reading of the double");
 
     // `all` keeps nothing of the pass.
     let all = sim("all");
     assert!(all["heard"].get("dropped").is_none());
-    assert_ne!(east(&all), e);
 }

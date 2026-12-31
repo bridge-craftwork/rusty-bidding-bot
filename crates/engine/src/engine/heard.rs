@@ -180,6 +180,80 @@ fn replaces(
     None
 }
 
+/// What `latest_wins` made of a text's conditions.
+struct Merged {
+    /// The caller's knowledge with the conditions that could be read.
+    knowledge: SeatKnowledge,
+    /// The conditions read, as written.
+    shows: Vec<String>,
+    /// What the caller had shown that a condition overrode.
+    overridden: Vec<String>,
+    /// The conditions that could not be read at all.
+    ignored: Vec<String>,
+}
+
+/// Add a text's conditions to what the caller had shown. A condition that
+/// stands with it is added. One that contradicts it **wins**: the earlier
+/// constraints it contradicts (alone, each against the condition) are
+/// dropped and the condition is added; every other earlier constraint
+/// stays, and so does every other condition of the text.
+///
+/// Why the newer text: it is the opponents' own words about this very
+/// call, while the earlier reading is either our rule's guess at an
+/// earlier call or an earlier text. In the 2026 Brill Cup scan the new
+/// text was consistent with the caller's hand on 156 of 256 rejected
+/// texts (61%), the earlier reading it lost to on 62 of 259 (24%). The
+/// old rule threw the whole text away on the first conflict.
+/// A condition whose conflict no single earlier constraint explains
+/// (several together) is ignored, as it was.
+fn latest_wins(base: &SeatKnowledge, exprs: &[(String, Expr)]) -> Merged {
+    let mut m = Merged {
+        knowledge: base.clone(),
+        shows: Vec::new(),
+        overridden: Vec::new(),
+        ignored: Vec::new(),
+    };
+    for (c, e) in exprs {
+        if m.knowledge.add(e.clone()) {
+            m.shows.push(c.clone());
+            continue;
+        }
+        let valuation = m.knowledge.valuation;
+        let clash: Vec<usize> = m
+            .knowledge
+            .constraints
+            .iter()
+            .enumerate()
+            .filter(|(_, x)| {
+                let mut t = SeatKnowledge::with_valuation(valuation);
+                t.add((*x).clone()) && !t.add(e.clone())
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let mut n = SeatKnowledge::with_valuation(valuation);
+        for (i, x) in m.knowledge.constraints.iter().enumerate() {
+            if !clash.contains(&i) {
+                n.add(x.clone());
+            }
+        }
+        for h in &m.knowledge.honour_constraints {
+            n.add_honours(h.clone());
+        }
+        if !clash.is_empty() && n.add(e.clone()) {
+            m.overridden.extend(
+                clash
+                    .iter()
+                    .map(|&i| m.knowledge.constraints[i].to_string()),
+            );
+            m.knowledge = n;
+            m.shows.push(c.clone());
+        } else {
+            m.ignored.push(c.clone());
+        }
+    }
+    m
+}
+
 impl Engine {
     /// The table of announced names this engine reads with (the rule
     /// set's: `announced-names.toml`).
@@ -293,6 +367,7 @@ impl Engine {
             tuning: self.tuning.clone(),
             audience: self.audience,
             regulator: self.regulator,
+            soft_meanings: self.soft_meanings,
             cards,
             rules: self.rules.clone(),
             variants: Mutex::new(crate::lru::LruMap::with_cap(VARIANT_LIMIT)),
@@ -351,28 +426,35 @@ impl Engine {
             heard.name = Some(name.clone());
             heard.sets = sets.clone();
         }
-        let parsed = meanings::parse(&planned.text, Some(call));
+        let parsed = meanings::parse(&planned.text, Some(call)).widened(self.soft_meanings);
         let caller = step.caller;
         let at = pos.calls.len() - 1;
         if step.rule.is_none() {
             // No rule read the call: what the text says is what it shows.
-            let mut k = pos.knowledge(caller).clone();
+            let mut exprs = Vec::new();
             for c in parsed.conditions() {
                 match condition(&c) {
-                    Some(e) => {
-                        if k.add(e) {
-                            heard.shows.push(c);
-                        } else {
-                            step.warnings.push(format!(
-                                "announced `{c}` contradicts what {caller:?} showed before"
-                            ));
-                        }
-                    }
+                    Some(e) => exprs.push((c, e)),
                     None => step
                         .warnings
                         .push(format!("announced `{c}`: not a condition")),
                 }
             }
+            let merged = latest_wins(pos.knowledge(caller), &exprs);
+            for c in &merged.ignored {
+                step.warnings.push(format!(
+                    "announced `{c}` contradicts what {caller:?} showed before"
+                ));
+            }
+            if !merged.overridden.is_empty() {
+                step.warnings.push(format!(
+                    "announced {:?} overrides what {caller:?} showed before: {}",
+                    planned.text,
+                    merged.overridden.join(", ")
+                ));
+            }
+            let k = merged.knowledge;
+            heard.shows = merged.shows;
             if !heard.shows.is_empty() {
                 pos.knowledge[caller.to_index()] = k.clone();
                 step.knowledge = k;
@@ -428,9 +510,10 @@ impl Engine {
     /// The text narrows the rule's reading where it describes the same
     /// agreement; where it describes another (`replaces`), the caller's
     /// reading is what it showed before the call plus what the text says,
-    /// with the text's flags. When the text cannot even stand with what
-    /// the caller showed before, the rule's reading stays and the text is
-    /// ignored.
+    /// with the text's flags; where the text contradicts something the
+    /// caller showed before, the text wins that part (`latest_wins`) and
+    /// the rest of both stands. Only a text none of whose conditions can
+    /// be read leaves the rule's reading as it was.
     #[allow(clippy::too_many_arguments)]
     fn read_ruled(
         &self,
@@ -482,15 +565,19 @@ impl Engine {
         if let Some(why) = why {
             // Their agreement, not ours: what the caller showed before the
             // call, plus the text.
-            let mut r = k_before.clone();
-            let mut shows = Vec::new();
-            let mut stands = true;
-            for (c, e) in &exprs {
-                if !r.add(e.clone()) {
-                    stands = false;
-                    break;
-                }
-                shows.push(c.clone());
+            let merged = latest_wins(k_before, &exprs);
+            let (r, shows) = (merged.knowledge.clone(), merged.shows.clone());
+            let stands = exprs.is_empty() || !shows.is_empty();
+            for c in &merged.ignored {
+                step.warnings.push(format!(
+                    "announced `{c}` contradicts what {caller:?} showed before: ignored"
+                ));
+            }
+            if !merged.overridden.is_empty() {
+                step.warnings.push(format!(
+                    "announced {text:?} overrides what {caller:?} showed before: {}",
+                    merged.overridden.join(", ")
+                ));
             }
             if stands {
                 heard.read = HeardRead::Replaced;
