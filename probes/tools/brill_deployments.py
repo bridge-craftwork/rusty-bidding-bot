@@ -51,6 +51,16 @@ an entry for each change not there yet:
   `recorded_id` (the row's id: a rerun adds nothing), and
   `rbb`/`seat`/`card` or `ben`, the versions it put in force.
 
+**Pack-only releases.** Since rusty-seat-service reads the rule pack at run
+time (its `RBB_PACK`, `pack.ref`), a release can move the rules and not the
+engine. The service's rows carry `pack_rules_number` and `pack_origin`
+(`runtime` or `compiled-in`); each bidding entry then says `rules N` in its
+label and records `pack_rules` / `pack_origin`, and one where the pack
+changed while rusty-bidding-bot, the convention-card crate and the card did
+not is labelled "(pack-only)" with `pack_only = true`. For Brill's hosts the
+rules number comes from the tag's `pack.ref`. A row without the fields (an
+older image: absent, 0 or empty) reads as unknown and is never a change.
+
 The first recorded row is compared with the versions the hand-kept
 entries put in force (their last `rbb`, `card` and `ben`), so the first
 deploy of the recording service adds an entry only if it changes those;
@@ -123,11 +133,34 @@ def seat_name(row):
 
 
 def in_force(entries):
-    """The rbb, card and BEN versions the file's entries leave in force."""
+    """The rbb, card, BEN and pack versions the file's entries leave in force."""
     now = {}
     for e in sorted(entries, key=lambda e: (e["date"], e.get("started_at", ""), e["kind"])):
-        now.update({k: e[k] for k in ("rbb", "seat", "card", "ben") if e.get(k)})
+        now.update({k: e[k] for k in ("rbb", "seat", "card", "ben", "pack_rules") if e.get(k)})
     return now
+
+
+def pack_of(row):
+    """(rules number or None, origin or None) of a /deployments row. Rows from
+    before the service reported them (or from an image that predates the
+    fields) have none, or 0 / "": read as unknown, never as a change."""
+    n = row.get("pack_rules_number")
+    origin = row.get("pack_origin")
+    return (n if isinstance(n, int) and n > 0 else None), (origin or None)
+
+
+def pack_text(row):
+    n, origin = pack_of(row)
+    return f"rules {n if n else '?'} ({origin or 'origin unknown'})"
+
+
+def is_pack_only(prev, row):
+    """A release that moved the rules and not the engine: the rule pack id
+    changed while rusty-bidding-bot, the convention-card crate and the card
+    did not. (The seat's own commit and image tag change with every release,
+    so they do not count.) Needs a previous row."""
+    return bool(prev) and prev.get("pack_id") != row.get("pack_id") and all(
+        prev.get(k) == row.get(k) for k in ("rbb_commit", "convention_card_commit", "card"))
 
 
 def changes(rows, existing):
@@ -144,7 +177,7 @@ def changes(rows, existing):
     # A change already written by hand (same kind, day and version) is not
     # added again.
     stated = {(e["date"], e["kind"], e.get("ben") if e["kind"] == "play" else e.get("rbb")) for e in hand}
-    out, prev = [], None
+    out, prev, prev_row = [], None, None
     for row in rows:
         if prev is None:
             # Against the hand-kept history: only what it records.
@@ -155,12 +188,15 @@ def changes(rows, existing):
                                       ("ben_version", before.get("ben"))) if a != row[k]]
             old = {"rbb_tag": before.get("rbb"), "card": before.get("card"), "ben_version": before.get("ben")}
         else:
-            changed = [k for k in BIDDING + PLAY + ("rbb_tag", "convention_card_tag", "git_describe")
-                       if prev.get(k) != row.get(k)]
+            changed = [k for k in BIDDING + PLAY + ("rbb_tag", "convention_card_tag", "git_describe",
+                                                    "pack_rules_number", "pack_origin")
+                       if prev.get(k) != row.get(k)
+                       # A row from before the pack fields reads as unknown, not as a change.
+                       and not (k in ("pack_rules_number", "pack_origin") and not prev.get(k))]
             bidding = any(k in changed for k in BIDDING)
             play = any(k in changed for k in PLAY)
             old = prev
-        prev = row
+        prev_row, prev = prev, row
         if row["id"] in done or not (bidding or play):
             continue
         common = {
@@ -170,22 +206,36 @@ def changes(rows, existing):
             "started_at": row["started_at"],
             "recorded_id": row["id"],
         }
+        pack_only = is_pack_only(prev_row, row)
         diff = "; ".join(f"{k} {old.get(k) or '?'} -> {row.get(k)}" for k in changed
                          if k not in ("git_sha", "rbb_commit", "convention_card_commit") + PLAY)
         evidence = (f"rusty-seat-service deployments row {row['id']}, started {row['started_at']}: "
                     f"seat {seat_name(row)} (image :{row.get('image_tag')}), rbb {row['rbb_tag']} "
                     f"({row['rbb_commit'][:7]}), convention-card {row['convention_card_tag']}, "
-                    f"pack {row['pack_id']}, card {row['card']}, BEN {row['ben_version']}")
+                    f"pack {row['pack_id']} ({pack_text(row)}), card {row['card']}, BEN {row['ben_version']}")
         if bidding and (common["date"], "bidding", row["rbb_tag"]) in stated:
             bidding = False
         if play and (common["date"], "play", row["ben_version"]) in stated:
             play = False
         if bidding:
-            out.append({**common, "kind": "bidding",
-                        "label": f"seat {seat_name(row)} / rbb {row['rbb_tag']}",
-                        "what": f"Recorded: {diff or 'a new seat-service build'}",
-                        "evidence": evidence,
-                        "rbb": row["rbb_tag"], "seat": seat_name(row), "card": row["card"]})
+            rules, origin = pack_of(row)
+            label = f"seat {seat_name(row)} / rbb {row['rbb_tag']}"
+            if rules:
+                label += f" / rules {rules}"
+            if pack_only:
+                label += " (pack-only)"
+            entry = {**common, "kind": "bidding", "label": label,
+                     "what": f"Recorded: {'pack-only release: ' if pack_only else ''}"
+                             f"{diff or 'a new seat-service build'}",
+                     "evidence": evidence,
+                     "rbb": row["rbb_tag"], "seat": seat_name(row), "card": row["card"]}
+            if pack_only:
+                entry["pack_only"] = True
+            if rules:
+                entry["pack_rules"] = rules
+            if origin:
+                entry["pack_origin"] = origin
+            out.append(entry)
         if play:
             out.append({**common, "kind": "play", "label": f"BEN {row['ben_version']}",
                         "what": f"Recorded: BEN {old.get('ben_version') or '?'} -> {row['ben_version']}",
@@ -316,7 +366,13 @@ def tag_versions(src, tag):
     config = src.show(tag, "src/config.rs") or ""
     card = re.search(r'env_or\("RBB_CARD",\s*"([^"]+)"\)', config)
     image = cardbot.group(1) if cardbot else None
+    # The pinned pack (pack.ref, seat releases from the runtime-pack one on):
+    # absent on older tags, whose pack came compiled into the engine.
+    ref = src.show(tag, "pack.ref") or ""
+    rules = re.search(r"^rules_number\s*=\s*(\d+)", ref, re.M)
     return {
+        "pack_rules": int(rules.group(1)) if rules else None,
+        "pack_origin": "runtime" if rules else None,
         "rbb": rbb.group(1) if rbb else None,
         "convention_card": cc.group(1) if cc else None,
         "card": card.group(1) if card else None,
@@ -348,7 +404,7 @@ def brill_changes(src, existing):
         if now is None:
             now = in_force([e for e in existing if e["date"] < at.date().isoformat()])
         if tag in have:
-            now.update({k: v[k] for k in ("rbb", "card", "ben") if v.get(k)}, seat=tag)
+            now.update({k: v[k] for k in ("rbb", "card", "ben", "pack_rules") if v.get(k)}, seat=tag)
             continue
         common = {
             "date": at.date().isoformat(),
@@ -364,30 +420,44 @@ def brill_changes(src, existing):
                     f"{v['convention_card'] or '?'}; card {v['card'] or '?'} (the image's default); "
                     f"player {v['cardbot_image'] or '?'}")
         if now.get("seat") != tag:
-            diff = [f"{k} {now.get(k) or '?'} -> {v[k]}" for k in ("rbb", "card") if v.get(k) and now.get(k) != v[k]]
-            entry = {**common, "kind": "bidding", "label": f"seat {tag} / rbb {v['rbb'] or '?'}",
-                     "what": f"Brill's hosts: seat {now.get('seat') or '?'} -> {tag}"
+            # Pack-only: the rules moved, the engine and card did not.
+            pack_only = bool(v.get("pack_rules") and now.get("pack_rules")
+                             and v["pack_rules"] != now["pack_rules"]
+                             and v.get("rbb") == now.get("rbb") and v.get("card") == now.get("card"))
+            diff = [f"{k} {now.get(k) or '?'} -> {v[k]}" for k in ("rbb", "card", "pack_rules")
+                    if v.get(k) and now.get(k) != v[k]]
+            label = f"seat {tag} / rbb {v['rbb'] or '?'}"
+            if v.get("pack_rules"):
+                label += f" / rules {v['pack_rules']}"
+            if pack_only:
+                label += " (pack-only)"
+            entry = {**common, "kind": "bidding", "label": label,
+                     "what": f"Brill's hosts: {'pack-only release: ' if pack_only else ''}"
+                             f"seat {now.get('seat') or '?'} -> {tag}"
                              + (f"; {'; '.join(diff)}" if diff else ""),
                      "evidence": evidence, "seat": tag}
-            entry.update({k: v[k] for k in ("rbb", "card") if v.get(k)})
+            entry.update({k: v[k] for k in ("rbb", "card", "pack_rules", "pack_origin") if v.get(k)})
+            if pack_only:
+                entry["pack_only"] = True
             out.append(entry)
         if v.get("ben") and now.get("ben") != v["ben"]:
             out.append({**common, "kind": "play", "label": f"BEN CardBot {v['ben']}",
                         "what": f"Brill's hosts: card player BEN {now.get('ben') or '?'} -> CardBot {v['ben']} "
                                 f"(in the combined image)",
                         "evidence": evidence, "ben": v["ben"]})
-        now.update({k: v[k] for k in ("rbb", "card", "ben") if v.get(k)}, seat=tag)
+        now.update({k: v[k] for k in ("rbb", "card", "ben", "pack_rules") if v.get(k)}, seat=tag)
     return out
 
 
 def toml_entry(e):
     order = ["date", "kind", "label", "what", "evidence", "confidence", "host", "started_at", "recorded_id",
-             "published_at", "effective_at", "rbb", "seat", "card", "ben"]
+             "published_at", "effective_at", "rbb", "seat", "card", "ben", "pack_rules", "pack_origin",
+             "pack_only"]
     lines = ["", "[[deployment]]"]  # a blank line before each, as the file has
     for k in order:
         if k in e:
             v = e[k]
-            lines.append(f"{k} = {v}" if isinstance(v, int) else f"{k} = {json.dumps(v, ensure_ascii=False)}")
+            lines.append(f"{k} = {str(v).lower()}" if isinstance(v, bool) else f"{k} = {v}" if isinstance(v, int) else f"{k} = {json.dumps(v, ensure_ascii=False)}")
     return "\n".join(lines) + "\n"
 
 
