@@ -55,8 +55,8 @@ On the first draft (PR #267):
    each convention's declared competition behaviour (§3.3).
 3. **`we.aim` in the trace only**, for now (§3.1).
 4. **Files:** the tiers live in `rules/judgment/{low,mid,game,slam}.bid`.
-5. The double hierarchy for the natural defaults: **open**.
-6. Light action over their weak 2C (bd 39): **open**.
+5. The double hierarchy for the natural defaults: **answered 12-31**, below.
+6. Light action over their weak 2C (bd 39): **answered 12-31**, below.
 7. **Enforce `we.compete`**, shadow mode first.
 8. **#394 is merged** (bridge-common-conventions `9508f24`).
 
@@ -68,6 +68,21 @@ transfers after 1NT (2D) are normally off, but over a 2C overcall
 normally on; Texas transfers are on in either case; 2/1 is off after an
 overcall, so 1H (1S) 2C is no longer game forcing; our modified Jacoby
 2NT and mini-roman have their own rules for interference.
+
+On the remaining questions (2026-12-31, the recommendations accepted):
+
+1. **The double hierarchy** for the natural defaults: the outline in §5.2.
+2. **Light action over their weak 2C:** a card field; the default is the
+   weak jump overcall (3S on 6-10).
+3. **Transfers over a 2C overcall:** `vs_2c` defaults to on, so
+   `before 2C on when vs_2c` reads as the normal case.
+4. **Stolen bids:** every convention whose call their bid takes declares
+   `modified` and says what the call now means (over 1NT (2C), what X is).
+5. **System modules declare too** (2/1 responses, the NT system,
+   Precision's 1C), with the same header; the lint covers `kind
+   convention` first and the system modules after.
+6. **Plain Jacoby 2NT over interference:** the simple treatment: pass
+   forcing, double penalty, bids as without the interference.
 
 ## 1. The problem, and the test set
 
@@ -667,31 +682,7 @@ band). Phases 2-4 each split into family PRs.
 
 ## 10. Open questions for Rick
 
-Answered 2026-12-30 (§0a): the slam band, `we.convention_live`, `we.aim`
-in the trace, `rules/judgment/`, enforcing `we.compete` after shadow
-mode, #394. Still open:
-
-1. **The double hierarchy** for the natural defaults (§5.2): the outline
-   there, or the one you teach? (JUDGMENT-LAYER Q6.)
-2. **Light action over their weak 2C** (bd 39 E): a weak jump overcall
-   (3S on 6-10) or a light two-level overcall (2S on 8+)? A card field
-   either way.
-3. **Transfers over a 2C overcall.** You call them normally on; the
-   module's card parameter (`vs_2c`) defaults to off, and 21GF-DEFAULT
-   turns it on. Should the default become on, so the declaration
-   `before 2C on when vs_2c` reads as the normal case?
-4. **`on` and stolen bids.** Over 1NT (2C), is "transfers on" enough with
-   Stayman simply gone (X then means what: Stayman, or penalty?), or
-   should every convention whose call their bid takes declare `modified`
-   and say so? I lean to the second: the X has to mean something.
-5. **System modules.** Do the system modules with conventional pieces
-   (2/1 in responses.bid, the NT system, Precision's 1C) declare too? I
-   propose yes, with the same header: the lint covers `kind convention`
-   first and the system modules after.
-6. **The plain Jacoby 2NT** (on 21GF-DEFAULT) has no interference rules
-   at all (`1H P 2NT (3C)`): copy modified Jacoby's treatment, or a
-   simpler one (pass forcing, double penalty, bids as without the
-   interference)?
+None open: all answered 2026-12-30 and 2026-12-31 (§0a).
 
 ## Sources
 
