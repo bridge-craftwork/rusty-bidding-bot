@@ -1,0 +1,72 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "tier-gap-baseline-random-5000"
+title = "Rule tiers baseline: gap scan of 5,000 sampled random deals, both pairs Rusty on 21GF-DEFAULT"
+date = "2026-12-31"
+steers = [
+  "RULE-TIERS.md phases 1-5 yardstick (section 8.3)",
+]
+consumers = [
+  "docs/rule-tiers-baseline.md",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/tier_gap_scan.py, rbb bid-pbn"
+version = "v0.33.0-31-gea5f76d-dirty"
+command = "sample: random.Random(20261231).sample(range(100000),5000) of rpdd-100k-offset1 games; rbb bid-pbn --ns-card 21GF-DEFAULT --ew-card 21GF-DEFAULT (4 chunks); tier_gap_scan.py --pbn --us rbb --card 21GF-DEFAULT --scoring MP --workers 4"
+
+[run]
+seeds = "20261231"
+sample = "5,000 of 100,000 deals; 49,884 positions"
+cpu = "4 cores, 55 min scan plus 4 cores 13 min bid-pbn"
+wall = "68 min"
+
+[outputs]
+paths = [
+  "docs/rule-tiers-baseline.md",
+]
+summary = "contested gaps 12,615, confirmed 2,006 (contested) 249 (uncontested); no rule 75"
+
+[[input]]
+kind = "tree"
+repo = "rbb"
+path = "crates/engine"
+track = ""
+tree = "33d7e26743a2ca75c213823130807b0e18ca1e08"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/tier_gap_scan.py"
+track = ""
+sha256 = "7a0913b7726cd6001a25fe26814394d9738e9cbc55dc7d5d529fc088aafd18de"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "pack/pack.json"
+track = ""
+sha256 = "0e5ec6399eff01672efcd8955d551bcfe64580ceb77d004bb1bfad87c371efa2"
+
+[[input]]
+kind = "file"
+repo = "main"
+path = ".rbb-cache/random/rpdd-100k-offset1.pbn"
+track = ""
+sha256 = "e4dc82f3540831c134e5c8d4db30948bf4ed7c32b64004fab293f417a7cebffe"
+
+[[input]]
+kind = "value"
+label = "scoring"
+value = "MP"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT both pairs"
+
+[[input]]
+kind = "value"
+label = "deals"
+value = "Pavlicek random deals, not committed"
