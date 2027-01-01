@@ -139,6 +139,44 @@ To release:
    and no call newly read as "(no rule)").
 3. `git tag v0.1.0 && git push origin v0.1.0`.
 
+### Pack-only Brill release
+
+A change to the rules alone (bridge-common-conventions) reaches Brill with a
+release of rusty-seat-service and no rbb release, because the seat's image
+reads the pack at run time (`RBB_PACK`, pinned in the seat repo's `pack.ref`;
+rusty-seat-service docs/combined-image.md, "Pack-only release"). Use it when
+the pack's `rule_language_version` is one the seat's engine reads
+(`rbb --version`, `LANGUAGE_VERSION`) and nothing in the engine changed.
+
+1. The pack's CI publishes a snapshot to its `published` branch (every check
+   and `.test` case passed, with the engine named in the manifest's
+   `checked_with`).
+2. In rusty-seat-service: `python3 scripts/fetch_pack.py --pin <published
+   commit>`, paste the result over `pack.ref`, open a PR (the diff is
+   `pack.ref` only), merge, tag `vX.Y.Z`. The tag builds `:latest-combined`;
+   Thorvald's hosts pull it at 06:15 Copenhagen.
+3. **The engine gate.** `fetch_pack.py`, the seat's CI and its image build
+   refuse a pack whose `checked_with` rbb is not the seat's `rbb-engine` tag,
+   because the pack's tests ran on that engine only. Pin a pack checked with
+   the seat's engine. An explicit `allow_engine_mismatch = true` plus a
+   `mismatch_reason` in `pack.ref` overrides it; say why in the PR.
+4. **Every rbb release re-pins `pack.ref`.** When the seat moves its `rbb-*`
+   tags to a new rbb release, the same PR moves `pack.ref` to a pack checked
+   with that release (and removes any mismatch override). The compiled-in
+   pack (`pack/pack.json`, step 1 above) is then only what a seat build with
+   no `RBB_PACK` bids with.
+5. After the hosts pull, `GET /version` shows `pack_origin: runtime`, the new
+   `pack_id`, `pack_rules_number`, `pack_source_commit`, and an unchanged
+   `rbb_tag`. `probes/tools/brill_deployments.py` records it: each
+   deployment's label carries `rules N`, with `pack_rules` and `pack_origin`
+   on the entry, and a release that changed the rules and not
+   rusty-bidding-bot, the card crate or the card is labelled "(pack-only)"
+   (`pack_only = true`). For Brill's hosts the rules number is read from the
+   tag's `pack.ref`. Older rows, without the fields, read as unknown, never as
+   a change. To see the labelling on a fixture: `probes/tools/brill_deployments.py
+   --source droplet --from-json probes/fixtures/brill/deployments-pack-only.json
+   --deployments <a copy of probes/brill-deployments.toml> --dry-run`.
+
 ### macOS signing and notarization
 
 `scripts/macos-sign.sh <binary>` does it, in the release workflow and by
