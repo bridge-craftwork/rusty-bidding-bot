@@ -210,6 +210,33 @@ first two classes with both auctions, rules on hover, explorer links;
 `--reference bba,brill` (off by default) forces arm C's auction to its
 first E/W call and lets the robot bid the rest (all four seats) to see
 where it parts from us; Brill only through the local container.
+**Per-board figures (2027-01-01, Rick).** Every board carries its
+double-dummy table (tricks by declarer and strain, from `rbb dd`) and par,
+in `report.md` (a table of every board) and beside the hands in
+`report.html`. The **featured boards** (the sample the page shows, never
+the whole corpus; `--no-survey` skips this) also get:
+- `two_hand_survey.py`'s single-dummy make % (1000 layouts of the other 26
+  cards at DD, ~5 s a board, cached in `survey-cache.jsonl` of `--out`):
+  game, small and grand slam in each strain with an 8-card fit and NT, the
+  strains of both arms' contracts, and the best contract. **The survey
+  ignores the E/W bidding**: the E/W layouts are not restricted to their
+  calls, so a make % is the hindsight figure for the N/S pair, not a
+  posterior after E/W's auction.
+- "Judgment with both hands known": `rbb tricks count N S --mode dd|sd`
+  for the same strains, P(10+), P(11+), P(12+), P(13).
+- A fourth class, **P lucky**: arm P scored better than arm C, but the
+  survey make % of arm P's contract is below the IMP break-even for its
+  level (game 37% not vulnerable, 45% vulnerable; small slam 50%; grand
+  slam 57%; part scores are not tested). It is a class of its own, not a
+  flag inside gap or no-gap-worse, so those counts mean "a gap / a loss
+  arm P did not merely gamble into" and a P-lucky board is not listed as a
+  gap C failed to meet (its gaps leave the gap table too). The verdict
+  needs the survey, so it is known only for surveyed boards: the sample of
+  each class is filled in order of IMPs lost, surveying as it goes, and a
+  class's unsurveyed boards keep their class. Reference answers
+  (`ref-cache.jsonl`) and the DD cache are read from the main checkout's
+  `.rbb-cache` when run from a worktree.
+
 Yardstick caveats: the contract error is the bidding side's, p-weighted
 (CLAUDE.md "Judging a change"); arm P has no opponent, so it is an upper
 bound on what a better competitive auction can reach, not a target.

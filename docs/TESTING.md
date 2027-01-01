@@ -179,7 +179,12 @@ These give an IMP verdict. Which one depends on the kind of change
   still lost). Use to find interference gaps before and after a
   rule-tiers phase (docs/RULE-TIERS.md section 8); a 100-deal run is
   about a minute, 1,000 a quarter hour. A corpus to read, not a verdict:
-  judge changes by the paired methods above.
+  judge changes by the paired methods above. The report shows every
+  board's DD table and par; the featured boards also get the
+  single-dummy survey (which ignores E/W's bidding) and the trick
+  counter with both hands known, and a board where arm P beat arm C with
+  a contract below its IMP break-even make % is "P lucky", not a gap
+  (docs/TOOLS.md 2.4).
 
 ## 6. Matches: robot against robot (an hour to several hours)
 

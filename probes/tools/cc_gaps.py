@@ -41,6 +41,25 @@ and IMPs against par, next to arms C and P. BBA runs through `bba-cli`
 (http://localhost:5200, `scripts/brill-local.sh`; never the public
 service); answers are cached in `.rbb-cache/cc-corpus/ref-cache.jsonl`.
 
+**Per board** (every board): the double-dummy table (tricks by declarer
+and strain) and par, from the corpus PBN's deal via `rbb dd`.
+
+**Featured boards only** (the sample boards the page shows, never the whole
+corpus; `--no-survey` skips): `two_hand_survey.py`'s make % over 1000
+random layouts of the other 26 cards at DD (it ignores the E/W bidding:
+the E/W layouts are not restricted to their calls), and the trick counter
+with both N/S hands known (`rbb tricks count`, DD and SD modes, strains
+with an 8-card fit and NT): P(10+), P(11+), P(12+), P(13).
+
+**P lucky** (a fourth class): arm P scored better than arm C, but the
+survey's make % for arm P's contract is below the IMP break-even for its
+level: game 37% not vulnerable, 45% vulnerable, small slam 50%, grand
+slam 57%. Those boards are not gaps C failed to meet (P gambled and
+won), so they leave the gap and no-gap-worse counts and get a section of
+their own. The verdict needs the survey, so it is known only for the boards
+surveyed: the sample is filled in order of IMPs lost, surveying as it
+goes, and a class's unsurveyed boards stay in it.
+
 Outputs in `--out`: `report.md`, `report.html` (self-contained: the four
 hands, both auctions with each call's rule, the results, a link into the
 auction explorer for each arm), `boards.json` (every board), `gaps.json`,
@@ -55,6 +74,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import urlencode
 
@@ -64,12 +84,26 @@ import brill_report as br  # noqa: E402
 import errors_p as ep  # noqa: E402
 import tier_gap_scan as tg  # noqa: E402
 import cc_corpus  # noqa: E402
+import two_hand_survey as ths  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 EXPLORER = "https://bridge-craftwork.com/rusty-bidding-bot/explorer.html"
 SEATS = "NESW"
 DD_STRAINS = "CDHSN"
 BID = re.compile(r"[1-7](NT|N|[CDHS])")
+
+
+def main_cache():
+    """.rbb-cache of the main checkout (a worktree's own is empty): the
+    reference answers and the DD cache live there."""
+    try:
+        cd = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT,
+                            capture_output=True, text=True).stdout.strip()
+        if cd.endswith("/.git"):
+            return os.path.join(os.path.dirname(cd), ".rbb-cache")
+    except OSError:
+        pass
+    return os.path.join(ROOT, ".rbb-cache")
 
 
 # ── auctions and results ─────────────────────────────────────────────────
@@ -143,7 +177,7 @@ def run(cmd, inp=None):
 def load_boards(path, rbb):
     boards = tg.parse_pbn(path)
     dd = {}
-    for line in run([rbb, "dd", path, "--dd-cache", os.path.join(ROOT, ".rbb-cache", "dd.jsonl")]).splitlines():
+    for line in run([rbb, "dd", path, "--dd-cache", os.path.join(main_cache(), "dd.jsonl")]).splitlines():
         try:
             j = json.loads(line)
         except ValueError:
@@ -275,7 +309,7 @@ def ref_robots(names, workers):
                 continue
         else:
             sys.exit(f"cc_gaps: unknown reference robot {n!r}")
-        logd = os.path.join(ROOT, ".rbb-cache", "cc-corpus", "ref-tmp")
+        logd = os.path.join(main_cache(), "cc-corpus", "ref-tmp")
         os.makedirs(logd, exist_ok=True)
         r.start(workers, logd)
         out[n] = r
@@ -354,6 +388,168 @@ def classify(boards, gaps, threshold):
         b["ref_wanted"] = b["cls"] in ("gap", "nogap-worse") or b["C"]["contract"] != b["P"]["contract"] and b.get("ref_differ")
 
 
+# ── featured boards: survey, counter, P lucky ────────────────────────────
+
+def breakeven(level, st, declarer, vul):
+    """IMP break-even make % of a contract (None: no test, a part score)."""
+    if level == 7:
+        return 57.0
+    if level == 6:
+        return 50.0
+    if level >= ths.game_level(ths.STRAINS.index(st)):
+        vulnerable = vul == "All" or (vul == "NS" and declarer in "NS") or (vul == "EW" and declarer in "EW")
+        return 45.0 if vulnerable else 37.0
+    return None
+
+
+def fit_strains(b):
+    """Strains where N/S hold 8+ cards, and NT (the strains that matter)."""
+    n, s_ = b["hands"]["N"].split("."), b["hands"]["S"].split(".")
+    out = [st for i, st in enumerate("SHDC") if len(n[i]) + len(s_[i]) >= 8]
+    return out + ["N"]
+
+
+def counter(rbb, b):
+    """`rbb tricks count` both N/S hands known, DD and SD: strain -> mode ->
+    {"p": P(exactly k), "ge": {10..13: P(k or more)}}."""
+    out = {}
+    for mode in ("dd", "sd"):
+        r = run([rbb, "tricks", "count", b["hands"]["N"], b["hands"]["S"], "--mode", mode, "--json"])
+        for line in r.splitlines():
+            if not line.startswith("{"):
+                continue
+            for st in json.loads(line)["strains"]:
+                p = st["p"]
+                out.setdefault(st["strain"], {})[mode] = {
+                    "mean": st["mean"], "ge": {str(k): sum(p[k:]) for k in (10, 11, 12, 13)}}
+    return out
+
+
+def survey_board(b, rbb, n, seed, cache):
+    """The survey and the counter for one featured board (cached by deal)."""
+    key = json.dumps([b["deal"], n, seed])
+    if key in cache:
+        b["survey"] = cache[key]["survey"]
+        b["counter"] = cache[key]["counter"]
+        return
+    args = argparse.Namespace(n=n, seed=seed, rbb=rbb, no_gate=True, split=None, compare=None, batch=None)
+    sb = {"deal": b["deal"], "dealer": "N", "vul": "None", "scoring": "IMP", "calls": [], "contract": None,
+          "declarer": None, "result": None, "board": b["board"], "pair": "NS"}
+    with tempfile.TemporaryDirectory() as wd:
+        res = ths.run_one(sb, args, wd)
+    strains = {}
+    for key2, row in res["strains"].items():
+        seat, st = key2.split(":")
+        strains[key2] = {"mean": row["mean"], "make": {str(lv): row["make"][lv][0] for lv in range(1, 8)}}
+    bc = res["best_contract"]
+    b["survey"] = {"n": n, "strains": strains, "best": res["best"],
+                   "best_contract": {"level": bc["level"], "strain": bc["strain"], "declarer": bc["declarer"],
+                                     "make": bc["make"]}}
+    b["counter"] = counter(rbb, b)
+    cache[key] = json.loads(json.dumps({"survey": b["survey"], "counter": b["counter"]}))
+    b["survey"], b["counter"] = cache[key]["survey"], cache[key]["counter"]
+    with open(cache["_path"], "a") as f:
+        f.write(json.dumps([key, cache[key]]) + "\n")
+
+
+def make_pct(b, ct):
+    """Survey make % of a contract tuple (level, strain, dbl, declarer) of N/S."""
+    if not ct or ct[3] not in "NS":      # the survey knows the N/S pair only
+        return None
+    return b["survey"]["strains"][f"{ct[3]}:{ct[1]}"]["make"][str(ct[0])]
+
+
+def lucky_check(b):
+    """Arm P better than C, but P's contract below its break-even make %."""
+    ct = b["P"]["ct"]
+    if b["loss"] < 1 or not ct:
+        return None
+    be = breakeven(ct[0], ct[1], ct[3], b["vul"])
+    mk = make_pct(b, ct)
+    if be is None or mk is None or mk >= be:
+        return None
+    return {"contract": b["P"]["contract"], "make": mk, "breakeven": be}
+
+
+def featured(boards, sample, threshold, survey_fn, enabled=True):
+    """Choose the sample boards of gap and no-gap-worse, surveying as we
+    go; boards that turn out P lucky leave the class for 'p-lucky' and
+    the sample is filled from the next boards. Returns the shown lists."""
+    shown = {}
+    for cls in ("gap", "nogap-worse"):
+        shown[cls] = []
+        for b in sorted((x for x in boards if x["cls"] == cls), key=lambda x: (-x["loss"], x["board"])):
+            if len(shown[cls]) >= sample:
+                break
+            if not enabled:
+                shown[cls].append(b)
+                continue
+            survey_fn(b)
+            lk = lucky_check(b)
+            if lk:
+                b["lucky"] = lk
+                b["cls_before"] = b["cls"]
+                b["cls"] = "p-lucky"
+                continue
+            shown[cls].append(b)
+    shown["p-lucky"] = sorted((x for x in boards if x["cls"] == "p-lucky"), key=lambda x: (-x["loss"], x["board"]))
+    return shown
+
+
+def dd_table_html(b):
+    rows = "".join(f"<tr><th>{seat}</th>" + "".join(f"<td>{b['dd'][seat][i]}</td>" for i in range(5)) + "</tr>"
+                   for seat in "NESW")
+    return ('<table class="ddt"><tr><th></th>' + "".join(f"<th>{'NT' if st == 'N' else st}</th>" for st in ths.STRAINS)
+            + f"</tr>{rows}</table><div class=\"par\">par {html.escape(b['par'])}</div>")
+
+
+def dd_line(b):
+    return " / ".join(f"{seat} " + " ".join(str(t) for t in b["dd"][seat]) for seat in "NESW")
+
+
+def survey_html(b):
+    sv = b.get("survey")
+    if not sv:
+        return ""
+    names = {"N": "NT"}
+    strains = fit_strains(b)
+    ctn = {b[arm]["ct"][1] for arm in "CP" if b[arm].get("ct") and b[arm]["ct"][3] in "NS"}
+    strains += [x for x in ctn if x not in strains]
+    rows = ""
+    for st in strains:
+        dc = sv["best"][st]
+        row = sv["strains"][f"{dc}:{st}"]["make"]
+        ge = b["counter"].get(st)
+        g = ths.game_level(ths.STRAINS.index(st))
+        cells = "".join(f"<td>{row[str(lv)]:.0f}%</td>" for lv in (g, 6, 7))
+        cnt = ""
+        for mode in ("dd", "sd"):
+            m = ge.get(mode) if ge else None
+            cnt += ("".join(f"<td>{100 * m['ge'][str(k)]:.0f}%</td>" for k in (10, 11, 12, 13)) if m else "<td colspan=4>-</td>")
+        rows += (f"<tr><td>{names.get(st, st)} by {dc}</td><td>{sv['strains'][f'{dc}:{st}']['mean']:.1f}</td>"
+                 f"<td>{g}</td>{cells}{cnt}</tr>")
+    bc = sv["best_contract"]
+    lk = b.get("lucky")
+    arms = ""
+    for arm in "CP":
+        ct = b[arm].get("ct")
+        mk = make_pct(b, ct)
+        be = breakeven(ct[0], ct[1], ct[3], b["vul"]) if ct and ct[3] in "NS" else None
+        arms += (f"<li>Arm {arm}: {b[arm]['contract']}, survey make {mk:.0f}%" if mk is not None else f"<li>Arm {arm}: {b[arm]['contract']} (E/W declare: no N/S survey figure)")
+        if be is not None:
+            arms += f" (IMP break-even {be:.0f}%)"
+        arms += "</li>"
+    lk_txt = (f'<p class="lucky"><b>P lucky</b>: arm P reached {html.escape(lk["contract"])}, which makes only {lk["make"]:.0f}% '
+              f'with both hands known, below its break-even {lk["breakeven"]:.0f}%; not counted as a gap.</p>') if lk else ""
+    return (f'<div class="sv"><h4>Both N/S hands known (single dummy, {sv["n"]} layouts)</h4>'
+            '<table class="ref"><tr><th rowspan=2>strain</th><th rowspan=2>mean tricks</th><th colspan=4>survey make %</th>'
+            '<th colspan=4>counter DD</th><th colspan=4>counter SD</th></tr><tr><th>game is</th><th>game</th><th>6</th><th>7</th>'
+            '<th>10+</th><th>11+</th><th>12+</th><th>13</th><th>10+</th><th>11+</th><th>12+</th><th>13</th></tr>'
+            + rows + "</table>"
+            f"<ul>{arms}<li>Best contract: {bc['level']}{'NT' if bc['strain'] == 'N' else bc['strain']} by {bc['declarer']}, {bc['make']:.0f}%</li></ul>"
+            f"{lk_txt}</div>")
+
+
 # ── output ──────────────────────────────────────────────────────────────
 
 def explorer(b, arm, ns_card, ew_card):
@@ -420,13 +616,15 @@ def board_html(b, ns_card, ew_card, refs):
                    for g in b["gaps"])
     return f"""<section class="bd"><h3>Board {b['board']} ({b['level']}, {b['dealer']} deals, vul {b['vul']}) - {b['cls']}, C lost {b['loss']} IMPs to P</h3>
 <div class="row"><table class="dia"><tr><td></td><td>{hand_html(h['N'])}</td><td></td></tr>
-<tr><td>{hand_html(h['W'])}</td><td class="par">par {html.escape(b['par'])}</td><td>{hand_html(h['E'])}</td></tr>
+<tr><td>{hand_html(h['W'])}</td><td></td><td>{hand_html(h['E'])}</td></tr>
 <tr><td></td><td>{hand_html(h['S'])}</td><td></td></tr></table>
+<div><h4>Double dummy</h4>{dd_table_html(b)}</div>
 <div><h4>Arm C (E/W bid)</h4>{auction_html(b, 'C', gi)}<div>{b['C']['contract']}, {b['C']['tricks']} tricks, N/S {b['C']['score']}, {b['C']['imps_par']:+d} vs par, error {b['C']['err_p']:.1f}<br>
 <a href="{html.escape(explorer(b, 'C', ns_card, ew_card))}">explorer</a> &middot; <code>boards/bd{b['board']}-C.json</code></div></div>
 <div><h4>Arm P (E/W pass)</h4>{auction_html(b, 'P')}<div>{b['P']['contract']}, {b['P']['tricks']} tricks, N/S {b['P']['score']}, {b['P']['imps_par']:+d} vs par, error {b['P']['err_p']:.1f}<br>
 <a href="{html.escape(explorer(b, 'P', ns_card, ew_card))}">explorer</a> &middot; <code>boards/bd{b['board']}-P.json</code></div></div></div>
 {('<ul>' + gtxt + '</ul>') if gtxt else ''}
+{survey_html(b)}
 {('<table class="ref"><tr><th>robot</th><th>contract</th><th>N/S score</th><th>vs par</th><th>continuation after the first E/W call</th></tr>' + ref_rows + '</table>') if ref_rows else ''}
 </section>"""
 
@@ -435,27 +633,36 @@ CSS = """body{font:14px system-ui,sans-serif;max-width:1100px;margin:1em auto;pa
 .bd{border:1px solid #ccc;border-radius:6px;padding:.5em 1em;margin:1em 0}.row{display:flex;gap:2em;flex-wrap:wrap}
 .dia td{vertical-align:top;padding:2px 10px;font-family:monospace}.par{font-size:11px;color:#555;text-align:center}
 .auc{border-collapse:collapse}.auc td,.auc th{border:1px solid #ddd;padding:1px 8px;text-align:center}.auc td.gap{background:#fcc;font-weight:bold}
+.ddt{border-collapse:collapse}.ddt td,.ddt th{border:1px solid #ddd;padding:1px 7px;text-align:center}.sv{margin-top:.5em}.lucky{background:#ffd;padding:3px 6px}
 .ref{border-collapse:collapse;margin-top:.5em}.ref td,.ref th{border:1px solid #ddd;padding:2px 8px}h4{margin:.3em 0}"""
 
 
-def write_html(path, boards, info, ns_card, ew_card, sample):
+def write_html(path, boards, info, ns_card, ew_card, shown):
     sections = []
-    for cls, title in (("gap", "Gap: arm C has a gap at an N/S call"),
-                       ("nogap-worse", "No gap, but competition cost us (arm C worse than arm P)")):
-        bs = sorted((b for b in boards if b["cls"] == cls), key=lambda b: (-b["loss"], b["board"]))[:sample]
-        sections.append(f"<h2>{title} ({sum(1 for b in boards if b['cls'] == cls)} boards, sample {len(bs)})</h2>"
+    titles = {"gap": "Gap: arm C has a gap at an N/S call",
+              "nogap-worse": "No gap, but competition cost us (arm C worse than arm P)",
+              "p-lucky": "P lucky: arm P scored better, but its contract was below break-even with both hands known (not a gap)"}
+    for cls in ("gap", "nogap-worse", "p-lucky"):
+        bs = shown[cls]
+        sections.append(f"<h2>{titles[cls]} ({sum(1 for b in boards if b['cls'] == cls)} boards, sample {len(bs)})</h2>"
                         + "".join(board_html(b, ns_card, ew_card, None) for b in bs))
     open(path, "w").write(f"<!DOCTYPE html><html><head><meta charset=utf-8><title>Constructed Competition gaps</title>"
                           f"<style>{CSS}</style></head><body><h1>Constructed Competition: gaps and competition losses</h1>"
-                          f"<p>{html.escape(info)}</p><p>Auction cells show the rule on hover; red = an N/S call with a gap.</p>"
+                          f"<p>{html.escape(info)}</p><p>Auction cells show the rule on hover; red = an N/S call with a gap. "
+                          f"The double-dummy table is tricks by declarer and strain. The single-dummy survey and the trick counter run "
+                          f"on the boards shown only; the survey deals random layouts of the other 26 cards and <b>ignores the "
+                          f"E/W bidding</b> (the layouts are not restricted to E/W's calls). P lucky: arm P beat arm C, but the survey "
+                          f"make % of arm P's contract is below the IMP break-even for its level (game 37% not vulnerable, 45% vulnerable; "
+                          f"small slam 50%; grand slam 57%). Class counts of gap and no-gap-worse include boards not surveyed, whose "
+                          f"P lucky status is unknown.</p>"
                           + "".join(sections) + "</body></html>")
 
 
 def report(boards, gaps, info, threshold, ref_names):
     L = ["# Constructed Competition gap report", "", info, ""]
     levels = [l for l in ("part", "game", "slam", "other") if any(b["level"] == l for b in boards)]
-    classes = ["gap", "nogap-worse", "same-or-better"]
-    L += ["## Boards by class and level", "", "| level | boards | " + " | ".join(classes) + " | gap and C worse |", "|---|--:|" + "--:|" * 4]
+    classes = ["gap", "nogap-worse", "p-lucky", "same-or-better"]
+    L += ["## Boards by class and level", "", "| level | boards | " + " | ".join(classes) + " | gap and C worse |", "|---|--:|" + "--:|" * 5]
     for lv in levels + ["all"]:
         bs = [b for b in boards if lv == "all" or b["level"] == lv]
         L.append(f"| {lv} | {len(bs)} | " + " | ".join(str(sum(1 for b in bs if b['cls'] == c)) for c in classes)
@@ -491,10 +698,11 @@ def report(boards, gaps, info, threshold, ref_names):
     L += ["", "First N/S call that differs (both arms' N/S to call at that index):", "", "| call | boards |", "|---|--:|"]
     for k, v in cnt.most_common(15):
         L.append(f"| {k} | {v} |")
-    L += ["", "## Gaps in arm C (N/S calls)", "", f"{sum(len(v) for v in gaps.values())} gap positions on "
-          f"{len(gaps)} boards.", "", "| # | kind | auction | chosen | positions | boards C lost to P | contested |", "|--:|---|---|---|--:|--:|---|"]
+    gb = [b for b in boards if b["gaps"] and b["cls"] != "p-lucky"]
+    L += ["", "## Gaps in arm C (N/S calls)", "", f"{sum(len(b['gaps']) for b in gb)} gap positions on "
+          f"{len(gb)} boards (boards found P lucky excluded: {sum(1 for b in boards if b['cls'] == 'p-lucky' and b['gaps'])}).", "", "| # | kind | auction | chosen | positions | boards C lost to P | contested |", "|--:|---|---|---|--:|--:|---|"]
     agg = collections.defaultdict(lambda: {"n": 0, "lost": set(), "cont": False})
-    for b in boards:
+    for b in gb:
         for g in b["gaps"]:
             a = agg[(g["kind"], g["auction"], g["chosen"])]
             a["n"] += 1
@@ -511,6 +719,57 @@ def report(boards, gaps, info, threshold, ref_names):
         L.append(f"| {b['board']} | {b['level']} | {b['cls']} | {b['C']['contract']} | {b['P']['contract']} | {b['loss']} | "
                  f"{(fe['seat'] + ' ' + fe['call']) if fe else '-'} | "
                  f"{(d['seat'] + ' ' + d['P'] + ' vs ' + d['C']) if d else '-'} |")
+    lk = [b for b in boards if b["cls"] == "p-lucky"]
+    L += ["", "## P lucky (featured boards only)", "",
+          "Arm P scored better than arm C, but with both N/S hands known (`two_hand_survey.py`, random layouts of the other 26 cards "
+          "at double dummy, **ignoring the E/W bidding**: layouts are not restricted to E/W's calls) arm P's contract makes less than its "
+          "IMP break-even: game 37% not vulnerable / 45% vulnerable, small slam 50%, grand slam 57%. Counter figures (`rbb tricks count`, "
+          "P(12+) or P(13) as the level needs) beside. These boards are not gaps C failed to meet: P gambled and won. "
+          "A separate class, not a flag, so the gap and no-gap-worse counts mean what they say. The verdict needs the survey, run only "
+          "on the boards the report features (the sample is filled in order of IMPs lost), so P lucky is known only for surveyed boards.", ""]
+    if lk:
+        L += ["| board | vul | arm C | arm P | P's contract: survey make % | break-even | counter DD / SD | IMPs P over C |",
+              "|--:|---|---|---|--:|--:|---|--:|"]
+        for b in lk:
+            ct = b["P"]["ct"]
+            cn = b["counter"].get(ct[1], {})
+            need = ct[0] + 6
+            cf = " / ".join(f"P({need}+) {100 * cn[m]['ge'][str(need)] :.0f}% {m.upper()}" if m in cn and str(need) in cn[m]["ge"] else f"{m.upper()} -"
+                            for m in ("dd", "sd"))
+            L.append(f"| {b['board']} | {b['vul']} | {b['C']['contract']} | {b['P']['contract']} | {b['lucky']['make']:.0f}% | "
+                     f"{b['lucky']['breakeven']:.0f}% | {cf} | {b['loss']} |")
+    else:
+        L.append("(none among the surveyed boards)")
+    fb = [b for b in boards if b.get("survey")]
+    L += ["", f"## Featured boards: single dummy and counter ({len(fb)} boards surveyed)", "",
+          "Make % over the survey's layouts for the better declarer of each strain (N/S 8-card fits and NT, and the contracts "
+          "reached); the counter's P(k+) with both hands known. The survey ignores the E/W bidding.", "",
+          "| board | class | arm C (survey make %) | arm P (survey make %) | best contract | strain: game / 6 / 7 make %; counter DD P(10+,11+,12+,13); SD |",
+          "|--:|---|---|---|---|---|"]
+    for b in fb:
+        sv = b["survey"]
+        def mk(arm):
+            ct = b[arm].get("ct")
+            m = make_pct(b, ct)
+            return f"{b[arm]['contract']} ({m:.0f}%)" if m is not None else b[arm]["contract"]
+        strains = fit_strains(b) + [x for x in {b[a]["ct"][1] for a in "CP" if b[a].get("ct") and b[a]["ct"][3] in "NS"} if x not in fit_strains(b)]
+        cells = []
+        for st in strains:
+            dc = sv["best"][st]
+            row = sv["strains"][f"{dc}:{st}"]["make"]
+            g = ths.game_level(ths.STRAINS.index(st))
+            cn = b["counter"].get(st, {})
+            cs = "; ".join(m.upper() + " " + ",".join(f"{100 * cn[m]['ge'][str(k)]:.0f}" for k in (10, 11, 12, 13)) for m in ("dd", "sd") if m in cn)
+            cells.append(f"{'NT' if st == 'N' else st}/{dc}: {row[str(g)]:.0f} / {row['6']:.0f} / {row['7']:.0f}" + (f" [{cs}]" if cs else ""))
+        bc = sv["best_contract"]
+        L.append(f"| {b['board']} | {b['cls']} | {mk('C')} | {mk('P')} | {bc['level']}{'NT' if bc['strain'] == 'N' else bc['strain']} {bc['declarer']} {bc['make']:.0f}% | "
+                 + "<br>".join(cells) + " |")
+    L += ["", "## Double-dummy tables and par, every board", "",
+          "Tricks by declarer N, E, S, W, each in strain order C D H S NT; par as the corpus lists it (N/S's view).", "",
+          "| board | level | vul | par | N | E | S | W |", "|--:|---|---|---|---|---|---|---|"]
+    for b in boards:
+        L.append(f"| {b['board']} | {b['level']} | {b['vul']} | {b['par']} | "
+                 + " | ".join(" ".join(str(t) for t in b["dd"][seat]) for seat in "NESW") + " |")
     refs = [b for b in boards if b.get("ref")]
     if refs:
         L += ["", "## Reference robots (from the first E/W call, all four seats bid by the robot)", "",
@@ -552,6 +811,8 @@ def main():
     ap.add_argument("--reference-differ", action="store_true",
                     help="--reference also for boards where arms C and P reach different contracts")
     ap.add_argument("--cache", default=None, help="tier_gap_scan answer cache (default: in --out)")
+    ap.add_argument("--no-survey", action="store_true", help="skip the featured boards' survey, counter and P lucky class")
+    ap.add_argument("--survey-n", type=int, default=1000, help="layouts a featured board's survey deals (default 1000)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
@@ -560,6 +821,9 @@ def main():
         assert ct == (2, "H", 0, "N"), ct
         ct = final_contract(["1NT", "Pass", "3NT", "X", "Pass", "Pass", "Pass"], "S")
         assert ct == (3, "N", 1, "S"), ct
+        assert breakeven(4, "S", "N", "None") == 37.0 and breakeven(4, "H", "S", "All") == 45.0
+        assert breakeven(3, "N", "N", "EW") == 37.0 and breakeven(3, "C", "N", "None") is None
+        assert breakeven(6, "S", "N", "None") == 50.0 and breakeven(7, "N", "S", "All") == 57.0
         print("self-test ok")
         return
     t0 = time.time()
@@ -575,10 +839,17 @@ def main():
         b["ref_differ"] = a.reference_differ
     classify(boards, gaps, a.threshold)
     names = [x for x in a.reference.split(",") if x]
+    scache = {"_path": os.path.join(a.out, "survey-cache.jsonl")}
+    if os.path.exists(scache["_path"]):
+        for line in open(scache["_path"]):
+            k, v = json.loads(line)
+            scache[k] = v
+    shown = featured(boards, a.sample, a.threshold,
+                     lambda b: survey_board(b, a.rbb, a.survey_n, 1, scache), enabled=not a.no_survey)
     robots = {}
     if names:
         robots = ref_robots(names, a.workers)
-        reference(robots, boards, os.path.join(ROOT, ".rbb-cache", "cc-corpus", "ref-cache.jsonl"), a.scoring)
+        reference(robots, boards, os.path.join(main_cache(), "cc-corpus", "ref-cache.jsonl"), a.scoring)
         for r in robots.values():
             try:
                 r.stop()
@@ -593,7 +864,7 @@ def main():
             board_file(b, arm, a.ns_card, ew_card, os.path.join(a.out, "boards", f"bd{b['board']}-{arm}.json"))
     text = report(boards, gaps, info, a.threshold, list(robots))
     open(os.path.join(a.out, "report.md"), "w").write(text)
-    write_html(os.path.join(a.out, "report.html"), boards, info, a.ns_card, ew_card, a.sample)
+    write_html(os.path.join(a.out, "report.html"), boards, info, a.ns_card, ew_card, shown)
     json.dump([{k: v for k, v in b.items() if k not in ("dd", "hands", "ct")} for b in boards],
               open(os.path.join(a.out, "boards.json"), "w"), indent=1, default=str)
     print(text)
