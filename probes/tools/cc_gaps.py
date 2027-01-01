@@ -520,15 +520,85 @@ def featured(boards, sample, threshold, survey_fn, enabled=True):
     return shown
 
 
+DD_SYM = {"C": "\u2663", "D": "\u2666", "H": "\u2665", "S": "\u2660", "N": "NT"}
+
+
+def dd_rows(dd):
+    """The explorer's rows (web/vendor/bridge-gallery/core/faces.js ddTable):
+    N and S in one "NS" row when their tricks are equal in every strain, else
+    two rows; likewise E and W. dd: seat -> tricks in C D H S NT order.
+    Returns [(label, tricks)]."""
+    rows = []
+    for a, c, pair in (("N", "S", "NS"), ("E", "W", "EW")):
+        if dd[a] == dd[c]:
+            rows.append((pair, list(dd[a])))
+        else:
+            rows += [(a, list(dd[a])), (c, list(dd[c]))]
+    return rows
+
+
+def par_items(par):
+    """The corpus par text ('NS 4S+1', 'NS 2D+1; NS 2H=') as
+    [(side, level, strain, doubled, result)]; unparsed parts are skipped."""
+    out = []
+    for part in (par or "").split(";"):
+        m = re.match(r"\s*(NS|EW|N|S|E|W)\s+([1-7])(N|S|H|D|C)(X?)(=|[+-]\d+)", part)
+        if m:
+            out.append((m[1], int(m[2]), m[3], m[4], m[5]))
+    return out
+
+
+def par_text(b, md=False):
+    """The explorer's par line: 'Par: NS 4\u2660= (420)' (the score to the
+    declaring side); 'Par: passed out' when there is none."""
+    items = par_items(b["par"])
+    if not items:
+        return "Par: passed out"
+    side = items[0][0]
+    score = b["par_ns"] if side[0] in "NS" else -b["par_ns"]
+    return "Par: " + "; ".join(f"{sd} {lv}{DD_SYM[st]}{x}{res}" for sd, lv, st, x, res in items) + f" ({score})"
+
+
+def dd_cells(b, label, tricks):
+    """[(text, hit, par)] for one row: hit = the contract of arm C is
+    declared by this row's seat(s) in this strain (the explorer's green cell),
+    par = a par contract of this side's, in this strain, at this many tricks
+    (bold)."""
+    ct = b.get("C", {}).get("ct")
+    pars = par_items(b["par"])
+    cells = []
+    for i, t in enumerate(tricks):
+        st = DD_STRAINS[i]
+        hit = bool(ct) and ct[1] == st and ct[3] in label
+        bold = any(st == ps and lbl_side(label) == psd_side(psd) and t == lv + 6 + (0 if r == "=" else int(r))
+                   for psd, lv, ps, _x, r in pars)
+        cells.append((str(t), hit, bold))
+    return cells
+
+
+def psd_side(sd):
+    return "NS" if sd in ("NS", "N", "S") else "EW"
+
+
+def lbl_side(label):
+    return "NS" if label in ("NS", "N", "S") else "EW"
+
+
 def dd_table_html(b):
-    rows = "".join(f"<tr><th>{seat}</th>" + "".join(f"<td>{b['dd'][seat][i]}</td>" for i in range(5)) + "</tr>"
-                   for seat in "NESW")
-    return ('<table class="ddt"><tr><th></th>' + "".join(f"<th>{'NT' if st == 'N' else st}</th>" for st in ths.STRAINS)
-            + f"</tr>{rows}</table><div class=\"par\">par {html.escape(b['par'])}</div>")
+    head = "<tr><th></th>" + "".join(f'<th class="{"red" if st in "DH" else ""}">{DD_SYM[st]}</th>' for st in DD_STRAINS) + "</tr>"
+    rows = ""
+    for label, tricks in dd_rows(b["dd"]):
+        rows += f"<tr><th>{label}</th>" + "".join(
+            f'<td class="{"hit" if hit else ""}">{"<b>" + t + "</b>" if bold else t}</td>'
+            for t, hit, bold in dd_cells(b, label, tricks)) + "</tr>"
+    return (f'<table class="ddt">{head}{rows}</table><div class="par">{html.escape(par_text(b))}'
+            f' <i>(green: arm C\'s contract)</i></div>')
 
 
-def dd_line(b):
-    return " / ".join(f"{seat} " + " ".join(str(t) for t in b["dd"][seat]) for seat in "NESW")
+def dd_md(b):
+    """The merged rows for a markdown cell: 'NS 10 10 9 9 8' lines, par cells bold."""
+    return "<br>".join(f"{label} " + " ".join(f"**{t}**" if bold else t for t, _h, bold in dd_cells(b, label, tricks))
+                       for label, tricks in dd_rows(b["dd"]))
 
 
 def survey_html(b):
@@ -656,6 +726,7 @@ def board_html(b, ns_card, ew_card, refs):
 CSS = """body{font:14px system-ui,sans-serif;max-width:1100px;margin:1em auto;padding:0 1em}
 .bd{border:1px solid #ccc;border-radius:6px;padding:.5em 1em;margin:1em 0}.row{display:flex;gap:2em;flex-wrap:wrap}
 .dia td{vertical-align:top;padding:2px 10px;font-family:monospace}.par{font-size:11px;color:#555;text-align:center}
+.ddt td.hit{background:#e2f1e8;border-color:#1f7a4f;color:#1f7a4f}.ddt th.red{color:#c00}
 .auc{border-collapse:collapse}.auc td,.auc th{border:1px solid #ddd;padding:1px 8px;text-align:center}.auc td.gap{background:#fcc;font-weight:bold}
 .ddt{border-collapse:collapse}.ddt td,.ddt th{border:1px solid #ddd;padding:1px 7px;text-align:center}.sv{margin-top:.5em}.lucky{background:#ffd;padding:3px 6px}
 .ref{border-collapse:collapse;margin-top:.5em}.ref td,.ref th{border:1px solid #ddd;padding:2px 8px}h4{margin:.3em 0}"""
@@ -797,11 +868,11 @@ def report(boards, gaps, info, threshold, ref_names):
         L.append(f"| {b['board']} | {b['cls']} | {mk('C')} | {mk('P')} | {bc['level']}{'NT' if bc['strain'] == 'N' else bc['strain']} {bc['declarer']} {bc['make']:.0f}% | "
                  + "<br>".join(cells) + " |")
     L += ["", "## Double-dummy tables and par, every board", "",
-          "Tricks by declarer N, E, S, W, each in strain order C D H S NT; par as the corpus lists it (N/S's view).", "",
-          "| board | level | vul | par | N | E | S | W |", "|--:|---|---|---|---|---|---|---|"]
+          "Tricks by declarer in strain order \u2663 \u2666 \u2665 \u2660 NT, as the explorer shows them: N and S merged into one NS row when "
+          "equal in every strain, split when any strain differs; likewise E and W. Bold: a par contract's trick count.", "",
+          "| board | level | vul | DD (\u2663 \u2666 \u2665 \u2660 NT) | par |", "|--:|---|---|---|---|"]
     for b in boards:
-        L.append(f"| {b['board']} | {b['level']} | {b['vul']} | {b['par']} | "
-                 + " | ".join(" ".join(str(t) for t in b["dd"][seat]) for seat in "NESW") + " |")
+        L.append(f"| {b['board']} | {b['level']} | {b['vul']} | {dd_md(b)} | {par_text(b)} |")
     refs = [b for b in boards if b.get("ref")]
     if refs:
         L += ["", "## Reference robots (from the first E/W call, all four seats bid by the robot)", "",
@@ -868,6 +939,13 @@ def main():
         bd["board"] = 1
         classify([bd], gp, 1)
         assert bd["cls"] == "same-doubled", bd["cls"]
+        eq = {"N": [9, 9, 10, 10, 8], "S": [9, 9, 10, 10, 8], "E": [3, 3, 3, 2, 5], "W": [3, 3, 4, 2, 5]}
+        assert dd_rows(eq) == [("NS", [9, 9, 10, 10, 8]), ("E", [3, 3, 3, 2, 5]), ("W", [3, 3, 4, 2, 5])]
+        assert [l for l, _ in dd_rows({k: [7] * 5 for k in "NESW"})] == ["NS", "EW"]
+        pb = dict(bd, par="NS 4S=", par_ns=420, dd=eq, C={"ct": (4, "S", 0, "S")})
+        assert par_text(pb) == "Par: NS 4\u2660= (420)", par_text(pb)
+        assert [c[1:] for c in dd_cells(pb, "NS", eq["N"])][3] == (True, True)
+        assert dd_cells(pb, "E", eq["E"])[3][1:] == (False, False)
         print("self-test ok")
         return
     t0 = time.time()

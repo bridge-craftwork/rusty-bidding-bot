@@ -221,7 +221,11 @@ where it parts from us; Brill only through the local container.
 **Per-board figures (2027-01-01, Rick).** Every board carries its
 double-dummy table (tricks by declarer and strain, from `rbb dd`) and par,
 in `report.md` (a table of every board) and beside the hands in
-`report.html`. The **featured boards** (the sample the page shows, never
+`report.html`. The table follows the web explorer's style (`web/vendor/bridge-gallery/core/faces.js`
+`ddTable`): a single NS row when N and S take the same tricks in every
+strain (else N and S rows; likewise EW), suit symbols, par contracts'
+tricks in bold, arm C's contract cell green, and a `Par: NS 4♠= (420)`
+line (2027-01-01, Rick). The **featured boards** (the sample the page shows, never
 the whole corpus; `--no-survey` skips this) also get:
 - `two_hand_survey.py`'s single-dummy make % (1000 layouts of the other 26
   cards at DD, ~5 s a board, cached in `survey-cache.jsonl` of `--out`):
