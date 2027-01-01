@@ -1,0 +1,61 @@
+{
+ "deployments": [
+  {
+   "id": 1001,
+   "started_at": "2027-01-05T10:00:00Z",
+   "git_describe": "v0.12.11",
+   "git_sha": "aaaaaaa1",
+   "image_tag": "v0.12.11",
+   "rbb_version": "0.33.0",
+   "rbb_tag": "v0.33.0",
+   "rbb_commit": "928e49cdb1bf6446a517f90ff0936949078bf03f",
+   "convention_card_tag": "v0.65.0",
+   "convention_card_commit": "cc11111",
+   "pack_id": "74-883e25d453b9509a",
+   "pack_source_commit": "51e397a",
+   "card": "Brill-GIB-BBO",
+   "ben_image": "x:0.9.0.8",
+   "ben_version": "0.9.0.8",
+   "player_image": "x:0.9.0.8",
+   "player_version": "0.9.0.8"
+  },
+  {
+   "id": 1002,
+   "started_at": "2027-01-06T10:00:00Z",
+   "git_describe": "v0.13.0",
+   "git_sha": "bbbbbbb2",
+   "image_tag": "v0.13.0",
+   "rbb_version": "0.33.0",
+   "rbb_tag": "v0.33.0",
+   "rbb_commit": "928e49cdb1bf6446a517f90ff0936949078bf03f",
+   "convention_card_tag": "v0.65.0",
+   "convention_card_commit": "cc11111",
+   "pack_id": "74-883e25d453b9509a",
+   "pack_source_commit": "51e397a",
+   "pack_origin": "runtime",
+   "pack_rules_number": 74,
+   "card": "Brill-GIB-BBO",
+   "ben_image": "x:0.9.0.8",
+   "ben_version": "0.9.0.8"
+  },
+  {
+   "id": 1003,
+   "started_at": "2027-01-07T10:00:00Z",
+   "git_describe": "v0.13.1",
+   "git_sha": "ccccccc3",
+   "image_tag": "v0.13.1",
+   "rbb_version": "0.33.0",
+   "rbb_tag": "v0.33.0",
+   "rbb_commit": "928e49cdb1bf6446a517f90ff0936949078bf03f",
+   "convention_card_tag": "v0.65.0",
+   "convention_card_commit": "cc11111",
+   "pack_id": "75-deadbeefdeadbeef",
+   "pack_source_commit": "9508f24",
+   "pack_origin": "runtime",
+   "pack_rules_number": 75,
+   "card": "Brill-GIB-BBO",
+   "ben_image": "x:0.9.0.8",
+   "ben_version": "0.9.0.8"
+  }
+ ]
+}
