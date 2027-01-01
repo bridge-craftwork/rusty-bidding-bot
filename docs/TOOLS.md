@@ -207,6 +207,14 @@ worse than arm P by `--threshold` IMPs, default 1, with no gap) or
 same-or-better, per level. `report.md`, `report.html` (sample hands of the
 first two classes with both auctions, rules on hover, explorer links;
 `boards/*.json` replay with `board_json.py --run`), `boards.json`.
+**Same contract, doubled** (Rick, 2027-01-01): boards whose two arms reach
+the same contract (level, strain, declarer) and differ only in a double or
+redouble at the end are their own class, not gaps; their gap positions stay
+listed in the board's section but are left out of the gap table totals (the
+report says so). A board with only unconfirmed gap positions stays **gap**;
+the report counts those. `--rules PATH [--rules-at REF]` goes to every
+rules-reading rbb call (`bid-pbn`, `call --batch`, the gap scan), shown in
+the report header; the gap-answer cache is keyed by it.
 `--reference bba,brill` (off by default) forces arm C's auction to its
 first E/W call and lets the robot bid the rest (all four seats) to see
 where it parts from us; Brill only through the local container.

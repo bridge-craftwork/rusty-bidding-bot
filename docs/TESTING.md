@@ -176,7 +176,9 @@ These give an IMP verdict. Which one depends on the kind of change
   kept where Rusty-vs-Rusty E/W bid. The gap hunt re-bids them with E/W
   passing and lists the boards where competition cost N/S (gap = a rule
   is missing at an N/S call; no-gap-worse = every call had a rule and we
-  still lost). Use to find interference gaps before and after a
+  still lost; same-doubled = same contract in both arms, only an E/W
+  double differs, not a gap; `--rules PATH [--rules-at REF]` reruns on a
+  rules checkout). Use to find interference gaps before and after a
   rule-tiers phase (docs/RULE-TIERS.md section 8); a 100-deal run is
   about a minute, 1,000 a quarter hour. A corpus to read, not a verdict:
   judge changes by the paired methods above. The report shows every

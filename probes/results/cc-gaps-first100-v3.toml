@@ -1,0 +1,47 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "cc-gaps-first100-v3"
+title = "Constructed Competition gap report, first100 corpus, with same-doubled class"
+date = "2027-01-01"
+steers = []
+consumers = []
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/cc_gaps.py"
+version = "v0.33.0-40-g240ee86-dirty"
+command = "cc_gaps.py corpus.pbn --out gaps-v3 --workers 4 --reference bba,brill --reference-differ"
+
+[run]
+seeds = "unknown"
+sample = "25 boards"
+cpu = "unknown"
+wall = "159 s"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/cc-corpus/first100/gaps-v3",
+]
+summary = "unknown"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/cc_gaps.py"
+track = ""
+sha256 = "52daa30b65de5730898e92d8a4b7a472dd017bf1ceeb9d8829622b4bad9ccee3"
+
+[[input]]
+kind = "value"
+label = "classes"
+value = "gap 12, nogap-worse 2, p-lucky 1, same-doubled 1, same-or-better 9 (25 boards)"
+
+[[input]]
+kind = "value"
+label = "moved"
+value = "board 41 gap -> same-doubled"
+
+[[input]]
+kind = "value"
+label = "unconfirmed-only gap boards"
+value = "6 (14,16,19,24,33,55)"

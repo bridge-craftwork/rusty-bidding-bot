@@ -30,6 +30,18 @@ taken from a rule, a wrong reading, too high or too low); **(c) same or
 better** otherwise. Reported per level (part, game, slam: the corpus's
 `[Level]` tag, else from par).
 
+**Same contract, doubled** (a fifth class, Rick 2027-01-01): both arms reach
+the same contract (level, strain, declarer) and differ only in the double or
+redouble at the end (E/W doubled a contract arm P left undoubled). Not a
+gap: the board leaves gap and no-gap-worse, its gap positions stay listed in
+its section but are left out of the gap table's totals, and the report says
+so. A board with only unconfirmed gap positions is still class gap (the
+report counts them).
+
+**--rules PATH [--rules-at REF]**: passed to every rbb call that reads rules
+(`bid-pbn`, `call --batch`, and the gap scan's); printed in the header. The gap
+answers cache is named by the rules, so reruns on other rules do not reuse it.
+
 **--reference bba,brill** (off by default): for the gap and no-gap-worse
 boards, the auction is forced up to and including arm C's first E/W
 non-pass call, then the reference robot bids the rest for **all four
@@ -67,6 +79,7 @@ auction explorer for each arm), `boards.json` (every board), `gaps.json`,
 replays). Run it under `./cpu-gate.sh -c N`; children run one at a time.
 """
 import argparse
+import hashlib
 import collections
 import html
 import json
@@ -167,6 +180,9 @@ def evaluate(calls, b):
 
 # ── running the engine ───────────────────────────────────────────────────
 
+RULES_ARGS = []      # ["--rules", PATH, "--rules-at", REF], set by main(); passed to every rules-reading rbb call
+
+
 def run(cmd, inp=None):
     r = subprocess.run(cmd, input=inp, capture_output=True, text=True)
     if r.returncode:
@@ -199,7 +215,7 @@ def load_boards(path, rbb):
 def arm_c(rbb, path, boards, ns_card, ew_card, scoring):
     by = {}
     for line in run([rbb, "bid-pbn", "-i", path, "-o", "-", "--ns-card", ns_card, "--ew-card", ew_card,
-                     "--scoring", scoring, "--json"]).splitlines():
+                     "--scoring", scoring, "--json"] + RULES_ARGS).splitlines():
         if line.startswith("{"):
             j = json.loads(line)
             by[int(j["board"])] = j
@@ -231,7 +247,7 @@ def arm_p(rbb, boards, card, scoring):
             ids.append(b)
         if not ask:
             continue
-        out = run([rbb, "call", "--batch", "-c", card], "\n".join(json.dumps(x) for x in ask) + "\n")
+        out = run([rbb, "call", "--batch", "-c", card] + RULES_ARGS, "\n".join(json.dumps(x) for x in ask) + "\n")
         ans = {}
         for line in out.splitlines():
             r = json.loads(line)
@@ -258,7 +274,7 @@ def find_gaps(rbb, boards, card_ns, card_ew, scoring, workers, cache):
         positions += tg.board_positions(
             str(b["board"]), calls, b["dealer"], b["vul"], scoring, b["deal"],
             {"N": card_ns, "S": card_ns, "E": card_ew, "W": card_ew}, {"N", "S"}, "cc", dd)
-    tg.ask(rbb, positions, workers, [], cache)
+    tg.ask(rbb, positions, workers, RULES_ARGS, cache)
     gaps = collections.defaultdict(list)
     for p in positions:
         a = p.get("answer")
@@ -368,6 +384,12 @@ def reference(robots, boards, cache_path, scoring):
 
 # ── classification ──────────────────────────────────────────────────────
 
+def same_contract_doubled(ct_c, ct_p):
+    """Both arms reach the same contract (level, strain, declarer) and differ
+    only in the double or redouble at the end (Rick, 2027-01-01)."""
+    return bool(ct_c and ct_p and ct_c[:2] == ct_p[:2] and ct_c[3] == ct_p[3] and ct_c[2] != ct_p[2])
+
+
 def classify(boards, gaps, threshold):
     for b in boards:
         c, p = b["C"], b["P"]
@@ -375,7 +397,8 @@ def classify(boards, gaps, threshold):
         p.update(evaluate(p["calls"], b))
         b["gaps"] = gaps.get(b["board"], [])
         b["loss"] = br.imps(p["score"] - c["score"])            # IMPs C lost to P (N/S view)
-        b["cls"] = ("gap" if b["gaps"] else "nogap-worse" if b["loss"] >= threshold else "same-or-better")
+        b["same_doubled"] = same_contract_doubled(c["ct"], p["ct"])
+        b["cls"] = ("same-doubled" if b["same_doubled"] else "gap" if b["gaps"] else "nogap-worse" if b["loss"] >= threshold else "same-or-better")
         s0 = SEATS.index(b["dealer"])
         n = min(len(c["calls"]), len(p["calls"]))
         b["first_ew"] = next(({"i": i, "call": c["calls"][i], "seat": SEATS[(s0 + i) % 4]}
@@ -492,6 +515,7 @@ def featured(boards, sample, threshold, survey_fn, enabled=True):
                 b["cls"] = "p-lucky"
                 continue
             shown[cls].append(b)
+    shown["same-doubled"] = sorted((x for x in boards if x["cls"] == "same-doubled"), key=lambda x: (-x["loss"], x["board"]))
     shown["p-lucky"] = sorted((x for x in boards if x["cls"] == "p-lucky"), key=lambda x: (-x["loss"], x["board"]))
     return shown
 
@@ -641,8 +665,9 @@ def write_html(path, boards, info, ns_card, ew_card, shown):
     sections = []
     titles = {"gap": "Gap: arm C has a gap at an N/S call",
               "nogap-worse": "No gap, but competition cost us (arm C worse than arm P)",
+              "same-doubled": "Same contract, doubled: both arms reach the same contract and differ only in an E/W double at the end (not a gap; any gap positions stay listed)",
               "p-lucky": "P lucky: arm P scored better, but its contract was below break-even with both hands known (not a gap)"}
-    for cls in ("gap", "nogap-worse", "p-lucky"):
+    for cls in ("gap", "nogap-worse", "p-lucky", "same-doubled"):
         bs = shown[cls]
         sections.append(f"<h2>{titles[cls]} ({sum(1 for b in boards if b['cls'] == cls)} boards, sample {len(bs)})</h2>"
                         + "".join(board_html(b, ns_card, ew_card, None) for b in bs))
@@ -661,8 +686,8 @@ def write_html(path, boards, info, ns_card, ew_card, shown):
 def report(boards, gaps, info, threshold, ref_names):
     L = ["# Constructed Competition gap report", "", info, ""]
     levels = [l for l in ("part", "game", "slam", "other") if any(b["level"] == l for b in boards)]
-    classes = ["gap", "nogap-worse", "p-lucky", "same-or-better"]
-    L += ["## Boards by class and level", "", "| level | boards | " + " | ".join(classes) + " | gap and C worse |", "|---|--:|" + "--:|" * 5]
+    classes = ["gap", "nogap-worse", "p-lucky", "same-doubled", "same-or-better"]
+    L += ["## Boards by class and level", "", "| level | boards | " + " | ".join(classes) + " | gap and C worse |", "|---|--:|" + "--:|" * 6]
     for lv in levels + ["all"]:
         bs = [b for b in boards if lv == "all" or b["level"] == lv]
         L.append(f"| {lv} | {len(bs)} | " + " | ".join(str(sum(1 for b in bs if b['cls'] == c)) for c in classes)
@@ -698,9 +723,16 @@ def report(boards, gaps, info, threshold, ref_names):
     L += ["", "First N/S call that differs (both arms' N/S to call at that index):", "", "| call | boards |", "|---|--:|"]
     for k, v in cnt.most_common(15):
         L.append(f"| {k} | {v} |")
-    gb = [b for b in boards if b["gaps"] and b["cls"] != "p-lucky"]
+    gb = [b for b in boards if b["gaps"] and b["cls"] not in ("p-lucky", "same-doubled")]
+    sd = [b for b in boards if b["cls"] == "same-doubled"]
+    gcl = [b for b in boards if b["cls"] == "gap"]
+    unc = [b for b in gcl if not any(g["confirmed"] for g in b["gaps"])]
     L += ["", "## Gaps in arm C (N/S calls)", "", f"{sum(len(b['gaps']) for b in gb)} gap positions on "
-          f"{len(gb)} boards (boards found P lucky excluded: {sum(1 for b in boards if b['cls'] == 'p-lucky' and b['gaps'])}).", "", "| # | kind | auction | chosen | positions | boards C lost to P | contested |", "|--:|---|---|---|--:|--:|---|"]
+          f"{len(gb)} boards (boards found P lucky excluded: {sum(1 for b in boards if b['cls'] == 'p-lucky' and b['gaps'])}; "
+          f"**same contract, doubled** boards excluded from these totals: {len(sd)} boards, "
+          f"{sum(len(b['gaps']) for b in sd)} gap positions, still listed in each board's section).", "",
+          f"Class gap is any board with a gap position, confirmed or not: {len(gcl)} boards, of which {len(unc)} have only "
+          f"unconfirmed gaps (double dummy does not say the side could do better; boards {', '.join(str(b['board']) for b in unc) or '-'}).", "", "| # | kind | auction | chosen | positions | boards C lost to P | contested |", "|--:|---|---|---|--:|--:|---|"]
     agg = collections.defaultdict(lambda: {"n": 0, "lost": set(), "cont": False})
     for b in gb:
         for g in b["gaps"]:
@@ -813,6 +845,9 @@ def main():
     ap.add_argument("--cache", default=None, help="tier_gap_scan answer cache (default: in --out)")
     ap.add_argument("--no-survey", action="store_true", help="skip the featured boards' survey, counter and P lucky class")
     ap.add_argument("--survey-n", type=int, default=1000, help="layouts a featured board's survey deals (default 1000)")
+    ap.add_argument("--rules", default=None, help="rules: a pack checkout or a snapshot file, passed to every rbb call that reads rules "
+                    "(default: the rules compiled into the binary)")
+    ap.add_argument("--rules-at", default=None, help="with --rules (a checkout): the rules as at this git ref")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
@@ -824,9 +859,21 @@ def main():
         assert breakeven(4, "S", "N", "None") == 37.0 and breakeven(4, "H", "S", "All") == 45.0
         assert breakeven(3, "N", "N", "EW") == 37.0 and breakeven(3, "C", "N", "None") is None
         assert breakeven(6, "S", "N", "None") == 50.0 and breakeven(7, "N", "S", "All") == 57.0
+        assert same_contract_doubled((4, "H", 1, "S"), (4, "H", 0, "S")) and not same_contract_doubled((4, "H", 0, "S"), (4, "H", 0, "S"))
+        assert not same_contract_doubled((4, "H", 1, "S"), (4, "S", 0, "S")) and not same_contract_doubled((4, "H", 1, "S"), (4, "H", 0, "N"))
+        assert not same_contract_doubled((4, "H", 1, "S"), (5, "H", 0, "S")) and not same_contract_doubled(None, (4, "H", 0, "S"))
+        bd = {"dealer": "N", "vul": "None", "deal": "", "par": "", "par_ns": 0, "dd": {k: [10] * 5 for k in "NESW"},
+              "C": {"calls": ["1H", "Pass", "4H", "X", "Pass", "Pass", "Pass"]}, "P": {"calls": ["1H", "Pass", "4H", "Pass", "Pass", "Pass"]}}
+        gp = {1: [{"i": 2, "kind": "game", "confirmed": None}]}
+        bd["board"] = 1
+        classify([bd], gp, 1)
+        assert bd["cls"] == "same-doubled", bd["cls"]
         print("self-test ok")
         return
     t0 = time.time()
+    if a.rules_at and not a.rules:
+        sys.exit("cc_gaps: --rules-at needs --rules")
+    RULES_ARGS[:] = (["--rules", a.rules] if a.rules else []) + (["--rules-at", a.rules_at] if a.rules_at else [])
     ew_card = a.ew_card or a.ns_card
     os.makedirs(os.path.join(a.out, "boards"), exist_ok=True)
     boards = load_boards(a.corpus, a.rbb)
@@ -834,7 +881,7 @@ def main():
     arm_c(a.rbb, a.corpus, boards, a.ns_card, ew_card, a.scoring)
     arm_p(a.rbb, boards, a.ns_card, a.scoring)
     gaps = find_gaps(a.rbb, boards, a.ns_card, ew_card, a.scoring, a.workers,
-                     a.cache or os.path.join(a.out, "gap-answers.jsonl"))
+                     a.cache or os.path.join(a.out, "gap-answers" + ("-" + hashlib.sha1(" ".join(RULES_ARGS).encode()).hexdigest()[:8] if RULES_ARGS else "") + ".jsonl"))
     for b in boards:
         b["ref_differ"] = a.reference_differ
     classify(boards, gaps, a.threshold)
@@ -857,6 +904,7 @@ def main():
                 pass
     version = run([a.rbb, "--version"]).strip()
     info = (f"{len(boards)} boards from {os.path.basename(os.path.dirname(os.path.abspath(a.corpus)))}, {version}, "
+            f"rules {' '.join(RULES_ARGS) if RULES_ARGS else 'compiled into the binary'}, "
             f"N/S {a.ns_card}, E/W {ew_card}, threshold {a.threshold} IMP, "
             f"contract errors p-weighted by the fitted doubling model ({'on' if ep.MODEL else 'band table'}).")
     for b in boards:
