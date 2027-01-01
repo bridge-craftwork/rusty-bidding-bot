@@ -1,0 +1,58 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "cc-corpus-first100-v2"
+title = "Constructed Competition corpus, first 100-deal run with DD tables, survey and P lucky (25 boards)"
+date = "2027-01-01"
+steers = [
+  "rule-tiers phases 2-4 (docs/RULE-TIERS.md section 9)",
+]
+consumers = [
+  "docs/RULE-TIERS.md 8",
+]
+upstream = [
+  "cc-corpus-first100",
+]
+notes = ""
+
+[tool]
+name = "probes/tools/cc_gaps.py"
+version = "v0.33.0-38-g1a00721-dirty"
+command = "cc_gaps.py corpus.pbn --out gaps-v2 --workers 4 --reference bba,brill --reference-differ (after cc_corpus.py --deals 100 --name first100)"
+
+[run]
+seeds = "1 (corpus); survey seed 1, 1000 layouts a featured board"
+sample = "25 boards (10 part, 9 game, 6 slam); 15 surveyed (featured)"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  ".rbb-cache/cc-corpus/first100/gaps-v2/report.html (gitignored)",
+  ".rbb-cache/cc-corpus/first100/gaps-v2/report.md (gitignored)",
+]
+summary = "13 gap, 2 no-gap-worse, 1 P lucky (board 69: 6S, survey 45% vs 50% break-even), 9 same-or-better; arm P +1.36 IMP/bd over arm C; vs par on 22 reference boards: Rusty C -5.18, Rusty P -4.64, BBA -3.95, Brill -4.27"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/cc_gaps.py"
+track = ""
+sha256 = "90ba49a431aab85b71424770c536b3a8bd689980f585c47da10273ee2e1fda27"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/cc_corpus.py"
+track = ""
+sha256 = "3c644201129382a19da8eefa290c267a9986e99de5c64109961b4865035fbc05"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/cc-corpus/cc.dlr"
+track = ""
+sha256 = "249899fc63da8459c8fb9ad595d11ad666d6a3536c2299265341a25ac8ad2b10"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT both sides, IMP, seed 1; survey ignores the E/W bidding"
