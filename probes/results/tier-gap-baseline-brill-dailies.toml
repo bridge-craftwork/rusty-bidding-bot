@@ -1,0 +1,70 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "tier-gap-baseline-brill-dailies"
+title = "Rule tiers baseline: gap scan of Rusty's calls in the Brill dailies (84 days, 4 event types)"
+date = "2026-12-31"
+steers = [
+  "RULE-TIERS.md phases 1-5 yardstick (section 8.3)",
+]
+consumers = [
+  "docs/rule-tiers-baseline.md",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/tier_gap_scan.py"
+version = "v0.33.0-31-gea5f76d-dirty"
+command = "tier_gap_scan.py --pbn <events concatenated> --us Rusty --card Brill-GIB-BBO --workers 4 --cache ... (one run each: daily IMP, IMP strongest-hand, daily MP, MP strongest-hand)"
+
+[run]
+seeds = "unknown"
+sample = "6,550 positions of Rusty (South) in 2,688 games (672 an event type)"
+cpu = "about 2 cores for 16 min"
+wall = "16 min"
+
+[outputs]
+paths = [
+  "docs/rule-tiers-baseline.md",
+]
+summary = "contested gaps 1,339, confirmed 90 (contested), 11 (uncontested); no rule 57"
+
+[[input]]
+kind = "tree"
+repo = "rbb"
+path = "crates/engine"
+track = ""
+tree = "33d7e26743a2ca75c213823130807b0e18ca1e08"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/tier_gap_scan.py"
+track = ""
+sha256 = "7a0913b7726cd6001a25fe26814394d9738e9cbc55dc7d5d529fc088aafd18de"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "pack/pack.json"
+track = ""
+sha256 = "0e5ec6399eff01672efcd8955d551bcfe64580ceb77d004bb1bfad87c371efa2"
+
+[[input]]
+kind = "value"
+label = "days"
+value = "2026-10-08..2026-12-30 (84 days; main checkout cache merged with the daily job's copy, larger file wins)"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "Brill-GIB-BBO"
+
+[[input]]
+kind = "value"
+label = "events"
+value = "imp, imp-strongest-hand, mp, mp-strongest-hand (declare-only and defend-only skipped)"
+
+[[input]]
+kind = "value"
+label = "data"
+value = "Brill daily field PBNs, not committed"

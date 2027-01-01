@@ -625,6 +625,16 @@ Tools: a new `probes/tools/tier_gap_scan.py` over `compare --json`
 `bid rules --batch` (which rule reads each call); `conv_priority_sweep.py
 --check` for ownership; `explain-auction --json` for the readings.
 
+**8.1a Phase 0 baseline (2026-12-30/31).** Measured in
+docs/rule-tiers-baseline.md, for the four inputs. Contested gaps
+(confirmed): corpus half sample (25 boards a scenario, 86,185 positions)
+23,828 (2,409); 5,000 random deals sampled from the 100k (seed 20261231,
+49,884 positions, MP) 12,615 (2,006); Brill dailies, 84 days and four
+event types (6,550 positions) 1,339 (90); Cup R32 217 (52). "No rule in a
+live auction": 244, 75, 57 and 4. The full 50-board corpus scan was not run
+(no whole-corpus compare at main; cost over the 4 h allowed). The halving
+target of 8.3 is read against these confirmed counts.
+
 **8.2 Judging a change** (CLAUDE.md, "Judging a change"):
 - low tier, competitive calls: the **bidding side's own contract errors,
   p-weighted** (`errors_diff.py`, `rbb adopt`), doubling errors beside;

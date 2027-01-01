@@ -238,7 +238,9 @@ def parse_pbn(path):
         m = re.match(r'\[(\w+) "(.*)"\]', line)
         if m:
             k, v = m.groups()
-            if k == "Event" or (cur is None):
+            # a game starts at its Event, or at a repeated Board (the dailies
+            # carry one Event and a game a table)
+            if k == "Event" or cur is None or (k == "Board" and "Board" in cur):
                 cur = {}
                 boards.append(cur)
             cur[k] = v
@@ -267,7 +269,7 @@ def run_dd(rbb, pbn):
     return table, out.stdout.splitlines()[:1]
 
 
-def from_pbn(path, us, card, rbb):
+def from_pbn(path, us, card, rbb, scoring=None):
     boards = parse_pbn(path)
     dd_table, _ = run_dd(rbb, path)
     out = []
@@ -277,7 +279,7 @@ def from_pbn(path, us, card, rbb):
         if not ours or "auction_lines" not in b:
             continue
         calls = pbn_calls(b["auction_lines"])
-        dealer = b.get("Dealer", "N")
+        dealer = b.get("Dealer") or b.get("Auction") or "N"
         vul = VUL_WORD.get(b.get("Vulnerable", "None"), "None")
         dd = dd_table.get((b["Deal"], b.get("Vulnerable"))) or dd_table.get((b["Deal"], None))
         if dd is None:
@@ -286,7 +288,8 @@ def from_pbn(path, us, card, rbb):
                     dd = t
                     break
         out += board_positions(
-            f"{b.get('Room', '')}:{b.get('Board')}", calls, dealer, vul, "IMP", b["Deal"],
+            f"{b.get('Room', '')}:{b.get('Board')}", calls, dealer, vul,
+            scoring or ("MP" if b.get("Scoring", "").upper().startswith("M") else "IMP"), b["Deal"],
             {s: card for s in SEATS}, ours, "pbn", dd)
     return out
 
@@ -472,6 +475,7 @@ def main():
     ap.add_argument("--compare", help="a compare --json file")
     ap.add_argument("--pbn", action="append", default=[], help="a PBN of played boards (repeatable)")
     ap.add_argument("--us", default="Rusty", help="the name tag of our seats in --pbn")
+    ap.add_argument("--scoring", choices=["IMP", "MP"], help="--pbn: scoring of every board (default: the board's [Scoring] tag, else IMP)")
     ap.add_argument("--card", default="Brill-GIB-BBO", help="the card our seats play in --pbn")
     ap.add_argument("--rbb", default="target/release/rbb")
     ap.add_argument("--rules", help="a pack checkout or snapshot (default: compiled in)")
@@ -494,7 +498,7 @@ def main():
     if a.compare:
         positions += from_compare(a.compare, a.per_scenario)
     for p in a.pbn:
-        positions += from_pbn(p, a.us, a.card, a.rbb)
+        positions += from_pbn(p, a.us, a.card, a.rbb, a.scoring)
     if a.limit:
         positions = positions[: a.limit]
     ask(a.rbb, positions, a.workers, ["--rules", a.rules] if a.rules else [], a.cache)
