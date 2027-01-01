@@ -171,6 +171,16 @@ These give an IMP verdict. Which one depends on the kind of change
   models, DD IMPs, par, expected IMPs under the expert trick offsets). Use
   when the verdict might depend on the yardstick.
 
+- **Constructed Competition corpus and gap hunt** (`cc_corpus.py`, then
+  `cc_gaps.py`; docs/TOOLS.md 2.4): N/S-par deals with an E/W long suit,
+  kept where Rusty-vs-Rusty E/W bid. The gap hunt re-bids them with E/W
+  passing and lists the boards where competition cost N/S (gap = a rule
+  is missing at an N/S call; no-gap-worse = every call had a rule and we
+  still lost). Use to find interference gaps before and after a
+  rule-tiers phase (docs/RULE-TIERS.md section 8); a 100-deal run is
+  about a minute, 1,000 a quarter hour. A corpus to read, not a verdict:
+  judge changes by the paired methods above.
+
 ## 6. Matches: robot against robot (an hour to several hours)
 
 `match.py`: a two-table IMP match, seats swapped, at double dummy, with a

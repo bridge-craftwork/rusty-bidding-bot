@@ -1,0 +1,18 @@
+# Constructed Competition corpus (probes/tools/cc_corpus.py, docs/TOOLS.md).
+# North-South hold the values, East-West hold a long suit: the deals are meant
+# to be contested. The double-dummy filter of cc_corpus.py, not this script,
+# decides the level (part-score, game, slam) and that par belongs to N/S; the
+# parameters only make each level likely. The tool sets the defaults per level.
+#
+# param 1 = 20   # N/S combined HCP, lowest
+# param 2 = 24   # N/S combined HCP, highest
+# param 3 = 5    # E/W: length of the long suit in one hand
+# param 4 = 6    # E/W: the long hand's lowest HCP
+# param 5 = 18   # E/W combined HCP, highest (N/S stay the stronger side)
+dealer north
+nsh = hcp(north) + hcp(south)
+ewh = hcp(east) + hcp(west)
+longe = (spades(east) >= $3 or hearts(east) >= $3 or diamonds(east) >= $3 or clubs(east) >= $3) and hcp(east) >= $4
+longw = (spades(west) >= $3 or hearts(west) >= $3 or diamonds(west) >= $3 or clubs(west) >= $3) and hcp(west) >= $4
+condition nsh >= $1 and nsh <= $2 and ewh <= $5 and (longe or longw)
+produce 100

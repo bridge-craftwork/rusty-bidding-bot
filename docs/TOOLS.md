@@ -180,6 +180,41 @@ card carries, such as `preempts.vul_one_honour` (on in 21GF-GIB.json),
 is off in a compare run unless the run adds `--ns-set`/`--ew-set`. Record
 the card source in every registered result (6.3).
 
+### 2.4 The Constructed Competition corpus and its gap hunt (2027-01-01)
+
+Rick's request: a hand corpus for interference, and a tool that finds what
+competition costs us and why.
+
+`probes/tools/cc_corpus.py --deals N | --target M [--seed S --name X]`:
+deals from one dealer3 script (`probes/cc-corpus/cc.dlr`, parameters per
+level: N/S combined HCP, E/W's long suit and values), `rbb dd` decides the
+level class of par (part-score, game, small or grand slam) and keeps the
+boards where par is N/S's made contract; Rusty bids both sides
+(`bid-pbn --json`) and only boards where E/W make a non-pass call
+survive. `--deals` counts dealer3 deals before the filters; `--target`
+deals in rounds until M survive (quotas per class by `--ratio`, default
+1:1:1). Output in `.rbb-cache/cc-corpus/<name>/`: `corpus.pbn` (DD table,
+`[Par]`, `[Level]`), `bid.jsonl`, `manifest.json` (seed, script hash,
+rbb version, rules number, counts per stage), `summary.txt`. Defaults and
+their reasons are in the docstring; `--ew-suit 6` for pre-empt shapes.
+
+`probes/tools/cc_gaps.py CORPUS.pbn --out DIR`: arm C (Rusty vs Rusty,
+re-bid) against arm P (Rusty N/S, E/W always pass, driven with `call
+--batch`), N/S's DD score, IMPs against par and the p-weighted contract
+error for each; the gap scan's definitions (tier_gap_scan.py, imported) on
+every N/S call of arm C. Each board is **gap**, **no-gap-worse** (arm C
+worse than arm P by `--threshold` IMPs, default 1, with no gap) or
+same-or-better, per level. `report.md`, `report.html` (sample hands of the
+first two classes with both auctions, rules on hover, explorer links;
+`boards/*.json` replay with `board_json.py --run`), `boards.json`.
+`--reference bba,brill` (off by default) forces arm C's auction to its
+first E/W call and lets the robot bid the rest (all four seats) to see
+where it parts from us; Brill only through the local container.
+Yardstick caveats: the contract error is the bidding side's, p-weighted
+(CLAUDE.md "Judging a change"); arm P has no opponent, so it is an upper
+bound on what a better competitive auction can reach, not a target.
+Registered as a result (6.3).
+
 ## 3. What each test costs
 
 Wall time on this Mac (12 cores; cpu-gate runs one heavy job at a time
