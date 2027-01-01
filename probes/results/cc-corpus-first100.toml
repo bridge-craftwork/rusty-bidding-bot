@@ -1,0 +1,55 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "cc-corpus-first100"
+title = "Constructed Competition corpus, first 100-deal run: gaps and competition losses (25 boards)"
+date = "2027-01-01"
+steers = [
+  "rule-tiers phases 2-4 (docs/RULE-TIERS.md section 9)",
+]
+consumers = [
+  "docs/RULE-TIERS.md 8",
+]
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/cc_corpus.py, cc_gaps.py"
+version = "v0.33.0-33-g89b755c-dirty"
+command = "cc_corpus.py --deals 100 --name first100; cc_gaps.py corpus.pbn --out gaps --reference bba,brill --reference-differ"
+
+[run]
+seeds = "1"
+sample = "102 dealt, 75 par N/S, 25 kept (10 part, 9 game, 6 slam)"
+cpu = "unknown"
+wall = "unknown"
+
+[outputs]
+paths = [
+  ".rbb-cache/cc-corpus/first100/gaps/report.md (gitignored)",
+]
+summary = "14 gap, 2 no-gap-worse, 9 same-or-better; arm P +1.36 IMP/bd over arm C; first-run tool check, not a verdict"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/cc-corpus/cc.dlr"
+track = ""
+sha256 = "249899fc63da8459c8fb9ad595d11ad666d6a3536c2299265341a25ac8ad2b10"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/cc_gaps.py"
+track = ""
+sha256 = "d21847c522581a30d9bd46567d07a3d59df5747d87f5a3338949cd25264c5f4b"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "probes/tools/cc_corpus.py"
+track = ""
+sha256 = "3c644201129382a19da8eefa290c267a9986e99de5c64109961b4865035fbc05"
+
+[[input]]
+kind = "value"
+label = "card"
+value = "21GF-DEFAULT both sides, IMP, seed 1"
