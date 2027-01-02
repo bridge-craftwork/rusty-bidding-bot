@@ -173,7 +173,7 @@ These give an IMP verdict. Which one depends on the kind of change
 
 - **Constructed Competition corpus and gap hunt** (`cc_corpus.py`, then
   `cc_gaps.py`; docs/TOOLS.md 2.4): N/S-par deals with an E/W long suit,
-  kept where Rusty-vs-Rusty E/W bid. The gap hunt re-bids them with E/W
+  kept where Rusty-vs-Rusty E/W intervene (N/S open, then E/W call; E/W openers are dropped). The gap hunt re-bids them with E/W
   passing and lists the boards where competition cost N/S (gap = a rule
   is missing at an N/S call; no-gap-worse = every call had a rule and we
   still lost; same-doubled = same contract in both arms, only an E/W

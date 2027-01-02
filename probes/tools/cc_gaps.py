@@ -225,6 +225,16 @@ def arm_c(rbb, path, boards, ns_card, ew_card, scoring):
                   "rules": [[c["rule"], c.get("meaning")] for c in j["calls"]]}
 
 
+def imp_phrase(loss):
+    """Headline wording (Rick, 2027-01-01): loss is the IMPs C lost to P,
+    negative when C did better."""
+    if loss > 0:
+        return f"C lost {loss} IMPs to P"
+    if loss < 0:
+        return f"C gained {-loss} IMPs on P"
+    return "C and P tied"
+
+
 def arm_p(rbb, boards, card, scoring):
     """Rusty N/S, E/W pass: one `call --batch` a round for every open board."""
     for b in boards:
@@ -708,7 +718,7 @@ def board_html(b, ns_card, ew_card, refs):
     gtxt = "".join(f'<li><b>{html.escape(g["kind"])}</b> {g["seat"]} after <code>{html.escape(g["auction"])}</code>: '
                    f'{html.escape(g["chosen"])} ({html.escape(g["why"])}){" - confirmed" if g["confirmed"] else ""}</li>'
                    for g in b["gaps"])
-    return f"""<section class="bd"><h3>Board {b['board']} ({b['level']}, {b['dealer']} deals, vul {b['vul']}) - {b['cls']}, C lost {b['loss']} IMPs to P</h3>
+    return f"""<section class="bd"><h3>Board {b['board']} ({b['level']}, {b['dealer']} deals, vul {b['vul']}) - {b['cls']}, {imp_phrase(b['loss'])}</h3>
 <div class="row"><table class="dia"><tr><td></td><td>{hand_html(h['N'])}</td><td></td></tr>
 <tr><td>{hand_html(h['W'])}</td><td></td><td>{hand_html(h['E'])}</td></tr>
 <tr><td></td><td>{hand_html(h['S'])}</td><td></td></tr></table>
@@ -815,7 +825,7 @@ def report(boards, gaps, info, threshold, ref_names):
     for i, (k, a) in enumerate(sorted(agg.items(), key=lambda kv: -kv[1]["n"])[:25], 1):
         L.append(f"| {i} | {k[0]} | {k[1]} | {k[2]} | {a['n']} | {len(a['lost'])} | {'yes' if a['cont'] else 'no'} |")
     L += ["", "## The biggest losses (arm C against arm P, N/S)", "",
-          "| board | level | class | arm C | arm P | IMPs lost | first E/W call | first N/S difference |", "|--:|---|---|---|---|--:|---|---|"]
+          "| board | level | class | arm C | arm P | IMPs C lost to P (negative: C gained) | first E/W call | first N/S difference |", "|--:|---|---|---|---|--:|---|---|"]
     for b in sorted(boards, key=lambda b: (-b["loss"], b["board"]))[:15]:
         fe = b["first_ew"]
         d = b["diverge_ns"]
@@ -946,6 +956,8 @@ def main():
         assert par_text(pb) == "Par: NS 4\u2660= (420)", par_text(pb)
         assert [c[1:] for c in dd_cells(pb, "NS", eq["N"])][3] == (True, True)
         assert dd_cells(pb, "E", eq["E"])[3][1:] == (False, False)
+        assert imp_phrase(8) == "C lost 8 IMPs to P" and imp_phrase(-8) == "C gained 8 IMPs on P" and imp_phrase(0) == "C and P tied"
+        assert cc_corpus.ew_intervened(["1D", "1S", "2C", "Pass", "2NT"], "W") is False
         print("self-test ok")
         return
     t0 = time.time()
@@ -957,6 +969,11 @@ def main():
     boards = load_boards(a.corpus, a.rbb)
     print(f"{len(boards)} boards", file=sys.stderr)
     arm_c(a.rbb, a.corpus, boards, a.ns_card, ew_card, a.scoring)
+    # E/W must be the intervenors in arm C (Rick, 2027-01-01): N/S make the first non-pass call
+    n_in = len(boards)
+    boards[:] = [b for b in boards if cc_corpus.ew_intervened(b["C"]["calls"], b["dealer"])]
+    dropped = n_in - len(boards)
+    print(f"{dropped} of {n_in} boards dropped: E/W opened or never called in arm C", file=sys.stderr)
     arm_p(a.rbb, boards, a.ns_card, a.scoring)
     gaps = find_gaps(a.rbb, boards, a.ns_card, ew_card, a.scoring, a.workers,
                      a.cache or os.path.join(a.out, "gap-answers" + ("-" + hashlib.sha1(" ".join(RULES_ARGS).encode()).hexdigest()[:8] if RULES_ARGS else "") + ".jsonl"))
@@ -982,6 +999,8 @@ def main():
                 pass
     version = run([a.rbb, "--version"]).strip()
     info = (f"{len(boards)} boards from {os.path.basename(os.path.dirname(os.path.abspath(a.corpus)))}, {version}, "
+            f"({dropped} of {n_in} boards in the input corpus dropped: in arm C E/W opened the auction or made no call, "
+            f"so they are not the intervenors), "
             f"rules {' '.join(RULES_ARGS) if RULES_ARGS else 'compiled into the binary'}, "
             f"N/S {a.ns_card}, E/W {ew_card}, threshold {a.threshold} IMP, "
             f"contract errors p-weighted by the fitted doubling model ({'on' if ep.MODEL else 'band table'}).")

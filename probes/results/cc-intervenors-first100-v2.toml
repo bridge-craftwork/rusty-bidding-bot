@@ -1,0 +1,32 @@
+# Results registry record (probes/tools/results.py; docs/TOOLS.md 6.3).
+name = "cc-intervenors-first100-v2"
+title = "Constructed Competition first100-v2: E/W intervenors only"
+date = "2027-01-01"
+steers = []
+consumers = []
+upstream = []
+notes = ""
+
+[tool]
+name = "probes/tools/cc_corpus.py"
+version = "v0.33.0-45-g5623efd"
+command = "cc_corpus.py --deals 100 --seed 1 --name first100-v2; cc_gaps.py corpus.pbn --workers 2 --reference bba,brill --reference-differ"
+
+[run]
+seeds = "1"
+sample = "102 deals; 75 par N/S; 13 E/W opened (dropped); 12 kept (part 4, game 5, slam 3); all 12 in old first100 (25 boards)"
+cpu = "unknown"
+wall = "49 s corpus"
+
+[outputs]
+paths = [
+  "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/cc-corpus/first100-v2",
+]
+summary = "classes: gap 5, nogap-worse 1, p-lucky 1, same-doubled 1, same-or-better 4"
+
+[[input]]
+kind = "file"
+repo = "rbb"
+path = "/Volumes/Express2T/Development/GitHub/rusty-bidding-bot/.rbb-cache/cc-corpus/first100-v2/corpus.pbn"
+track = ""
+sha256 = "7bb4d72b5653c8386a997a0bdc3c1a824a80526d71fdf6c2aadcdc5377e82ed0"

@@ -20,8 +20,13 @@ Stages (every count goes in the manifest and the summary):
    par contract, whichever script dealt the board. In `--target` mode each
    class has a quota (the target split by `--ratio`, default 1:1:1).
 3. **Rusty against Rusty** (`rbb bid-pbn --json`, both sides 21GF-DEFAULT by
-   default, `--ns-card/--ew-card`): only boards where **E/W make at least one
-   non-pass call** (a bid or a double) survive.
+   default, `--ns-card/--ew-card`): only boards where **E/W are the
+   intervenors** survive: the first non-pass call is N/S's and E/W then make
+   a non-pass call (a bid or a double). Boards where E/W bid but opened the
+   auction are dropped and counted ("E/W opened"; Rick, 2027-01-01: an E/W
+   opener makes arm P, where E/W pass, a different deal). The dealer script
+   is left as it was: a cheap way to keep E/W hands from opening would
+   duplicate the opening rules, so the bidding filter alone decides.
 
 `--deals N` is the number of dealer3 deals before the filters (split over
 the levels by `--ratio`): the output is smaller. `--target M` deals in
@@ -177,6 +182,22 @@ def ew_called(j):
     return any(c["seat"] in "EW" and c["call"] != "Pass" for c in j.get("calls", []))
 
 
+def ew_intervened(calls, dealer):
+    """True when N/S make the first non-pass call and E/W then make a call
+    (Rick, 2027-01-01: E/W are the intervenors, not the openers). `calls` are
+    call strings from the dealer on."""
+    s0 = SEATS.index(dealer)
+    seats = [SEATS[(s0 + i) % 4] for i in range(len(calls))]
+    first = next((i for i, c in enumerate(calls) if c != "Pass"), None)
+    if first is None or seats[first] not in "NS":
+        return False
+    return any(c != "Pass" and s in "EW" for c, s in zip(calls[first:], seats[first:]))
+
+
+def ew_intervened_json(j):
+    return ew_intervened([c["call"] for c in j.get("calls", [])], j.get("dealer") or board_dealer_vul(int(j["board"]))[0])
+
+
 def split_ratio(total, ratio):
     s = sum(ratio)
     raw = [total * r / s for r in ratio]
@@ -208,6 +229,11 @@ def main():
         assert par_class("NS 6N=") == "slam" and par_class("NS 4HX-1") is None
         assert par_class("EW 4S=") is None and par_class("NS 3N=; EW 4SX-1") is None
         assert board_dealer_vul(1) == ("N", "None") and board_dealer_vul(2) == ("E", "NS")
+        assert ew_intervened(["1S", "2H", "Pass", "Pass", "Pass"], "N")
+        assert not ew_intervened(["Pass", "1D", "1S", "2C", "P", "P", "P"], "S") and not ew_intervened(["Pass"] * 4, "N")
+        assert not ew_intervened(["1S", "Pass", "Pass", "Pass"], "N")
+        assert ew_intervened(["1D", "1S", "2C", "Pass", "2NT"], "W") is False
+        assert ew_intervened(["Pass", "1H", "X", "Pass", "Pass", "Pass"], "W")
         print("self-test ok")
         return
     if not a.deals and not a.target:
@@ -238,7 +264,8 @@ def main():
     quota = dict(zip(CLASSES, split_ratio(a.target, ratio))) if a.target else None
     kept = {c: [] for c in CLASSES}
     stage = {"dealt": {c: 0 for c in CLASSES}, "par_ns": {c: 0 for c in CLASSES},
-             "par_ns_by_script": {}, "ew_bid": {c: 0 for c in CLASSES}}
+             "par_ns_by_script": {}, "ew_bid": {c: 0 for c in CLASSES},
+             "ew_opened": {c: 0 for c in CLASSES}}
     serial = 0
     all_bid = {}
     rounds = 1 if a.deals else a.max_rounds
@@ -280,7 +307,9 @@ def main():
         res = bid(a.rbb, cand, tmp, a.ns_card, ew_card, a.scoring) if cand else {}
         for b in cand:
             j = res.get(str(b["board"]))
-            if j and ew_called(j):
+            if j and ew_called(j) and not ew_intervened_json(j):
+                stage["ew_opened"][b["level"]] += 1
+            if j and ew_intervened_json(j):
                 stage["ew_bid"][b["level"]] += 1
                 if a.deals or len(kept[b["level"]]) < quota[b["level"]]:
                     kept[b["level"]].append(b)
@@ -301,13 +330,14 @@ def main():
     json.dump(man, open(os.path.join(out, "manifest.json"), "w"), indent=1)
     lines = [f"Constructed Competition corpus {name}: {version}, rules {man['rules_number']}, seed {a.seed}, "
              f"{a.ns_card} vs {ew_card}, E/W suit {a.ew_suit}+",
-             f"{'level':<6} {'dealt':>6} {'par N/S':>8} {'E/W bid':>8} {'kept':>5}"
+             f"{'level':<6} {'dealt':>6} {'par N/S':>8} {'E/W opened':>10} {'E/W bid':>8} {'kept':>5}"
              + (f" {'quota':>6}" if quota else "")]
     for c in CLASSES:
-        lines.append(f"{c:<6} {stage['dealt'][c]:>6} {stage['par_ns'][c]:>8} {stage['ew_bid'][c]:>8} {len(kept[c]):>5}"
+        lines.append(f"{c:<6} {stage['dealt'][c]:>6} {stage['par_ns'][c]:>8} {stage['ew_opened'][c]:>10} {stage['ew_bid'][c]:>8} {len(kept[c]):>5}"
                      + (f" {quota[c]:>6}" if quota else ""))
     lines.append(f"total  {sum(stage['dealt'].values()):>6} {sum(stage['par_ns'].values()):>8} "
-                 f"{sum(stage['ew_bid'].values()):>8} {len(final):>5}")
+                 f"{sum(stage['ew_opened'].values()):>10} {sum(stage['ew_bid'].values()):>8} {len(final):>5}")
+    lines.append("(E/W opened: E/W bid but made the first non-pass call, dropped; E/W bid: N/S first, then E/W called, kept)")
     lines.append("(par N/S is counted by the par contract's class, whichever script dealt the board; "
                  "script->class: " + ", ".join(f"{k} {v}" for k, v in sorted(stage["par_ns_by_script"].items())) + ")")
     lines.append(f"wall {man['wall_s']} s; corpus {os.path.join(out, 'corpus.pbn')}")

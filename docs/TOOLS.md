@@ -190,8 +190,14 @@ deals from one dealer3 script (`probes/cc-corpus/cc.dlr`, parameters per
 level: N/S combined HCP, E/W's long suit and values), `rbb dd` decides the
 level class of par (part-score, game, small or grand slam) and keeps the
 boards where par is N/S's made contract; Rusty bids both sides
-(`bid-pbn --json`) and only boards where E/W make a non-pass call
-survive. `--deals` counts dealer3 deals before the filters; `--target`
+(`bid-pbn --json`) and only boards where **E/W are the intervenors**
+survive (Rick, 2027-01-01): N/S make the first non-pass call and E/W then
+make one. Boards where E/W opened are dropped and counted ("E/W opened"
+in `summary.txt`): with E/W passing, arm P would hide their opening and
+N/S would overbid. The dealer script is unchanged (keeping E/W hands from
+opening would repeat the opening rules); the bidding filter decides.
+`cc_gaps.py` applies the same rule to any input corpus, skipping and
+counting the boards that fail it (the report's first line says how many). `--deals` counts dealer3 deals before the filters; `--target`
 deals in rounds until M survive (quotas per class by `--ratio`, default
 1:1:1). Output in `.rbb-cache/cc-corpus/<name>/`: `corpus.pbn` (DD table,
 `[Par]`, `[Level]`), `bid.jsonl`, `manifest.json` (seed, script hash,
@@ -204,7 +210,8 @@ re-bid) against arm P (Rusty N/S, E/W always pass, driven with `call
 error for each; the gap scan's definitions (tier_gap_scan.py, imported) on
 every N/S call of arm C. Each board is **gap**, **no-gap-worse** (arm C
 worse than arm P by `--threshold` IMPs, default 1, with no gap) or
-same-or-better, per level. `report.md`, `report.html` (sample hands of the
+same-or-better, per level. Headlines read "C lost N IMPs to P", "C gained N IMPs on P" or "C and P
+tied". `report.md`, `report.html` (sample hands of the
 first two classes with both auctions, rules on hover, explorer links;
 `boards/*.json` replay with `board_json.py --run`), `boards.json`.
 **Same contract, doubled** (Rick, 2027-01-01): boards whose two arms reach
